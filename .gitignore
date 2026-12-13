@@ -1,0 +1,28 @@
+# venvs
+.venv/
+*-env/
+svara-env/
+app-env/
+venvs/
+# external code + models
+seed-vc/
+checkpoints/
+.cache/
+hf_cache/
+models/
+# user data
+voices/
+raw/
+converted/
+videos/
+jobs/
+data/
+# secrets
+.env
+*.env
+secrets*
+# misc
+__pycache__/
+*.pyc
+.DS_Store
+.pytest_cache/

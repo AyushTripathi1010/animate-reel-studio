@@ -1,0 +1,11 @@
+01_bunty|Bhenchod, delete kar usko!|Panicked, very fast
+02_pappu|Arre lavde, chill.|Lazy, smiling
+03_pappu|Iss bhosadiwale ki hamesha gaand phati rehti hai.|Mocking
+04_pappu|Sharma taklu, teri attendance ki maa ki...|Voice note, full swag
+05_bunty|Kisko gaya?!|Voice cracking
+06_pappu|...Class group.|Tiny, dead voice
+07_bunty|Gaye.|Defeated whisper
+08_sir|Sab sunenge.|Slow, evil calm
+09_pappu|Sharma taklu!|Loud and cheerful
+10_principal|Taklu?|Deep, offended
+11_sir|Bata beta... kaunsa wala?|Slow, threatening
