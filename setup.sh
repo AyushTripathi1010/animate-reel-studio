@@ -1,17 +1,104 @@
 #!/bin/bash
-# Run once: bash setup.sh
-set -e
+# Reel Studio one-time setup. Safe to run again: every step skips what is already done.
+#   bash setup.sh             run every step
+#   bash setup.sh <step>...   run some steps: brew uv app svara svara-model seedvc seedvc-models voices
+set -euo pipefail
 cd "$(dirname "$0")"
-command -v brew >/dev/null || { echo "Install Homebrew first: https://brew.sh"; exit 1; }
-brew install python@3.10 git ffmpeg cairo pkg-config
-PY="$(brew --prefix python@3.10)/bin/python3.10"
+export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
+export HOMEBREW_NO_AUTO_UPDATE=1
+SEEDVC_REPO="https://github.com/Plachtaa/seed-vc"
+SEEDVC_COMMIT="51383efd921027683c89e5348211d93ff12ac2a8"
 
-[ -d svara-env ] || "$PY" -m venv svara-env
-svara-env/bin/pip install "mlx-audio[tts]" soundfile sounddevice numpy pycairo
+say() { printf '\n==> %s\n' "$*"; }
 
-[ -d seed-vc ] || git clone https://github.com/Plachtaa/seed-vc
-[ -d seed-vc/.venv ] || "$PY" -m venv seed-vc/.venv
-seed-vc/.venv/bin/pip install -r seed-vc/requirements-mac.txt
+step_brew() {
+  command -v brew >/dev/null || { echo "Install Homebrew first: https://brew.sh"; exit 1; }
+  for pkg in git ffmpeg cairo pkg-config gh portaudio; do
+    if brew list --versions "$pkg" >/dev/null 2>&1; then echo "ok: $pkg"; else say "brew install $pkg"; brew install "$pkg"; fi
+  done
+}
 
-svara-env/bin/python make_voices.py
-echo "Done. Listen to the files in voices/, then run: ./make.sh part1"
+step_uv() {
+  if command -v uv >/dev/null; then echo "ok: uv $(uv --version)"; else say "brew install uv"; brew install uv; fi
+}
+
+step_app() {
+  step_uv
+  [ -x app-env/bin/python ] || { say "creating app-env"; uv venv -p 3.11 app-env; }
+  say "app-env packages"
+  VIRTUAL_ENV="$PWD/app-env" uv pip install -r app/requirements.txt
+}
+
+step_svara() {
+  step_uv
+  [ -x svara-env/bin/python ] || { say "creating svara-env"; uv venv -p 3.11 svara-env; }
+  say "svara-env packages"
+  VIRTUAL_ENV="$PWD/svara-env" uv pip install "mlx-audio[tts]" soundfile numpy
+}
+
+step_svara_model() {
+  [ -x svara-env/bin/python ] || step_svara
+  say "downloading / checking the Svara model (about 6.6 GB the first time)"
+  svara-env/bin/python -c "from mlx_audio.tts.utils import load_model; load_model('mlx-community/svara-tts-v1'); print('svara model ready')"
+}
+
+step_seedvc() {
+  step_uv
+  if [ ! -d seed-vc/.git ]; then
+    say "cloning Seed-VC"
+    git clone "$SEEDVC_REPO" seed-vc
+  fi
+  if [ "$(git -C seed-vc rev-parse HEAD)" != "$SEEDVC_COMMIT" ]; then
+    say "pinning Seed-VC to $SEEDVC_COMMIT"
+    git -C seed-vc fetch --quiet origin || true
+    git -C seed-vc checkout --quiet "$SEEDVC_COMMIT"
+  fi
+  [ -x seed-vc/.venv/bin/python ] || { say "creating seed-vc/.venv"; uv venv -p 3.10 seed-vc/.venv; }
+  say "seed-vc packages (torch 2.8 pinned; newer torchaudio needs torchcodec to save audio)"
+  local req; req="$(mktemp)"
+  grep -v -E '^(--extra-index-url|torch|torchvision|torchaudio)([ =<>]|$)' seed-vc/requirements-mac.txt > "$req"
+  VIRTUAL_ENV="$PWD/seed-vc/.venv" uv pip install torch==2.8.0 torchaudio==2.8.0 torchvision==0.23.0 -r "$req"
+  rm -f "$req"
+}
+
+step_seedvc_models() {
+  [ -x seed-vc/.venv/bin/python ] || step_seedvc
+  say "downloading / checking Seed-VC models"
+  (cd seed-vc && PYTORCH_ENABLE_MPS_FALLBACK=1 .venv/bin/python -c "
+import inference
+from types import SimpleNamespace as N
+inference.load_models(N(fp16=False, f0_condition=False, checkpoint=None, config=None))
+print('seed-vc models ready')")
+}
+
+step_voices() {
+  [ -x svara-env/bin/python ] || step_svara
+  say "creating the original four voices (skips ones that exist)"
+  for pair in "bunty:Hindi (Male)" "pappu:Bhojpuri (Male)" "sir:Maithili (Male)" "principal:Marathi (Male)"; do
+    id="${pair%%:*}"; spk="${pair#*:}"
+    if [ -f "voices/$id.wav" ]; then echo "ok: voices/$id.wav"; continue; fi
+    svara-env/bin/python workers/make_voice.py --speaker "$spk" --out "voices/$id.wav" \
+      --text "अरे भाई, कल क्लास में क्या हुआ पता है? मैं तो बस चुपचाप बैठा था, और अचानक सर ने मेरा नाम ले लिया!"
+  done
+}
+
+run_step() {
+  case "$1" in
+    brew) step_brew ;;
+    uv) step_uv ;;
+    app) step_app ;;
+    svara) step_svara ;;
+    svara-model) step_svara_model ;;
+    seedvc) step_seedvc ;;
+    seedvc-models) step_seedvc_models ;;
+    voices) step_voices ;;
+    *) echo "unknown step: $1 (brew uv app svara svara-model seedvc seedvc-models voices)"; exit 2 ;;
+  esac
+}
+
+if [ $# -eq 0 ]; then
+  for s in brew uv app svara seedvc svara-model seedvc-models voices; do run_step "$s"; done
+  say "Done. Start the app with: ./run.sh"
+else
+  for s in "$@"; do run_step "$s"; done
+fi
