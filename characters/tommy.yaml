@@ -1,0 +1,8 @@
+id: tommy
+name: Tommy
+description: The neighbourhood dog who sees everything.
+kind: animal
+species: dog
+colors: {fur: "c68a4e", fur2: "f3dcc0", ear: "7a4a28"}
+accessories: [collar]
+voice: {speaker: "Hindi (Male)", text: "Bhow! Bhow!", locked: false}

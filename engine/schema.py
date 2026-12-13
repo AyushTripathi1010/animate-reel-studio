@@ -1,0 +1,567 @@
+"""Episode schema: load (YAML/JSON/txt), normalise, fill defaults from the genre preset, validate.
+
+Data is only ever parsed with yaml.safe_load / json.loads. Nothing from data is evaluated or executed.
+"""
+import copy
+import json
+import re
+from pathlib import Path
+
+import yaml
+
+from . import ROOT
+from . import presets as presets_mod
+from . import characters as chars_mod
+from . import figures, backgrounds, props as props_mod, shots as shots_mod, audio as audio_mod
+from .anim import is_anim, valid_tspec, EASES
+from .draw import valid_color
+
+LINE_RE = re.compile(r"^\d{2,3}_[a-z0-9_]+$")
+SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,60}$")
+LANGUAGES = ["hindi", "hinglish", "english"]
+
+EPISODE_KEYS = {"format", "id", "title", "series", "part", "genre", "language", "target_seconds", "captions",
+                "characters", "character_defs", "shots", "music", "description", "notes", "publish", "created",
+                "updated", "tags", "cliffhanger", "next"}
+SHOT_KEYS = {"id", "speaker", "dialogue", "direction", "type", "background", "bg", "cast", "camera", "transition",
+             "min_seconds", "lead_in", "tail", "sfx", "beep", "props", "effects", "music", "phases", "captions",
+             "zoom_punch", "notes", "caption"}
+CAST_KEYS = {"who", "mood", "gesture", "gesture_side", "look", "position", "x", "y", "scale", "tilt", "flip", "move",
+             "enter", "exit", "talking", "time_offset", "still", "opacity", "show", "hide", "z"}
+PHASE_KEYS = {"start", "background", "bg", "cast", "props", "effects", "camera", "type"}
+SFX_KEYS = {"name", "at", "file", "repeat", "every", "gain", "vol", "type", "freq", "dur", "decay", "f0", "f1",
+            "freqs", "parts", "seed", "smooth"}
+BEEP_KEYS = {"word", "start", "end", "occurrence"}
+
+
+class EpisodeError(ValueError):
+    def __init__(self, errors):
+        self.errors = list(errors) if isinstance(errors, (list, tuple)) else [str(errors)]
+        super().__init__("\n".join(self.errors))
+
+
+def _sfx_names(root=ROOT):
+    names = set()
+    for p in presets_mod.list_presets(root):
+        try:
+            names.update((presets_mod.load_preset(p, root).get("sfx") or {}).keys())
+        except Exception:
+            pass
+    return sorted(names)
+
+
+def build_options(root=ROOT):
+    return {
+        "shot_types": list(shots_mod.SHOT_TYPES),
+        "backgrounds": list(backgrounds.NAMES),
+        "moods": list(figures.MOODS),
+        "gestures": list(figures.GESTURES),
+        "gesture_sides": list(shots_mod.GESTURE_SIDES),
+        "looks": list(shots_mod.LOOKS) + ["auto", "at:<character id>"],
+        "positions": list(shots_mod.POSITIONS),
+        "cameras": list(shots_mod.CAMERAS),
+        "transitions": list(shots_mod.TRANSITIONS),
+        "props": list(props_mod.NAMES),
+        "effects": list(shots_mod.EFFECTS),
+        "visual_effects": list(shots_mod.VISUAL_EFFECTS),
+        "audio_effects": list(shots_mod.AUDIO_EFFECTS),
+        "sfx": _sfx_names(root),
+        "sfx_types": list(audio_mod.SFX_TYPES),
+        "instruments": list(audio_mod.INSTRUMENTS),
+        "genres": presets_mod.list_presets(root),
+        "languages": list(LANGUAGES),
+        "kinds": list(chars_mod.KINDS),
+        "animals": list(chars_mod.ANIMALS),
+        "creatures": list(chars_mod.CREATURES),
+        "ages": list(chars_mod.AGES),
+        "genders": list(chars_mod.GENDERS),
+        "face_shapes": list(figures.FACE_SHAPES),
+        "skin_tones": list(chars_mod.SKIN_TONES),
+        "hair_styles": list(figures.HAIR_STYLES),
+        "clothes": list(figures.CLOTHES),
+        "accessories": list(chars_mod.ACCESSORIES),
+        "svara_speakers": list(chars_mod.SVARA_SPEAKERS),
+        "eases": list(EASES),
+        "caption_positions": ["top", "middle", "bottom"],
+    }
+
+
+OPTIONS = build_options()
+
+
+def refresh_options(root=ROOT):
+    """Re-scan presets (e.g. after a user adds presets/<name>.yaml)."""
+    OPTIONS.clear(); OPTIONS.update(build_options(root))
+    return OPTIONS
+
+
+# ------------------------------------------------------------------ loading / dumping
+def _read_data(path):
+    path = Path(path)
+    text = path.read_text(encoding="utf-8")
+    if path.suffix.lower() == ".txt":
+        return from_txt(text, id=_slug(path.stem))
+    try:
+        if path.suffix.lower() == ".json":
+            return json.loads(text)
+        return yaml.safe_load(text)
+    except (yaml.YAMLError, json.JSONDecodeError) as e:
+        raise EpisodeError([f"{path.name}: cannot parse file: {e}"])
+
+
+def load_episode(path, root=ROOT):
+    """YAML, JSON (or legacy .txt) -> normalised episode dict with defaults filled. Raises EpisodeError."""
+    path = Path(path)
+    if not path.exists():
+        raise EpisodeError([f"episode file not found: {path}"])
+    data = _read_data(path)
+    if not isinstance(data, dict):
+        raise EpisodeError([f"{path.name}: the file must contain a mapping (id, title, shots ...)"])
+    data["_dir"] = str(path.parent.resolve())
+    errors, warnings = check_episode(data, root)
+    if errors:
+        raise EpisodeError(errors)
+    out = normalize_episode(data, root)
+    out["_warnings"] = warnings
+    return out
+
+
+def dump_episode(data, path):
+    path = Path(path)
+    clean = {k: v for k, v in data.items() if not str(k).startswith("_")}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.suffix.lower() == ".json":
+        path.write_text(json.dumps(clean, ensure_ascii=False, indent=2), encoding="utf-8")
+    else:
+        path.write_text(yaml.safe_dump(clean, sort_keys=False, allow_unicode=True, width=110), encoding="utf-8")
+    return path
+
+
+def line_ids(data):
+    """Ids of spoken shots (those that need an audio file), in order."""
+    return [s["id"] for s in normalize_shots(data) if s.get("speaker")]
+
+
+# ------------------------------------------------------------------ normalisation
+def _slug(s):
+    s = re.sub(r"[^a-z0-9_-]+", "_", str(s).lower()).strip("_-")
+    return s or "episode"
+
+
+def speaker_from_id(sid):
+    if isinstance(sid, str) and LINE_RE.match(sid):
+        return sid.split("_", 1)[1]
+    return None
+
+
+def _fix_keys(x):
+    """YAML 1.1 reads a bare `on:` key as True; treat it as `of:` (the character a prop is attached to)."""
+    if True in x:
+        x["of"] = x.pop(True)
+    return x
+
+
+def _norm_list(v, key="name"):
+    out = []
+    for x in v or []:
+        if isinstance(x, str):
+            out.append({key: x})
+        elif isinstance(x, dict):
+            out.append(_fix_keys(dict(x)))
+    return out
+
+
+def _norm_cast(cast, speaker):
+    out = []
+    if cast is None or cast == []:
+        return [{"who": speaker}] if speaker else []
+    if isinstance(cast, (str, dict)):
+        cast = [cast]
+    for e in cast:
+        if isinstance(e, str):
+            out.append({"who": e})
+        elif isinstance(e, dict):
+            out.append(dict(e))
+    return out
+
+
+def normalize_shots(data, preset=None):
+    shots = []
+    raw = data.get("shots") or []
+    if not isinstance(raw, list):
+        return []
+    for i, s in enumerate(raw):
+        if not isinstance(s, dict):
+            continue
+        s = copy.deepcopy(s)
+        if "speaker" in s:
+            spk = s.get("speaker") or None
+        elif s.get("dialogue") and speaker_from_id(s.get("id")):
+            spk = speaker_from_id(s.get("id"))
+        else:
+            spk = None
+        s["speaker"] = spk
+        if not s.get("id"):
+            s["id"] = f"{i + 1:02d}_{spk}" if spk else f"s{i + 1:02d}"
+        s["id"] = str(s["id"])
+        s["dialogue"] = str(s.get("dialogue") or "")
+        s["direction"] = str(s.get("direction") or "")
+        bgv = s.get("background")
+        if isinstance(bgv, dict):
+            bgd = dict(bgv)
+            s["background"] = bgd.pop("name", None)
+            s["bg"] = {**bgd, **(s.get("bg") or {})}
+        s["cast"] = _norm_cast(s.get("cast"), spk)
+        for k in ("props", "effects"):
+            s[k] = _norm_list(s.get(k))
+        sfx = []
+        for x in s.get("sfx") or []:
+            if isinstance(x, str):
+                sfx.append({"name": x, "at": 0})
+            elif isinstance(x, dict):
+                sfx.append(dict(x))
+        s["sfx"] = sfx
+        s["beep"] = [dict(b) if isinstance(b, dict) else {"word": str(b)} for b in (s.get("beep") or [])]
+        phases = []
+        for ph in s.get("phases") or []:
+            if isinstance(ph, dict):
+                ph = dict(ph)
+                if "cast" in ph:
+                    ph["cast"] = _norm_cast(ph["cast"], None)
+                for k in ("props", "effects"):
+                    if k in ph:
+                        ph[k] = _norm_list(ph[k])
+                if isinstance(ph.get("background"), dict):
+                    bgd = dict(ph["background"]); ph["background"] = bgd.pop("name", None); ph["bg"] = {**bgd, **(ph.get("bg") or {})}
+                phases.append(ph)
+        s["phases"] = phases
+        if preset is not None:
+            sd = preset.get("shot_defaults", {})
+            pc = preset.get("pacing", {})
+            s.setdefault("type", sd.get("type", "close-up"))
+            if not s.get("background"):
+                s["background"] = (preset["backgrounds"].get("by_type") or {}).get(s["type"]) or preset["backgrounds"].get("default", "gradient")
+            s.setdefault("camera", sd.get("camera", "static"))
+            s.setdefault("transition", preset.get("transitions", {}).get("default", "cut"))
+            s.setdefault("min_seconds", pc.get("min_seconds", 2.0))
+            s.setdefault("lead_in", pc.get("lead_in", .15) if spk else 0.0)
+            s.setdefault("music", True)
+        shots.append(s)
+    return shots
+
+
+def normalize_episode(data, root=ROOT):
+    d = copy.deepcopy(data)
+    d.setdefault("format", 1)
+    d["id"] = str(d.get("id") or _slug(d.get("title", "episode")))
+    d.setdefault("title", d["id"])
+    d.setdefault("genre", "comedy")
+    d.setdefault("language", "hinglish")
+    d.setdefault("captions", False)
+    try:
+        preset = presets_mod.load_preset(d["genre"], root)
+    except presets_mod.PresetError:
+        preset = presets_mod.deep_merge(presets_mod.DEFAULT_PRESET, {})
+    d["shots"] = normalize_shots(d, preset)
+    chars = list(d.get("characters") or [])
+    for s in d["shots"]:
+        for who in [s.get("speaker")] + [c.get("who") for c in s["cast"]] + \
+                   [c.get("who") for ph in s["phases"] for c in ph.get("cast", [])]:
+            if who and who not in chars:
+                chars.append(who)
+    d["characters"] = chars
+    return d
+
+
+# ------------------------------------------------------------------ validation
+def _allowed(v, allowed):
+    return f"'{v}'. Allowed: {', '.join(allowed)}"
+
+
+def _char_exists(cid, data, root):
+    if cid in (data.get("character_defs") or {}):
+        return True
+    try:
+        chars_mod.load_character(cid, root, search=_char_search(data))
+        return True
+    except chars_mod.CharacterError:
+        return False
+
+
+def _char_search(data):
+    d = data.get("_dir")
+    return [Path(d) / "characters"] if d else []
+
+
+def _check_cast(where, cast, data, root, errs, warns, char_ok):
+    for j, e in enumerate(cast):
+        cw = f"{where}, cast {j + 1}"
+        if not isinstance(e, dict) or not e.get("who"):
+            errs.append(f"{cw}: each cast entry needs 'who' (a character id)")
+            continue
+        who = e["who"]
+        cw = f"{where}, cast '{who}'"
+        if not char_ok(who):
+            errs.append(f"{cw}: unknown character '{who}'. Add characters/{who}.yaml or pick one of: "
+                        f"{', '.join(chars_mod.list_characters(root))}")
+        for k in e:
+            if k not in CAST_KEYS:
+                warns.append(f"{cw}: unknown key '{k}' (ignored)")
+        mood = e.get("mood", "idle")
+        if isinstance(mood, list):
+            for kf in mood:
+                if not isinstance(kf, dict) or kf.get("mood") not in figures.MOODS:
+                    errs.append(f"{cw}: mood keyframes need {{t, mood}} with mood in: {', '.join(figures.MOODS)}")
+                    break
+                if not valid_tspec(kf.get("t", 0)):
+                    errs.append(f"{cw}: bad keyframe time {kf.get('t')!r}")
+        elif mood not in figures.MOODS:
+            errs.append(f"{cw}: unknown mood {_allowed(mood, figures.MOODS)}")
+        g = e.get("gesture", "none")
+        if g not in figures.GESTURES:
+            errs.append(f"{cw}: unknown gesture {_allowed(g, figures.GESTURES)}")
+        if e.get("gesture_side", "right") not in shots_mod.GESTURE_SIDES:
+            errs.append(f"{cw}: gesture_side must be left or right")
+        lk = e.get("look")
+        if lk is not None and not _valid_look(lk):
+            errs.append(f"{cw}: bad look {lk!r}. Use one of {', '.join(shots_mod.LOOKS)}, 'auto', 'at:<id>' or [x, y]")
+        pos = e.get("position")
+        if pos is not None and not (pos in shots_mod.POSITIONS or (isinstance(pos, list) and len(pos) == 2)):
+            errs.append(f"{cw}: unknown position {_allowed(pos, list(shots_mod.POSITIONS))}")
+        for k in ("x", "y", "scale", "tilt", "opacity"):
+            if k in e and not is_anim(e[k]):
+                errs.append(f"{cw}: '{k}' must be a number or an animation mapping")
+        for k in ("enter", "exit"):
+            if k in e and e[k] not in ("left", "right", "top", "bottom"):
+                errs.append(f"{cw}: '{k}' must be left, right, top or bottom")
+        mv = e.get("move")
+        if mv is not None and not (isinstance(mv, dict) and isinstance(mv.get("from"), list) and isinstance(mv.get("to"), list)):
+            errs.append(f"{cw}: move needs {{from: [x, y], to: [x, y]}}")
+        for k in ("show", "hide"):
+            if k in e and not valid_tspec(e[k]):
+                errs.append(f"{cw}: bad time for '{k}': {e[k]!r} (use 0.5 for half-way or \"0.8s\")")
+
+
+def _valid_look(lk):
+    if isinstance(lk, str):
+        return lk in shots_mod.LOOKS or lk == "auto" or lk.startswith("at:")
+    if isinstance(lk, dict):
+        return "at" in lk
+    if isinstance(lk, list):
+        if len(lk) == 2 and all(is_anim(v) for v in lk):
+            return True
+        return all(isinstance(k, dict) and "look" in k and _valid_look(k["look"]) for k in lk)
+    return False
+
+
+def _check_props(where, plist, errs, warns, key="props"):
+    allowed = props_mod.NAMES if key == "props" else shots_mod.EFFECTS
+    for p in plist:
+        n = p.get("name")
+        if n not in allowed:
+            errs.append(f"{where}: unknown {key[:-1]} {_allowed(n, allowed)}")
+        for k in ("start", "end"):
+            if k in p and not valid_tspec(p[k]):
+                errs.append(f"{where}: {key[:-1]} '{n}': bad time for '{k}': {p[k]!r}")
+
+
+def check_episode(data, root=ROOT):
+    """-> (errors, warnings). Errors name the shot index/id and field."""
+    errs, warns = [], []
+    if not isinstance(data, dict):
+        return ["episode must be a mapping"], []
+    for k in data:
+        if k not in EPISODE_KEYS and not str(k).startswith("_"):
+            warns.append(f"episode: unknown key '{k}' (ignored)")
+    eid = data.get("id")
+    if eid is not None and not SLUG_RE.match(str(eid)):
+        errs.append(f"episode: id '{eid}' must be a slug (a-z, 0-9, _ or -)")
+    genre = data.get("genre", "comedy")
+    genres = presets_mod.list_presets(root)
+    preset = None
+    if genre not in genres:
+        errs.append(f"episode: unknown genre {_allowed(genre, genres)}")
+    else:
+        try:
+            preset = presets_mod.load_preset(genre, root)
+        except Exception as e:
+            errs.append(f"episode: preset '{genre}' cannot be loaded: {e}")
+    lang = data.get("language", "hinglish")
+    if lang not in LANGUAGES:
+        errs.append(f"episode: unknown language {_allowed(lang, LANGUAGES)}")
+    if "captions" in data and not isinstance(data["captions"], bool):
+        errs.append("episode: captions must be true or false")
+    m = data.get("music")
+    if m is not None and not isinstance(m, (bool, str, dict)):
+        errs.append("episode: music must be false, a file path (music/bed.mp3) or a mapping of music settings")
+    if isinstance(m, dict) and m.get("instrument", "pluck") not in audio_mod.INSTRUMENTS:
+        errs.append(f"episode: music.instrument {_allowed(m.get('instrument'), audio_mod.INSTRUMENTS)}")
+    cdefs = data.get("character_defs") or {}
+    if not isinstance(cdefs, dict):
+        errs.append("episode: character_defs must be a mapping of id -> character")
+        cdefs = {}
+    for cid, cd in cdefs.items():
+        if isinstance(cd, dict):
+            errs += chars_mod.validate_character({"id": cid, **cd})
+    raw = data.get("shots")
+    if not isinstance(raw, list) or not raw:
+        errs.append("episode: 'shots' must be a non-empty list")
+        return errs, warns
+    for i, s in enumerate(raw):
+        if not isinstance(s, dict):
+            errs.append(f"shot {i + 1}: must be a mapping")
+        else:
+            for k in s:
+                if k not in SHOT_KEYS:
+                    warns.append(f"shot {i + 1} ({s.get('id', '?')}): unknown key '{k}' (ignored)")
+    sfx_names = set((preset or {}).get("sfx", {}).keys())
+    cache = {}
+
+    def char_ok(cid):
+        if cid not in cache:
+            cache[cid] = _char_exists(cid, data, root)
+        return cache[cid]
+
+    seen = set()
+    for i, s in enumerate(normalize_shots(data, preset or presets_mod.DEFAULT_PRESET)):
+        where = f"shot {i + 1} ({s['id']})"
+        sid = s["id"]
+        if sid in seen:
+            errs.append(f"{where}: duplicate id '{sid}'")
+        seen.add(sid)
+        spk = s.get("speaker")
+        if spk:
+            if not LINE_RE.match(sid):
+                errs.append(f"{where}: spoken line id must look like 01_{spk} (pattern ^\\d{{2,3}}_[a-z0-9_]+$)")
+            elif sid.split("_", 1)[1] != spk:
+                errs.append(f"{where}: id suffix '{sid.split('_', 1)[1]}' must equal the speaker id '{spk}' "
+                            f"(rename the line to {sid.split('_', 1)[0]}_{spk})")
+            if not char_ok(spk):
+                errs.append(f"{where}: unknown speaker '{spk}'. Add characters/{spk}.yaml or pick one of: "
+                            f"{', '.join(chars_mod.list_characters(root))}")
+            if not s["dialogue"].strip():
+                warns.append(f"{where}: spoken line has no dialogue text")
+        elif not re.match(r"^[a-z0-9][a-z0-9_-]{0,60}$", sid):
+            errs.append(f"{where}: id must use a-z, 0-9, _ or -")
+        st = s.get("type")
+        if st not in shots_mod.SHOT_TYPES:
+            errs.append(f"{where}: unknown type {_allowed(st, shots_mod.SHOT_TYPES)}")
+        bgn = s.get("background")
+        if bgn not in backgrounds.NAMES:
+            errs.append(f"{where}: unknown background {_allowed(bgn, backgrounds.NAMES)}")
+        cam = s.get("camera")
+        mv = cam.get("move") if isinstance(cam, dict) else cam
+        if mv not in shots_mod.CAMERAS:
+            errs.append(f"{where}: unknown camera {_allowed(mv, shots_mod.CAMERAS)}")
+        if s.get("transition") not in shots_mod.TRANSITIONS:
+            errs.append(f"{where}: unknown transition {_allowed(s.get('transition'), shots_mod.TRANSITIONS)}")
+        for k in ("min_seconds", "lead_in", "tail"):
+            if k in s and (isinstance(s[k], bool) or not isinstance(s[k], (int, float)) or s[k] < 0):
+                errs.append(f"{where}: {k} must be a number >= 0 (seconds)")
+        if isinstance(s.get("min_seconds"), (int, float)) and s["min_seconds"] > 30:
+            errs.append(f"{where}: min_seconds {s['min_seconds']} is too long (max 30)")
+        _check_cast(where, s["cast"], data, root, errs, warns, char_ok)
+        _check_props(where, s["props"], errs, warns, "props")
+        _check_props(where, s["effects"], errs, warns, "effects")
+        for j, ph in enumerate(s["phases"]):
+            pw = f"{where}, phase {j + 1}"
+            for k in ph:
+                if k not in PHASE_KEYS:
+                    warns.append(f"{pw}: unknown key '{k}' (ignored)")
+            if "start" in ph and not valid_tspec(ph["start"]):
+                errs.append(f"{pw}: bad start {ph['start']!r}")
+            if "background" in ph and ph["background"] not in backgrounds.NAMES:
+                errs.append(f"{pw}: unknown background {_allowed(ph['background'], backgrounds.NAMES)}")
+            if "cast" in ph:
+                _check_cast(pw, ph["cast"], data, root, errs, warns, char_ok)
+            if "props" in ph:
+                _check_props(pw, ph["props"], errs, warns, "props")
+            if "effects" in ph:
+                _check_props(pw, ph["effects"], errs, warns, "effects")
+        for x in s["sfx"]:
+            n = x.get("name")
+            if x.get("file"):
+                p = Path(str(x["file"]))
+                if p.is_absolute() or ".." in p.parts:
+                    errs.append(f"{where}: sfx file '{x['file']}' must be a relative path like sfx/boom.wav")
+            elif n not in sfx_names and n not in audio_mod.SFX_TYPES and x.get("type") not in audio_mod.SFX_TYPES:
+                errs.append(f"{where}: unknown sfx {_allowed(n, sorted(sfx_names) + audio_mod.SFX_TYPES)}")
+            if "at" in x and not valid_tspec(x["at"]):
+                errs.append(f"{where}: sfx '{n}': bad time {x['at']!r} (seconds, negative = from the end)")
+            for k in x:
+                if k not in SFX_KEYS:
+                    warns.append(f"{where}: sfx '{n}': unknown key '{k}' (ignored)")
+        for b in s["beep"]:
+            if "word" in b:
+                if not spk:
+                    errs.append(f"{where}: beep on a silent shot")
+                elif str(b["word"]).lower() not in s["dialogue"].lower():
+                    warns.append(f"{where}: beep word '{b['word']}' is not in the dialogue (it will be skipped)")
+            elif "start" in b and "end" in b:
+                if not all(isinstance(b[k], (int, float)) and not isinstance(b[k], bool) for k in ("start", "end")) \
+                        or b["end"] <= b["start"] or b["start"] < 0:
+                    errs.append(f"{where}: beep needs 0 <= start < end (seconds from the first voiced sound)")
+            else:
+                errs.append(f"{where}: beep entries need {{word: ...}} or {{start: s, end: s}}")
+        if not isinstance(s.get("music", True), bool):
+            errs.append(f"{where}: music must be true or false")
+    return errs, warns
+
+
+def validate_episode(data, root=None):
+    """Human-readable errors ([] if OK). Warnings (unknown keys etc.) are available via check_episode."""
+    return check_episode(data, root or ROOT)[0]
+
+
+def episode_warnings(data, root=None):
+    return check_episode(data, root or ROOT)[1]
+
+
+# ------------------------------------------------------------------ old txt format
+MOOD_HINTS = [("panic", "scared"), ("scared", "scared"), ("fear", "scared"), ("crack", "shock"), ("shock", "shock"),
+              ("smil", "grin"), ("cheer", "laugh"), ("laugh", "laugh"), ("happy", "grin"), ("mock", "smug"),
+              ("swag", "grin"), ("smug", "smug"), ("evil", "evil"), ("threat", "evil"), ("angry", "angry"),
+              ("offend", "angry"), ("shout", "angry"), ("defeat", "sad"), ("dead", "dead"), ("tiny", "dead"),
+              ("sad", "sad"), ("cry", "cry"), ("whisper", "sad"), ("love", "love"), ("shy", "shy"),
+              ("determin", "determined"), ("confident", "determined"), ("think", "thinking"), ("calm", "smug")]
+
+
+def mood_from_direction(direction):
+    d = (direction or "").lower()
+    for k, m in MOOD_HINTS:
+        if k in d:
+            return m
+    return "idle"
+
+
+def from_txt(text, genre="comedy", **kw):
+    """Old `id|dialogue|direction` rows -> episode dict (one close-up per line)."""
+    if isinstance(text, Path):
+        kw.setdefault("id", _slug(text.stem))
+        text = text.read_text(encoding="utf-8")
+    shots = []
+    for n, row in enumerate(str(text).splitlines(), 1):
+        row = row.strip()
+        if not row or row.startswith("#"):
+            continue
+        parts = [p.strip() for p in row.split("|")]
+        if len(parts) < 2:
+            raise EpisodeError([f"line {n}: expected id|dialogue|direction, got {row!r}"])
+        sid = parts[0]
+        direction = parts[2] if len(parts) > 2 else ""
+        spk = speaker_from_id(sid)
+        if not spk:
+            raise EpisodeError([f"line {n}: id '{sid}' must look like 01_bunty (number _ speaker)"])
+        shots.append({"id": sid, "speaker": spk, "dialogue": parts[1], "direction": direction, "type": "close-up",
+                      "cast": [{"who": spk, "mood": mood_from_direction(direction)}]})
+    chars = []
+    for s in shots:
+        if s["speaker"] not in chars:
+            chars.append(s["speaker"])
+    ep = {"format": 1, "id": kw.get("id", "episode"), "title": kw.get("title", kw.get("id", "Episode")),
+          "genre": genre, "language": kw.get("language", "hinglish"), "captions": False, "characters": chars,
+          "shots": shots}
+    for k in ("series", "part", "target_seconds"):
+        if k in kw:
+            ep[k] = kw[k]
+    return ep

@@ -1,0 +1,34 @@
+name: kids
+description: Bright primary colours, bouncy piano, playful sounds. No swearing, gentle scares only.
+palette:
+  accent: "ffd600"
+  burst: [["42a5f5", "64b5f6"], ["66bb6a", "81c784"], ["ffca28", "ffd54f"], ["ef5350", "e57373"]]
+lighting: {tint: null, tint_alpha: 0.0, vignette: 0.0, contrast: 1.0, saturation: 1.15, darkness: 0.0, grain: 0.0}
+backgrounds:
+  default: home
+  by_type: {reaction: burst, face-off: burst, phone-screen: phone-bg, wide: sky}
+  colors:
+    home: {wall: "fff3c4", wall2: "ffecb0", window: "b3e5fc", curtain: "ef5350", sofa: "42a5f5", floor: "a1887f"}
+    phone-bg: {top: "42a5f5", bottom: "80deea"}
+music: {instrument: piano, step: 0.4, notes: [262, 330, 392, 330, 294, 349, 440, 349], note_seconds: 0.35, decay: 7,
+        volume: 0.07}
+sfx:
+  whoosh: {type: whoosh, dur: 0.2, vol: 0.15}
+  boing: {type: slide, f0: 180, f1: 620, dur: 0.18, vol: 0.25}
+  pop: {type: tone, freq: 900, dur: 0.06, decay: 10, vol: 0.4}
+  ding: {type: tone, freq: 1568, dur: 0.3, vol: 0.25}
+  sparkle: {parts: [{type: tone, freq: 2093, dur: 0.3, at: 0, vol: 0.12}, {type: tone, freq: 2637, dur: 0.3, at: 0.08, vol: 0.12}]}
+  thud: {type: thud, vol: 0.5}
+  slide-down: {type: slide, f0: 800, f1: 200, dur: 0.5, vol: 0.18}
+  phone-ping: {type: tone, freq: 1318, dur: 0.3, vol: 0.2}
+pacing: {min_seconds: 2.0, max_seconds: 3.0, lead_in: 0.15, tail: 0.3}
+shot_defaults: {type: close-up, camera: static}
+transitions: {default: whoosh-cut, sfx: {whoosh-cut: whoosh, flash: sparkle, iris: pop}, sfx_offset: -0.1}
+zoom_punch: {strength: 0.1, duration: 0.2, drift: 0.01}
+voice_hints: ["Big, clear, friendly voices", "Exaggerate surprise and joy", "Slow enough for small kids to follow"]
+captions: {font: "Kohinoor Devanagari", latin_font: "Arial Rounded MT Bold", font_size: 58, color: "ffffff",
+           outline: "1565c0", outline_width: 10, position: bottom, box: null, uppercase: false}
+publish:
+  hashtags: ["#kids", "#kidsstories", "#cartoon", "#animation", "#reels", "#moralstory"]
+  caption_template: "{title} 🌈 Part {part}. {hashtags}"
+master: {drive: 1.05}

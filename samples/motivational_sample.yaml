@@ -1,0 +1,88 @@
+# Motivational sample: narrator + runner. ~18 s, 7 shots, one silent shot, cliffhanger into Part 2.
+format: 1
+id: motivational_sample
+title: "Ek Baar Aur"
+series: "Never Give Up"
+part: 1
+genre: motivational
+language: hinglish
+target_seconds: 18
+captions: false
+characters: [narrator, arjun]
+shots:
+  - id: 01_narrator
+    dialogue: "4 baje uthna. Har roz. No excuses."
+    direction: "Strong, confident"
+    type: close-up
+    background: rooftop-sunrise
+    cast: [{who: narrator, mood: determined, gesture: point}]
+    props: [{name: sun-rays, x: 360, y: 640, alpha: 0.12, layer: back}]
+    camera: push-in
+    sfx: [{name: impact, at: 0}]
+
+  - id: 02_arjun
+    dialogue: "Main thak gaya hoon... shayad main iske laayak nahi."
+    direction: "Tired, defeated"
+    type: close-up
+    background: track
+    cast: [{who: arjun, mood: sad, gesture: facepalm}]
+    effects: [{name: desaturate, amount: 0.6}, {name: dark-overlay, alpha: 0.2}]
+    camera: slow-zoom
+    music: false
+
+  - id: s03_run                  # silent: Arjun runs again
+    speaker: null
+    type: wide
+    background: track
+    bg: {speed: 2.5}
+    cast:
+      - {who: arjun, mood: determined, gesture: fist, move: {from: [-150, 800], to: [360, 790], end: 0.6, ease: out}}
+    props: [{name: speed-lines}]
+    camera: shake
+    min_seconds: 2.2
+    sfx: [{name: footsteps, at: 0.1, repeat: 3, every: 0.72}, {name: riser, at: 0.6}]
+
+  - id: 04_narrator
+    dialogue: "Har champion kabhi beginner tha, jo ruka nahi."
+    direction: "Warm, rising"
+    type: two-shot
+    background: mountains
+    cast:
+      - {who: narrator, mood: smug, gesture: point}
+      - {who: arjun, mood: determined, look: at:narrator}
+    camera: pan-right
+
+  - id: 05_arjun
+    dialogue: "Ek baar aur!"
+    direction: "Shout, fired up"
+    type: reaction
+    background: burst
+    transition: flash
+    cast: [{who: arjun, mood: angry, gesture: fist}]
+    props: [{name: speed-lines, color: "fff3c0"}]
+    camera: zoom-punch
+    min_seconds: 1.8
+    sfx: [{name: impact, at: 0}]
+
+  - id: 06_narrator
+    dialogue: "Kal ka winner, aaj ki mehnat se banta hai."
+    direction: "Proud, slow"
+    type: wide
+    background: mountains
+    cast:
+      - {who: narrator, mood: grin, gesture: thumbs-up}
+      - {who: arjun, mood: laugh, gesture: hands-up}
+    props: [{name: sparkles}, {name: trophy, x: 600, y: 1060, scale: 0.9}]
+    camera: slow-zoom
+    sfx: [{name: sparkle, at: 0.2}]
+
+  - id: 07_arjun
+    dialogue: "Race kal hai. Aur main ready hoon."
+    direction: "Quiet confidence, cliffhanger"
+    type: close-up
+    background: rooftop-sunrise
+    transition: whoosh-cut
+    cast: [{who: arjun, mood: determined, look: right}]
+    props: [{name: sun-rays, x: 360, y: 640, alpha: 0.14, layer: back}, {name: sparkles, count: 8}]
+    camera: push-in
+    sfx: [{name: boom, at: -0.5}]

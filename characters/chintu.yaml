@@ -1,0 +1,12 @@
+id: chintu
+name: Chintu
+description: Naughty 8-year-old kid.
+kind: human
+age: kid
+gender: male
+face_shape: round
+skin: light
+hair: {style: messy, color: "2a1a14"}
+clothes: {style: uniform, color: "9fd0f0", accent: "e8b830"}
+accessories: []
+voice: {speaker: "Hindi (Male)", text: "Mummy! Maine kuch nahi kiya, sach mein!", locked: false}

@@ -1,0 +1,450 @@
+"""Shot composition: layouts per shot type, cast resolution, camera moves, effects, transitions,
+lighting and captions. Pure drawing; timing/audio lives in render.py.
+"""
+import math
+import random
+
+import cairo
+import numpy as np
+
+from . import W, H
+from .anim import val, tsec, step, active
+from .draw import rgb, rgba, parse_color, INK
+from . import backgrounds, props as props_mod, figures
+
+SHOT_TYPES = ["close-up", "two-shot", "phone-screen", "reaction", "doorway", "face-off", "group", "wide"]
+CAMERAS = ["static", "push-in", "pull-out", "pan-left", "pan-right", "shake", "zoom-punch", "slow-zoom"]
+TRANSITIONS = ["cut", "whoosh-cut", "flash", "fade-black", "glitch", "iris"]
+VISUAL_EFFECTS = ["dark-overlay", "tint", "vignette", "flash-pulse", "desaturate", "grain", "red-pulse"]
+AUDIO_EFFECTS = ["speaker-echo", "phone-voice", "reverb", "robot-voice"]
+EFFECTS = VISUAL_EFFECTS + AUDIO_EFFECTS
+POSITIONS = {"center": (360, 560), "left": (190, 600), "right": (530, 620), "far-left": (110, 640),
+             "far-right": (610, 640), "front": (360, 850), "back": (360, 420), "back-left": (150, 430),
+             "back-right": (580, 430)}
+LOOKS = {"center": (0, 0), "camera": (0, 0), "left": (-1, 0), "right": (1, 0), "up": (0, -1), "down": (0, 1),
+         "up-left": (-.8, -.7), "up-right": (.8, -.7), "down-left": (-.8, .7), "down-right": (.8, .7)}
+GESTURE_SIDES = ["right", "left"]
+
+# slot = (x, y, scale, tilt, z)
+LAYOUTS = {
+    "close-up": [(360, 560, 1.5, 0, 0), (560, 760, .8, 0, 1)],
+    "reaction": [(360, 570, 1.6, 0, 0)],
+    "two-shot": [(190, 590, 1.0, 0, 0), (525, 640, .95, 0, 0)],
+    "face-off": [(150, 380, 1.0, .18, 0), (570, 390, .95, -.18, 0), (360, 850, .9, 0, 1)],
+    "group": [(360, 850, 1.05, 0, 1), (140, 420, .48, 0, 0), (385, 390, .48, 0, 0), (615, 430, .48, 0, 0)],
+    "doorway": [(360, 560, 1.05, 0, 0)],
+    "phone-screen": [(360, 300, 1.05, 0, 0)],
+}
+# wide: smaller figures placed low so the body runs off the bottom of the frame
+WIDE = {1: [(360, 790, .8)], 2: [(220, 820, .72), (500, 835, .72)], 3: [(140, 880, .64), (360, 860, .64), (580, 880, .64)],
+        4: [(110, 930, .55), (270, 910, .55), (450, 910, .55), (610, 930, .55)]}
+AUTO_PROPS = {"phone-screen": [{"name": "phone-recorder"}], "doorway": [{"name": "doorway-light"}]}
+
+
+def slot_for(shot_type, i, n):
+    if shot_type == "wide" or (shot_type not in LAYOUTS):
+        row = WIDE.get(min(max(n, 1), 4))
+        if i < len(row):
+            x, y, s = row[i]
+            return (x, y, s, 0, 0)
+    sl = LAYOUTS.get(shot_type, LAYOUTS["close-up"])
+    if i < len(sl):
+        return sl[i]
+    k = i - len(sl)
+    return (110 + (k * 170) % 520, 430, .45, 0, -1)
+
+
+def phase_view(shot, t, d):
+    """Merge the active `phases:` entry over the shot."""
+    phases = shot.get("phases") or []
+    if not phases:
+        return shot
+    cur = phases[0]
+    for ph in phases:
+        if t >= tsec(ph.get("start", 0), d) - 1e-9:
+            cur = ph
+    v = dict(shot)
+    for k, x in cur.items():
+        if k != "start":
+            v[k] = x
+    return v
+
+
+def _resolve_look(spec, me, others, t, d):
+    if spec is None or spec == "auto":
+        return None
+    if isinstance(spec, str):
+        if spec.startswith("at:"):
+            o = others.get(spec[3:].strip())
+            if o:
+                return (1.0 if o["x"] > me["x"] else -1.0, 0.0)
+            return (0.0, 0.0)
+        return LOOKS.get(spec, (0, 0))
+    if isinstance(spec, dict) and "at" in spec:
+        return _resolve_look("at:" + str(spec["at"]), me, others, t, d)
+    if isinstance(spec, list) and spec and all(isinstance(k, dict) and "look" in k for k in spec):
+        k = step(spec, t, d, "look")
+        return _resolve_look(k.get("look"), me, others, t, d)
+    if isinstance(spec, (list, tuple)) and len(spec) == 2:
+        return (val(spec[0], t, d), val(spec[1], t, d))
+    return (0.0, 0.0)
+
+
+def resolve_cast(shot, view, t, d, m, figs):
+    """-> list of dict(who, x, y, s, mood, mouth, t, look, gesture, side, tilt, flip, opacity, z), and by-id map."""
+    cast = view.get("cast") or []
+    stype = view.get("type", "close-up")
+    n = len(cast)
+    speaker = shot.get("speaker")
+    out = []
+    for i, e in enumerate(cast):
+        who = e["who"]
+        F = figs.get(who)
+        if F is None:
+            continue
+        sx, sy, ss, stilt, sz = slot_for(stype, i, n)
+        pos = e.get("position")
+        if isinstance(pos, str) and pos in POSITIONS:
+            sx, sy = POSITIONS[pos]
+        elif isinstance(pos, (list, tuple)) and len(pos) == 2:
+            sx, sy = pos
+        x = val(e["x"], t, d) if "x" in e else float(sx)
+        y = val(e["y"], t, d) if "y" in e else float(sy)
+        mv = e.get("move")
+        if isinstance(mv, dict) and "from" in mv and "to" in mv:
+            for ax, key in ((0, "x"), (1, "y")):
+                spec = {"from": mv["from"][ax], "to": mv["to"][ax], "start": mv.get("start", 0),
+                        "ease": mv.get("ease", "inout")}
+                if "end" in mv: spec["end"] = mv["end"]
+                elif "dur" in mv: spec["dur"] = mv["dur"]
+                else: spec["end"] = 1
+                if key == "x": x = val(spec, t, d)
+                else: y = val(spec, t, d)
+        enter = e.get("enter")
+        if enter in ("left", "right", "bottom", "top"):
+            k = min(1.0, t / .3)
+            k = 1 - (1 - k) ** 3
+            off = {"left": (-700, 0), "right": (700, 0), "bottom": (0, 900), "top": (0, -900)}[enter]
+            x += off[0] * (1 - k); y += off[1] * (1 - k)
+        ex = e.get("exit")
+        if ex in ("left", "right", "bottom", "top"):
+            k = max(0.0, min(1.0, (t - (d - .3)) / .3))
+            k = k ** 3
+            off = {"left": (-700, 0), "right": (700, 0), "bottom": (0, 900), "top": (0, -900)}[ex]
+            x += off[0] * k; y += off[1] * k
+        s = val(e["scale"], t, d) if "scale" in e else float(ss)
+        size = F.get("size", 1.0)
+        if size != 1.0:
+            y += (1 - size) * 300 * s
+            s *= size
+        mood_spec = e.get("mood", "idle")
+        still = bool(e.get("still", False))
+        if isinstance(mood_spec, list):
+            k = step(mood_spec, t, d, "mood")
+            mood = k.get("mood", "idle")
+            still = bool(k.get("still", still))
+        else:
+            mood = mood_spec or "idle"
+        talking = e.get("talking")
+        if talking is None:
+            talking = who == speaker
+        ft = t + float(e.get("time_offset", 0))
+        if still:
+            ft = 0.4
+        from_slot = "x" not in e and "y" not in e and "position" not in e
+        tilt = val(e["tilt"], t, d) if "tilt" in e else (float(stilt) if from_slot else 0.0)
+        z = e.get("z", sz if from_slot else 0)
+        out.append(dict(who=who, F=F, x=x, y=y, s=s, mood=mood, mouth=m if talking else 0.0, t=ft,
+                        look_spec=e.get("look"), gesture=e.get("gesture", "none"), side=e.get("gesture_side", "right"),
+                        tilt=tilt, flip=bool(e.get("flip", False)), opacity=val(e.get("opacity", 1.0), t, d, 1.0),
+                        z=z, show=(e.get("show"), e.get("hide")), talking=talking, i=i))
+    by_id = {}
+    for st in out:
+        by_id.setdefault(st["who"], st)
+    for st in out:
+        lk = _resolve_look(st["look_spec"], st, {k: v for k, v in by_id.items() if v is not st}, t, d)
+        if lk is None:
+            lk = (0.0, 0.0)
+            others = [o for o in out if o["who"] != st["who"]]
+            if others:
+                if st["who"] != speaker and speaker in by_id and by_id[speaker] is not st:
+                    tgt = by_id[speaker]
+                else:
+                    tgt = min(others, key=lambda o: abs(o["x"] - st["x"]))
+                lk = (.8 if tgt["x"] > st["x"] else -.8, 0.0)
+        st["look"] = lk
+    return out, by_id
+
+
+def camera_transform(c, cam, t, d, m, shot_index):
+    if isinstance(cam, dict):
+        move, amount, follow = cam.get("move", "static"), cam.get("amount"), cam.get("follow_voice", False)
+    else:
+        move, amount, follow = (cam or "static"), None, False
+    k = t / d if d > 0 else 0
+    z, dx, dy = 1.0, 0.0, 0.0
+    if move == "push-in":
+        z = 1 + (amount or .1) * k
+    elif move == "pull-out":
+        z = 1 + (amount or .1) * (1 - k)
+    elif move == "slow-zoom":
+        z = 1 + (amount or .04) * k
+    elif move in ("pan-left", "pan-right"):
+        a = amount or 50
+        z = 1.12
+        dx = (-a + 2 * a * k) * (1 if move == "pan-left" else -1)
+    elif move == "zoom-punch":
+        z = 1 + (amount or .2) * max(0, 1 - t / .25)
+    elif move == "shake":
+        a = 10 if amount is None else amount
+        sh = a * math.sin(t * 40) * (m if follow else 1)
+        if follow:
+            c.translate(sh, sh * .5)
+            return
+        rng = random.Random(int(t * 24) + shot_index * 1000)
+        dx, dy = sh + rng.uniform(-a, a) * .3, a * .5 * math.sin(t * 33) + rng.uniform(-a, a) * .3
+    if z != 1.0:
+        c.translate(W / 2, H * .45); c.scale(z, z); c.translate(-W / 2, -H * .45)
+    if dx or dy:
+        c.translate(dx, dy)
+
+
+def draw_visual_effects(c, effects, t, d, m):
+    for e in effects or []:
+        name = e.get("name")
+        if name not in VISUAL_EFFECTS or name in ("desaturate", "grain"):
+            continue
+        if not active(e.get("start"), e.get("end"), t, d):
+            continue
+        if name == "dark-overlay":
+            col = parse_color(e.get("color", [.02, .0, .06]))
+            c.set_source_rgba(col[0], col[1], col[2], val(e.get("alpha", .35), t, d)); c.paint()
+        elif name == "tint":
+            col = parse_color(e.get("color", [.2, .3, .6]))
+            c.set_source_rgba(col[0], col[1], col[2], val(e.get("alpha", .25), t, d)); c.paint()
+        elif name == "vignette":
+            vignette(c, val(e.get("strength", .6), t, d))
+        elif name == "flash-pulse":
+            a = max(0.0, math.sin(t * val(e.get("freq", 10), t, d))) * val(e.get("alpha", .35), t, d)
+            col = parse_color(e.get("color", "ffffff"))
+            c.set_source_rgba(col[0], col[1], col[2], a); c.paint()
+        elif name == "red-pulse":
+            a = (.5 + .5 * math.sin(t * 6)) * val(e.get("alpha", .25), t, d)
+            c.set_source_rgba(.8, 0, 0, a); c.paint()
+
+
+def vignette(c, strength):
+    if strength <= 0:
+        return
+    c.save(); c.identity_matrix()
+    g = cairo.RadialGradient(W / 2, H * .45, H * .22, W / 2, H * .45, H * .78)
+    g.add_color_stop_rgba(0, 0, 0, 0, 0); g.add_color_stop_rgba(1, 0, 0, 0, min(1.0, strength))
+    c.set_source(g); c.paint(); c.restore()
+
+
+OPS = {"soft-light": cairo.OPERATOR_SOFT_LIGHT, "overlay": cairo.OPERATOR_OVERLAY, "multiply": cairo.OPERATOR_MULTIPLY,
+       "screen": cairo.OPERATOR_SCREEN, "normal": cairo.OPERATOR_OVER, "color": cairo.OPERATOR_HSL_COLOR}
+
+
+def apply_lighting(surf, c, L, t, frame_no, extra_effects=(), d=1.0):
+    """Preset lighting (+ desaturate / grain effects). Operates in device space."""
+    c.save(); c.identity_matrix()
+    if L.get("tint") and L.get("tint_alpha", 0) > 0:
+        col = parse_color(L["tint"])
+        c.set_operator(OPS.get(L.get("tint_mode", "soft-light"), cairo.OPERATOR_SOFT_LIGHT))
+        c.set_source_rgba(col[0], col[1], col[2], L["tint_alpha"]); c.paint()
+        c.set_operator(cairo.OPERATOR_OVER)
+    if L.get("darkness", 0) > 0:
+        c.set_source_rgba(0, 0, 0, L["darkness"]); c.paint()
+    c.restore()
+    if L.get("vignette", 0) > 0:
+        vignette(c, L["vignette"])
+    sat = float(L.get("saturation", 1.0))
+    con = float(L.get("contrast", 1.0))
+    grain = float(L.get("grain", 0.0))
+    for e in extra_effects or []:
+        if e.get("name") == "desaturate" and active(e.get("start"), e.get("end"), t, d):
+            sat *= 1 - float(e.get("amount", .7))
+        if e.get("name") == "grain" and active(e.get("start"), e.get("end"), t, d):
+            grain = max(grain, float(e.get("amount", .08)))
+    if sat != 1.0 or con != 1.0 or grain > 0:
+        surf.flush()
+        buf = np.ndarray((H, W, 4), np.uint8, surf.get_data())
+        a = buf[..., :3].astype(np.float32)
+        if sat != 1.0:
+            lum = a @ np.array([.114, .587, .299], np.float32)   # BGRA order
+            a = lum[..., None] + (a - lum[..., None]) * sat
+        if con != 1.0:
+            a = (a - 128.0) * con + 128.0
+        if grain > 0:
+            rng = np.random.default_rng(frame_no // 3)   # grain refreshes every 3 frames (keeps files small)
+            a += rng.standard_normal((H // 2, W // 2), np.float32).repeat(2, 0).repeat(2, 1)[..., None] * (grain * 255)
+        buf[..., :3] = np.clip(a, 0, 255).astype(np.uint8)
+        surf.mark_dirty()
+
+
+def transition_overlay(surf, c, tr_in, tr_out, t, d, frame_no):
+    """tr_in = this shot's transition (start), tr_out = next shot's transition (end of this shot)."""
+    c.save(); c.identity_matrix()
+    if tr_in == "flash" and t < .15:
+        c.set_source_rgba(1, 1, 1, 1 - t / .15); c.paint()
+    if tr_in == "fade-black" and t < .25:
+        c.set_source_rgba(0, 0, 0, 1 - t / .25); c.paint()
+    if tr_out == "fade-black" and t > d - .2:
+        c.set_source_rgba(0, 0, 0, min(1.0, (t - (d - .2)) / .2)); c.paint()
+    if tr_in == "iris" and t < .35:
+        r = (t / .35) ** 1.5 * 950
+        c.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
+        c.rectangle(-10, -10, W + 20, H + 20); c.arc(W / 2, H * .45, max(r, 1), 0, 2 * math.pi)
+        c.set_source_rgb(0, 0, 0); c.fill()
+        c.set_fill_rule(cairo.FILL_RULE_WINDING)
+    c.restore()
+    if tr_in == "glitch" and t < .22:
+        surf.flush()
+        buf = np.ndarray((H, W, 4), np.uint8, surf.get_data())
+        rng = np.random.default_rng(frame_no)
+        k = int(18 * (1 - t / .22)) + 4
+        buf[..., 2] = np.roll(buf[..., 2], k, axis=1)
+        buf[..., 0] = np.roll(buf[..., 0], -k, axis=1)
+        for _ in range(6):
+            y0 = int(rng.integers(0, H - 60)); hh = int(rng.integers(10, 60))
+            buf[y0:y0 + hh] = np.roll(buf[y0:y0 + hh], int(rng.integers(-60, 60)), axis=1)
+        surf.mark_dirty()
+
+
+_HB = {}
+HB_FONTS = [("/System/Library/Fonts/Kohinoor.ttc", 3, "Kohinoor Devanagari"),
+            ("/Library/Fonts/NotoSansDevanagari-Bold.ttf", 0, "Noto Sans Devanagari")]
+
+
+def _hb_font():
+    """HarfBuzz font for Indic shaping (cairo's toy text API cannot shape Devanagari). None if unavailable."""
+    if "font" in _HB:
+        return _HB["font"]
+    _HB["font"] = None
+    try:
+        import os
+        import uharfbuzz as hb
+        for path, idx, family in HB_FONTS:
+            if os.path.exists(path):
+                face = hb.Face(hb.Blob(open(path, "rb").read()), idx)
+                _HB["font"] = (hb, hb.Font(face), face.upem, family)
+                break
+    except Exception:
+        _HB["font"] = None
+    return _HB["font"]
+
+
+def _shape(c, text, fs):
+    """-> (glyphs [(id, x, y)], width) or None to fall back to toy text."""
+    f = _hb_font()
+    if f is None or all(ord(ch) < 128 for ch in text):
+        return None
+    hb, font, upem, _ = f
+    buf = hb.Buffer(); buf.add_str(text); buf.guess_segment_properties()
+    hb.shape(font, buf, {})
+    k = fs / upem
+    x, glyphs = 0.0, []
+    for info, pos in zip(buf.glyph_infos, buf.glyph_positions):
+        glyphs.append((info.codepoint, x + pos.x_offset * k, -pos.y_offset * k))
+        x += pos.x_advance * k
+    return glyphs, x
+
+
+def _text_w(c, text, fs):
+    sh = _shape(c, text, fs)
+    return sh[1] if sh else c.text_extents(text).x_advance
+
+
+def wrap_text(c, text, max_w, fs=52):
+    words = text.split()
+    lines, cur = [], ""
+    for w in words:
+        test = (cur + " " + w).strip()
+        if _text_w(c, test, fs) <= max_w or not cur:
+            cur = test
+        else:
+            lines.append(cur); cur = w
+    if cur:
+        lines.append(cur)
+    return lines
+
+
+def draw_caption(c, text, style):
+    if not text:
+        return
+    c.save(); c.identity_matrix()
+    font = style.get("font", "Kohinoor Devanagari")
+    ascii_only = all(ord(ch) < 128 for ch in text)
+    if ascii_only and style.get("latin_font"):
+        font = style["latin_font"]
+    elif not ascii_only and _hb_font():
+        font = _hb_font()[3]
+    c.select_font_face(font, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+    fs = float(style.get("font_size", 52))
+    c.set_font_size(fs)
+    if style.get("uppercase"):
+        text = text.upper()
+    lines = wrap_text(c, text, W - 100, fs)
+    lh = fs * 1.3
+    total = lh * len(lines)
+    pos = style.get("position", "bottom")
+    y0 = {"top": 150, "middle": H / 2 - total / 2, "bottom": H - 190 - total}.get(pos, H - 190 - total)
+    if style.get("box"):
+        bc = parse_color(style["box"])
+        c.set_source_rgba(bc[0], bc[1], bc[2], bc[3] if len(bc) > 3 else .55)
+        c.rectangle(30, y0 - 12, W - 60, total + 24); c.fill()
+    for i, ln in enumerate(lines):
+        sh = _shape(c, ln, fs)
+        wdt = sh[1] if sh else c.text_extents(ln).x_advance
+        x = (W - wdt) / 2
+        y = y0 + lh * (i + .8)
+        if sh:
+            c.glyph_path([cairo.Glyph(g, x + gx, y + gy) for g, gx, gy in sh[0]])
+        else:
+            c.move_to(x, y); c.text_path(ln)
+        rgb(c, style.get("outline", INK)); c.set_line_width(float(style.get("outline_width", 8)))
+        c.set_line_join(cairo.LINE_JOIN_ROUND); c.stroke_preserve()
+        rgb(c, style.get("color", "ffffff")); c.fill()
+    c.restore()
+
+
+def draw_shot(c, R, si, t, d, m):
+    """Draw shot `si` at time t (s) of its duration d with voice level m (0..1). Scene only (no post)."""
+    shot = R["shots"][si]
+    preset = R["preset"]
+    c.set_source_rgb(0, 0, 0); c.paint()
+    zp = preset.get("zoom_punch", {})
+    if shot.get("zoom_punch", True):
+        z = 1 + zp.get("strength", 0) * max(0, 1 - t / max(zp.get("duration", .18), 1e-3)) + zp.get("drift", 0) * t
+        c.translate(W / 2, H * .45); c.scale(z, z); c.translate(-W / 2, -H * .45)
+    view = phase_view(shot, t, d)
+    camera_transform(c, view.get("camera", "static"), t, d, m, si)
+    bgname = view.get("background") or preset["backgrounds"].get("default", "gradient")
+    bgp = dict(view.get("bg") or {})
+    pal = backgrounds.palette_for(bgname, preset["backgrounds"].get("colors"), bgp.get("colors"), si, preset)
+    if view.get("type") == "doorway" and "dark" not in bgp:
+        bgp["dark"] = .45
+    backgrounds.draw_background(c, bgname, t, d, bgp, pal)
+    cast, by_id = resolve_cast(shot, view, t, d, m, R["figs"])
+    plist = list(view.get("props") or [])
+    names = {p.get("name") for p in plist}
+    for ap in AUTO_PROPS.get(view.get("type"), []):
+        if ap["name"] not in names and not (ap["name"] == "phone-recorder" and "voice-note" in names):
+            plist.append(dict(ap))
+    ctx = {"cast": by_id, "figs": R["figs"], "mouth": m, "speaker": shot.get("speaker")}
+    props_mod.draw_props(c, plist, "back", t, d, ctx)
+    for st in sorted(cast, key=lambda s: s["z"]):
+        sh, hd = st["show"]
+        if not active(sh, hd, t, d):
+            continue
+        op = st["opacity"]
+        if op < 1:
+            c.save(); c.push_group()
+        figures.draw_figure(c, st["F"], st["x"], st["y"], st["s"], st["mood"], st["mouth"], st["t"], st["look"],
+                            st["gesture"], st["tilt"], st["flip"], gesture_side=st["side"])
+        if op < 1:
+            c.pop_group_to_source(); c.paint_with_alpha(max(0.0, op)); c.restore()
+    props_mod.draw_props(c, plist, "front", t, d, ctx)
+    draw_visual_effects(c, view.get("effects"), t, d, m)
+    return view

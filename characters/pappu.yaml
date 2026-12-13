@@ -1,0 +1,14 @@
+id: pappu
+name: Pappu
+description: Chill troublemaker with too much swag.
+kind: human
+age: young
+gender: male
+face_shape: round
+head: [160, 170]
+skin: {base: "e8ab78", shade: "b0734a", light: "ffe0c0"}
+hair: {style: spiky, color: "17101a"}
+clothes: {style: tshirt, color: "e0483a"}
+accessories: []
+blink_offset: 3.5
+voice: {speaker: "Bhojpuri (Male)", text: "Arre chill kar bhai, kuch nahi hoga.", locked: false}

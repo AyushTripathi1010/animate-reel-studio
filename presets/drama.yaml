@@ -1,0 +1,34 @@
+name: drama
+description: Emotional, warm-muted tones. Soft piano, gentle fades, slower pacing.
+palette:
+  accent: "e0a040"
+  burst: [["4a3a5a", "54446a"], ["5a3a30", "684438"], ["2a3a4a", "324456"]]
+lighting: {tint: "c08a5a", tint_alpha: 0.18, tint_mode: soft-light, vignette: 0.45, contrast: 1.05, saturation: 0.85,
+           darkness: 0.0, grain: 0.0}
+backgrounds:
+  default: home
+  by_type: {reaction: burst, face-off: burst, phone-screen: phone-bg, doorway: home}
+  colors:
+    home: {wall: "e8cfa8", wall2: "dcc096", window: "9fc8e0", curtain: "a04848", sofa: "6a5a8a", floor: "8a6040"}
+music: {instrument: piano, step: 0.75, notes: [220, 262, 330, 262, 196, 247, 294, 247], note_seconds: 1.2, decay: 4,
+        volume: 0.07}
+sfx:
+  whoosh: {type: whoosh, dur: 0.35, vol: 0.1}
+  thud: {type: thud, vol: 0.6}
+  slam: {type: thud, vol: 0.9}
+  bell: {type: bell, freq: 523, dur: 2.0, vol: 0.18}
+  heartbeat: {type: heartbeat, vol: 0.5}
+  phone-ping: {type: tone, freq: 1046, dur: 0.4, decay: 5, vol: 0.2}
+  ding: {type: tone, freq: 1318, dur: 0.3, decay: 5, vol: 0.2}
+  sting: {type: chord, freqs: [220, 262, 330], dur: 1.8, decay: 2, vol: 0.3}
+pacing: {min_seconds: 2.4, max_seconds: 3.2, lead_in: 0.3, tail: 0.4}
+shot_defaults: {type: close-up, camera: slow-zoom}
+transitions: {default: cut, sfx: {whoosh-cut: whoosh}, sfx_offset: -0.1}
+zoom_punch: {strength: 0.03, duration: 0.3, drift: 0.01}
+voice_hints: ["Real emotion: hold back tears rather than cry loudly", "Pauses are powerful; let lines breathe", "Speak softer than you think"]
+captions: {font: "Kohinoor Devanagari", latin_font: "Georgia", font_size: 50, color: "fff8e8", outline: "2a1a10",
+           outline_width: 7, position: bottom, box: null, uppercase: false}
+publish:
+  hashtags: ["#drama", "#emotional", "#family", "#animation", "#reels", "#hindistory"]
+  caption_template: "{title} 💔 Part {part}. {hashtags}"
+master: {drive: 1.05}

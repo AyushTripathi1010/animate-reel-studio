@@ -1,0 +1,6 @@
+id: chudail
+name: Saaya
+description: The white ghost of the old haveli.
+kind: creature
+species: ghost
+voice: {speaker: "Hindi (Female)", text: "Tumne mujhe kyun jagaya?", locked: false}

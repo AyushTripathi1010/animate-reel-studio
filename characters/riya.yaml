@@ -1,0 +1,12 @@
+id: riya
+name: Riya
+description: Smart, sharp-tongued college student.
+kind: human
+age: young
+gender: female
+face_shape: heart
+skin: wheatish
+hair: {style: ponytail, color: "2a1612"}
+clothes: {style: hoodie, color: "8a4fd1"}
+accessories: [earrings, {name: bindi, color: "d01c2c"}]
+voice: {speaker: "Hindi (Female)", text: "Tum log kabhi nahi sudhroge, sach mein.", locked: false}

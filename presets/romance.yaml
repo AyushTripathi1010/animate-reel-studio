@@ -1,0 +1,35 @@
+name: romance
+description: Soft pinks and golden light, pad bed, hearts and sparkles, gentle pacing.
+palette:
+  accent: "ff6f91"
+  burst: [["f48fb1", "f8a5c2"], ["ce93d8", "d9a5e3"], ["ffab91", "ffbca6"]]
+lighting: {tint: "ff9ec0", tint_alpha: 0.2, tint_mode: soft-light, vignette: 0.25, contrast: 1.0, saturation: 1.05,
+           darkness: 0.0, grain: 0.0}
+backgrounds:
+  default: street
+  by_type: {reaction: burst, face-off: burst, phone-screen: phone-bg, two-shot: rooftop-sunrise}
+  colors:
+    street: {sky_top: "ffb3c6", sky_bottom: "ffe5d9", building: "c48aa8", building2: "a87094", window: "fff1b8"}
+    phone-bg: {top: "f06292", bottom: "ffb3c6"}
+    rooftop-sunrise: {sky_top: "7a5aa0", sky_mid: "ff8fab", sky_bottom: "ffd6a5"}
+music: {instrument: pad, step: 0.6, notes: [262, 330, 392, 440, 349, 440, 523, 392], volume: 0.06}
+sfx:
+  whoosh: {type: whoosh, dur: 0.3, vol: 0.1}
+  sparkle: {parts: [{type: tone, freq: 2093, dur: 0.3, at: 0, vol: 0.12}, {type: tone, freq: 2637, dur: 0.3, at: 0.08, vol: 0.12},
+                    {type: tone, freq: 3136, dur: 0.4, at: 0.16, vol: 0.12}]}
+  heartbeat: {type: heartbeat, vol: 0.45}
+  pop: {type: tone, freq: 900, dur: 0.06, decay: 10, vol: 0.4}
+  thud: {type: thud, vol: 0.5}
+  phone-ping: {type: tone, freq: 1568, dur: 0.4, vol: 0.2}
+  ding: {type: tone, freq: 1318, dur: 0.3, vol: 0.2}
+pacing: {min_seconds: 2.2, max_seconds: 3.2, lead_in: 0.2, tail: 0.35}
+shot_defaults: {type: close-up, camera: slow-zoom}
+transitions: {default: cut, sfx: {whoosh-cut: whoosh, flash: sparkle}, sfx_offset: -0.1}
+zoom_punch: {strength: 0.05, duration: 0.25, drift: 0.01}
+voice_hints: ["Smile while you talk", "Soft, close to the mic", "Shy lines: hesitate, trail off"]
+captions: {font: "Kohinoor Devanagari", latin_font: "Arial Rounded MT Bold", font_size: 50, color: "ffffff",
+           outline: "a0305a", outline_width: 8, position: bottom, box: null, uppercase: false}
+publish:
+  hashtags: ["#romance", "#love", "#lovestory", "#animation", "#reels", "#couplegoals"]
+  caption_template: "{title} ❤️ Part {part}. Tag your person! {hashtags}"
+master: {drive: 1.05}

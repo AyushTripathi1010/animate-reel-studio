@@ -1,0 +1,14 @@
+id: bunty
+name: Bunty
+description: Panicky college student, always in trouble.
+kind: human
+age: young
+gender: male
+face_shape: oval
+head: [150, 175]
+skin: {base: "f6c49a", shade: "c98a62", light: "ffe0c0"}
+hair: {style: short, color: "2a1a14"}
+clothes: {style: tshirt, color: "3f7fd6"}
+accessories: []
+blink_offset: 3.5
+voice: {speaker: "Hindi (Male)", text: "Arre yaar, ab kya hoga? Main toh gaya!", locked: false}

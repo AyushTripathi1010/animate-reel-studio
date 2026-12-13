@@ -1,0 +1,388 @@
+# Reel Studio episode format (format: 1)
+
+This file describes everything Reel Studio can render. Paste it into a chat and ask for an
+**episode pack**; the app imports the pack, I record/upload the voices, and it converts, lip-syncs
+and renders a 720x1280, 24 fps vertical reel. No code is ever run from a pack: it is data only.
+
+## Rules for every episode (any genre)
+
+- **Fast pacing:** a new shot every 2–3 seconds. One spoken line = one shot. Use silent shots
+  (no speaker) for reactions, reveals and build-ups.
+- **Strong first 3 seconds:** open on the most dramatic/funny moment, a close-up, a camera move and an sfx.
+- **Expressive:** every cast member gets a mood, and most shots a gesture. Vary shot types and backgrounds.
+- **Climax or cliffhanger at the end;** stories may continue in Part 2, Part 3 ...
+- **Captions are off by default** (`captions: false`). Turn on per episode only if asked.
+- Tone, swearing, colours, music and sfx follow the **genre preset**. Never assume comedy.
+- Lines are short (one breath, 1–3 s spoken). Hinglish is written in Latin script.
+- Target 15–60 s (`target_seconds`).
+
+## Line ids and audio files
+
+- A **spoken shot** has `speaker:` (a character id) and an id matching `^\d{2,3}_[a-z0-9_]+$`, where the
+  part after the first `_` **equals the speaker id**: `01_bunty`, `02_pappu`, `10_principal`.
+- Numbers give the order: `01_`, `02_`, … (three digits allowed for long episodes).
+- The audio for a line is `audio/<line_id>.wav` (or `.m4a` / `.mp3`). Audio is matched **by id, never by file order**.
+- A **silent shot** has `speaker: null` (or no speaker and no dialogue) and any id like `s07_reveal`. It needs no audio.
+- Shot length = `max(min_seconds, lead_in + voiced length + tail)`. Silent shots last `min_seconds`
+  (capped at the preset's `pacing.max_seconds`).
+
+## Episode pack (zip) layout
+
+```
+my_episode.zip
+  episode.yaml            # or episode.json — exactly one, at the root (required)
+  characters/<id>.yaml    # optional: new characters used by the episode
+  audio/<line_id>.wav     # optional: pre-recorded lines (.wav | .m4a | .mp3)
+  music/<file>.mp3|wav    # optional: own music bed (referenced as music/<file>)
+  sfx/<file>.wav          # optional: own sound effects (referenced as sfx/<file>)
+  images/<file>.png       # optional
+```
+
+Only these folders and file types are used. Paths inside the YAML are **relative** (`music/bed.mp3`,
+`sfx/boom.wav`); absolute paths and `..` are refused. Never put code in a pack.
+
+## Episode fields
+
+| field | required | meaning |
+|---|---|---|
+| `format` | no | always `1` |
+| `id` | yes | slug `[a-z0-9_-]`, e.g. `part2` (also the folder name for recordings) |
+| `title` | yes | display title |
+| `series`, `part` | no | series name and part number |
+| `genre` | yes | a genre preset (list below) — sets palette, lighting, music, sfx, pacing |
+| `language` | yes | `hindi`, `hinglish` or `english` |
+| `target_seconds` | no | planned length |
+| `captions` | no | `false` (default) / `true` |
+| `characters` | yes | list of character ids used (files in characters/) |
+| `character_defs` | no | inline characters: `{id: {kind: human, ...}}` (same fields as a character file) |
+| `music` | no | `false` (no music), a file `music/bed.mp3`, or a mapping overriding the preset music (see Music) |
+| `shots` | yes | list of shots (below) |
+
+## Shot fields
+
+| field | meaning |
+|---|---|
+| `id` | line id (spoken) or any slug (silent) |
+| `speaker` | character id, or `null` for a silent shot |
+| `dialogue` | the line, exactly as it should be spoken |
+| `direction` | acting direction for me (e.g. "Whisper, scared") |
+| `type` | shot type (layout of the cast). Default `close-up` |
+| `background` | background name. Default from the genre preset |
+| `bg` | background options: `colors` (mapping, or `[c1, c2]` for `burst`), `shift` (px, anim; parallax pan), `dark` (0..1), `speed` (animation speed), `flicker` (dark-corridor) |
+| `cast` | who is on screen (default: just the speaker). List of cast entries (below), drawn in order |
+| `camera` | camera move, or `{move: shake, amount: 14, follow_voice: true}` |
+| `transition` | how this shot starts. Default from the preset |
+| `min_seconds` | minimum shot length (seconds) |
+| `lead_in` | seconds of picture before the voice starts (reaction time) |
+| `tail` | seconds after the voice ends (preset default 0.25) |
+| `sfx` | sound effects: `[{name: thud, at: 0.0}, ...]` |
+| `beep` | censor words or ranges: `[{word: "x"}, {start: 0.2, end: 0.6}]` |
+| `props` | props: `[{name: candle, x: 600, y: 1100}, ...]` |
+| `effects` | visual or voice effects: `[{name: tint, color: "334d99", alpha: 0.25, start: 0.4}]` |
+| `music` | `false` mutes the music bed during this shot |
+| `phases` | sub-shots inside one shot (see Phases) |
+| `captions` | per-shot override of the episode `captions` |
+
+Canvas coordinates: 720 wide x 1280 tall, origin top-left. A character's `x, y` is the **centre of its head**;
+at `scale: 1` the head is ~170 px tall and the body reaches 640 px below the head centre.
+
+## Cast entries
+
+| field | meaning |
+|---|---|
+| `who` | character id (required) |
+| `mood` | a mood, or keyframes `[{t: 0, mood: grin}, {t: 0.4, mood: idle}, {t: 0.8, mood: dead}]` |
+| `gesture` | a gesture; `gesture_side: left` mirrors it |
+| `look` | eye direction: name, `auto` (default: look at the speaker / nearest person), `at:<id>`, `[x, y]` (-1..1, each may be an anim), or keyframes `[{t: 0, look: down}, {t: "1.6s", look: center}]` |
+| `position` | named position (instead of the shot type's layout slot) or `[x, y]` |
+| `x`, `y`, `scale`, `tilt`, `opacity` | optional number overrides (each may be an anim). Without them the shot type layout decides |
+| `move` | `{from: [x, y], to: [x, y], start: 0, end: 1, ease: inout}` |
+| `enter` / `exit` | `left`, `right`, `top`, `bottom` — slide in at the start / out at the end |
+| `talking` | lip-sync to this shot's voice (default: true only for the speaker) |
+| `show` / `hide` | time spec: appear after / disappear after (e.g. `show: "-0.7s"` = last 0.7 s only) |
+| `time_offset` | seconds added to this figure's idle animation (so copies don't move in sync) |
+| `still` | freeze idle animation (breathing, blinking) |
+| `z` | draw order (higher = in front) |
+
+## Time specs and animations
+
+- **Time spec:** a plain number in `t`, `start`, `end`, `show`, `hide` is a **fraction of the shot** (0.5 = half-way;
+  negative counts from the end). `"0.8s"` is seconds from the shot start, `"-0.7s"` = 0.7 s before the end, `"40%"` = fraction.
+  **Exception:** `sfx[].at` is in seconds (negative = from the end).
+- **Anim** (any numeric `x`, `y`, `scale`, `tilt`, `opacity`, prop numbers, `bg.shift`, `bg.dark`):
+  - `1.3` constant
+  - `{from: 1.5, to: 1.75, start: 0, end: 0.55, ease: out}` tween (`dur: 0.25` seconds may replace `end`; `by: 0.25` may replace `to`)
+  - `{value: 1.7, rate: 0.06, start: "0.8s"}` grow by `rate` per second after `start`
+  - `{value: 360, amp: 90, freq: 12.6, phase: 0, until: "0.5s", decay: 1.0}` wobble `amp*sin(freq*t+phase)` (rad/s)
+  - `[{t: 0, v: 0}, {t: 0.5, v: 1, ease: step}]` keyframes
+  - keys can be combined (tween + rate + wobble add up).
+
+## Props
+
+All props accept `layer: back|front`, `start`, `end` (time specs). Numbers accept anims.
+
+- `phone`: `x, y` (centre), `w, h, r, line`, `screen` (colour), `buzz` (time spec: buzzes until), `streaks` (time spec: motion streaks after)
+- `phone-recorder` / `voice-note`: big phone recording a voice note; waveform follows the voice. `x, y`, `of` (whose hand)
+- `speaker`: loudspeaker `x, y`, `pulse: voice` (booms with the voice, `base`) or a number
+- `cable`: `points: [[x, y], [x, y], [x, y]]`, `color`, `width`
+- `doorway-light`: bright open doorway behind the cast (`x, y, w, h, color`)
+- `door`: `x, y, w, h`, `open` (0..1 anim), `color`
+- `glint`: shine rays on a character: `of: <id>`, `at: [dx, dy]` (head units), `radius`, `freq`
+- `souls-leaving`: ghost copies rising out of characters: `who: [ids]`, `xs`, `y`, `rise`, `scale`, `alpha`
+- `sweat-drops`, `question-marks`: `of: <id>`
+- `speed-lines`: `color`, `count`, `x, y` (centre)
+- `hearts`, `sparkles`, `confetti`: `count`, `color`/`colors`
+- `rain`: `intensity`, `color`; `lightning`: `at: [time specs]` (flash + bolt); `fog`: `alpha`, `y`, `color`
+- `candle`: `x, y, scale`; `sun-rays`: `x, y, alpha, spin, rays`; `chalkboard`: `x, y, w, h` (no text)
+- `eyes-in-dark`: `count`, `color`; `shadow-figure`: `x, y, scale, alpha`; `trophy`: `x, y, scale`
+
+Shot types add props automatically: `phone-screen` adds `phone-recorder`, `doorway` adds `doorway-light`
+(and darkens the background).
+
+## Effects
+
+- Visual: `dark-overlay {alpha, color}`, `tint {color, alpha}`, `vignette {strength}`, `flash-pulse {freq, alpha}`,
+  `red-pulse {alpha}`, `desaturate {amount}`, `grain {amount}` — all accept `start`/`end`.
+- Voice (change the line's audio): `speaker-echo` (heard through a loudspeaker), `phone-voice`, `reverb`, `robot-voice`.
+
+## Sound effects
+
+`sfx: [{name: thud, at: 0.0}, {name: heartbeat, at: 0, repeat: 12, every: 0.28}, {file: sfx/boom.wav, at: 0.2}]`
+
+- `name` is a named sfx of the genre preset (list below) or a synth type with parameters
+  (`{name: tone, freq: 880, dur: 0.2}`, `{name: slide, f0: 300, f1: 900, dur: 0.3}` …). Extra keys override the recipe (`vol`, `freq` …).
+- `file:` plays an uploaded file from the pack's `sfx/` folder. `gain` scales loudness.
+- Cuts get the preset's transition sound automatically (e.g. a whoosh on `whoosh-cut`).
+
+## Beeps (censoring)
+
+`beep: [{word: "Bhenchod"}, {start: 0.0, end: 0.5}]`
+
+- `{start, end}` are **exact**, in seconds from the **first voiced sound** of the line's recording (after silence trimming).
+- `{word: x}` is **approximate**: the word's character position in `dialogue` is spread proportionally over the voiced
+  span (plus 60 ms padding). Use `occurrence: 2` for the second occurrence. Use time ranges when it must be exact.
+- The app exports a censored (beeped, 1 kHz) and an uncensored version.
+
+## Music
+
+The preset's music bed is generated in code. Override per episode:
+`music: {instrument: pad, notes: [220, 262, 330], step: 0.5, volume: 0.06}`, use your own file
+`music: music/bed.mp3` (from the pack), or `music: false`. Mute it on single shots with `music: false` on the shot.
+
+## Phases (several beats in one shot)
+
+```yaml
+phases:
+  - {start: 0, background: burst, cast: [], props: [{name: speaker, x: 360, y: 600, pulse: voice}]}
+  - {start: 0.45, background: classroom, props: [], cast: [{who: bunty, mood: dead}]}
+```
+
+A phase replaces `background`, `bg`, `cast`, `props`, `effects`, `camera` or `type` from its `start` (time spec) onwards.
+
+## Characters (characters/<id>.yaml)
+
+The character file is the single source of a character's look and voice: it draws the same in every episode.
+
+```yaml
+id: riya                      # [a-z0-9_-]
+name: Riya
+kind: human                   # human | animal | creature
+age: young                    # human only
+gender: female
+face_shape: heart
+skin: wheatish                # named tone, hex, or {base, shade, light}
+hair: {style: ponytail, color: "2a1612"}
+clothes: {style: hoodie, color: "8a4fd1", accent: "e8b830"}
+accessories: [earrings, {name: bindi, color: "d01c2c"}]
+build: {w: 1.0, h: 1.0}       # optional body width/height scale
+size: 1.0                     # optional overall size (kids default 0.78)
+voice: {speaker: "Hindi (Female)", text: "Sample sentence for the voice.", locked: false}
+```
+
+Animals: `{kind: animal, species: dog, colors: {fur: "c68a4e", fur2: "f3dcc0"}, accessories: [collar]}`.
+Creatures: `{kind: creature, species: ghost}` (optional `colors`, `skin`, `hair`, `clothes`).
+Every character supports every mood, gesture and lip sync.
+
+## Allowed values
+
+<!-- OPTIONS:BEGIN (generated by tools/gen_format_doc.py) -->
+**Genres (`genre:`; one per presets/<name>.yaml):** `comedy`, `drama`, `horror`, `kids`, `motivational`, `romance`, `thriller`
+
+**Languages (`language:`):** `hindi`, `hinglish`, `english`
+
+**Shot types (`type:`):** `close-up`, `two-shot`, `phone-screen`, `reaction`, `doorway`, `face-off`, `group`, `wide`
+
+**Backgrounds (`background:`):** `classroom`, `burst`, `plain`, `gradient`, `phone-bg`, `street`, `home`, `office`, `night-room`, `forest`, `temple`, `stage`, `dark-corridor`, `abandoned-house`, `rooftop-sunrise`, `track`, `gym`, `mountains`, `sky`
+
+**Moods (`cast[].mood`):** `idle`, `grin`, `smug`, `angry`, `scared`, `shock`, `dead`, `sad`, `cry`, `love`, `determined`, `thinking`, `evil`, `laugh`, `shy`
+
+**Gestures (`cast[].gesture`):** `none`, `point`, `point-up`, `hands-up`, `wave`, `facepalm`, `fist`, `shrug`, `thumbs-up`, `phone`, `texting`, `namaste`, `pray`, `clap`, `snatch`, `chin`, `akimbo`, `salute`
+
+**Gesture side (`cast[].gesture_side`):** `right`, `left`
+
+**Look directions (`cast[].look`; or [x, y] with x,y in -1..1):** `center`, `camera`, `left`, `right`, `up`, `down`, `up-left`, `up-right`, `down-left`, `down-right`, `auto`, `at:<character id>`
+
+**Named positions (`cast[].position`):** `center`, `left`, `right`, `far-left`, `far-right`, `front`, `back`, `back-left`, `back-right`
+
+**Camera moves (`camera:`):** `static`, `push-in`, `pull-out`, `pan-left`, `pan-right`, `shake`, `zoom-punch`, `slow-zoom`
+
+**Transitions (`transition:`):** `cut`, `whoosh-cut`, `flash`, `fade-black`, `glitch`, `iris`
+
+**Props (`props[].name`):** `phone`, `phone-recorder`, `voice-note`, `speaker`, `cable`, `doorway-light`, `door`, `glint`, `souls-leaving`, `sweat-drops`, `question-marks`, `speed-lines`, `hearts`, `rain`, `lightning`, `candle`, `fog`, `sparkles`, `sun-rays`, `chalkboard`, `eyes-in-dark`, `shadow-figure`, `confetti`, `trophy`
+
+**Visual effects (`effects[].name`):** `dark-overlay`, `tint`, `vignette`, `flash-pulse`, `desaturate`, `grain`, `red-pulse`
+
+**Voice effects (`effects[].name`, change the line's audio):** `speaker-echo`, `phone-voice`, `reverb`, `robot-voice`
+
+**Synth sfx types (usable directly as `sfx[].name` with params):** `tone`, `slide`, `thud`, `whoosh`, `noise`, `riser`, `chord`, `heartbeat`, `beep`, `bell`, `glitch`, `wind`, `sub-drop`, `hit`, `file`
+
+**Music instruments (`music.instrument`):** `pluck`, `piano`, `pad`, `drone`, `pulse`, `none`
+
+**Eases (animations):** `linear`, `in`, `out`, `inout`, `step`, `back`
+
+**Character kinds (`kind:`):** `human`, `animal`, `creature`
+
+**Animals (`species:` when kind: animal):** `dog`, `cat`, `monkey`, `cow`, `parrot`
+
+**Creatures (`species:` when kind: creature):** `ghost`, `robot`, `alien`, `demon`, `bhoot`
+
+**Ages (`age:`):** `kid`, `teen`, `young`, `adult`, `old`
+
+**Genders (`gender:`):** `male`, `female`, `neutral`
+
+**Face shapes (`face_shape:`):** `oval`, `round`, `square`, `long`, `heart`
+
+**Skin tones (`skin:`; or any hex colour, or {base, shade, light}):** `fair`, `light`, `wheatish`, `honey`, `medium`, `tan`, `dusky`, `brown`, `deep`
+
+**Hair styles (`hair.style`):** `short`, `spiky`, `messy`, `bald`, `bald-sides`, `long`, `bun`, `ponytail`, `braid`, `curly`, `turban`, `hijab`, `side-part`, `buzz`, `none`
+
+**Clothes (`clothes.style`):** `tshirt`, `shirt-tie`, `shirt`, `kurta`, `saree`, `hoodie`, `blazer`, `uniform`, `dress`, `sheet`, `suit`
+
+**Accessories (`accessories:`; name or {name, color}):** `glasses`, `round-glasses`, `sunglasses`, `moustache`, `beard`, `bindi`, `earrings`, `nose-ring`, `cap`, `tie`, `necklace`, `dupatta`, `tilak`, `lanyard`, `collar`
+
+**Svara voice speakers (`voice.speaker`):** `Hindi (Male)`, `Hindi (Female)`, `Bengali (Male)`, `Bengali (Female)`, `Marathi (Male)`, `Marathi (Female)`, `Telugu (Male)`, `Telugu (Female)`, `Kannada (Male)`, `Kannada (Female)`, `Tamil (Male)`, `Tamil (Female)`, `Malayalam (Male)`, `Malayalam (Female)`, `Gujarati (Male)`, `Gujarati (Female)`, `Punjabi (Male)`, `Punjabi (Female)`, `Assamese (Male)`, `Assamese (Female)`, `Bhojpuri (Male)`, `Bhojpuri (Female)`, `Magahi (Male)`, `Magahi (Female)`, `Maithili (Male)`, `Maithili (Female)`, `Chhattisgarhi (Male)`, `Chhattisgarhi (Female)`, `Bodo (Male)`, `Bodo (Female)`, `Dogri (Male)`, `Dogri (Female)`, `Nepali (Male)`, `Nepali (Female)`, `Sanskrit (Male)`, `Sanskrit (Female)`, `English (Indian) (Male)`, `English (Indian) (Female)`
+
+**Caption positions (preset `captions.position`):** `top`, `middle`, `bottom`
+
+**Named sound effects per genre preset (`sfx[].name`):**
+
+- `comedy`: `boing`, `boom`, `click`, `deflate`, `ding`, `heartbeat`, `phone-ping`, `pop`, `ring`, `sad-trombone`, `slam`, `soul-rise`, `swoosh-up`, `thud`, `whoosh`
+- `drama`: `bell`, `ding`, `heartbeat`, `phone-ping`, `slam`, `sting`, `thud`, `whoosh`
+- `horror`: `bell`, `boom`, `creak`, `ding`, `glitch`, `heartbeat`, `phone-ping`, `riser`, `slam`, `sting`, `thud`, `thunder`, `whisper`, `whoosh`, `wind`
+- `kids`: `boing`, `ding`, `phone-ping`, `pop`, `slide-down`, `sparkle`, `thud`, `whoosh`
+- `motivational`: `boom`, `ding`, `footsteps`, `heartbeat`, `impact`, `riser`, `sparkle`, `thud`, `whoosh`
+- `romance`: `ding`, `heartbeat`, `phone-ping`, `pop`, `sparkle`, `thud`, `whoosh`
+- `thriller`: `boom`, `ding`, `glitch`, `heartbeat`, `hit`, `phone-ping`, `riser`, `slam`, `thud`, `tick`, `whoosh`
+
+**Characters shipped in characters/:** `arjun`, `bunty`, `chintu`, `chudail`, `dadi`, `mummy`, `narrator`, `pappu`, `principal`, `riya`, `sir`, `tommy`
+<!-- OPTIONS:END -->
+
+## Complete example
+
+<!-- EXAMPLE:BEGIN (generated by tools/gen_format_doc.py) -->
+```yaml
+# Horror sample: girl + ghost + dadi. ~18 s, 7 shots, one silent shot, cliffhanger.
+format: 1
+id: horror_sample
+title: "Purani Haveli"
+series: "Raat Ki Kahaniyan"
+part: 1
+genre: horror
+language: hinglish
+target_seconds: 18
+captions: false
+characters: [dadi, riya, chudail]
+shots:
+  - id: 01_dadi
+    dialogue: "Us haveli mein raat ko mat jaana, beta."
+    direction: "Whisper, scared, slow"
+    type: close-up
+    background: night-room
+    cast: [{who: dadi, mood: scared, gesture: pray, scale: 1.3, y: 600}]
+    props: [{name: candle, x: 600, y: 1100}]
+    camera: slow-zoom
+    sfx: [{name: wind, at: 0}]
+
+  - id: 02_riya
+    dialogue: "Dadi, bhoot-woot kuch nahi hota!"
+    direction: "Laughing it off, confident"
+    type: two-shot
+    background: home
+    cast:
+      - {who: dadi, mood: sad, look: at:riya}
+      - {who: riya, mood: smug, gesture: shrug}
+    camera: static
+
+  - id: s03_corridor             # silent: Riya walks into the dark corridor
+    speaker: null
+    type: wide
+    background: dark-corridor
+    bg: {flicker: 2}
+    cast:
+      - {who: riya, mood: scared, look: right, move: {from: [140, 800], to: [360, 790], ease: out}}
+    props: [{name: eyes-in-dark, count: 2}]
+    camera: push-in
+    min_seconds: 2.4
+    sfx: [{name: creak, at: 0.3}, {name: heartbeat, at: 1.0, repeat: 2, every: 0.6}]
+
+  - id: 04_riya
+    dialogue: "Kaun... kaun hai wahan?"
+    direction: "Trembling, breathy"
+    type: close-up
+    background: dark-corridor
+    cast: [{who: riya, mood: scared, gesture: hands-up, look: left}]
+    props: [{name: shadow-figure, x: 640, y: 520, scale: 0.9, alpha: {from: 0, to: 0.8, start: 0.4, end: 0.9}}]
+    camera: push-in
+    lead_in: 0.3
+    sfx: [{name: heartbeat, at: 0, repeat: 3, every: 0.55}]
+
+  - id: 05_chudail
+    dialogue: "Tumne mujhe kyun jagaya..."
+    direction: "Slow, flat, echoing"
+    type: close-up
+    background: abandoned-house
+    transition: flash
+    cast: [{who: chudail, mood: evil, enter: bottom}]
+    props: [{name: lightning, at: [0.05]}, {name: fog, alpha: 0.3}]
+    effects: [{name: reverb}]
+    camera: shake
+    music: false
+    sfx: [{name: sting, at: 0}, {name: thunder, at: 0.05}]
+
+  - id: 06_riya
+    dialogue: "Dadiii!"
+    direction: "Scream"
+    type: reaction
+    background: burst
+    bg: {colors: ["2a0608", "3a0a10"], speed: 3}
+    transition: glitch
+    cast: [{who: riya, mood: shock, gesture: hands-up}]
+    props: [{name: speed-lines, color: "ff5050"}]
+    camera: {move: shake, amount: 16, follow_voice: true}
+    min_seconds: 1.8
+    sfx: [{name: slam, at: 0}]
+
+  - id: 07_dadi
+    dialogue: "Maine kaha tha na... wo laut aayi hai."
+    direction: "Calm, creepy smile at the end"
+    type: close-up
+    background: night-room
+    transition: fade-black
+    cast:
+      - who: dadi
+        mood: [{t: 0, mood: sad}, {t: 0.6, mood: evil}]
+        look: center
+    props: [{name: candle, x: 130, y: 1100, scale: 0.9}, {name: eyes-in-dark, count: 4}]
+    effects: [{name: red-pulse, start: 0.6, alpha: 0.2}]
+    camera: push-in
+    music: false
+    sfx: [{name: riser, at: 0.3}, {name: boom, at: -0.6}]
+```
+<!-- EXAMPLE:END -->
+
+## How to answer when asked for a new episode
+
+1. Give `episode.yaml` exactly in this format, plus `characters/<id>.yaml` for any new character.
+2. Keep 6–20 shots, a new shot every 2–3 s, a strong opening and a cliffhanger.
+3. Use only the allowed values above. Spoken line ids are `NN_<speaker>`.
+4. Then list the lines to record: `line_id | dialogue | acting direction`.

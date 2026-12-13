@@ -1,0 +1,12 @@
+id: narrator
+name: Narrator
+description: Calm, confident host / narrator for motivational and explainer reels.
+kind: human
+age: adult
+gender: male
+face_shape: square
+skin: tan
+hair: {style: side-part, color: "1b1214"}
+clothes: {style: blazer, color: "2c3e66", accent: "f4f4f4"}
+accessories: [beard, {name: tie, color: "c0392b"}]
+voice: {speaker: "English (Indian) (Male)", text: "Every champion was once a beginner who refused to give up.", locked: false}

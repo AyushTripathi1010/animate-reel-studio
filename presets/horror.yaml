@@ -1,0 +1,51 @@
+name: horror
+description: Dark, cold, desaturated. Slow creeping zoom, low drone, sudden stingers, flickering lights.
+palette:
+  accent: "c62828"
+  burst: [["120a14", "1c1020"], ["0d1418", "15202a"], ["2a0608", "3a0a10"]]
+lighting: {tint: "3a5a8a", tint_alpha: 0.35, tint_mode: soft-light, vignette: 0.75, contrast: 1.12,
+           saturation: 0.55, darkness: 0.12, grain: 0.015}
+backgrounds:
+  default: dark-corridor
+  by_type: {phone-screen: night-room, reaction: burst, face-off: burst, doorway: abandoned-house}
+  colors:
+    classroom: {wall_top: "3a4250", wall_bottom: "1c2028", board_frame: "2a1e18", board: "0f1e1a", chalk: "4a6058",
+                window: "2a3a50", desk_edge: "2a1e18", floor: "141012"}
+    home: {wall: "4a4a52", wall2: "42424a", window: "1a2235", curtain: "4a1a20", sofa: "2a2e40", floor: "2a2020",
+           frame: "1a1414"}
+    night-room: {wall_top: "0a0e1a", wall_bottom: "141026", lamp: "ff9a3a"}
+    gradient: {top: "05060a", bottom: "1a1626"}
+    plain: {color: "0a0a10"}
+music: {instrument: drone, notes: [110, 117, 104], volume: 0.08}
+sfx:
+  whoosh: {type: whoosh, dur: 0.3, vol: 0.12}
+  sting: {parts: [{type: hit, vol: 0.5, at: 0}, {type: chord, freqs: [233, 247, 370, 392], dur: 1.6, decay: 2.2, vol: 0.35, at: 0}]}
+  boom: {type: sub-drop, vol: 0.8}
+  thud: {type: thud, vol: 0.8, f0: 90, f1: 30, dur: 0.6}
+  slam: {type: thud, vol: 1.0, f0: 120, f1: 30, dur: 0.5, decay: 4}
+  heartbeat: {type: heartbeat, vol: 0.6}
+  creak: {type: slide, f0: 380, f1: 290, dur: 0.9, vol: 0.08}
+  wind: {type: wind, dur: 3.0, vol: 0.25}
+  whisper: {type: noise, dur: 1.2, vol: 0.12, decay: 1.5, smooth: 6}
+  bell: {type: bell, freq: 330, dur: 2.5, vol: 0.25}
+  thunder: {parts: [{type: hit, vol: 0.7, at: 0}, {type: sub-drop, f0: 80, f1: 25, dur: 2.0, vol: 0.7, at: 0.05},
+                    {type: noise, dur: 2.0, vol: 0.25, decay: 2, smooth: 60, at: 0.05}]}
+  riser: {type: riser, f0: 120, f1: 700, dur: 1.6, vol: 0.2}
+  glitch: {type: glitch, dur: 0.25, vol: 0.12}
+  phone-ping: {type: tone, freq: 988, dur: 0.6, decay: 4, vol: 0.2}
+  ding: {type: bell, freq: 660, dur: 1.2, vol: 0.2}
+pacing: {min_seconds: 2.2, max_seconds: 3.4, lead_in: 0.25, tail: 0.35}
+shot_defaults: {type: close-up, camera: slow-zoom}
+transitions: {default: cut, sfx: {whoosh-cut: whoosh, flash: thunder, glitch: glitch}, sfx_offset: -0.05}
+zoom_punch: {strength: 0.04, duration: 0.3, drift: 0.02}
+voice_hints:
+  - "Whisper the setup, then let the scare line hit hard"
+  - "Breathe audibly between words; fear is in the pauses"
+  - "Ghost lines: slow, flat, slightly drawn-out"
+  - "Never laugh it off; stay scared until the cut"
+captions: {font: "Kohinoor Devanagari", latin_font: "Georgia", font_size: 50, color: "e8e8f0", outline: "000000",
+           outline_width: 8, position: bottom, box: null, uppercase: false}
+publish:
+  hashtags: ["#horror", "#horrorstory", "#bhoot", "#hindihorror", "#animation", "#reels", "#scary"]
+  caption_template: "{title} 👻 Part {part}. Don't watch alone... {hashtags}"
+master: {drive: 1.2}

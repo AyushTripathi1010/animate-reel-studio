@@ -1,0 +1,12 @@
+id: mummy
+name: Mummy
+description: Loving but strict mother / aunty.
+kind: human
+age: adult
+gender: female
+face_shape: round
+skin: medium
+hair: {style: bun, color: "1b1214"}
+clothes: {style: saree, color: "c2185b", accent: "f06292", border: "e8b830"}
+accessories: [bindi, earrings, necklace]
+voice: {speaker: "Hindi (Female)", text: "Beta, khana kha le pehle, phir baat karte hain.", locked: false}

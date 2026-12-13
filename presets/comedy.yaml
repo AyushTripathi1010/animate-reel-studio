@@ -1,0 +1,49 @@
+# Comedy: reproduces the original Part 1 look and sound (warm classroom, ray bursts, pluck bed, whoosh cuts).
+name: comedy
+description: Bright, warm, punchy. Ray-burst backgrounds, pluck music bed, whoosh on every cut.
+palette:
+  accent: "ffcc33"
+  burst: [["2b4a8f", "34589f"], ["3a1f4f", "472860"], ["b8572e", "c4653a"], ["3b3f66", "454a75"],
+          ["c62828", "d83a30"], ["7a1020", "8c1828"]]
+lighting: {tint: null, tint_alpha: 0.0, vignette: 0.0, contrast: 1.0, saturation: 1.0, darkness: 0.0, grain: 0.0}
+backgrounds:
+  default: classroom
+  by_type: {phone-screen: burst, reaction: burst, face-off: burst}
+  colors:
+    classroom: {wall_top: [0.98, 0.80, 0.45], wall_bottom: [0.80, 0.45, 0.30], board_frame: "8a5a34",
+                board: "24584a", chalk: "9fc4b4", window: "bfe6f5", desk_edge: "a4673c", floor: "7c4a2c"}
+music: {instrument: pluck, step: 0.5, notes: [196, 247, 294, 247, 220, 262, 330, 262], note_seconds: 0.3,
+        decay: 7, volume: 0.09}
+sfx:
+  whoosh: {type: whoosh, dur: 0.22, vol: 0.18}
+  thud: {type: thud, vol: 0.7}
+  boom: {type: thud, vol: 0.9}
+  slam: {type: thud, vol: 1.0}
+  swoosh-up: {type: slide, f0: 300, f1: 900, dur: 0.25, vol: 0.22}
+  ding: {type: tone, freq: 1320, dur: 0.15}
+  deflate: {type: slide, f0: 520, f1: 180, dur: 1.0, vol: 0.15}
+  phone-ping: {parts: [{type: tone, freq: 1568, dur: 0.5, at: 0}, {type: tone, freq: 2093, dur: 0.7, at: 0.15}]}
+  soul-rise: {type: slide, f0: 400, f1: 1200, dur: 1.2, vol: 0.1}
+  click: {type: tone, freq: 880, dur: 0.1}
+  ring: {type: tone, freq: 2600, dur: 0.5, decay: 5, vol: 0.15}
+  heartbeat: {type: tone, freq: 65, dur: 0.18, decay: 4, vol: 0.5}
+  boing: {type: slide, f0: 180, f1: 620, dur: 0.18, vol: 0.25}
+  sad-trombone: {parts: [{type: slide, f0: 392, f1: 370, dur: 0.35, vol: 0.18, at: 0},
+                         {type: slide, f0: 370, f1: 349, dur: 0.35, vol: 0.18, at: 0.38},
+                         {type: slide, f0: 349, f1: 300, dur: 0.9, vol: 0.18, at: 0.76}]}
+  pop: {type: tone, freq: 900, dur: 0.06, decay: 10, vol: 0.4}
+pacing: {min_seconds: 2.0, max_seconds: 3.0, lead_in: 0.15, tail: 0.25}
+shot_defaults: {type: close-up, camera: static}
+transitions: {default: whoosh-cut, sfx: {whoosh-cut: whoosh, flash: ding, glitch: click}, sfx_offset: -0.1}
+zoom_punch: {strength: 0.12, duration: 0.18, drift: 0.012}
+voice_hints:
+  - "Over the top: panic is louder and faster than real life"
+  - "Land the punchline, then pause half a beat"
+  - "Swag lines: lazy, drawn-out vowels, smiling while you speak"
+  - "Dead / defeated lines: tiny, breathy, almost a whisper"
+captions: {font: "Kohinoor Devanagari", latin_font: "Arial Rounded MT Bold", font_size: 54, color: "ffffff",
+           outline: "1b1020", outline_width: 9, position: bottom, box: null, uppercase: false}
+publish:
+  hashtags: ["#comedy", "#hindicomedy", "#collegelife", "#animation", "#reels", "#funny", "#desi"]
+  caption_template: "{title} 😂 Part {part}. Follow for the next part! {hashtags}"
+master: {drive: 1.1}

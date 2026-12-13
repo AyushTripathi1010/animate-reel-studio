@@ -1,0 +1,40 @@
+name: thriller
+description: Tense and cool. Teal/amber grade, pulse bed, hard cuts and glitches.
+palette:
+  accent: "ffb300"
+  burst: [["0e2a36", "12323f"], ["1a1a24", "22222e"], ["3a2410", "4a2e14"]]
+lighting: {tint: "1f6f7a", tint_alpha: 0.25, tint_mode: soft-light, vignette: 0.55, contrast: 1.15, saturation: 0.8,
+           darkness: 0.05, grain: 0.02}
+backgrounds:
+  default: office
+  by_type: {phone-screen: phone-bg, reaction: burst, face-off: burst, doorway: dark-corridor}
+  colors:
+    office: {wall: "2a3540", window: "1a3a4a", blind: "4a5a66", desk: "3a2a20", monitor: "0a0f14", floor: "1a2026"}
+    street: {sky_top: "0e1a2a", sky_bottom: "3a4a5a", building: "1e2a36", building2: "16202a", window: "ffcf6a",
+             road: "1a1c20", footpath: "3a3a40"}
+    gradient: {top: "0a1a24", bottom: "2a3a44"}
+music: {instrument: pulse, step: 0.25, notes: [98, 98, 147, 98, 104, 98, 147, 131], note_seconds: 0.12, decay: 9,
+        volume: 0.06}
+sfx:
+  whoosh: {type: whoosh, dur: 0.2, vol: 0.15}
+  hit: {type: hit, vol: 0.6}
+  boom: {type: sub-drop, vol: 0.8}
+  thud: {type: thud, vol: 0.8}
+  slam: {type: thud, vol: 1.0}
+  riser: {type: riser, f0: 200, f1: 1200, dur: 1.5, vol: 0.2}
+  glitch: {type: glitch, dur: 0.25, vol: 0.14}
+  heartbeat: {type: heartbeat, vol: 0.55}
+  tick: {type: tone, freq: 2000, dur: 0.03, decay: 10, vol: 0.2}
+  phone-ping: {type: tone, freq: 1318, dur: 0.3, decay: 6, vol: 0.2}
+  ding: {type: tone, freq: 1760, dur: 0.2, vol: 0.2}
+pacing: {min_seconds: 1.8, max_seconds: 2.8, lead_in: 0.12, tail: 0.2}
+shot_defaults: {type: close-up, camera: push-in}
+transitions: {default: cut, sfx: {whoosh-cut: whoosh, glitch: glitch, flash: hit}, sfx_offset: -0.05}
+zoom_punch: {strength: 0.08, duration: 0.15, drift: 0.015}
+voice_hints: ["Low and controlled; tension, not shouting", "Clip the ends of sentences", "Reveal lines: a beat of silence first"]
+captions: {font: "Kohinoor Devanagari", latin_font: "Helvetica Neue", font_size: 48, color: "ffffff", outline: "000000",
+           outline_width: 7, position: bottom, box: null, uppercase: true}
+publish:
+  hashtags: ["#thriller", "#suspense", "#mystery", "#animation", "#reels", "#hindistory"]
+  caption_template: "{title} 🔍 Part {part}. Who did it? Comment below! {hashtags}"
+master: {drive: 1.15}

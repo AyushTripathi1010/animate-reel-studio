@@ -1,0 +1,39 @@
+name: motivational
+description: Bright and warm. Sunrise golds, rising pulse, punchy zooms, sparkles and sun rays.
+palette:
+  accent: "ffb300"
+  burst: [["ff8f00", "ffa726"], ["f4511e", "ff7043"], ["1e88e5", "42a5f5"]]
+lighting: {tint: "ffb347", tint_alpha: 0.22, tint_mode: soft-light, vignette: 0.2, contrast: 1.08, saturation: 1.15,
+           darkness: 0.0, grain: 0.0}
+backgrounds:
+  default: rooftop-sunrise
+  by_type: {reaction: burst, face-off: burst, phone-screen: phone-bg, wide: mountains, group: track}
+  colors:
+    burst: {c1: "ff8f00", c2: "ffa726"}
+    gradient: {top: "ff9a3c", bottom: "ffe29a"}
+    phone-bg: {top: "ff7043", bottom: "ffca28"}
+music: {instrument: pulse, step: 0.375, notes: [196, 294, 392, 294, 220, 330, 440, 330], note_seconds: 0.2, decay: 6,
+        volume: 0.07}
+sfx:
+  whoosh: {type: whoosh, dur: 0.25, vol: 0.18}
+  impact: {parts: [{type: thud, vol: 0.9, at: 0}, {type: hit, vol: 0.4, at: 0}]}
+  riser: {type: riser, f0: 200, f1: 1400, dur: 1.4, vol: 0.18}
+  sparkle: {parts: [{type: tone, freq: 2093, dur: 0.3, at: 0, vol: 0.12}, {type: tone, freq: 2637, dur: 0.3, at: 0.08, vol: 0.12},
+                    {type: tone, freq: 3136, dur: 0.4, at: 0.16, vol: 0.12}]}
+  heartbeat: {type: heartbeat, vol: 0.5}
+  thud: {type: thud, vol: 0.8}
+  boom: {type: sub-drop, vol: 0.7}
+  ding: {type: tone, freq: 1568, dur: 0.4, vol: 0.2}
+  footsteps: {parts: [{type: hit, vol: 0.3, at: 0}, {type: hit, vol: 0.3, at: 0.18}, {type: hit, vol: 0.3, at: 0.36},
+                      {type: hit, vol: 0.3, at: 0.54}]}
+pacing: {min_seconds: 2.0, max_seconds: 2.8, lead_in: 0.12, tail: 0.25}
+shot_defaults: {type: close-up, camera: push-in}
+transitions: {default: whoosh-cut, sfx: {whoosh-cut: whoosh, flash: impact}, sfx_offset: -0.1}
+zoom_punch: {strength: 0.1, duration: 0.2, drift: 0.015}
+voice_hints: ["Start low, end strong: build every line", "Stress the key word in each sentence", "Confident, steady pace, no rushing"]
+captions: {font: "Kohinoor Devanagari", latin_font: "Arial Rounded MT Bold", font_size: 56, color: "ffffff",
+           outline: "1b1020", outline_width: 9, position: bottom, box: null, uppercase: true}
+publish:
+  hashtags: ["#motivation", "#motivational", "#nevergiveup", "#success", "#animation", "#reels", "#hindimotivation"]
+  caption_template: "{title} 🔥 Part {part}. Save this for when you need it. {hashtags}"
+master: {drive: 1.1}

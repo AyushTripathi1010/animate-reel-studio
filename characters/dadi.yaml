@@ -1,0 +1,12 @@
+id: dadi
+name: Dadi
+description: Grandmother who knows every ghost story of the village.
+kind: human
+age: old
+gender: female
+face_shape: oval
+skin: honey
+hair: {style: bun, color: "cfc9c0"}
+clothes: {style: saree, color: "e9e4d4", accent: "c9b98f", border: "8a5a1a"}
+accessories: [round-glasses, bindi]
+voice: {speaker: "Hindi (Female)", text: "Raat ko us purani haveli ki taraf mat jaana, beta.", locked: false}

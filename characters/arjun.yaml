@@ -1,0 +1,12 @@
+id: arjun
+name: Arjun
+description: Young runner chasing a dream.
+kind: human
+age: young
+gender: male
+face_shape: long
+skin: dusky
+hair: {style: messy, color: "15121a"}
+clothes: {style: tshirt, color: "ef6c00", collar: "ffffff"}
+accessories: []
+voice: {speaker: "Hindi (Male)", text: "Bas ek baar aur. Main haar nahi maanunga.", locked: false}

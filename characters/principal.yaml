@@ -1,0 +1,17 @@
+id: principal
+name: Principal
+description: Even balder principal with a white moustache. Deep, offended voice.
+kind: human
+age: adult   # (kept "adult" so Part 1 draws exactly as before: no wrinkles)
+gender: male
+face_shape: oval
+head: [185, 180]
+skin: {base: "e0a47a", shade: "a86f4e", light: "ffe0c0"}
+hair: {style: bald-sides, color: "d8d5d0"}
+brows: {color: "d8d5d0", width: 19}
+clothes: {style: shirt-tie, color: "4b4f66"}
+accessories:
+  - {name: moustache, color: "d8d5d0"}
+  - {name: tie, color: "8a1f2b"}
+blink_offset: 2.8
+voice: {speaker: "Marathi (Male)", text: "Yeh kya ho raha hai is college mein?", locked: false}

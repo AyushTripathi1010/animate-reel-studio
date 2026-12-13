@@ -1,0 +1,96 @@
+# Horror sample: girl + ghost + dadi. ~18 s, 7 shots, one silent shot, cliffhanger.
+format: 1
+id: horror_sample
+title: "Purani Haveli"
+series: "Raat Ki Kahaniyan"
+part: 1
+genre: horror
+language: hinglish
+target_seconds: 18
+captions: false
+characters: [dadi, riya, chudail]
+shots:
+  - id: 01_dadi
+    dialogue: "Us haveli mein raat ko mat jaana, beta."
+    direction: "Whisper, scared, slow"
+    type: close-up
+    background: night-room
+    cast: [{who: dadi, mood: scared, gesture: pray, scale: 1.3, y: 600}]
+    props: [{name: candle, x: 600, y: 1100}]
+    camera: slow-zoom
+    sfx: [{name: wind, at: 0}]
+
+  - id: 02_riya
+    dialogue: "Dadi, bhoot-woot kuch nahi hota!"
+    direction: "Laughing it off, confident"
+    type: two-shot
+    background: home
+    cast:
+      - {who: dadi, mood: sad, look: at:riya}
+      - {who: riya, mood: smug, gesture: shrug}
+    camera: static
+
+  - id: s03_corridor             # silent: Riya walks into the dark corridor
+    speaker: null
+    type: wide
+    background: dark-corridor
+    bg: {flicker: 2}
+    cast:
+      - {who: riya, mood: scared, look: right, move: {from: [140, 800], to: [360, 790], ease: out}}
+    props: [{name: eyes-in-dark, count: 2}]
+    camera: push-in
+    min_seconds: 2.4
+    sfx: [{name: creak, at: 0.3}, {name: heartbeat, at: 1.0, repeat: 2, every: 0.6}]
+
+  - id: 04_riya
+    dialogue: "Kaun... kaun hai wahan?"
+    direction: "Trembling, breathy"
+    type: close-up
+    background: dark-corridor
+    cast: [{who: riya, mood: scared, gesture: hands-up, look: left}]
+    props: [{name: shadow-figure, x: 640, y: 520, scale: 0.9, alpha: {from: 0, to: 0.8, start: 0.4, end: 0.9}}]
+    camera: push-in
+    lead_in: 0.3
+    sfx: [{name: heartbeat, at: 0, repeat: 3, every: 0.55}]
+
+  - id: 05_chudail
+    dialogue: "Tumne mujhe kyun jagaya..."
+    direction: "Slow, flat, echoing"
+    type: close-up
+    background: abandoned-house
+    transition: flash
+    cast: [{who: chudail, mood: evil, enter: bottom}]
+    props: [{name: lightning, at: [0.05]}, {name: fog, alpha: 0.3}]
+    effects: [{name: reverb}]
+    camera: shake
+    music: false
+    sfx: [{name: sting, at: 0}, {name: thunder, at: 0.05}]
+
+  - id: 06_riya
+    dialogue: "Dadiii!"
+    direction: "Scream"
+    type: reaction
+    background: burst
+    bg: {colors: ["2a0608", "3a0a10"], speed: 3}
+    transition: glitch
+    cast: [{who: riya, mood: shock, gesture: hands-up}]
+    props: [{name: speed-lines, color: "ff5050"}]
+    camera: {move: shake, amount: 16, follow_voice: true}
+    min_seconds: 1.8
+    sfx: [{name: slam, at: 0}]
+
+  - id: 07_dadi
+    dialogue: "Maine kaha tha na... wo laut aayi hai."
+    direction: "Calm, creepy smile at the end"
+    type: close-up
+    background: night-room
+    transition: fade-black
+    cast:
+      - who: dadi
+        mood: [{t: 0, mood: sad}, {t: 0.6, mood: evil}]
+        look: center
+    props: [{name: candle, x: 130, y: 1100, scale: 0.9}, {name: eyes-in-dark, count: 4}]
+    effects: [{name: red-pulse, start: 0.6, alpha: 0.2}]
+    camera: push-in
+    music: false
+    sfx: [{name: riser, at: 0.3}, {name: boom, at: -0.6}]

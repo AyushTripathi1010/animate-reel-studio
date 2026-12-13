@@ -1,0 +1,211 @@
+# Part 1 of "Class Group Disaster". Reproduces renderers/part1.py exactly with data-driven building blocks.
+format: 1
+id: part1
+title: "Class Group Disaster"
+series: "College Comedy"
+part: 1
+genre: comedy
+language: hinglish
+target_seconds: 35
+captions: false
+characters: [bunty, pappu, sir, principal]
+shots:
+  - id: 01_bunty
+    dialogue: "Bhenchod, delete kar usko!"
+    direction: "Panicked, very fast"
+    type: close-up
+    background: burst
+    bg: {colors: ["2b4a8f", "34589f"]}
+    cast:
+      - {who: bunty, x: 360, y: 560, scale: {value: 1.7, rate: 0.06}, mood: scared, gesture: hands-up, look: center}
+    min_seconds: 2.0
+    lead_in: 0.15
+    sfx: [{name: thud, at: 0}]
+    beep: [{word: "Bhenchod"}]
+
+  - id: 02_pappu
+    dialogue: "Arre lavde, chill."
+    direction: "Lazy, smiling"
+    type: close-up
+    background: classroom
+    bg: {shift: {value: 0, rate: -20}}
+    cast:
+      - {who: pappu, x: 350, y: 560, scale: 1.35, mood: smug, gesture: phone, look: center}
+    min_seconds: 1.7
+    lead_in: 0.1
+    beep: [{word: "lavde"}]
+
+  - id: 03_pappu
+    dialogue: "Iss bhosadiwale ki hamesha gaand phati rehti hai."
+    direction: "Mocking"
+    type: two-shot
+    background: classroom
+    bg: {shift: {value: 0, rate: 15}}
+    cast:
+      - {who: bunty, x: 525, y: 640, scale: 0.95, mood: scared, look: left}
+      - {who: pappu, x: 190, y: 590, scale: 1.0, mood: grin, gesture: point, look: right}
+    min_seconds: 2.4
+    lead_in: 0.1
+    beep: [{word: "bhosadiwale"}, {word: "gaand"}]
+
+  - id: 04_pappu
+    dialogue: "Sharma taklu, teri attendance ki maa ki..."
+    direction: "Voice note, full swag"
+    type: phone-screen
+    background: burst
+    bg: {colors: ["3a1f4f", "472860"], speed: 0.4}
+    cast:
+      - {who: pappu, x: 360, y: 300, scale: 1.05, mood: grin, look: down}
+    props:
+      - {name: phone-recorder, x: 360, y: 870, of: pappu}
+    min_seconds: 2.6
+    lead_in: 0.1
+
+  - id: 05_bunty
+    dialogue: "Kisko gaya?!"
+    direction: "Voice cracking"
+    type: close-up
+    background: classroom
+    bg: {shift: {amp: 40, freq: 8, decay: 1.0}}
+    cast:
+      - who: bunty
+        x: {value: 360, amp: 90, freq: 12.566370614359172, until: "0.5s"}
+        y: 540
+        scale: 1.3
+        mood: shock
+        gesture: snatch
+        tilt: {amp: 0.12, freq: 12}
+        look: center
+    props:
+      - {name: phone, x: 360, y: {value: 1025, rate: -900, start: "0.7s"}, w: 120, h: 210, r: 22, line: 7, streaks: "0.7s"}
+    min_seconds: 1.8
+    lead_in: 0.6
+    sfx: [{name: swoosh-up, at: 0.7}, {name: ding, at: 0.95}]
+
+  - id: 06_pappu
+    dialogue: "...Class group."
+    direction: "Tiny, dead voice"
+    type: reaction
+    background: burst
+    bg: {colors: ["b8572e", "c4653a"], speed: 0}
+    cast:
+      - who: pappu
+        x: 360
+        y: 570
+        scale: {from: 1.5, to: 1.75, end: 0.55}
+        mood: [{t: 0, mood: grin, still: true}, {t: 0.22, mood: idle, still: true}, {t: 0.44, mood: dead}]
+        look: center
+    effects:
+      - {name: tint, color: [0.2, 0.3, 0.6], alpha: 0.25, start: 0.44}
+    min_seconds: 2.2
+    lead_in: 1.0
+    sfx: [{name: deflate, at: 0.2}]
+
+  - id: s07_sir_phone          # silent shot: Sir's phone buzzes
+    speaker: null
+    type: close-up
+    background: classroom
+    bg: {dark: 0.15}
+    cast:
+      - who: sir
+        x: 340
+        y: 520
+        scale: {value: 1.3, rate: 0.12, start: "0.8s"}
+        mood: [{t: 0, mood: idle}, {t: "0.8s", mood: angry}]
+        look: [{t: 0, look: [0.7, 1]}, {t: "1.6s", look: [0, 0]}]
+        talking: false
+    props:
+      - {name: phone, x: 565, y: 1010, w: 130, h: 220, r: 24, line: 8, screen: "9ff0b8", buzz: "0.9s"}
+    min_seconds: 2.3
+    music: false
+    sfx: [{name: phone-ping, at: 0.05}, {name: thud, at: 0.8, vol: 0.5}]
+
+  - id: 07_bunty
+    dialogue: "Gaye."
+    direction: "Defeated whisper"
+    type: two-shot
+    background: burst
+    bg: {colors: ["3b3f66", "454a75"], speed: 0.2}
+    cast:
+      - {who: bunty, x: 190, y: 790, scale: 0.92, mood: dead, look: right}
+      - {who: pappu, x: 535, y: 810, scale: 0.92, mood: dead, look: left, time_offset: 0.3}
+    props:
+      - {name: souls-leaving, who: [bunty, pappu], xs: [190, 535], y: 520, rise: 130, scale: 0.55, alpha: 0.4, start: "0.15s"}
+    min_seconds: 2.0
+    lead_in: 0.7
+    music: false
+    sfx: [{name: soul-rise, at: 0.1}]
+
+  - id: 08_sir
+    dialogue: "Sab sunenge."
+    direction: "Slow, evil calm"
+    type: close-up
+    background: classroom
+    bg: {shift: {value: 0, rate: -10}}
+    cast:
+      - {who: sir, x: 300, y: 610, scale: {value: 1.3, rate: 0.05}, mood: smug, gesture: point-up, look: center}
+    props:
+      - {name: speaker, x: 600, y: 480}
+      - {name: cable, points: [[510, 700], [690, 900], [610, 612]]}
+    min_seconds: 2.4
+    lead_in: 0.7
+    sfx: [{name: click, at: 0.2}]
+
+  - id: 09_pappu
+    dialogue: "Sharma taklu!"
+    direction: "Loud and cheerful"
+    type: group
+    camera: {move: shake, amount: 14, follow_voice: true}
+    effects: [{name: speaker-echo}]
+    phases:
+      - start: 0
+        background: burst
+        bg: {colors: ["c62828", "d83a30"], speed: 2}
+        cast: []
+        props: [{name: speaker, x: 360, y: 600, pulse: voice, base: 0.3}]
+      - start: 0.45
+        background: classroom
+        bg: {}
+        props: []
+        cast:
+          - {who: bunty, x: 140, y: 420, scale: 0.48, mood: shock, look: down, talking: false}
+          - {who: pappu, x: 385, y: 390, scale: 0.48, mood: shock, look: down, talking: false, time_offset: 1}
+          - {who: bunty, x: 615, y: 430, scale: 0.48, mood: shock, look: down, talking: false, time_offset: 2}
+          - {who: bunty, x: 360, y: 850, scale: 1.05, mood: dead, talking: false,
+             look: [{from: 0, to: -1, start: 0.6, dur: 0.25}, 0]}
+    min_seconds: 3.0
+    lead_in: 0.2
+    music: false
+    sfx: [{name: boom, at: 0}]
+
+  - id: 10_principal
+    dialogue: "Taklu?"
+    direction: "Deep, offended"
+    type: doorway
+    background: classroom
+    bg: {dark: 0.45}
+    cast:
+      - {who: principal, x: 360, y: 560, scale: {from: 1.05, by: 0.3}, mood: angry, look: center}
+    props:
+      - {name: doorway-light}
+      - {name: glint, of: principal, at: [-55, -135], radius: 30, freq: 6}
+    min_seconds: 2.6
+    lead_in: 1.0
+    music: false
+    sfx: [{name: slam, at: 0.05}, {name: ring, at: 0.1}]
+
+  - id: 11_sir
+    dialogue: "Bata beta... kaunsa wala?"
+    direction: "Slow, threatening"
+    type: face-off
+    background: burst
+    bg: {colors: ["7a1020", "8c1828"], speed: 1}
+    cast:
+      - {who: bunty, x: 360, y: 850, scale: 0.9, mood: scared, look: [{amp: 1, freq: 6}, -0.6]}
+      - {who: sir, x: {from: -90, to: 150, end: "1.6s"}, y: 380, scale: 1.0, mood: angry, look: [0.8, 0.7], tilt: 0.18}
+      - {who: principal, x: {from: 810, to: 570, end: "1.6s"}, y: 390, scale: 0.95, mood: angry, look: [-0.8, 0.7], tilt: -0.18}
+      - {who: bunty, x: 360, y: 640, scale: 2.0, mood: dead, look: center, talking: false, show: "-0.7s"}
+    min_seconds: 3.8
+    lead_in: 0.7
+    music: false
+    sfx: [{name: heartbeat, at: 0, repeat: 12, every: 0.28}, {name: slam, at: -0.7}]

@@ -1,0 +1,17 @@
+id: sir
+name: Sharma Sir
+description: Bald teacher with round glasses; slow, evil calm.
+kind: human
+age: adult
+gender: male
+face_shape: oval
+head: [168, 185]
+skin: {base: "edb688", shade: "b9805a", light: "ffe0c0"}
+hair: {style: bald-sides, color: "555058"}
+clothes: {style: shirt-tie, color: "c9b26a"}
+accessories:
+  - {name: round-glasses, color: "2b2030"}
+  - {name: moustache, color: "2a2028"}
+  - {name: tie, color: "8a1f2b"}
+blink_offset: 2.1
+voice: {speaker: "Maithili (Male)", text: "Sab sunenge. Koi bahar nahi jayega.", locked: false}
