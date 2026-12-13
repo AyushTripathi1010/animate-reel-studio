@@ -11,6 +11,7 @@ out = Path(__file__).parent / "voices"
 out.mkdir(exist_ok=True)
 model = load_model("mlx-community/svara-tts-v1")
 for name, voice in VOICES.items():
-    parts = [np.asarray(r.audio) for r in model.generate(text=TEXT, voice=voice, max_tokens=1200)]
+    parts = [np.asarray(r.audio) for r in model.generate(text=TEXT, voice=voice, temperature=0.75, top_p=0.9, top_k=40,
+                                                          repetition_penalty=1.1, max_tokens=1200)]
     sf.write(out / f"{name}.wav", np.concatenate(parts), model.sample_rate)
     print("saved", name)

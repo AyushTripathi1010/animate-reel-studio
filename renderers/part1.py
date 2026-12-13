@@ -1,12 +1,12 @@
 import cairo, math, subprocess, wave, os, random
 import numpy as np
-import sys, glob
+import sys, glob, tempfile
 
 AUDIO_DIR, OUT = sys.argv[1], sys.argv[2]
 
 W, H, FPS, SR = 720, 1280, 24, 44100
 TAU = 2 * math.pi
-os.makedirs("/tmp/reel", exist_ok=True)
+TMP = tempfile.mkdtemp(prefix="reel_")
 
 # ---------- voices ----------
 def read_wav(p):
@@ -22,8 +22,8 @@ def say(who, text, i):
     LINE_FILES = LINE_FILES or sorted(glob.glob(os.path.join(AUDIO_DIR, "*.wav")))
     n = sum(1 for sh in SHOTS[:i] if sh[1])
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", LINE_FILES[n], "-ac", "1", "-ar", str(SR),
-                    "-c:a", "pcm_s16le", f"/tmp/reel/v{i}.wav"], check=True)
-    a = read_wav(f"/tmp/reel/v{i}.wav")
+                    "-c:a", "pcm_s16le", f"{TMP}/v{i}.wav"], check=True)
+    a = read_wav(f"{TMP}/v{i}.wav")
     idx = np.where(np.abs(a) > 0.02)[0]
     if len(idx) == 0:
         sys.exit(f"{LINE_FILES[n]} is silent. Record it again.")
@@ -361,13 +361,13 @@ for k in range(int(TOTAL / .5)):   # light comedy pluck bed
     if not (S[6] <= k * .5 < S[8] or k * .5 >= S[9]):
         put(tone([196, 247, 294, 247, 220, 262, 330, 262][k % 8], .3, 7, .09), k * .5)
 mix = np.tanh(mix[:int(TOTAL * SR)] * 1.1)
-with wave.open("/tmp/reel/mix.wav", "wb") as w:
+with wave.open(f"{TMP}/mix.wav", "wb") as w:
     w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR)
     w.writeframes((mix * 32000).astype(np.int16).tobytes())
 
 # ---------- render ----------
 ff = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", f"{W}x{H}", "-r", str(FPS),
-    "-i", "-", "-i", "/tmp/reel/mix.wav", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+    "-i", "-", "-i", f"{TMP}/mix.wav", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
     "-c:a", "aac", "-b:a", "160k", "-shortest", OUT], stdin=subprocess.PIPE)
 surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)
 for i, (fn, who, line, mn, lead) in enumerate(SHOTS):
