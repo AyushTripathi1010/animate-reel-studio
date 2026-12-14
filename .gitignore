@@ -13,7 +13,9 @@ models/
 # user data
 voices/
 raw/
+clean/
 converted/
+state/
 videos/
 jobs/
 data/
@@ -29,3 +31,7 @@ __pycache__/
 
 # voice lab (bake-off data, models)
 lab/
+
+# compiled helpers (setup.sh builds them)
+tools/iso/iso
+tools/iso/iso.tmp

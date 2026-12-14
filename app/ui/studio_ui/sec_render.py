@@ -1,0 +1,234 @@
+"""Card 5: Video. Progress while rendering; then the player in a phone frame, download, beep words."""
+from __future__ import annotations
+
+import streamlit as st
+
+from . import api, flow
+from .sec_record import lines_of
+
+VARIANTS = {"Uncensored": "uncensored", "Clean": "clean"}
+
+
+def exists(v) -> bool:
+    if isinstance(v, dict):
+        return bool(v.get("exists", v.get("mtime") is not None or bool(v.get("size"))))
+    return bool(v)
+
+
+def _dur(v) -> str:
+    if not isinstance(v, (int, float)) or v <= 0:
+        return ""
+    return f"{int(v) // 60}:{int(v) % 60:02d}"
+
+
+def summary(rd: dict) -> str:
+    vids = rd.get("videos") or {}
+    if rd.get("summary") and not _dur(rd.get("duration")):
+        return str(rd["summary"])
+    have = [k for k in ("uncensored", "clean") if exists(vids.get(k))]
+    bits = []
+    if rd.get("state") == "done":
+        bits.append("Up to date")
+    u = vids.get("uncensored") if isinstance(vids.get("uncensored"), dict) else {}
+    d = _dur(rd.get("duration") or u.get("duration"))
+    if d:
+        bits.append(d)
+    if have:
+        bits.append(" + ".join(have))
+    return " · ".join(bits)
+
+
+def _ago(ts) -> str:
+    import time
+    try:
+        s = max(0, time.time() - float(ts))
+    except (TypeError, ValueError):
+        return ""
+    if s < 90:
+        return "just now"
+    if s < 3600:
+        return f"{int(s // 60)} min ago"
+    if s < 86400:
+        return f"{int(s // 3600)} h ago"
+    return time.strftime("%d %b", time.localtime(float(ts)))
+
+
+def beep_count(P: dict, ep: str) -> int | None:
+    rd = flow.sec(P, "render")
+    if isinstance(rd.get("beeps"), int):
+        return rd["beeps"]
+    try:
+        from .sec_record import episode_data
+        shots = (episode_data(ep) or {}).get("episode", {}).get("shots") or []
+    except api.ApiError:
+        return None
+    return sum(len([b for b in s.get("beep") or [] if "word" in b]) for s in shots if isinstance(s, dict))
+
+
+def _set_auto(ep: str):
+    flow.act("PUT", f"/api/episodes/{ep}/autopilot", json={"render": bool(st.session_state.get("auto_render"))})
+
+
+def _save_beep(ep: str, lid: str, words: list[dict], ranges: list[dict]):
+    picked = st.session_state.get(f"beep_{ep}_{lid}") or []
+    marks = []
+    for lab in picked:
+        try:
+            w = words[int(str(lab).split(":", 1)[0])]
+        except (ValueError, IndexError):
+            continue
+        word = w.get("clean") or w.get("word")
+        if word and {"word": word} not in marks:
+            marks.append({"word": word})
+    marks += ranges
+    if flow.act("PUT", f"/api/episodes/{ep}/beep/{lid}", json={"beep": marks}, ok="Beeps saved") is not None:
+        api.invalidate(f"beep:{ep}:{lid}")
+
+
+def beep_popover(P: dict, ep: str):
+    lines = [l for l in lines_of(P, ep) if l.get("dialogue")]
+    if not lines:
+        return
+    with st.popover("Beep words", icon=":material/volume_off:", width="stretch"):
+        ids = [l["id"] for l in lines]
+        text = {l["id"]: l["dialogue"] for l in lines}
+        lid = st.selectbox("Line", ids, key=f"beep_line_{ep}", format_func=lambda i: f"{i} · {text[i][:42]}",
+                           label_visibility="collapsed")
+        with flow.guard("Beep"):
+            b = api.cached(f"beep:{ep}:{lid}", 30.0, lambda: api.get(f"/api/episodes/{ep}/beep/{lid}"))
+            words = b.get("words") or []
+            marked = {str(m.get("word", "")).lower() for m in b.get("beep") or [] if "word" in m}
+            ranges = [{"start": m["start"], "end": m["end"]} for m in b.get("beep") or [] if "start" in m]
+            labels = [f"{w['index']}:{w['word']}" for w in words]
+            default = [lab for lab, w in zip(labels, words) if str(w.get("clean", w.get("word"))).lower() in marked]
+            st.pills("Words", labels, selection_mode="multi", default=default, key=f"beep_{ep}_{lid}",
+                     format_func=lambda x: x.split(":", 1)[1], label_visibility="collapsed",
+                     on_change=_save_beep, args=(ep, lid, words, ranges))
+            if ranges:
+                flow.muted(f"+ {len(ranges)} time range{'s' if len(ranges) != 1 else ''}")
+
+
+def player(P: dict, ep: str, rd: dict, s: str, ap: dict):
+    vids = rd.get("videos") or {}
+    have = [k for k in ("uncensored", "clean") if exists(vids.get(k))]
+    left, right = st.columns([1, 1.05], gap="large", vertical_alignment="top")
+    with right:
+        with st.container(key="rs_vside"):
+            choice = "uncensored"
+            if len(have) > 1:
+                lab = st.segmented_control("Version", list(VARIANTS), default="Uncensored", key=f"vid_variant_{ep}",
+                                           label_visibility="collapsed", required=True)
+                choice = VARIANTS.get(lab or "Uncensored", "uncensored")
+            elif have:
+                choice = have[0]
+            meta = vids.get(choice) if isinstance(vids.get(choice), dict) else {}
+            bust = meta.get("mtime") or meta.get("sha") or ""
+            if s == "running":
+                p = rd.get("progress")
+                flow.bar(p if isinstance(p, (int, float)) else 0.05, rd.get("message") or "Rendering",
+                         f"{int(p * 100)}%" if isinstance(p, (int, float)) else "")
+            elif s == "stale":
+                ch = rd.get("changed") or []
+                flow.warn_line(f"Out of date · {len(ch)} line{'s' if len(ch) != 1 else ''} changed" if ch
+                               else "Out of date")
+            elif s == "error":
+                flow.err(str(rd.get("error") or rd.get("message") or "Render failed"))
+            remake = s in ("stale", "ready") and not (ap.get("on") and ap.get("render", True))
+            if remake:
+                flow.action_button("Update video" if have else "Make video", "vid_make", "POST",
+                                   f"/api/episodes/{ep}/pipeline/run", json={"stage": "render"}, type="primary",
+                                   icon=":material/movie:", width="stretch")
+            if choice in have:
+                st.link_button("Download MP4", api.media_url(f"/api/episodes/{ep}/video/{choice}?download=true", bust),
+                               type="secondary" if remake or s == "error" else "primary",
+                               icon=":material/download:", width="stretch")
+            if s == "error":
+                flow.action_button("Try again", "vid_retry", "POST", f"/api/episodes/{ep}/pipeline/retry",
+                                   json={"stage": "render"}, type="primary", icon=":material/refresh:")
+            if s == "paused":
+                flow.action_button("Resume", "vid_resume", "POST", f"/api/episodes/{ep}/pipeline/resume",
+                                   json={"stage": "render"}, type="primary", icon=":material/play_arrow:")
+            beep_popover(P, ep)
+            stats = []
+            d = _dur(rd.get("duration") or meta.get("duration"))
+            if d:
+                stats.append(("Length", d))
+            if meta.get("size"):
+                stats.append(("Size", f"{meta['size'] / 1e6:.1f} MB"))
+            nb = beep_count(P, ep)
+            if nb is not None:
+                stats.append(("Beeps", f"{nb} word{'s' if nb != 1 else ''}"))
+            if meta.get("mtime"):
+                stats.append(("Made", _ago(meta["mtime"])))
+            if stats:
+                st.html('<div class="vstats">' + "".join(f"<span>{flow.esc(a)}</span><b>{flow.esc(b)}</b>"
+                                                         for a, b in stats) + "</div>")
+    with left:
+        with st.container(key="rs_phone"):
+            if choice in have:
+                st.video(api.media_url(f"/api/episodes/{ep}/video/{choice}", bust))
+            else:
+                st.html('<div class="rs-noprev">No video yet</div>')
+
+
+def render(P: dict, ep, state: str, nxt, prev):
+    poll = flow.polls(P, "render")
+
+    @st.fragment(run_every=1.5 if poll else None)
+    def _card():
+        P1, again = flow.live(P, ep, "render")
+        if again:
+            flow.maybe_full_rerun(P1)
+        s = flow.state_of(P1, "render")
+        n1 = flow.next_section(P1)
+        prev1 = flow.state_of(P1, "process")
+        flow.arrow(prev1, s, n1 == "render")
+        rd = flow.sec(P1, "render")
+        if s == "locked":
+            flow.locked_row("render")
+            return
+        ap = P1.get("autopilot") or {}
+        vids = rd.get("videos") or {}
+        with flow.card("render", s, n1):
+            if s == "running":
+                sub = "Rendering"
+            elif s == "waiting":
+                sub = "Starts in a moment"
+            elif s == "paused":
+                sub = "Paused"
+            elif s == "ready":
+                sub = "Ready to make"
+            else:
+                sub = summary(rd)
+            row = flow.head("render", s, sub, n1)
+            with row:
+                if s in ("running", "waiting"):
+                    flow.action_button("Stop", "vid_stop", "POST", f"/api/episodes/{ep}/pipeline/stop",
+                                       json={"stage": "render"}, ok="Stopped", type="tertiary",
+                                       icon=":material/stop_circle:")
+                with st.popover("", icon=":material/more_horiz:", type="tertiary"):
+                    st.session_state["auto_render"] = bool(ap.get("render", ap.get("on")))
+                    st.toggle("Auto", key="auto_render", on_change=_set_auto, args=(ep,), disabled=not ap.get("on"))
+                    flow.action_button("Make again", "vid_again", "POST", f"/api/episodes/{ep}/pipeline/run",
+                                       json={"stage": "render", "force": True}, icon=":material/replay:")
+            if any(exists(vids.get(k)) for k in ("uncensored", "clean")) or s in ("done", "stale"):
+                player(P1, ep, rd, s, ap)
+            else:
+                if s == "running":
+                    p = rd.get("progress")
+                    flow.bar(p if isinstance(p, (int, float)) else 0.05, rd.get("message") or "Rendering",
+                             f"{int(p * 100)}%" if isinstance(p, (int, float)) else "")
+                elif s == "error":
+                    flow.err(str(rd.get("error") or rd.get("message") or "Render failed"))
+                    flow.action_button("Try again", "vid_retry", "POST", f"/api/episodes/{ep}/pipeline/retry",
+                                       json={"stage": "render"}, type="primary", icon=":material/refresh:")
+                elif s == "paused":
+                    flow.action_button("Resume", "vid_resume", "POST", f"/api/episodes/{ep}/pipeline/resume",
+                                       json={"stage": "render"}, type="primary", icon=":material/play_arrow:")
+                elif s in ("ready", "stale"):
+                    with st.container(horizontal=True, gap="small"):
+                        flow.action_button("Make video", "vid_make", "POST", f"/api/episodes/{ep}/pipeline/run",
+                                           json={"stage": "render"}, type="primary", icon=":material/movie:")
+                        beep_popover(P1, ep)
+            flow.flash_errors()
+    _card()

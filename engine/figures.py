@@ -12,15 +12,15 @@ from .draw import TAU, INK, rgb, rgba, ell, rrect, stroke, poly, fill_path, hand
 
 # ---------------------------------------------------------------- moods
 MOODS = ["idle", "grin", "smug", "angry", "scared", "shock", "dead", "sad", "cry", "love",
-         "determined", "thinking", "evil", "laugh", "shy"]
+         "determined", "thinking", "evil", "laugh", "shy", "secretive"]
 WIDE = {"scared": 1.3, "dead": 1.4, "shock": 1.35, "smug": .8, "angry": .85,
-        "sad": .95, "cry": .9, "determined": .78, "evil": .72, "shy": .92}
+        "sad": .95, "cry": .9, "determined": .78, "evil": .72, "shy": .92, "secretive": .9}
 BROWS = {"angry": (30, -16), "scared": (-30, 8), "dead": (-28, 8), "shock": (-14, -14), "grin": (-8, -8),
          "sad": (-28, 10), "cry": (-32, 12), "love": (-10, -10), "determined": (24, -4), "evil": (36, -26),
-         "laugh": (-12, -12), "shy": (-18, 4)}
+         "laugh": (-12, -12), "shy": (-18, 4), "secretive": (-6, 0)}
 MIN_OPEN = {"scared": .18, "dead": .55, "shock": .75, "laugh": .7, "cry": .3}
 MOUTH_W = {"grin": 80, "smug": 72, "angry": 68, "shock": 42, "dead": 50, "laugh": 78, "evil": 82, "cry": 60,
-           "love": 70, "determined": 56}
+           "love": 70, "determined": 56, "secretive": 34}
 JITTER = ("scared", "dead")
 
 # ---------------------------------------------------------------- gestures
@@ -260,6 +260,7 @@ def face(c, F, mood, mouth, t, look):
         else:
             ry = 44 * wide * blink * F.get("eye_scale", 1.0)
             if mood == "smug": ry *= .7
+            if mood == "secretive": ry *= .58                       # half-lidded
             ell(c, ex, -28, 45 * min(wide, 1.15) * F.get("eye_scale", 1.0), ry, F.get("eye_white", "ffffff"), 5)
             if blink == 1:
                 pr = 6 if mood in ("dead", "shock") else (10 if mood == "scared" else 18)
@@ -267,6 +268,7 @@ def face(c, F, mood, mouth, t, look):
                 pr *= F.get("pupil_scale", 1.0)
                 dx, dy = look
                 if mood == "scared": dx += .25 * math.sin(t * 23)
+                if mood == "secretive": dx, dy = max(-1.0, min(1.0, dx * .5 + .6)), dy * .3   # side glance
                 if mood == "love":
                     heart(c, ex + dx * 20, -26 + dy * 16, 1.25 + .15 * math.sin(t * 10), "e53950", 3)
                 else:
@@ -285,6 +287,7 @@ def face(c, F, mood, mouth, t, look):
             inner, outer = BROWS.get(mood, (0, 0))
             if mood == "smug": inner, outer = (-30, -26) if side == 1 else (10, 0)
             if mood == "thinking": inner, outer = (-26, -30) if side == 1 else (8, 2)
+            if mood == "secretive": inner, outer = (-22, -16) if side == 1 else (6, 6)
             stroke(c, [(ex - side * 38, by + inner), (ex, by + (inner + outer) / 2 - 10), (ex + side * 42, by + outer)],
                    F["brow_color"], F.get("brow_w", 19))
         if "round-glasses" in acc:
@@ -359,6 +362,9 @@ def draw_mouth(c, F, mood, mouth, t):
     lip = F.get("lip", "47101c")
     my = 88
     o = max(mouth, MIN_OPEN.get(mood, 0))
+    if mood == "secretive" and o > .08:            # whispering: small rounded opening at the side, no teeth
+        ell(c, 14, my + 6, 20 + 10 * o, 9 + 34 * o, "47101c", 6)
+        return
     if o > .08:
         mw = MOUTH_W.get(mood, 58) + 8 * o
         mh = 12 + 58 * o
@@ -387,6 +393,9 @@ def draw_mouth(c, F, mood, mouth, t):
         stroke(c, [(-45, my + 14), (0, my - 4), (45, my + 14)], lip, 9)
     elif mood == "shy":
         stroke(c, [(-30, my), (0, my + 12), (30, my)], lip, 8)
+    elif mood == "secretive":                       # small pursed mouth, pulled to one side (whispering)
+        ell(c, 16, my + 6, 15, 11, lip, 0)
+        stroke(c, [(-14, my + 4), (2, my + 6)], lip, 7)
     elif mood == "determined":
         stroke(c, [(-48, my + 8), (0, my + 2), (48, my + 8)], lip, 11)
     elif mood == "thinking":

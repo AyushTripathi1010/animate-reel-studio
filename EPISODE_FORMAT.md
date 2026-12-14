@@ -26,6 +26,27 @@ and renders a 720x1280, 24 fps vertical reel. No code is ever run from a pack: i
 - Shot length = `max(min_seconds, lead_in + voiced length + tail)`. Silent shots last `min_seconds`
   (capped at the preset's `pacing.max_seconds`).
 
+## Line styles (normal / whisper / loud)
+
+Every spoken line has a `style`. **Always write it** on whispered and shouted lines:
+
+```yaml
+  - id: 04_riya
+    dialogue: "Dadi... koi hai wahan."
+    direction: "Whisper, scared"     # whispered lines say "whisper" in the direction too
+    style: whisper
+```
+
+- `whisper`: converted with the character's whisper voice (if it has one), sits quieter in the mix, and when the
+  speaker's cast entry has **no `mood`** the face defaults to `secretive` with a smaller mouth.
+- `loud`: shouts and screams: the character's loud voice (if it has one), denser (soft-limited) in the mix.
+- `normal`: everything else (the default).
+- Without `style`, the direction decides: it contains *whisper*, *whispering* or *fusfusa* -> `whisper`;
+  *shout*, *scream*, *yell*, *loud* or *chilla* -> `loud`; otherwise `normal`. An explicit `style` always wins.
+
+The final mix is normalised to about -14 LUFS (true peak <= -1.5 dBTP; preset `mix`), and each style's level and
+look come from the preset `styles` block, so whispers stay quieter than shouts.
+
 ## Episode pack (zip) layout
 
 ```
@@ -65,7 +86,8 @@ Only these folders and file types are used. Paths inside the YAML are **relative
 | `id` | line id (spoken) or any slug (silent) |
 | `speaker` | character id, or `null` for a silent shot |
 | `dialogue` | the line, exactly as it should be spoken |
-| `direction` | acting direction for me (e.g. "Whisper, scared") |
+| `direction` | acting direction for me (e.g. "Whisper, scared"). A whispered line must say **whisper** here |
+| `style` | how the line is spoken: `normal`, `whisper` or `loud` (spoken shots only; see Line styles) |
 | `type` | shot type (layout of the cast). Default `close-up` |
 | `background` | background name. Default from the genre preset |
 | `bg` | background options: `colors` (mapping, or `[c1, c2]` for `burst`), `shift` (px, anim; parallax pan), `dark` (0..1), `speed` (animation speed), `flicker` (dark-corridor) |
@@ -210,11 +232,13 @@ Every character supports every mood, gesture and lip sync.
 
 **Languages (`language:`):** `hindi`, `hinglish`, `english`
 
+**Line styles (`style:` on spoken shots):** `normal`, `whisper`, `loud`
+
 **Shot types (`type:`):** `close-up`, `two-shot`, `phone-screen`, `reaction`, `doorway`, `face-off`, `group`, `wide`
 
 **Backgrounds (`background:`):** `classroom`, `burst`, `plain`, `gradient`, `phone-bg`, `street`, `home`, `office`, `night-room`, `forest`, `temple`, `stage`, `dark-corridor`, `abandoned-house`, `rooftop-sunrise`, `track`, `gym`, `mountains`, `sky`
 
-**Moods (`cast[].mood`):** `idle`, `grin`, `smug`, `angry`, `scared`, `shock`, `dead`, `sad`, `cry`, `love`, `determined`, `thinking`, `evil`, `laugh`, `shy`
+**Moods (`cast[].mood`):** `idle`, `grin`, `smug`, `angry`, `scared`, `shock`, `dead`, `sad`, `cry`, `love`, `determined`, `thinking`, `evil`, `laugh`, `shy`, `secretive`
 
 **Gestures (`cast[].gesture`):** `none`, `point`, `point-up`, `hands-up`, `wave`, `facepalm`, `fist`, `shrug`, `thumbs-up`, `phone`, `texting`, `namaste`, `pray`, `clap`, `snatch`, `chin`, `akimbo`, `salute`
 
@@ -296,6 +320,7 @@ shots:
   - id: 01_dadi
     dialogue: "Us haveli mein raat ko mat jaana, beta."
     direction: "Whisper, scared, slow"
+    style: whisper                 # normal | whisper | loud (picks the whisper voice, quieter in the mix)
     type: close-up
     background: night-room
     cast: [{who: dadi, mood: scared, gesture: pray, scale: 1.3, y: 600}]
@@ -352,6 +377,7 @@ shots:
   - id: 06_riya
     dialogue: "Dadiii!"
     direction: "Scream"
+    style: loud
     type: reaction
     background: burst
     bg: {colors: ["2a0608", "3a0a10"], speed: 3}
@@ -385,4 +411,5 @@ shots:
 1. Give `episode.yaml` exactly in this format, plus `characters/<id>.yaml` for any new character.
 2. Keep 6–20 shots, a new shot every 2–3 s, a strong opening and a cliffhanger.
 3. Use only the allowed values above. Spoken line ids are `NN_<speaker>`.
-4. Then list the lines to record: `line_id | dialogue | acting direction`.
+4. Give every whispered line `style: whisper` (and "whisper" in its direction) and every shouted line `style: loud`.
+5. Then list the lines to record: `line_id | dialogue | acting direction`.

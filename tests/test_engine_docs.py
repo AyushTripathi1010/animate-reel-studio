@@ -21,3 +21,8 @@ def test_doc_generated_parts_up_to_date():
 def test_doc_mentions_rules():
     for s in ("^\\d{2,3}_[a-z0-9_]+$", "captions: false", "cliffhanger", "episode.yaml", "audio/<line_id>.wav"):
         assert s in DOC
+
+
+def test_doc_explains_line_styles():
+    for s in ("style: whisper", "`style`", "say **whisper**", "fusfusa", "chilla", "-14 LUFS"):
+        assert s in DOC, s

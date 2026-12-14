@@ -13,6 +13,7 @@ shots:
   - id: 01_dadi
     dialogue: "Us haveli mein raat ko mat jaana, beta."
     direction: "Whisper, scared, slow"
+    style: whisper                 # normal | whisper | loud (picks the whisper voice, quieter in the mix)
     type: close-up
     background: night-room
     cast: [{who: dadi, mood: scared, gesture: pray, scale: 1.3, y: 600}]
@@ -69,6 +70,7 @@ shots:
   - id: 06_riya
     dialogue: "Dadiii!"
     direction: "Scream"
+    style: loud
     type: reaction
     background: burst
     bg: {colors: ["2a0608", "3a0a10"], speed: 3}

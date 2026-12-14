@@ -2,7 +2,9 @@
 calls that need it raise EngineUnavailable with a friendly message."""
 from __future__ import annotations
 
+import functools
 import importlib
+import inspect
 import sys
 import traceback
 
@@ -24,6 +26,19 @@ def get(module: str):
         raise EngineUnavailable(
             f"The render engine could not be loaded (engine.{module}): {type(e).__name__}: {e}. "
             "Check that the engine/ folder is complete.\n" + tb) from e
+
+
+def rooted(module: str, name: str):
+    """engine.<module>.<name> bound to the DATA root (settings.root = REEL_STUDIO_ROOT): the engine defaults to
+    the code folder, so without this characters / presets would be read from and written to the checkout even
+    when the API serves another data folder."""
+    from .config import settings
+    fn = getattr(get(module), name)
+    try:
+        takes_root = "root" in inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        takes_root = False
+    return functools.partial(fn, root=settings.root) if takes_root else fn
 
 
 def status() -> dict:

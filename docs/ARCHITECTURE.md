@@ -15,23 +15,32 @@ The app never imports `mlx_audio` or `torch`. It runs the model workers as subpr
 ```
 reel_studio/
   run.sh                 starts API (127.0.0.1:8765) + UI (127.0.0.1:8501), opens browser
-  setup.sh               one-time install (brew, uv venvs, seed-vc clone)
+  setup.sh               one-time install (brew, uv venvs, seed-vc clone, models, tools/iso/iso)
   engine/                data-driven renderer (pure: pycairo + numpy + pyyaml, no web code)
-  app/api/               FastAPI backend (jobs, storage, uploads, packs)
-  app/ui/                Streamlit UI (talks to the API only over HTTP)
-  workers/               scripts run inside the model venvs (make_voice.py, convert_batch.py)
+  app/api/               FastAPI backend (jobs, pipeline state, Director, storage, uploads, packs)
+  app/ui/                Streamlit UI: one page, Home.py + studio_ui/ (talks to the API only over HTTP)
+  workers/               programs run as subprocesses (make_voice, convert_batch, clean_audio,
+                         mossformer2_enhance, whisperize)
+  tools/iso/iso.swift    Apple voice isolation as a CLI (setup.sh iso builds tools/iso/iso, gitignored)
   presets/<genre>.yaml   genre presets (user editable, user can add more)
   characters/<id>.yaml   character definitions (look + voice settings)
   episodes/<id>.yaml     episodes (shots + lines)
   samples/               shipped sample episodes (horror, motivational)
   assets/                user uploaded music / sfx / images (gitignored: assets/user/)
-  voices/<char>.wav      reference voices                       (gitignored)
-  raw/<episode>/<line_id>.wav        my recordings               (gitignored)
-  converted/<episode>/<line_id>.wav  Seed-VC output              (gitignored)
-  videos/<episode>[_clean].mp4       renders                     (gitignored)
+  voices/<char>.wav      reference voice, normal style          (gitignored)
+  voices/<char>__whisper.wav, voices/<char>__loud.wav   optional per-style references
+  voices/<char>.json     voice meta: lock, engine + opts, per-style source
+  raw/<episode>/<line_id>.wav        my recordings (raw/<episode>/.prev/ = previous take, for Undo)
+  clean/<episode>/<line_id>.wav+.json   cleaned takes + their fingerprint     (gitignored)
+  converted/<episode>/<line_id>.wav+.json  Seed-VC output + its fingerprint    (gitignored)
+  videos/<episode>/uncensored.mp4, clean.mp4, render.json   renders          (gitignored)
+  state/studio.json      last episode, Autopilot per episode, pauses, failure memo (gitignored)
   jobs/                  job logs + status json                 (gitignored)
-  tests/
+  tests/                 pytest suite; tests/e2e/ browser checks (local only)
 ```
+
+Set `REEL_STUDIO_ROOT` to run the API on another data folder (tests and the e2e run use a temporary copy). Code,
+venvs and workers are always taken from the checkout (`config.PROJECT_DIR`).
 
 ## Episode file (YAML or JSON) — summary
 
@@ -53,6 +62,7 @@ shots:
     speaker: bunty        # null / missing => silent shot
     dialogue: "Bhenchod, delete kar usko!"
     direction: "Panicked, very fast"
+    style: normal         # normal | whisper | loud; optional, inferred from direction (schema.infer_style)
     type: close-up        # close-up | two-shot | phone-screen | reaction | doorway | face-off | group | wide
     background: burst     # named background from engine
     cast:                 # who is on screen (defaults to [speaker])
@@ -79,6 +89,9 @@ schema.load_episode(path) -> dict  # YAML or JSON, normalised, defaults filled; 
 schema.validate_episode(data: dict, root: Path | None = None) -> list[str]   # human-readable errors, [] if OK
 schema.dump_episode(data, path)    # writes YAML
 schema.line_ids(data) -> list[str] # ids of spoken shots, in order
+schema.infer_style(shot) -> str    # normal | whisper | loud (explicit `style`, else from `direction`);
+                                   # the ONE style rule: app/api/styles.py delegates to it
+schema.line_styles(data) -> dict   # {line_id: style}
 
 presets.list_presets() -> list[str]; presets.load_preset(name) -> dict; presets.save_preset(name, data)
 characters.list_characters() -> list[str]; characters.load_character(id) -> dict; characters.save_character(d)
@@ -88,6 +101,7 @@ render.render_episode(episode: dict | path, audio_dir, out_mp4, *, censor: bool 
                       progress: Callable[[float, str], None] | None = None, root: Path = ROOT) -> dict
       # audio_dir/<line_id>.wav matched BY LINE ID (never by file order); missing audio -> error listing ids
       # censor=True applies beep ranges; False = uncensored
+      # levels=True (default): per-style gain (whisper quieter, loud soft-limited) + loudness to -14 LUFS
 render.render_shot_preview(episode: dict, shot_index: int, out_png, t: float | None = None, root=ROOT)
       # single frame, no audio needed (fake mouth level)
 python -m engine.render EPISODE.yaml AUDIO_DIR OUT.mp4 [--no-censor]       # CLI
@@ -95,8 +109,54 @@ python -m engine.render EPISODE.yaml AUDIO_DIR OUT.mp4 [--no-censor]       # CLI
 
 ## Backend (FastAPI, 127.0.0.1:8765)
 
-- Jobs: in-process thread pool (1 GPU worker for svara/seed-vc, 1 for renders). `jobs/<job_id>.json` (status queued|running|done|failed, progress 0..1, message, created/updated) + `jobs/<job_id>.log`. Survives restart as read-only history.
-- Voice job: `svara-env/bin/python workers/make_voice.py --speaker "Hindi (Female)" --text ... --out voices/<id>.wav`.
-- Convert job: `seed-vc/.venv/bin/python workers/convert_batch.py` loads Seed-VC models ONCE, converts a list of (source, target_voice, dest). Skips lines whose converted file is newer than both raw and voice.
-- Uploads: safe slugs only, size limits, zip entries checked (no absolute paths, no `..`, no symlinks, max entries, max total uncompressed size, allowed extensions only). Audio normalised to 44.1 kHz mono WAV via ffmpeg.
-- Episode packs: zip with one episode .yaml/.json, optional `characters/*.yaml`, `audio/<line_id>.(wav|m4a|mp3)`, `music/`, `sfx/`, `images/`. Data only, never executed.
+- **Jobs** (`jobs.py`): one worker thread per queue: `gpu` (Svara voice, Seed-VC convert, MossFormer2 clean: never two
+  models at once), `audio` (clean with iso / afftdn, whisperize), `render`, `setup`. `jobs/<job_id>.json` (status
+  queued|running|done|failed|cancelled, progress 0..1, plain-language message, created/updated) + `jobs/<job_id>.log`.
+  Survives restart as read-only history (interrupted jobs are marked). Workers run in their own process group;
+  the job file records its pid (`pgid`), the API kills every worker group on exit (`JobManager.shutdown()`), and a
+  restart kills a worker a crash left behind, so two model jobs never run side by side. Subprocesses of gpu jobs
+  are wrapped in `config.GPU_LOCK_CMD` (env `REEL_GPU_LOCK_CMD`, e.g. `python3 lab/tools/gpu_lock.py`; relative
+  paths are resolved against the project folder) when set; time spent waiting for that lock does not count toward
+  the job's timeout.
+- **Pipeline state** (`pipeline.py`, `records.py`): every cleaned / converted / rendered file has a JSON record with
+  the fingerprint of its inputs (take sha1, clean settings, reference voice sha1 of the style actually used, engine +
+  opts, line text for renders). A line is `fresh` only when its record matches; mtimes are never trusted.
+  `GET /api/episodes/{ep}/pipeline` returns every card's state, the one `next` step and the Autopilot status in one
+  call; the exact JSON is in [`PIPELINE_API.md`](PIPELINE_API.md).
+- **Director** (`director.py`): a background thread (`REEL_DIRECTOR=0` disables it; tests call `tick(now)`) that,
+  per episode with Autopilot on, submits: clean for takes at least 1 s old; convert 15 s after the last take, at once
+  when all lines are recorded, or on Start now, but only after pending cleans so one Seed-VC job gets the whole batch;
+  render 3 s after everything is fresh. Failed lines are remembered by input fingerprint and not retried until their
+  inputs change or Try again is pressed. Stop pauses a stage until Resume: it waits for the cancelled jobs to end
+  before taking the pause fingerprint, and a result a worker reports after the cancel is ignored. Manual starts
+  (`/pipeline/run`, `/retry`) are refused (409) while a blocker stands (unlocked voice, script errors, setup).
+- **Inputs are snapshots**: a clean / convert job copies each take (and reference voice) into its own folder when it
+  starts and checks the sha1 against the plan; changed items are dropped and planned again. The worker reads the
+  copies, so the record written on `OK` always names the audio that was actually processed. The old record of a file
+  is invalidated as soon as the worker starts that item (a kill before `OK` leaves it stale, never wrongly fresh).
+- **Clean job**: `app-env/bin/python workers/clean_audio.py items.json [--iso tools/iso/iso] [--svara-python ...]`;
+  settings per style from `config.CLEAN_DEFAULTS` (engine `auto` = iso if built, else afftdn).
+- **Voice job**: `svara-env/bin/python workers/make_voice.py --speaker "Hindi (Female)" --text ... --out ...`
+  (per style); **whisperize**: `workers/whisperize.py` makes `<id>__whisper.wav` from the normal voice.
+- **Convert job** (`vc_engines.py`): `seed-vc/.venv/bin/python workers/convert_batch.py items.json` (cwd `seed-vc/`)
+  loads the models once and converts a list of (cleaned take, per-item target voice, dest). Engines: `seedvc_v1`,
+  `seedvc_v1_indic` (`--checkpoint/--config` from `lab/ckpt/indic/`), `seedvc_v2` (`--model v2`).
+- **Render job**: `engine.render.render_episode` for each wanted variant (`uncensored`, plus `clean` when any line
+  has beeps) into `videos/<ep>/`; refused when a line's audio is not fresh.
+- **Local only**: the API listens on 127.0.0.1, answers only requests whose Host is `127.0.0.1` / `localhost` / `[::1]`
+  (DNS rebinding) and refuses state-changing requests a web page sends from any other origin (403).
+- **Uploads**: safe slugs only, size limits, zip entries checked (no absolute paths, no `..`, no symlinks, max entries,
+  max total uncompressed size, allowed extensions only). Audio normalised to 44.1 kHz mono WAV via ffmpeg; a new take
+  keeps the previous one for Undo and gets quality warnings (silent, clipped, too short/long, noisy).
+- **Episode packs**: zip with one episode .yaml/.json, optional `characters/*.yaml`, `audio/<line_id>.(wav|m4a|mp3)`,
+  `music/`, `sfx/`, `images/`. Data only, never executed.
+
+## UI (Streamlit, 127.0.0.1:8501)
+
+One page (`app/ui/Home.py` → `studio_ui/page.py`), no sidebar. Each run makes one `GET .../pipeline` call; cards
+(`sec_setup`, `sec_episode`, `sec_voices`, `sec_record`, `sec_process`, `sec_render`, `sec_post`) draw themselves from
+their section, joined by arrows (`flow.py`). Cards that change by themselves (Clean & voice, Video, the Next strip,
+voice tiles while a voice is made) are `st.fragment(run_every=1.5)` that poll `?lite=1` and rerun the page when a
+state changes, except while you are recording or a dialog is open. Dialogs (`dialogs.py`): Edit lines, Paste
+script, Import pack, Fix line, Voice (generate / upload / whisper from normal / engine). The UI never infers line
+styles itself: it shows the API's `style` and only writes `style` when you change it.

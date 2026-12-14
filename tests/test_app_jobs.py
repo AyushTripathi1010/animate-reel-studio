@@ -93,3 +93,41 @@ def test_restart_marks_unfinished_as_failed(tmp_path):
     m = JobManager(tmp_path)
     d = m.get("old").data
     assert d["status"] == "failed" and "restarted" in d["message"]
+
+
+def test_gpu_lock_cmd_wraps_only_gpu_queue(tmp_path, monkeypatch):
+    """config.GPU_LOCK_CMD is put in front of gpu-queue subprocesses (e.g. lab/tools/gpu_lock.py)."""
+    from app.api import config
+    wrapper = tmp_path / "wrap.py"
+    wrapper.write_text("import subprocess, sys\nprint('WRAPPED', flush=True)\nsys.exit(subprocess.call(sys.argv[1:]))\n")
+    monkeypatch.setattr(config, "GPU_LOCK_CMD", [sys.executable, str(wrapper)])
+    m = JobManager(tmp_path / "jobs")
+    out = {}
+
+    def fn(job, q):
+        seen = []
+        code = job.run([sys.executable, "-c", "print('inner')"], on_line=seen.append)
+        out[q] = (code, seen)
+    for q in ("gpu", "audio"):
+        m.wait(m.submit("t", lambda j, q=q: fn(j, q), queue_name=q)["id"], 10)
+    assert out["gpu"] == (0, ["WRAPPED", "inner"])
+    assert out["audio"] == (0, ["inner"])
+
+
+def test_gpu_lock_wait_is_shown_until_first_output(tmp_path, monkeypatch):
+    from app.api import config
+    wrapper = tmp_path / "wrap.py"
+    wrapper.write_text("import subprocess, sys, time\ntime.sleep(0.6)\nsys.exit(subprocess.call(sys.argv[1:]))\n")
+    monkeypatch.setattr(config, "GPU_LOCK_CMD", [sys.executable, str(wrapper)])
+    m = JobManager(tmp_path / "jobs")
+    seen = {}
+
+    def fn(job):
+        job.progress(message="Converting")
+        import threading
+        t = threading.Timer(0.3, lambda: seen.setdefault("during", job.data["message"]))
+        t.start()
+        job.run([sys.executable, "-c", "print('loading')"])
+        seen["after"] = job.data["message"]
+    m.wait(m.submit("t", fn, queue_name="gpu")["id"], 10)
+    assert seen == {"during": "Waiting for the GPU", "after": "Converting"}

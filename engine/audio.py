@@ -201,15 +201,21 @@ def find_line_audio(audio_dir, line_id):
 
 
 def load_line(path, line_id="", threshold=.02, tmpdir=None):
-    """Load a recorded line: trim silence (threshold .02 like part1) and normalise to 0.8 peak."""
+    """Load a recorded line: trim silence and normalise to 0.8 peak. The trim threshold is .02 (like part1)
+    for normal takes and 10 % of the peak for quiet ones (a converted whisper), so their soft start and end
+    are kept; only a take under SILENT_PEAK (-54 dBFS) counts as silent."""
     if Path(path).stat().st_size == 0:
         raise AudioError(f"line {line_id}: audio file {Path(path).name} is empty. Record it again.")
     a = load_any(path, tmpdir)
-    idx = np.where(np.abs(a) > threshold)[0]
-    if len(idx) == 0:
+    peak = float(np.abs(a).max()) if len(a) else 0.0
+    if peak < SILENT_PEAK:
         raise AudioError(f"line {line_id}: audio file {Path(path).name} is silent. Record it again.")
+    idx = np.where(np.abs(a) > min(threshold, 0.1 * peak))[0]
     a = a[idx[0]:idx[-1] + 1]
     return a / (np.abs(a).max() + 1e-6) * 0.8
+
+
+SILENT_PEAK = 0.002
 
 
 # ------------------------------------------------------------------ voice effects
@@ -353,3 +359,142 @@ def write_wav(path, a):
     with wave.open(str(path), "wb") as w:
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR)
         w.writeframes((a * 32000).astype(np.int16).tobytes())
+
+
+# ------------------------------------------------------------------ line styles and final loudness
+WAV_SCALE = 32000 / 32768          # write_wav stores a * 32000: full scale of the file is a = 32768 / 32000
+
+
+def style_line(a, cfg):
+    """Per-style level of one (0.8-peak normalised) line. cfg = preset styles[<style>]:
+    gain: linear factor (whisper ~0.55 keeps whispers quieter than normal lines);
+    limit: soft-limiter drive (0 = off). The peak stays where it is but quieter parts come up, so loud lines
+    sound denser and louder without clipping."""
+    cfg = cfg if isinstance(cfg, dict) else {}
+    out = np.asarray(a, np.float32)
+    drive = float(cfg.get("limit") or 0)
+    if drive > 0 and len(out):
+        c = float(np.abs(out).max())
+        if c > 1e-6:
+            out = (c * np.tanh(drive * out / c) / math.tanh(drive)).astype(np.float32)
+    g = float(cfg.get("gain", 1.0))
+    if g != 1.0:
+        out = (out * g).astype(np.float32)
+    return out
+
+
+def measure_loudness(a):
+    """-> {"i": integrated loudness LUFS (0.1 LU steps), "lra": loudness range LU} of float audio `a` as write_wav
+    will store it (ffmpeg ebur128, EBU R128 / ITU BS.1770). Silence gives i = -inf (or about -70)."""
+    import re as _re
+    x = (np.asarray(a, np.float32) * WAV_SCALE).astype("<f4")
+    if len(x) < SR // 2:                      # gating needs >= 400 ms; pad short clips with silence
+        x = np.concatenate([x, np.zeros(SR // 2 - len(x) + 1, "<f4")])
+    r = subprocess.run([FFMPEG, "-hide_banner", "-nostats", "-f", "f32le", "-ar", str(SR), "-ac", "1", "-i", "-",
+                        "-af", "ebur128=framelog=quiet", "-f", "null", "-"], input=x.tobytes(), capture_output=True)
+    err = r.stderr.decode(errors="replace")
+    summ = err[err.rfind("Summary:"):] if "Summary:" in err else ""
+    mi = _re.search(r"\bI:\s+(-?[\d.]+|-?inf)\s+LUFS", summ)
+    if r.returncode != 0 or not mi:
+        raise AudioError(f"loudness analysis failed: {err.strip()[-300:]}")
+    ml = _re.search(r"\bLRA:\s+(-?[\d.]+)\s+LU", summ)
+    return {"i": float(mi.group(1)), "lra": float(ml.group(1)) if ml else 0.0}
+
+
+def true_peak(a, over=4):
+    """True peak (linear, file scale) of `a` by `over`-times FFT oversampling (BS.1770 style estimate)."""
+    x = np.asarray(a, np.float64) * WAV_SCALE
+    if not len(x):
+        return 0.0
+    return float(np.abs(_oversample(x, over)).max())
+
+
+def _fft_size(n):
+    """Smallest 2^a * 3^b * 5^c >= n (fast FFT length)."""
+    best = 1 << max(0, int(n - 1).bit_length())
+    p5 = 1
+    while p5 < best:
+        p35 = p5
+        while p35 < best:
+            v = p35
+            while v < n:
+                v *= 2
+            best = min(best, v)
+            p35 *= 3
+        p5 *= 5
+    return best
+
+
+def _oversample(x, over):
+    """Band-limited (FFT) `over`-times upsampling; zero padding at the end avoids wrap-around ringing."""
+    n = len(x)
+    m = _fft_size(n + min(n, 1024))
+    X = np.fft.rfft(x, m)
+    return np.fft.irfft(X, m * over)[:n * over] * over
+
+
+def _tp_limit(x, ceiling, attack=.005, release=.08, over=4):
+    """Look-ahead true-peak limiter: gain <= ceiling / oversampled peak around every sample, smooth attack,
+    exponential release. x is in file scale. Returns (limited x, min gain)."""
+    n = len(x)
+    env = np.abs(_oversample(x, over)).reshape(n, over).max(axis=1)
+    need = np.minimum(1.0, ceiling / np.maximum(env, 1e-12))
+    if need.min() >= 1.0:
+        return x, 1.0
+    w = max(1, int(attack * SR))
+    # min over +-w, then a moving average of width w: every peak sample keeps gain <= need
+    pad = np.concatenate([np.ones(w), need, np.ones(w)])
+    from numpy.lib.stride_tricks import sliding_window_view
+    gmin = sliding_window_view(pad, 2 * w + 1).min(axis=1)
+    cs = np.concatenate([[0.0], np.cumsum(np.concatenate([np.ones(w // 2), gmin, np.ones(w - w // 2)]))])
+    g = (cs[w:w + n] - cs[:n]) / w
+    g = np.minimum(g, gmin)
+    # release: gain may rise only slowly (per 64-sample block), never above what the peaks need
+    blk = 64
+    nb = (n + blk - 1) // blk
+    bmin = np.concatenate([g, np.ones(nb * blk - n)]).reshape(nb, blk).min(axis=1)
+    alpha = 1 - math.exp(-blk / (release * SR))
+    rel = np.empty(nb)
+    cur = 1.0
+    for k in range(nb):
+        cur = min(bmin[k], cur + (1 - cur) * alpha)
+        rel[k] = cur
+    g = np.minimum(g, np.interp(np.arange(n), np.arange(nb) * blk + blk / 2, rel))
+    return x * g, float(g.min())
+
+
+def normalize_loudness(a, lufs=-14.0, true_peak_db=-1.5, max_gain_db=20.0):
+    """Final-mix loudness: one linear gain to `lufs` integrated (EBU R128), then a look-ahead true-peak limiter so
+    the peak stays <= `true_peak_db` dBTP. Dynamics between lines (whisper vs shout) are kept: it is one gain for the
+    whole mix, plus limiting of the few peaks that would go over. Returns (audio, info)."""
+    a = np.asarray(a, np.float32)
+    m = measure_loudness(a)
+    tp_in = true_peak(a)
+    info = {"input_i": m["i"], "input_tp": round(20 * math.log10(max(tp_in, 1e-12)), 2), "target_i": float(lufs),
+            "target_tp": float(true_peak_db), "gain_db": 0.0, "limited_db": 0.0}
+    if not np.isfinite(m["i"]) or m["i"] <= -70:
+        info.update(output_i=m["i"], output_tp=info["input_tp"])
+        return a, info
+    ceiling = 10 ** (float(true_peak_db) / 20)
+    x0 = a.astype(np.float64) * WAV_SCALE
+    gain_db = min(float(lufs) - m["i"], float(max_gain_db))
+    out, gmin, got = x0, 1.0, m["i"]
+    for _ in range(3):                          # limiting lowers the loudness a little: correct and redo
+        g = 10 ** (gain_db / 20)
+        if tp_in * g <= ceiling:                # no peak goes over: plain linear gain
+            out, gmin, got = x0 * g, 1.0, m["i"] + gain_db
+            break
+        out, gmin = _tp_limit(x0 * g, ceiling)
+        got = measure_loudness(out / WAV_SCALE)["i"]
+        if not np.isfinite(got) or abs(got - float(lufs)) < .15 or gain_db >= max_gain_db:
+            break
+        gain_db = min(gain_db + (float(lufs) - got), float(max_gain_db))
+    tp = float(np.abs(_oversample(out, 4)).max())
+    if tp > ceiling:                            # safety: never over the ceiling
+        out = out * (ceiling / tp)
+        got += 20 * math.log10(ceiling / tp)
+        tp = ceiling
+    y = (out / WAV_SCALE).astype(np.float32)
+    info.update(gain_db=round(gain_db, 2), limited_db=round(-20 * math.log10(max(gmin, 1e-9)), 2),
+                output_i=round(got, 1), output_tp=round(20 * math.log10(max(tp, 1e-12)), 2))
+    return y, info

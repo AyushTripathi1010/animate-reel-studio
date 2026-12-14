@@ -75,6 +75,24 @@ def status() -> dict:
     items.append(item("seed-vc-models", "Seed-VC models (Seed-VC, CAM++, BigVGAN, Whisper)", seed_ok, str(ck),
                       "seedvc-models", "models"))
 
+    items.append(item("iso", "Apple voice cleaner (optional)", c.iso_bin.exists(),
+                      "" if c.iso_bin.exists() else "using the ffmpeg cleaner", "iso", "optional"))
+    try:
+        from . import vc_engines
+        used = set()
+        for cid in store.list_characters():
+            try:
+                used.add(store.voice_meta(cid).get("engine") or vc_engines.DEFAULT)
+            except Exception:  # noqa: BLE001
+                pass
+        for name in sorted(used - {vc_engines.DEFAULT}):
+            e = vc_engines.ENGINES.get(name)
+            if e:
+                items.append(item(f"vc:{name}", f"Voice engine: {e['label']}", vc_engines.installed(name),
+                                  "used by a character", None, "environments"))
+    except Exception:  # noqa: BLE001
+        pass
+
     est = eng.status()
     eng_ok = all(v == "ok" for v in est.values())
     items.append(item("engine", "Render engine", eng_ok,
@@ -85,7 +103,7 @@ def status() -> dict:
     try:
         chars = store.list_characters()
     except Exception:  # noqa: BLE001
-        chars = sorted(p.stem for p in c.voices.glob("*.wav")) if c.voices.exists() else []
+        chars = sorted(p.stem for p in c.voices.glob("*.wav") if "__" not in p.stem) if c.voices.exists() else []
     for cid in chars:
         try:
             m = store.voice_meta(cid)
@@ -94,5 +112,5 @@ def status() -> dict:
         voices.append({"id": cid, "ok": m["exists"], "locked": m.get("locked", False), "source": m.get("source")})
         items.append(item(f"voice:{cid}", f"Voice: {cid}", m["exists"],
                           "locked" if m.get("locked") else "", None, "voices"))
-    ready = all(i["ok"] for i in items if i["group"] != "voices")
+    ready = all(i["ok"] for i in items if i["group"] not in ("voices", "optional"))
     return {"ready": ready, "items": items, "voices": voices}

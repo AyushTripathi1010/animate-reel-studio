@@ -169,3 +169,21 @@ def test_pack_music_and_sfx_files(tmp_path):
     assert (tmp_path / "o.mp4").exists() and r["duration"] > 2
     ep["shots"][1]["sfx"] = [{"file": "../x.wav"}]
     assert any("relative path" in e for e in schema.validate_episode(ep))
+
+
+def test_load_line_keeps_a_quiet_whisper(tmp_path):
+    """A quiet (converted whisper) line: the fixed .02 trim cut its soft start/end or called it silent."""
+    import soundfile as sf
+    rng = np.random.default_rng(0)
+    n = SR
+    env = np.concatenate([np.linspace(0.2, 1, n // 2), np.linspace(1, 0.2, n - n // 2)])
+    sig = (0.006 * rng.standard_normal(n) * env).astype(np.float32)        # peak ~0.025, edges ~0.005
+    sig = np.concatenate([np.zeros(4410, np.float32), sig, np.zeros(4410, np.float32)])
+    sf.write(tmp_path / "w.wav", sig, SR, subtype="FLOAT")
+    a = audio.load_line(tmp_path / "w.wav", "w")
+    assert len(a) / SR > 0.95                                                 # nearly all of the 1 s kept
+    sf.write(tmp_path / "q.wav", (sig * 0.5).astype(np.float32), SR, subtype="FLOAT")
+    assert len(audio.load_line(tmp_path / "q.wav", "q")) / SR > 0.95          # peak < .02: not "silent"
+    sf.write(tmp_path / "z.wav", (sig * 0.01).astype(np.float32), SR, subtype="FLOAT")
+    with pytest.raises(audio.AudioError, match="silent"):
+        audio.load_line(tmp_path / "z.wav", "z")

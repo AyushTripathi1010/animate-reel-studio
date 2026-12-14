@@ -19,13 +19,17 @@ from .draw import valid_color
 LINE_RE = re.compile(r"^\d{2,3}_[a-z0-9_]+$")
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,60}$")
 LANGUAGES = ["hindi", "hinglish", "english"]
+STYLES = ["normal", "whisper", "loud"]
+# How a line is spoken. Explicit `style:` wins; otherwise the direction text decides (whole words, any case).
+_WHISPER_RE = re.compile(r"\b(whisper(s|ed|ing)?|fusfus\w*)\b", re.I)
+_LOUD_RE = re.compile(r"\b(shout(s|ed|ing)?|scream(s|ed|ing)?|yell(s|ed|ing)?|loud(ly|er|est)?|chilla\w*)\b", re.I)
 
 EPISODE_KEYS = {"format", "id", "title", "series", "part", "genre", "language", "target_seconds", "captions",
                 "characters", "character_defs", "shots", "music", "description", "notes", "publish", "created",
                 "updated", "tags", "cliffhanger", "next"}
 SHOT_KEYS = {"id", "speaker", "dialogue", "direction", "type", "background", "bg", "cast", "camera", "transition",
              "min_seconds", "lead_in", "tail", "sfx", "beep", "props", "effects", "music", "phases", "captions",
-             "zoom_punch", "notes", "caption"}
+             "zoom_punch", "notes", "caption", "style"}
 CAST_KEYS = {"who", "mood", "gesture", "gesture_side", "look", "position", "x", "y", "scale", "tilt", "flip", "move",
              "enter", "exit", "talking", "time_offset", "still", "opacity", "show", "hide", "z"}
 PHASE_KEYS = {"start", "background", "bg", "cast", "props", "effects", "camera", "type"}
@@ -70,6 +74,7 @@ def build_options(root=ROOT):
         "instruments": list(audio_mod.INSTRUMENTS),
         "genres": presets_mod.list_presets(root),
         "languages": list(LANGUAGES),
+        "styles": list(STYLES),
         "kinds": list(chars_mod.KINDS),
         "animals": list(chars_mod.ANIMALS),
         "creatures": list(chars_mod.CREATURES),
@@ -126,9 +131,22 @@ def load_episode(path, root=ROOT):
     return out
 
 
+def _clean_shot(s):
+    """Drop private `_` keys, and a `style` that normalisation inferred from the direction (so it is inferred
+    again on the next load and follows later direction edits)."""
+    if not isinstance(s, dict):
+        return s
+    out = {k: v for k, v in s.items() if not str(k).startswith("_")}
+    if "_style_auto" in s and s.get("style") == s["_style_auto"]:
+        out.pop("style", None)
+    return out
+
+
 def dump_episode(data, path):
     path = Path(path)
     clean = {k: v for k, v in data.items() if not str(k).startswith("_")}
+    if isinstance(clean.get("shots"), list):
+        clean["shots"] = [_clean_shot(s) for s in clean["shots"]]
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.suffix.lower() == ".json":
         path.write_text(json.dumps(clean, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -140,6 +158,31 @@ def dump_episode(data, path):
 def line_ids(data):
     """Ids of spoken shots (those that need an audio file), in order."""
     return [s["id"] for s in normalize_shots(data) if s.get("speaker")]
+
+
+def infer_style(shot):
+    """normal | whisper | loud for one shot (raw or normalised).
+
+    An explicit valid `style` wins. Otherwise the `direction` text decides: whisper / whispering / fusfusa
+    -> whisper; shout / scream / yell / loud / chilla -> loud (whisper is checked first); else normal.
+    A `style` that normalisation filled in itself (marked by `_style_auto`) is not explicit."""
+    if not isinstance(shot, dict):
+        return "normal"
+    st = shot.get("style")
+    st = st.strip().lower() if isinstance(st, str) else st
+    if st in STYLES and shot.get("_style_auto") != st:
+        return st
+    d = str(shot.get("direction") or "")
+    if _WHISPER_RE.search(d):
+        return "whisper"
+    if _LOUD_RE.search(d):
+        return "loud"
+    return "normal"
+
+
+def line_styles(data):
+    """{line_id: style} for every spoken line, in order (style is normal | whisper | loud)."""
+    return {s["id"]: s["style"] for s in normalize_shots(data) if s.get("speaker")}
 
 
 # ------------------------------------------------------------------ normalisation
@@ -206,6 +249,15 @@ def normalize_shots(data, preset=None):
         s["id"] = str(s["id"])
         s["dialogue"] = str(s.get("dialogue") or "")
         s["direction"] = str(s.get("direction") or "")
+        # style: explicit wins; a value we inferred earlier (_style_auto, e.g. after an app save) is re-inferred
+        if isinstance(s.get("style"), str):
+            s["style"] = s["style"].strip().lower()
+        auto = s.pop("_style_auto", None)
+        if s.get("style") in (None, "") or s.get("style") == auto:
+            s.pop("style", None)
+        if spk and "style" not in s:
+            s["style"] = infer_style({"direction": s["direction"]})
+            s["_style_auto"] = s["style"]          # inferred, not explicit: dump_episode drops it again
         bgv = s.get("background")
         if isinstance(bgv, dict):
             bgd = dict(bgv)
@@ -412,7 +464,7 @@ def check_episode(data, root=ROOT):
             errs.append(f"shot {i + 1}: must be a mapping")
         else:
             for k in s:
-                if k not in SHOT_KEYS:
+                if k not in SHOT_KEYS and not str(k).startswith("_"):
                     warns.append(f"shot {i + 1} ({s.get('id', '?')}): unknown key '{k}' (ignored)")
     sfx_names = set((preset or {}).get("sfx", {}).keys())
     cache = {}
@@ -441,8 +493,12 @@ def check_episode(data, root=ROOT):
                             f"{', '.join(chars_mod.list_characters(root))}")
             if not s["dialogue"].strip():
                 warns.append(f"{where}: spoken line has no dialogue text")
+            if s.get("style") not in STYLES:
+                errs.append(f"{where}: unknown style {_allowed(s.get('style'), STYLES)}")
         elif not re.match(r"^[a-z0-9][a-z0-9_-]{0,60}$", sid):
             errs.append(f"{where}: id must use a-z, 0-9, _ or -")
+        if not spk and s.get("style") not in (None, ""):
+            warns.append(f"{where}: style on a silent shot (ignored)")
         st = s.get("type")
         if st not in shots_mod.SHOT_TYPES:
             errs.append(f"{where}: unknown type {_allowed(st, shots_mod.SHOT_TYPES)}")

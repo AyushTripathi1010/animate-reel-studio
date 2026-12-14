@@ -1,7 +1,7 @@
 #!/bin/bash
 # Reel Studio one-time setup. Safe to run again: every step skips what is already done.
 #   bash setup.sh             run every step
-#   bash setup.sh <step>...   run some steps: brew uv app svara svara-model seedvc seedvc-models voices
+#   bash setup.sh <step>...   run some steps: brew uv app svara svara-model seedvc seedvc-models iso voices
 set -euo pipefail
 cd "$(dirname "$0")"
 export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
@@ -71,6 +71,16 @@ inference.load_models(N(fp16=False, f0_condition=False, checkpoint=None, config=
 print('seed-vc models ready')")
 }
 
+step_iso() {
+  # Apple voice isolation (AUSoundIsolation) as a command line filter, used by the clean step.
+  command -v swiftc >/dev/null || { echo "swiftc missing: install the Xcode command line tools (xcode-select --install)"; exit 1; }
+  if [ -x tools/iso/iso ] && [ tools/iso/iso -nt tools/iso/iso.swift ]; then echo "ok: tools/iso/iso"; return; fi
+  say "building tools/iso/iso"
+  swiftc -O tools/iso/iso.swift -o tools/iso/iso.tmp
+  mv tools/iso/iso.tmp tools/iso/iso
+  echo "ok: tools/iso/iso"
+}
+
 step_voices() {
   [ -x svara-env/bin/python ] || step_svara
   say "creating the original four voices (skips ones that exist)"
@@ -91,13 +101,15 @@ run_step() {
     svara-model) step_svara_model ;;
     seedvc) step_seedvc ;;
     seedvc-models) step_seedvc_models ;;
+    iso) step_iso ;;
     voices) step_voices ;;
-    *) echo "unknown step: $1 (brew uv app svara svara-model seedvc seedvc-models voices)"; exit 2 ;;
+    *) echo "unknown step: $1 (brew uv app svara svara-model seedvc seedvc-models iso voices)"; exit 2 ;;
   esac
 }
 
 if [ $# -eq 0 ]; then
   for s in brew uv app svara seedvc svara-model seedvc-models voices; do run_step "$s"; done
+  (run_step iso) || echo "(optional) the Apple voice cleaner was not built; the ffmpeg cleaner is used instead"
   say "Done. Start the app with: ./run.sh"
 else
   for s in "$@"; do run_step "$s"; done

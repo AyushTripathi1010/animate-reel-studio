@@ -61,7 +61,7 @@ def load_episode(ep_id: str) -> dict:
         raise NotFound(f"Episode '{ep_id}' not found")
     schema = eng.get("schema")
     try:
-        return schema.load_episode(p)
+        return eng.rooted("schema", "load_episode")(p)
     except getattr(schema, "EpisodeError", ValueError) as e:
         raise UnsafeError(f"Episode file {p.name} is invalid: {e}")
 
@@ -76,10 +76,19 @@ def episode_summary(ep_id: str) -> dict:
                    series=data.get("series"), part=data.get("part"),
                    shots=len(data.get("shots") or []), lines=len(ids),
                    recorded=sum(1 for i in ids if raw_path(ep_id, i).exists()),
-                   converted=sum(1 for i in ids if conv_path(ep_id, i).exists()), ok=True)
+                   converted=_fresh_count(ep_id, data), ok=True)
     except Exception as e:  # noqa: BLE001
         out.update(ok=False, error=str(e).splitlines()[0])
     return out
+
+
+def _fresh_count(ep_id: str, data: dict) -> int:
+    """Lines whose converted audio is up to date (not merely present)."""
+    from . import pipeline
+    try:
+        return sum(1 for s in spoken_shots(data) if pipeline.line_state(ep_id, s)["voice"] == "fresh")
+    except Exception:  # noqa: BLE001
+        return 0
 
 
 def validate(data: dict, with_root: bool = True) -> list[str]:
@@ -153,15 +162,97 @@ def conv_path(ep_id: str, line_id: str) -> Path:
     return safe_join(settings.converted, check_slug(ep_id), check_line_id(line_id) + ".wav")
 
 
+def clean_path(ep_id: str, line_id: str) -> Path:
+    return safe_join(settings.clean, check_slug(ep_id), check_line_id(line_id) + ".wav")
+
+
+def prev_raw_path(ep_id: str, line_id: str) -> Path:
+    return safe_join(settings.raw, check_slug(ep_id), ".prev", check_line_id(line_id) + ".wav")
+
+
+VARIANTS = ("uncensored", "clean")
+
+
 def video_path(ep_id: str, variant: str) -> Path:
-    if variant not in ("clean", "uncensored"):
+    """videos/<ep>/uncensored.mp4 | videos/<ep>/clean.mp4"""
+    if variant not in VARIANTS:
         raise UnsafeError("variant must be clean or uncensored")
-    suffix = "_clean" if variant == "clean" else ""
-    return safe_join(settings.videos, check_slug(ep_id) + suffix + ".mp4")
+    return safe_join(settings.videos, check_slug(ep_id), variant + ".mp4")
+
+
+def render_record_path(ep_id: str) -> Path:
+    return safe_join(settings.videos, check_slug(ep_id), "render.json")
+
+
+def migrate_videos() -> list[str]:
+    """One-time move of the old videos/<ep>.mp4 and videos/<ep>_clean.mp4 into videos/<ep>/.
+    Only files that belong to a known episode are moved; existing new-layout files are never replaced."""
+    moved = []
+    if not settings.videos.is_dir():
+        return moved
+    try:
+        known = set(list_episode_ids())
+    except Exception:  # noqa: BLE001
+        return moved
+    for p in sorted(settings.videos.glob("*.mp4")):
+        stem = p.stem
+        if stem in known:  # exact episode name first: x_clean.mp4 is episode x_clean's own video when it exists
+            ep, variant = stem, "uncensored"
+        elif stem.endswith("_clean") and stem[:-6] in known:
+            ep, variant = stem[:-6], "clean"
+        else:
+            continue
+        dest = video_path(ep, variant)
+        if dest.exists():
+            continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        p.rename(dest)
+        moved.append(f"{p.name} -> {ep}/{dest.name}")
+    return moved
+
+
+def sweep_temp() -> list[str]:
+    """Remove leftovers of crashed jobs: jobs/tmp/*, *.part.wav, *.part.mp4 and stale record temp files."""
+    removed = []
+    if settings.tmp.is_dir():
+        for p in settings.tmp.iterdir():
+            shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink(missing_ok=True)
+            removed.append(str(p.name))
+    for base, pats in ((settings.raw, ("*.part.wav",)), (settings.converted, ("*.part.wav", ".*.tmp")),
+                       (settings.clean, ("*.part.wav", ".*.tmp")), (settings.videos, ("*.part.mp4", ".*.tmp")),
+                       (settings.voices, ("*.part.wav", "*.tmp.wav"))):
+        if not base.is_dir():
+            continue
+        for pat in pats:
+            for p in base.rglob(pat):
+                if p.is_file():
+                    p.unlink(missing_ok=True)
+                    removed.append(str(p.relative_to(settings.root)))
+    return removed
+
+
+def _line_files(base: Path, ep_id: str, line_id: str) -> list[Path]:
+    d = safe_join(base, ep_id)
+    return [d / f"{line_id}.wav", d / f"{line_id}.json"]
+
+
+def delete_line_audio(ep_id: str, line_id: str, raw: bool = True) -> list[str]:
+    """Delete a line's take (optional), cleaned take, converted audio and their records."""
+    check_line_id(line_id)
+    removed = []
+    bases = ([settings.raw] if raw else []) + [settings.clean, settings.converted]
+    for base in bases:
+        for p in _line_files(base, ep_id, line_id):
+            if p.exists():
+                p.unlink()
+                removed.append(str(p.relative_to(settings.root)))
+    return removed
 
 
 def renumber(data: dict, ep_id: str) -> dict:
-    """Give spoken lines ids NN_<speaker> in their current order and rename raw/converted audio to match.
+    """Give spoken lines ids NN_<speaker> in their current order and rename raw/clean/converted audio and their
+    records to match (converted records keep their speaker, so a line whose speaker changed goes stale).
+    A file already sitting at a new id that is not itself being renamed is moved to <dir>/.trash/.
     Silent shots keep ids (made unique). Returns {old_id: new_id} for changed ids."""
     shots = data.get("shots") or []
     width = 3 if len(shots) > 99 else 2
@@ -181,21 +272,26 @@ def renumber(data: dict, ep_id: str) -> dict:
             mapping[old] = new
             s["id"] = new
     # two-phase rename so 01->02, 02->01 swaps work
-    for base in (settings.raw, settings.converted):
-        d = safe_join(base, ep_id)
+    valid = {o: n for o, n in mapping.items() if o and LINE_ID_RE.match(o) and LINE_ID_RE.match(n)}
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    for base in (settings.raw, settings.clean, settings.converted, settings.raw / ep_id / ".prev"):
+        d = safe_join(base, ep_id) if base != settings.raw / ep_id / ".prev" else base
         if not d.exists():
             continue
-        staged = []
-        for old, new in mapping.items():
-            if not old or not LINE_ID_RE.match(old):
-                continue
-            src = d / f"{old}.wav"
-            if src.exists():
-                tmp = d / f".renum_{old}.wav"
-                src.rename(tmp)
-                staged.append((tmp, d / f"{new}.wav"))
-        for tmp, dst in staged:
-            tmp.rename(dst)
+        for ext in (".wav", ".json"):
+            staged = []
+            for old, new in valid.items():
+                src = d / f"{old}{ext}"
+                if src.exists():
+                    tmp = d / f".renum_{old}{ext}"
+                    src.rename(tmp)
+                    staged.append((tmp, d / f"{new}{ext}"))
+            for tmp, dst in staged:
+                if dst.exists():  # belongs to a shot that is not renamed: keep it, out of the way
+                    trash = d / ".trash"
+                    trash.mkdir(exist_ok=True)
+                    dst.rename(trash / f"{dst.stem}_{stamp}{ext}")
+                tmp.rename(dst)
     return mapping
 
 
@@ -205,13 +301,13 @@ def character_file(cid: str) -> Path:
 
 
 def list_characters() -> list[str]:
-    return list(eng.get("characters").list_characters())
+    return list(eng.rooted("characters", "list_characters")())
 
 
 def load_character(cid: str) -> dict:
     check_slug(cid, "character id")
     try:
-        return eng.get("characters").load_character(cid)
+        return eng.rooted("characters", "load_character")(cid)
     except (FileNotFoundError, KeyError):
         raise NotFound(f"Character '{cid}' not found")
     except Exception as e:  # noqa: BLE001  (engine CharacterError)
@@ -228,7 +324,7 @@ def save_character(data: dict) -> None:
     if errs:
         raise UnsafeError("; ".join(errs))
     try:
-        chars.save_character(data)
+        eng.rooted("characters", "save_character")(data)
     except (OSError, TypeError):
         raise
     except Exception as e:  # noqa: BLE001  (engine CharacterError)
@@ -245,8 +341,29 @@ def character_voice_block(cid: str) -> dict:
 
 
 # ------------------------------------------------------------------ voices
-def voice_wav(cid: str) -> Path:
-    return safe_join(settings.voices, check_slug(cid, "character id") + ".wav")
+VOICE_STYLES = ("normal", "whisper", "loud")
+
+
+def check_style(style: str | None) -> str:
+    style = style or "normal"
+    if style not in VOICE_STYLES:
+        raise UnsafeError(f"style must be one of {', '.join(VOICE_STYLES)}")
+    return style
+
+
+def voice_wav(cid: str, style: str = "normal") -> Path:
+    """voices/<cid>.wav (normal) or voices/<cid>__<style>.wav"""
+    style = check_style(style)
+    suffix = "" if style == "normal" else f"__{style}"
+    return safe_join(settings.voices, check_slug(cid, "character id") + suffix + ".wav")
+
+
+def voice_for_line(cid: str, style: str) -> tuple[Path, str]:
+    """The reference a line of this style uses: the style's own voice, else the normal one."""
+    p = voice_wav(cid, style)
+    if style != "normal" and p.exists():
+        return p, style
+    return voice_wav(cid, "normal"), "normal"
 
 
 def voice_meta_path(cid: str) -> Path:
@@ -269,18 +386,54 @@ def voice_meta(cid: str) -> dict:
     w = voice_wav(cid)
     meta["exists"] = w.exists()
     meta["mtime"] = w.stat().st_mtime if w.exists() else None
+    from . import vc_engines
+    meta["engine"] = meta.get("engine") if meta.get("engine") in vc_engines.ENGINES else vc_engines.DEFAULT
+    meta["engine_opts"] = vc_engines.clean_opts(meta.get("engine_opts"))
+    styles = meta.get("styles") if isinstance(meta.get("styles"), dict) else {}
+    out = {}
+    for st in VOICE_STYLES:
+        sw = voice_wav(cid, st)
+        info = dict(styles.get(st) or {}) if st != "normal" else {
+            k: meta.get(k) for k in ("source", "speaker", "text", "seed", "permission_confirmed")}
+        info.update(exists=sw.exists(), mtime=sw.stat().st_mtime if sw.exists() else None)
+        out[st] = info
+    meta["styles"] = out
     return meta
 
 
-def save_voice_meta(cid: str, **kw) -> dict:
+def save_voice_meta(cid: str, style: str = "normal", **kw) -> dict:
+    """Update voices/<cid>.json. style != normal: kw describes that style's reference (source, speaker, ...)."""
     meta = voice_meta(cid)
-    meta.update(kw)
+    style = check_style(style)
+    styles = {st: {k: v for k, v in (info or {}).items() if k not in ("exists", "mtime")}
+              for st, info in (meta.get("styles") or {}).items() if st != "normal"}
+    if style == "normal":
+        meta.update(kw)
+    else:
+        styles[style] = {**styles.get(style, {}), **kw, "updated": time.time()}
+    meta["styles"] = styles
     meta["updated"] = time.time()
     meta.pop("exists", None)
     meta.pop("mtime", None)
     settings.voices.mkdir(parents=True, exist_ok=True)
     voice_meta_path(cid).write_text(json.dumps(meta, indent=1))
     _sync_character_voice(cid, meta)
+    return voice_meta(cid)
+
+
+def clear_style_meta(cid: str, style: str) -> dict:
+    """Forget what a whisper / loud reference was made from (its file is gone)."""
+    style = check_style(style)
+    p = voice_meta_path(cid)
+    if style != "normal" and p.exists():
+        try:
+            raw = json.loads(p.read_text())
+        except Exception:  # noqa: BLE001
+            raw = None
+        if isinstance(raw, dict) and isinstance(raw.get("styles"), dict) and style in raw["styles"]:
+            raw["styles"].pop(style, None)
+            raw["updated"] = time.time()
+            p.write_text(json.dumps(raw, indent=1))
     return voice_meta(cid)
 
 
@@ -301,12 +454,13 @@ def _sync_character_voice(cid: str, meta: dict) -> None:
             pass
 
 
-def backup_voice(cid: str) -> None:
-    w = voice_wav(cid)
+def backup_voice(cid: str, style: str = "normal") -> None:
+    w = voice_wav(cid, style)
     if w.exists():
         bdir = settings.voices / ".backup"
         bdir.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(w, bdir / f"{cid}_{time.strftime('%Y%m%d-%H%M%S')}.wav")
+        tag = "" if style == "normal" else f"__{style}"
+        shutil.copy2(w, bdir / f"{cid}{tag}_{time.strftime('%Y%m%d-%H%M%S')}.wav")
 
 
 # ------------------------------------------------------------------ publish kit
@@ -330,7 +484,7 @@ def default_publish(data: dict) -> dict:
     genre = data.get("genre") or ""
     tags = None
     try:
-        preset = eng.get("presets").load_preset(genre)
+        preset = eng.rooted("presets", "load_preset")(genre)
         pub = preset.get("publish") or {}
         tags = pub.get("hashtags")
         if isinstance(tags, list):

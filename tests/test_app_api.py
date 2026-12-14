@@ -208,12 +208,26 @@ def test_render_job_variants_and_missing_audio(client):
     assert d["status"] == "failed" and "01_bunty" in d["message"] and "Missing converted audio" in d["message"]
     for lid in ("01_bunty", "02_pappu"):
         write_wav(root / "converted" / "ep1" / f"{lid}.wav")
+    # converted files with no take / voice behind them are not fresh: refused (P0-1)
+    r = client.post("/api/episodes/ep1/render", json={"variants": ["clean", "uncensored"]})
+    d = wait_job(client, r.json()["job"]["id"])
+    assert d["status"] == "failed" and "Out of date" in d["message"], d
+    # takes + voices older than the converted files: accepted once as legacy conversions
+    old = time.time() - 100
+    for lid, cid in (("01_bunty", "bunty"), ("02_pappu", "pappu")):
+        for p in (write_wav(root / "raw" / "ep1" / f"{lid}.wav"), write_wav(root / "voices" / f"{cid}.wav")):
+            os.utime(p, (old, old))
     r = client.post("/api/episodes/ep1/render", json={"variants": ["clean", "uncensored"]})
     d = wait_job(client, r.json()["job"]["id"])
     assert d["status"] == "done", d
     assert [c["censor"] for c in client.fakes["engine.render"].calls] == [True, False]
     vids = client.get("/api/episodes/ep1/videos").json()
-    assert set(vids) == {"clean", "uncensored"} and vids["clean"]["file"] == "ep1_clean.mp4"
+    assert set(vids) == {"clean", "uncensored"} and vids["clean"]["file"] == "clean.mp4"
+    assert (root / "videos" / "ep1" / "uncensored.mp4").exists() and (root / "videos" / "ep1" / "render.json").exists()
+    # unchanged inputs: skipped
+    r = client.post("/api/episodes/ep1/render", json={"variants": ["clean", "uncensored"]})
+    d = wait_job(client, r.json()["job"]["id"])
+    assert d["status"] == "done" and len(client.fakes["engine.render"].calls) == 2, d
     assert client.get("/api/episodes/ep1/video/clean").headers["content-type"] == "video/mp4"
     assert client.post("/api/episodes/ep1/render", json={"variants": ["bogus"]}).status_code == 400
 
@@ -300,3 +314,25 @@ def test_lock_from_character_yaml_is_respected(client):
     assert v["locked"] and v["speaker"] == "Hindi (Female)" and v["text"] == "beta"
     r = client.post("/api/characters/dadi/voice/generate", json={"speaker": "Hindi (Female)", "text": "namaste"})
     assert r.status_code == 409
+
+
+def test_engine_character_and_preset_io_use_the_data_root(tmp_path, monkeypatch):
+    """REEL_STUDIO_ROOT: characters / presets are read and written there, never in the checkout (real engine)."""
+    import shutil
+
+    from app.api import store
+    from app.api.config import PROJECT_DIR, settings
+    (tmp_path / "characters").mkdir()
+    (tmp_path / "presets").mkdir()
+    shutil.copy(PROJECT_DIR / "characters" / "bunty.yaml", tmp_path / "characters")
+    shutil.copy(PROJECT_DIR / "presets" / "comedy.yaml", tmp_path / "presets")
+    monkeypatch.setattr(settings, "root", tmp_path)
+    before = (PROJECT_DIR / "characters" / "bunty.yaml").read_bytes()
+    c = store.load_character("bunty")
+    c["name"] = "Bunty Temp"
+    store.save_character(c)
+    assert store.load_character("bunty")["name"] == "Bunty Temp"
+    assert store.list_characters() == ["bunty"]
+    assert (PROJECT_DIR / "characters" / "bunty.yaml").read_bytes() == before
+    from app.api import engine_bridge as eng
+    assert eng.rooted("presets", "list_presets")() == ["comedy"]

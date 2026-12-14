@@ -30,6 +30,14 @@ DEFAULT_PRESET = {
     "captions": {"font": "Kohinoor Devanagari", "font_size": 52, "color": "ffffff", "outline": "1b1020",
                  "outline_width": 8, "position": "bottom", "box": None, "uppercase": False},
     "master": {"drive": 1.1},
+    # How each line style (episode shot `style:`) sounds and looks. gain: linear factor on the line after the
+    # 0.8 peak normalisation; limit: soft-limiter drive (0 = off) that makes loud lines denser at the same peak;
+    # mood / mouth: speaker's default mood and mouth-opening factor when the cast entry has no explicit mood.
+    "styles": {"normal": {"gain": 1.0},
+               "whisper": {"gain": 0.55, "mood": "secretive", "mouth": 0.4},
+               "loud": {"gain": 1.0, "limit": 1.6}},
+    # Final mix loudness: integrated LUFS target and true-peak ceiling (dBTP). `mix: false` or lufs: null = off.
+    "mix": {"lufs": -14.0, "true_peak": -1.5},
 }
 
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from pathlib import Path, PurePosixPath
 
@@ -94,9 +95,21 @@ def match_line_id(stem: str, ids: list[str]) -> str | None:
 
 
 def store_recording(ep_id: str, line_id: str, src: Path) -> dict:
+    """Normalise into a temp file, keep the previous take in raw/<ep>/.prev/ (for Undo), then swap the new
+    take in atomically. Raises UnsafeError when the audio cannot be decoded (the old take is kept)."""
     dest = store.raw_path(ep_id, line_id)
-    normalise_audio(src, dest)
-    q = audio_quality(dest)
+    work = tmpdir("take_")
+    try:
+        new = normalise_audio(src, work / "take.wav")
+        q = audio_quality(new)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if dest.exists():
+            prev = store.prev_raw_path(ep_id, line_id)
+            prev.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(dest, prev)
+        os.replace(new, dest)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
     return {"line_id": line_id, **q}
 
 

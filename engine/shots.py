@@ -90,9 +90,16 @@ def _resolve_look(spec, me, others, t, d):
     return (0.0, 0.0)
 
 
-def resolve_cast(shot, view, t, d, m, figs):
-    """-> list of dict(who, x, y, s, mood, mouth, t, look, gesture, side, tilt, flip, opacity, z), and by-id map."""
+def resolve_cast(shot, view, t, d, m, figs, style=None):
+    """-> list of dict(who, x, y, s, mood, mouth, t, look, gesture, side, tilt, flip, opacity, z), and by-id map.
+
+    style: the preset's settings for the line's style (preset styles[shot.style]). Its `mood` and `mouth` apply to
+    the speaker's cast entries that have no explicit mood (whispered lines: softer mood, smaller mouth)."""
     cast = view.get("cast") or []
+    style = style if isinstance(style, dict) else {}
+    st_mood = style.get("mood") if style.get("mood") in figures.MOODS else None
+    st_mouth = style.get("mouth")
+    st_mouth = float(st_mouth) if isinstance(st_mouth, (int, float)) and not isinstance(st_mouth, bool) else 1.0
     stype = view.get("type", "close-up")
     n = len(cast)
     speaker = shot.get("speaker")
@@ -137,7 +144,8 @@ def resolve_cast(shot, view, t, d, m, figs):
         if size != 1.0:
             y += (1 - size) * 300 * s
             s *= size
-        mood_spec = e.get("mood", "idle")
+        styled = who == speaker and "mood" not in e and bool(style)
+        mood_spec = e.get("mood", (st_mood or "idle") if styled else "idle")
         still = bool(e.get("still", False))
         if isinstance(mood_spec, list):
             k = step(mood_spec, t, d, "mood")
@@ -154,7 +162,8 @@ def resolve_cast(shot, view, t, d, m, figs):
         from_slot = "x" not in e and "y" not in e and "position" not in e
         tilt = val(e["tilt"], t, d) if "tilt" in e else (float(stilt) if from_slot else 0.0)
         z = e.get("z", sz if from_slot else 0)
-        out.append(dict(who=who, F=F, x=x, y=y, s=s, mood=mood, mouth=m if talking else 0.0, t=ft,
+        mouth = (m * st_mouth if styled else m) if talking else 0.0
+        out.append(dict(who=who, F=F, x=x, y=y, s=s, mood=mood, mouth=mouth, t=ft,
                         look_spec=e.get("look"), gesture=e.get("gesture", "none"), side=e.get("gesture_side", "right"),
                         tilt=tilt, flip=bool(e.get("flip", False)), opacity=val(e.get("opacity", 1.0), t, d, 1.0),
                         z=z, show=(e.get("show"), e.get("hide")), talking=talking, i=i))
@@ -426,7 +435,9 @@ def draw_shot(c, R, si, t, d, m):
     if view.get("type") == "doorway" and "dark" not in bgp:
         bgp["dark"] = .45
     backgrounds.draw_background(c, bgname, t, d, bgp, pal)
-    cast, by_id = resolve_cast(shot, view, t, d, m, R["figs"])
+    styles = R["preset"].get("styles") or {}
+    cast, by_id = resolve_cast(shot, view, t, d, m, R["figs"],
+                               styles.get(shot.get("style")) if isinstance(styles, dict) else None)
     plist = list(view.get("props") or [])
     names = {p.get("name") for p in plist}
     for ap in AUTO_PROPS.get(view.get("type"), []):

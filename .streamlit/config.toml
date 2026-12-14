@@ -1,8 +1,28 @@
 [client]
 toolbarMode = "minimal"
+showSidebarNavigation = false
 
 [browser]
 gatherUsageStats = false
 
 [server]
 address = "127.0.0.1"
+
+[theme]
+base = "dark"
+primaryColor = "#FF4F87"
+backgroundColor = "#0D0F14"
+secondaryBackgroundColor = "#181C24"
+textColor = "#E9ECF2"
+borderColor = "#262C37"
+linkColor = "#FF8FB1"
+font = "'Avenir Next', 'Helvetica Neue', system-ui, sans-serif"
+headingFont = "'Avenir Next', 'Helvetica Neue', system-ui, sans-serif"
+codeFont = "'SF Mono', Menlo, monospace"
+baseRadius = "0.85rem"
+buttonRadius = "full"
+baseFontSize = 15
+greenColor = "#34D399"
+orangeColor = "#F5B841"
+redColor = "#F2555A"
+blueColor = "#7C8CFF"

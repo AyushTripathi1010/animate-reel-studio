@@ -5,8 +5,9 @@ import copy
 import json
 import re
 import shutil
+from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from fastapi import Body, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
@@ -14,30 +15,84 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
-from . import config, packs, setup_status, store, tasks
+from . import config, director, packs, pipeline, records, runtime, setup_status, store, tasks, vc_engines
 from . import engine_bridge as eng
 from .config import settings
 from .jobs import JobManager
 from .safety import (UnsafeError, audio_quality, check_line_id, check_slug, normalise_audio, save_upload,
                      tmpdir, upload_ext, WARNING_TEXT)
 
-app = FastAPI(title="Reel Studio API", version="1.0")
 
-_jobs: JobManager | None = None
+def startup() -> dict:
+    """Startup chores: sweep leftovers of crashed jobs, move old video files, start the Director."""
+    out = {"swept": [], "moved": [], "director": False}
+    try:
+        out["swept"] = store.sweep_temp()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        out["moved"] = store.migrate_videos()
+    except Exception:  # noqa: BLE001
+        pass
+    jobs()  # loads history (marks interrupted jobs) and prunes it
+    out["director"] = director.start()
+    return out
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    startup()
+    yield
+    director.shutdown()
+    # workers run in their own process group: kill them, or a Seed-VC run would outlive the API and a
+    # restart would start a second one next to it
+    jobs().shutdown()
+
+
+app = FastAPI(title="Reel Studio API", version="1.1", lifespan=lifespan)
+
+UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+def _host_name(host: str) -> str:
+    host = (host or "").strip().lower()
+    if host.startswith("["):  # [::1]:8765
+        return host[1:host.find("]")] if "]" in host else host
+    return host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+
+
+def local_origin(origin: str) -> bool:
+    """http(s)://127.0.0.1|localhost|[::1][:port] (the Studio UI on this machine)."""
+    m = re.match(r"^https?://(\[[^\]]+\]|[^/:]+)(:\d+)?/?$", (origin or "").strip().lower())
+    return bool(m) and _host_name(m.group(1)) in config.allowed_hosts()
+
+
+@app.middleware("http")
+async def local_only(request: Request, call_next):
+    """Only this machine's Studio may talk to the API: the Host must be a local name (DNS rebinding) and a
+    state-changing request sent by a web page must come from a local origin (cross-site form posts)."""
+    if _host_name(request.headers.get("host", "")) not in config.allowed_hosts():
+        return JSONResponse({"detail": "Unknown host"}, status_code=403)
+    origin = request.headers.get("origin")
+    if request.method in UNSAFE_METHODS and origin is not None and not local_origin(origin):
+        return JSONResponse({"detail": "Requests from other websites are not allowed"}, status_code=403)
+    if request.method in UNSAFE_METHODS and origin is None \
+            and request.headers.get("sec-fetch-site") in ("cross-site", "same-site"):
+        return JSONResponse({"detail": "Requests from other websites are not allowed"}, status_code=403)
+    return await call_next(request)
 
 
 def jobs() -> JobManager:
-    global _jobs
-    if _jobs is None or _jobs.dir != settings.jobs:
-        _jobs = JobManager(settings.jobs)
-    return _jobs
+    return runtime.jobs()
 
 
 def reset_for_tests(root: Path):
     """Point the API at another data root (tests)."""
-    global _jobs
-    settings.root = Path(root).resolve()
-    _jobs = None
+    runtime.reset(root)
+    with pipeline.REQ_LOCK:
+        pipeline.RUN_REQUESTS.clear()
+    pipeline.clear_setup_cache()
+    director.install_listener()
 
 
 # ------------------------------------------------------------------ errors
@@ -63,9 +118,52 @@ async def _eng(_req: Request, e: eng.EngineUnavailable):
 
 
 def busy(episode: str | None = None, kind: str | None = None, key: str | None = None):
-    for d in jobs().list(episode=episode, kind=kind, active_only=True, limit=100):
-        if key is None or d.get("params", {}).get("key") == key:
-            raise HTTPException(409, f"A {d['kind']} job is already running or waiting ({d['id']}).")
+    d = jobs().find_active(episode=episode, kind=kind, key=key)
+    if d:
+        raise HTTPException(409, f"A {d['kind']} job is already running or waiting ({d['id']}).")
+
+
+def submit_or_409(kind: str, fn, **kw) -> dict:
+    """Atomic check-and-submit for the classic routes (409 when one is already active)."""
+    j = jobs().submit(kind, fn, unique=True, **kw)
+    if j.get("existing"):
+        raise HTTPException(409, f"A {kind} job is already running or waiting ({j['id']}).")
+    return j
+
+
+def episodes_using(cid: str) -> list[str]:
+    out = []
+    for eid in store.list_episode_ids():
+        try:
+            data = store.load_episode(eid)
+        except Exception:  # noqa: BLE001
+            continue
+        if cid in (data.get("characters") or []) or any(
+                isinstance(s, dict) and s.get("speaker") == cid for s in data.get("shots") or []):
+            out.append(eid)
+    return out
+
+
+def kick_character(cid: str) -> None:
+    for eid in episodes_using(cid):
+        director.kick(eid)
+
+
+def voice_busy(cid: str) -> None:
+    """409 while a voice job for this character, or a convert that uses it, is active (P1-12)."""
+    for d in jobs().list(active_only=True, limit=200):
+        p = d.get("params") or {}
+        if d.get("kind") in ("voice", "whisperize") and p.get("cid") == cid:
+            raise HTTPException(409, "A voice is already being made for this character.")
+        if d.get("kind") == "convert" and cid in (p.get("speakers") or []):
+            raise HTTPException(409, "Lines with this voice are being converted. Stop that first.")
+
+
+def process_busy(ep: str) -> None:
+    """409 while a clean or convert job of the episode is active (renumber / reorder)."""
+    for k in ("clean", "convert"):
+        if jobs().find_active(episode=ep, kind=k):
+            raise HTTPException(409, "Lines are being cleaned or converted. Stop that first.")
 
 
 # ------------------------------------------------------------------ basics
@@ -83,8 +181,8 @@ def get_setup_status():
 def setup_fix(step: str):
     if step not in tasks.SETUP_STEPS:
         raise HTTPException(404, f"Unknown setup step '{step}'")
-    busy(kind="setup", key=step)
-    return jobs().submit("setup", tasks.setup_job(step), queue_name="setup", title=tasks.SETUP_STEPS[step],
+    pipeline.clear_setup_cache()
+    return submit_or_409("setup", tasks.setup_job(step), queue_name="setup", title=tasks.SETUP_STEPS[step],
                          params={"key": step})
 
 
@@ -100,7 +198,14 @@ def options():
 
 @app.get("/api/speakers")
 def speakers():
-    return {"speakers": config.SVARA_SPEAKERS, "default_text": config.DEFAULT_VOICE_TEXT}
+    return {"speakers": config.SVARA_SPEAKERS, "default_text": config.DEFAULT_VOICE_TEXT,
+            "styles": list(store.VOICE_STYLES)}
+
+
+@app.get("/api/vc/engines")
+@app.get("/api/vc-engines")
+def list_vc_engines():
+    return vc_engines.listing()
 
 
 # ------------------------------------------------------------------ jobs
@@ -168,6 +273,7 @@ def put_character(cid: str, data: dict = Body(...)):
     check_slug(cid, "character id")
     data = {**data, "id": cid}
     store.save_character(data)
+    kick_character(cid)
     return _char_summary(cid)
 
 
@@ -203,31 +309,36 @@ def _png_response(fn) -> Response:
 @app.get("/api/characters/{cid}/preview.png")
 def character_preview(cid: str, mood: str = "idle"):
     c = store.load_character(cid)
-    return _png_response(lambda out: eng.get("characters").render_character_png(c, out, mood=mood))
+    return _png_response(lambda out: eng.rooted("characters", "render_character_png")(c, out, mood=mood))
 
 
 @app.post("/api/characters/preview.png")
 def character_preview_unsaved(data: dict = Body(...), mood: str = "idle"):
-    return _png_response(lambda out: eng.get("characters").render_character_png(data, out, mood=mood))
+    return _png_response(lambda out: eng.rooted("characters", "render_character_png")(data, out, mood=mood))
 
 
 @app.get("/api/characters/{cid}/voice")
 def voice_info(cid: str):
-    return store.voice_meta(cid)
+    return store.voice_meta(check_slug(cid, "character id"))
 
 
 @app.get("/api/characters/{cid}/voice.wav")
-def voice_audio(cid: str):
-    p = store.voice_wav(cid)
+def voice_audio(cid: str, style: str = "normal"):
+    p = store.voice_wav(check_slug(cid, "character id"), store.check_style(style))
     if not p.exists():
         raise HTTPException(404, "No voice yet")
-    return FileResponse(p, media_type="audio/wav")
+    return FileResponse(p, media_type="audio/wav", headers={"Cache-Control": "no-store"})
 
 
 class VoiceGen(BaseModel):
     speaker: str
     text: str = Field(min_length=2, max_length=600)
     seed: int | None = None
+    style: Literal["normal", "whisper", "loud"] = "normal"
+
+
+def _voice_job_params(cid: str, style: str, **kw) -> dict:
+    return {"key": cid, "cid": cid, "style": style, **kw}
 
 
 @app.post("/api/characters/{cid}/voice/generate")
@@ -237,18 +348,23 @@ def voice_generate(cid: str, req: VoiceGen):
         raise HTTPException(400, f"Unknown Svara speaker '{req.speaker}'")
     if store.voice_meta(cid).get("locked"):
         raise HTTPException(409, "This voice is locked. Unlock it first to regenerate.")
-    busy(kind="voice", key=cid)
-    return jobs().submit("voice", tasks.make_voice_job(cid, req.speaker, req.text, req.seed), queue_name="gpu",
-                         title=f"Voice for {cid} ({req.speaker})", params={"key": cid, "speaker": req.speaker})
+    voice_busy(cid)
+    j = submit_or_409("voice", tasks.make_voice_job(cid, req.speaker, req.text, req.seed, req.style),
+                      queue_name="gpu", title=f"Voice for {cid} ({req.speaker}, {req.style})",
+                      params=_voice_job_params(cid, req.style, speaker=req.speaker))
+    return j
 
 
 @app.post("/api/characters/{cid}/voice/upload")
-async def voice_upload(cid: str, file: UploadFile = File(...), permission: bool = Form(False)):
+async def voice_upload(cid: str, file: UploadFile = File(...), permission: bool = Form(False),
+                       style: str = Query("normal")):
     check_slug(cid, "character id")
+    style = store.check_style(style)
     if not permission:
         raise HTTPException(400, "Please confirm you have permission to use this voice.")
     if store.voice_meta(cid).get("locked"):
         raise HTTPException(409, "This voice is locked. Unlock it first to replace it.")
+    voice_busy(cid)
     upload_ext(file.filename, config.AUDIO_EXTS)
     work = tmpdir("vup_")
     try:
@@ -258,35 +374,95 @@ async def voice_upload(cid: str, file: UploadFile = File(...), permission: bool 
         q = audio_quality(norm)
         if "silent" in q["warnings"]:
             raise HTTPException(400, "That file is silent.")
-        store.backup_voice(cid)
-        dest = store.voice_wav(cid)
+        store.backup_voice(cid, style)
+        dest = store.voice_wav(cid, style)
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(norm), dest)
-        meta = store.save_voice_meta(cid, source="upload", speaker=None, text=None, seed=None,
-                                     permission_confirmed=True, original_name=Path(file.filename).name[:120])
-        return {**meta, "quality": q}
+        store.save_voice_meta(cid, style=style, source="upload", speaker=None, text=None, seed=None,
+                              permission_confirmed=True, original_name=Path(file.filename).name[:120])
+        remade = tasks.refresh_derived_styles(cid) if style == "normal" else []
+        kick_character(cid)
+        return {**store.voice_meta(cid), "quality": q, "style": style, "remade": remade}
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+@app.post("/api/characters/{cid}/voice/whisperize")
+def voice_whisperize(cid: str):
+    """Make voices/<cid>__whisper.wav from the normal voice (LPC whisper)."""
+    check_slug(cid, "character id")
+    if not store.voice_wav(cid).exists():
+        raise HTTPException(400, "Make the normal voice first.")
+    if store.voice_meta(cid).get("locked"):
+        raise HTTPException(409, "This voice is locked. Unlock it first.")
+    voice_busy(cid)
+    return submit_or_409("whisperize", tasks.whisperize_job(cid), queue_name="audio",
+                         title=f"Whisper voice for {cid}", params=_voice_job_params(cid, "whisper"))
+
+
+@app.delete("/api/characters/{cid}/voice")
+def voice_delete_style(cid: str, style: str = Query(...)):
+    """Remove a whisper / loud reference (lines of that style then use the normal voice)."""
+    check_slug(cid, "character id")
+    style = store.check_style(style)
+    if style == "normal":
+        raise HTTPException(400, "The normal voice cannot be removed, only replaced.")
+    if store.voice_meta(cid).get("locked"):
+        raise HTTPException(409, "This voice is locked. Unlock it first.")
+    voice_busy(cid)
+    p = store.voice_wav(cid, style)
+    if p.exists():
+        store.backup_voice(cid, style)
+        p.unlink()
+    kick_character(cid)
+    return store.voice_meta(cid)
+
+
+class EngineReq(BaseModel):
+    engine: str
+    opts: dict[str, Any] = {}
+
+
+@app.put("/api/characters/{cid}/voice/engine")
+def voice_engine(cid: str, req: EngineReq):
+    check_slug(cid, "character id")
+    if req.engine not in vc_engines.ENGINES:
+        raise HTTPException(400, f"Unknown engine '{req.engine}'. Use: {', '.join(vc_engines.names())}")
+    if store.voice_meta(cid).get("locked"):
+        raise HTTPException(409, "This voice is locked. Unlock it first to change the engine.")
+    if not vc_engines.installed(req.engine):
+        raise HTTPException(400, f"{vc_engines.ENGINES[req.engine]['label']} is not installed.")
+    try:
+        opts = vc_engines.clean_opts(req.opts)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "opts: steps must be a whole number, cfg a number")
+    meta = store.save_voice_meta(cid, engine=req.engine, engine_opts=opts)
+    kick_character(cid)
+    return meta
 
 
 @app.post("/api/characters/{cid}/voice/lock")
 def voice_lock(cid: str, locked: bool = Body(..., embed=True)):
     if locked and not store.voice_wav(cid).exists():
         raise HTTPException(400, "There is no voice to lock yet")
-    return store.save_voice_meta(cid, locked=bool(locked))
+    meta = store.save_voice_meta(cid, locked=bool(locked))
+    if not locked:
+        meta["autopilot_off"] = director.autopilot_off_for_character(cid)
+    kick_character(cid)
+    return meta
 
 
 # ------------------------------------------------------------------ presets
 @app.get("/api/presets")
 def list_presets():
-    return eng.get("presets").list_presets()
+    return eng.rooted("presets", "list_presets")()
 
 
 @app.get("/api/presets/{name}")
 def get_preset(name: str):
     check_slug(name, "preset name")
     try:
-        return eng.get("presets").load_preset(name)
+        return eng.rooted("presets", "load_preset")(name)
     except FileNotFoundError:
         raise HTTPException(404, f"Preset '{name}' not found")
 
@@ -294,7 +470,9 @@ def get_preset(name: str):
 @app.put("/api/presets/{name}")
 def put_preset(name: str, data: dict = Body(...)):
     check_slug(name, "preset name")
-    eng.get("presets").save_preset(name, data)
+    eng.rooted("presets", "save_preset")(name, data)
+    for eid in store.list_episode_ids():
+        director.kick(eid)
     return {"saved": name}
 
 
@@ -325,8 +503,13 @@ def create_episode(req: NewEpisode):
             "genre": req.genre, "language": req.language, "target_seconds": req.target_seconds,
             "captions": req.captions, "characters": [check_slug(c, "character id") for c in req.characters],
             "shots": []}
-    warnings = store.save_episode(data, eid)
+    warnings = [w for w in store.save_episode(data, eid) if not _empty_shots_warning(w)]
     return {"id": eid, "warnings": warnings}
+
+
+def _empty_shots_warning(w: str) -> bool:
+    lw = w.lower()
+    return "shot" in lw and any(k in lw for k in ("empty", "no shots", "at least one", "no lines", "no spoken"))
 
 
 @app.get("/api/episodes/{ep}")
@@ -340,7 +523,9 @@ def get_episode(ep: str):
 
 
 @app.put("/api/episodes/{ep}")
-def put_episode(ep: str, data: dict = Body(...)):
+def put_episode(ep: str, data: dict = Body(...), renumber: bool = False):
+    """Save the episode. renumber=true: also renumber the line ids (speaker changed, lines added or moved)
+    in the same step; refused (409, nothing written) while lines are being cleaned or converted."""
     if not store.episode_file(ep):
         raise HTTPException(404, f"Episode '{ep}' not found")
     if not isinstance(data.get("shots", []), list):
@@ -349,13 +534,25 @@ def put_episode(ep: str, data: dict = Body(...)):
     dup = {i for i in ids if ids.count(i) > 1}
     if dup:
         raise HTTPException(400, f"Duplicate shot ids: {', '.join(sorted(map(str, dup)))}")
+    mapping = {}
+    if renumber:
+        process_busy(ep)
+        mapping = _renumber(ep, data)
     warnings = store.save_episode(data, ep)
-    return {"id": ep, "warnings": warnings, "episode": store.load_episode(ep)}
+    director.kick(ep)
+    return {"id": ep, "warnings": warnings, "episode": store.load_episode(ep), "renamed": mapping}
 
 
 @app.delete("/api/episodes/{ep}")
 def delete_episode(ep: str):
     store.delete_episode(ep)
+    director.cancel_requests(ep)
+
+    def fn(st):
+        st.get("autopilot", {}).pop(ep, None)
+        if st.get("last_episode") == ep:
+            st["last_episode"] = None
+    records.update_state(fn)
     return {"deleted": ep, "note": "Recordings in raw/ and converted/ were kept."}
 
 
@@ -409,9 +606,12 @@ async def import_pack(file: UploadFile = File(...), new_id: str = Form(""), over
     work = tmpdir("pkz_")
     try:
         src = await save_upload(file, work / "pack.zip", config.MAX_ZIP_UPLOAD)
-        return await run_in_threadpool(lambda: packs.import_pack(
+        rep = await run_in_threadpool(lambda: packs.import_pack(
             src, ep_id=new_id or None, overwrite=overwrite, overwrite_characters=overwrite_characters,
             dry_run=dry_run))
+        if not dry_run and rep.get("id"):
+            director.kick(rep["id"])
+        return rep
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -421,11 +621,28 @@ def validate_episode(ep: str, data: dict | None = Body(None)):
     return {"errors": store.validate(data if data else store.load_episode(ep))}
 
 
+def _renumber(ep: str, data: dict) -> dict:
+    """Pin records on unrecorded converted files first (old id -> the speaker they were made for)."""
+    for s in data.get("shots") or []:
+        lid = s.get("id") if isinstance(s, dict) else None
+        if isinstance(lid, str) and re.match(r"^\d{2,3}_[a-z0-9_]+$", lid):
+            pipeline.ensure_legacy_record(ep, lid, lid.split("_", 1)[1])
+    mapping = store.renumber(data, ep)
+    if mapping:
+        def fn(st):
+            acc = (st.get("accepted") or {}).get(ep) or {}
+            st.setdefault("accepted", {})[ep] = {mapping.get(k, k): v for k, v in acc.items()}
+        records.update_state(fn)
+    return mapping
+
+
 @app.post("/api/episodes/{ep}/renumber")
 def renumber(ep: str):
     data = store.load_episode(ep)
-    mapping = store.renumber(data, ep)
+    process_busy(ep)
+    mapping = _renumber(ep, data)
     warnings = store.save_episode(data, ep)
+    director.kick(ep)
     return {"renamed": mapping, "warnings": warnings}
 
 
@@ -436,9 +653,11 @@ def reorder(ep: str, order: list[str] = Body(..., embed=True), renumber_ids: boo
     by_id = {s.get("id"): s for s in shots}
     if sorted(order) != sorted(by_id):
         raise HTTPException(400, "order must list every shot id exactly once")
+    process_busy(ep)
     data["shots"] = [by_id[i] for i in order]
-    mapping = store.renumber(data, ep) if renumber_ids else {}
+    mapping = _renumber(ep, data) if renumber_ids else {}
     warnings = store.save_episode(data, ep)
+    director.kick(ep)
     return {"renamed": mapping, "warnings": warnings}
 
 
@@ -460,32 +679,30 @@ def preview_shot(ep: str, req: PreviewReq):
 
 
 # ------------------------------------------------------------------ recordings
-def _line_status(ep: str, shot: dict) -> dict:
+def _line_status(ep: str, shot: dict, ctx=None) -> dict:
+    ls = pipeline.line_state(ep, shot, ctx)
     lid = shot["id"]
-    raw, conv = store.raw_path(ep, lid), store.conv_path(ep, lid)
-    voice = store.voice_wav(shot["speaker"])
+    raw = store.raw_path(ep, lid)
     d = {"id": lid, "speaker": shot.get("speaker"), "dialogue": shot.get("dialogue", ""),
-         "direction": shot.get("direction", ""), "raw": raw.exists(), "converted": conv.exists(),
-         "voice": voice.exists(), "quality": None, "converted_up_to_date": False}
-    if raw.exists():
-        try:
-            d["quality"] = audio_quality(raw)
-            d["quality"]["messages"] = [WARNING_TEXT[w] for w in d["quality"]["warnings"]]
-        except Exception as e:  # noqa: BLE001
-            d["quality"] = {"warnings": ["unreadable"], "messages": [f"Cannot read file: {e}"]}
-        d["raw_mtime"] = raw.stat().st_mtime
-    if conv.exists():
-        newest = max([raw.stat().st_mtime if raw.exists() else 0, voice.stat().st_mtime if voice.exists() else 0])
-        d["converted_up_to_date"] = conv.stat().st_mtime >= newest
+         "direction": shot.get("direction", ""), "style": ls["style"], "raw": ls["raw"] != "missing",
+         "converted": store.conv_path(ep, lid).exists(), "cleaned": store.clean_path(ep, lid).exists(),
+         "voice": ls["has_voice"], "quality": ls["quality"], "converted_up_to_date": ls["voice"] == "fresh",
+         "state": {k: ls[k] for k in ("raw", "clean", "voice", "error")}}
+    if ls["raw_mtime"]:
+        d["raw_mtime"] = ls["raw_mtime"]
+    if raw.exists() and ls.get("raw_sha1"):
+        d["raw_sha1"] = ls["raw_sha1"]
     return d
 
 
 @app.get("/api/episodes/{ep}/recordings")
 def recordings(ep: str):
     data = store.load_episode(ep)
-    lines = [_line_status(ep, s) for s in store.spoken_shots(data)]
+    ctx = pipeline.Ctx(ep)
+    lines = [_line_status(ep, s, ctx) for s in store.spoken_shots(data)]
     return {"lines": lines, "missing": [l["id"] for l in lines if not l["raw"]],
-            "warnings": {l["id"]: l["quality"]["warnings"] for l in lines if l["quality"] and l["quality"]["warnings"]},
+            "warnings": {l["id"]: l["quality"]["warnings"] for l in lines
+                         if l["quality"] and l["quality"]["warnings"] and l["state"]["raw"] == "warn"},
             "not_converted": [l["id"] for l in lines if l["raw"] and not l["converted_up_to_date"]]}
 
 
@@ -498,7 +715,8 @@ async def upload_recording(ep: str, line_id: str, file: UploadFile = File(...)):
     try:
         src = await save_upload(file, work / ("in" + ext), config.MAX_AUDIO_UPLOAD)
         rep = await run_in_threadpool(packs.store_recording, ep, line_id, src)
-        rep["messages"] = [WARNING_TEXT[w] for w in rep["warnings"]]
+        rep["messages"] = [WARNING_TEXT.get(w, w) for w in rep["warnings"]]
+        director.kick(ep)
         return rep
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -507,12 +725,41 @@ async def upload_recording(ep: str, line_id: str, file: UploadFile = File(...)):
 @app.delete("/api/episodes/{ep}/recordings/{line_id}")
 def delete_recording(ep: str, line_id: str):
     check_line_id(line_id)
-    removed = []
-    for p in (store.raw_path(ep, line_id), store.conv_path(ep, line_id)):
-        if p.exists():
-            p.unlink()
-            removed.append(str(p.relative_to(settings.root)))
+    removed = store.delete_line_audio(ep, line_id, raw=True)
+    director.kick(ep)
     return {"removed": removed}
+
+
+@app.post("/api/episodes/{ep}/recordings/{line_id}/keep")
+def keep_recording(ep: str, line_id: str):
+    """Accept a take that has a warning (too loud, too quiet, ...). Applies to this exact take only."""
+    data = store.load_episode(ep)
+    store.require_line(data, line_id)
+    sha = records.sha1_cached(store.raw_path(ep, line_id))
+    if not sha:
+        raise HTTPException(404, "No take for this line yet")
+    records.update_state(lambda st: st.setdefault("accepted", {}).setdefault(ep, {}).__setitem__(line_id, sha))
+    director.kick(ep)
+    return {"line_id": line_id, "accepted": True}
+
+
+@app.post("/api/episodes/{ep}/recordings/{line_id}/undo")
+def undo_recording(ep: str, line_id: str):
+    """Bring back the previous take (the current one becomes the previous, so undo twice = redo)."""
+    data = store.load_episode(ep)
+    store.require_line(data, line_id)
+    prev, cur = store.prev_raw_path(ep, line_id), store.raw_path(ep, line_id)
+    if not prev.exists():
+        raise HTTPException(404, "There is no previous take")
+    swap = prev.with_name(prev.stem + ".swap.wav")
+    if cur.exists():
+        cur.replace(swap)
+    prev.replace(cur)
+    if swap.exists():
+        swap.replace(prev)
+    director.kick(ep)
+    q = records.quality_cached(cur) or {"warnings": []}
+    return {"line_id": line_id, "restored": True, "has_previous": prev.exists(), **q}
 
 
 @app.post("/api/episodes/{ep}/recordings-zip")
@@ -522,16 +769,19 @@ async def upload_recordings_zip(ep: str, file: UploadFile = File(...)):
     work = tmpdir("rz_")
     try:
         src = await save_upload(file, work / "rec.zip", config.MAX_ZIP_UPLOAD)
-        return await run_in_threadpool(packs.import_recordings_zip, ep, src)
+        rep = await run_in_threadpool(packs.import_recordings_zip, ep, src)
+        director.kick(ep)
+        return rep
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
 
 @app.get("/api/episodes/{ep}/audio/{kind}/{line_id}")
 def get_audio(ep: str, kind: str, line_id: str):
-    if kind not in ("raw", "converted"):
-        raise HTTPException(400, "kind must be raw or converted")
-    p = store.raw_path(ep, line_id) if kind == "raw" else store.conv_path(ep, line_id)
+    paths = {"raw": store.raw_path, "clean": store.clean_path, "converted": store.conv_path}
+    if kind not in paths:
+        raise HTTPException(400, "kind must be raw, clean or converted")
+    p = paths[kind](ep, line_id)
     if not p.exists():
         raise HTTPException(404, "No audio")
     return FileResponse(p, media_type="audio/wav", headers={"Cache-Control": "no-store"})
@@ -560,16 +810,22 @@ def convert(ep: str, req: ConvertReq):
         store.require_line(data, lid)
     busy(episode=ep, kind="convert")
     plan = tasks.plan_convert(ep, data, req.lines, req.force)
-    job = jobs().submit("convert", tasks.convert_job(ep, plan["todo"], req.diffusion_steps), queue_name="gpu",
-                        title=f"Convert {len(plan['todo'])} line(s) of {ep}", episode=ep,
-                        params={"lines": [i["id"] for i in plan["todo"]], "force": req.force})
-    return {"job": job, "plan": {**plan, "todo": [i["id"] for i in plan["todo"]]}}
+    steps = None if req.diffusion_steps == vc_engines.DEFAULT_OPTS["steps"] else req.diffusion_steps
+    todo = plan["todo"]
+    job = submit_or_409("convert", tasks.convert_job(ep, todo, steps), queue_name="gpu",
+                        title=f"Convert {len(todo)} line(s) of {ep}", episode=ep,
+                        params={"lines": [i["id"] for i in todo], "force": req.force,
+                                "fp": {i["id"]: i["fp_hash"] for i in todo},
+                                "speakers": sorted({i["speaker"] for i in todo}),
+                                "engines": sorted({i["engine"] for i in todo})})
+    return {"job": job, "plan": {**plan, "todo": [i["id"] for i in todo]}}
 
 
 # ------------------------------------------------------------------ render
 class RenderReq(BaseModel):
     variants: list[str] = ["uncensored"]
     audio: str = "converted"
+    force: bool = False
 
 
 @app.post("/api/episodes/{ep}/render")
@@ -581,7 +837,7 @@ def render_episode(ep: str, req: RenderReq):
     if req.audio not in ("converted", "raw"):
         raise HTTPException(400, "audio must be converted or raw")
     busy(episode=ep, kind="render")
-    job = jobs().submit("render", tasks.render_job(ep, variants, req.audio), queue_name="render",
+    job = submit_or_409("render", tasks.render_job(ep, variants, req.audio, req.force), queue_name="render",
                         title=f"Render {ep} ({', '.join(variants)})", episode=ep,
                         params={"variants": variants, "audio": req.audio})
     return {"job": job}
@@ -589,11 +845,15 @@ def render_episode(ep: str, req: RenderReq):
 
 @app.get("/api/episodes/{ep}/videos")
 def list_videos(ep: str):
+    store.check_slug(ep, "episode id")
+    rec = pipeline.read_render_record(ep)
     out = {}
-    for v in ("uncensored", "clean"):
+    for v in store.VARIANTS:
         p = store.video_path(ep, v)
         if p.exists():
-            out[v] = {"file": p.name, "size": p.stat().st_size, "mtime": p.stat().st_mtime}
+            r = rec.get(v) or {}
+            out[v] = {"file": p.name, "size": p.stat().st_size, "mtime": p.stat().st_mtime,
+                      "audio": r.get("audio_kind"), "finished": r.get("finished")}
     return out
 
 
@@ -602,7 +862,9 @@ def get_video(ep: str, variant: str, download: bool = False):
     p = store.video_path(ep, variant)
     if not p.exists():
         raise HTTPException(404, "Not rendered yet")
-    return FileResponse(p, media_type="video/mp4", filename=p.name if download else None)
+    name = f"{ep}_{variant}.mp4"
+    return FileResponse(p, media_type="video/mp4", filename=name if download else None,
+                        headers={"Cache-Control": "no-store"})
 
 
 # ------------------------------------------------------------------ publish kit
@@ -688,4 +950,174 @@ def put_beep(ep: str, line_id: str, beep: list[dict] = Body(..., embed=True)):
     else:
         shot.pop("beep", None)
     warnings = store.save_episode(data, ep)
+    director.kick(ep)
     return {"beep": clean, "warnings": warnings}
+
+
+# ------------------------------------------------------------------ studio: pipeline + autopilot
+@app.get("/api/pipeline")
+def pipeline_no_episode(lite: bool = False):
+    """The page with no episode chosen yet (next step: create one)."""
+    return pipeline.compute(None, lite=lite)
+
+
+@app.get("/api/episodes/{ep}/pipeline")
+def get_pipeline(ep: str, lite: bool = False):
+    check_slug(ep, "episode id")
+    if not store.episode_file(ep):
+        raise HTTPException(404, f"Episode '{ep}' not found")
+    return pipeline.compute(ep, lite=lite)
+
+
+class AutopilotReq(BaseModel):
+    on: bool | None = None
+    process: bool | None = None
+    render: bool | None = None
+
+
+@app.put("/api/episodes/{ep}/autopilot")
+def put_autopilot(ep: str, req: AutopilotReq):
+    store.load_episode(ep)
+    if req.on:
+        A = pipeline.analyse(ep)
+        if A["blockers"]:
+            return JSONResponse({"detail": A["blockers"][0], "blockers": A["blockers"]}, status_code=409)
+
+    def fn(st):
+        a = st.setdefault("autopilot", {}).setdefault(ep, {"on": False, "process": True, "render": True})
+        for k in ("on", "process", "render"):
+            v = getattr(req, k)
+            if v is not None:
+                a[k] = bool(v)
+        if req.on:  # switching on resumes paused stages
+            for stg in ("process", "render"):
+                st.setdefault("paused", {}).pop(f"{ep}:{stg}", None)
+    st = records.update_state(fn)
+    director.kick(ep)
+    return records.autopilot(ep, st)
+
+
+@app.post("/api/episodes/{ep}/voices/lock")
+def lock_episode_voices(ep: str, autopilot: bool = Body(True, embed=True)):
+    """'Lock all voices': lock every speaker voice that exists, then (optionally) turn Autopilot on."""
+    data = store.load_episode(ep)
+    speakers = list(dict.fromkeys(s["speaker"] for s in store.spoken_shots(data)))
+    locked, missing = [], []
+    for cid in speakers:
+        if store.voice_wav(cid).exists():
+            if not store.voice_meta(cid).get("locked"):
+                store.save_voice_meta(cid, locked=True)
+            locked.append(cid)
+        else:
+            missing.append(cid)
+    out = {"locked": locked, "missing": missing, "autopilot": records.autopilot(ep)}
+    if autopilot:
+        A = pipeline.analyse(ep)
+        if not A["blockers"]:
+            out["autopilot"] = put_autopilot(ep, AutopilotReq(on=True))
+        else:
+            out["blockers"] = A["blockers"]
+    director.kick(ep)
+    return out
+
+
+def blocked(ep: str) -> None:
+    """409 when a blocker (unlocked voice, script errors, setup) stops every stage, manual starts included."""
+    A = pipeline.analyse(ep)
+    if A["blockers"]:
+        raise HTTPException(409, A["blockers"][0])
+
+
+class RunReq(BaseModel):
+    stage: Literal["process", "render"]
+    lines: list[str] | None = None
+    force: bool = False
+
+
+@app.post("/api/episodes/{ep}/pipeline/run")
+def pipeline_run(ep: str, req: RunReq):
+    """Manual start (also 'Start now', 'Redo this line', 'Redo all', 'Make video'). Coalesced, never 409."""
+    data = store.load_episode(ep)
+    for lid in req.lines or []:
+        store.require_line(data, lid)
+    blocked(ep)
+    lines = req.lines
+    if req.stage == "process":
+        if req.force:
+            for lid in (lines or store.line_ids(data)):
+                pipeline.invalidate(store.conv_path(ep, lid))
+        director.resume(ep, ("process",), lines)
+    else:
+        if req.force:
+            p = store.render_record_path(ep)
+            if p.exists():
+                p.unlink()
+        director.resume(ep, ("render",))
+    director.request(ep, req.stage, lines)
+    submitted = director.tick_episode(ep)
+    director.kick(ep)
+    return {"started": [j["id"] for j in submitted], "requested": req.stage,
+            "pipeline": pipeline.compute(ep, lite=True)}
+
+
+class StageReq(BaseModel):
+    stage: Literal["process", "render"] | None = None
+    lines: list[str] | None = None
+
+
+@app.post("/api/episodes/{ep}/pipeline/stop")
+def pipeline_stop(ep: str, req: StageReq | None = None):
+    store.load_episode(ep)
+    stages = (req.stage,) if req and req.stage else ("process", "render")
+    out = director.stop(ep, stages)
+    return {**out, "pipeline": pipeline.compute(ep, lite=True)}
+
+
+@app.post("/api/episodes/{ep}/pipeline/retry")
+@app.post("/api/episodes/{ep}/pipeline/resume")
+def pipeline_retry(ep: str, req: StageReq | None = None):
+    """Clear the failure memo and the pause (Try again / Resume). In manual mode it also starts the stage."""
+    data = store.load_episode(ep)
+    stages = (req.stage,) if req and req.stage else ("process", "render")
+    lines = req.lines if req else None
+    for lid in lines or []:
+        store.require_line(data, lid)
+    blocked(ep)
+    director.resume(ep, stages, lines)
+    ap = records.autopilot(ep)
+    submitted = []
+    for stg in stages:
+        if not (ap["on"] and ap[stg]):
+            director.request(ep, stg, lines if stg == "process" else None)
+    submitted = director.tick_episode(ep)
+    return {"started": [j["id"] for j in submitted], "pipeline": pipeline.compute(ep, lite=True)}
+
+
+@app.get("/api/studio/state")
+def get_studio_state():
+    st = records.load_state()
+    last = st.get("last_episode")
+    if last and last not in store.list_episode_ids():
+        last = None
+    return {"last_episode": last, "autopilot": st.get("autopilot") or {}}
+
+
+@app.put("/api/studio/state")
+def put_studio_state(data: dict = Body(...)):
+    if "last_episode" in data:
+        ep = data["last_episode"]
+        if ep is not None:
+            check_slug(ep, "episode id")
+            if not store.episode_file(ep):
+                raise HTTPException(404, f"Episode '{ep}' not found")
+        records.update_state(lambda st: st.__setitem__("last_episode", ep))
+    return get_studio_state()
+
+
+@app.get("/api/director")
+def director_status():
+    """Debug: Director thread state, pending manual starts and recent errors."""
+    with pipeline.REQ_LOCK:
+        req = json.loads(json.dumps(pipeline.RUN_REQUESTS))
+    return {"enabled": director.enabled(), "running": bool(director._thread and director._thread.is_alive()),
+            "requests": req, "errors": director.log[-5:]}

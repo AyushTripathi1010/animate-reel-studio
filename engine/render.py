@@ -1,9 +1,14 @@
 """Render an episode: audio timing -> shot lengths -> frames piped to ffmpeg.
 
-    render_episode(episode, audio_dir, out_mp4, censor=True, progress=None, root=ROOT) -> dict
+    render_episode(episode, audio_dir, out_mp4, censor=True, progress=None, root=ROOT, levels=True) -> dict
     render_shot_preview(episode, shot_index, out_png, t=None, root=ROOT) -> str
     beep_ranges(episode, line_id, audio_len_s) -> [(start, end)]
-    python -m engine.render EPISODE.yaml AUDIO_DIR OUT.mp4 [--no-censor]
+    python -m engine.render EPISODE.yaml AUDIO_DIR OUT.mp4 [--no-censor] [--no-levels]
+
+Audio levels (levels=True, the default): every line is trimmed and peak-normalised to 0.8 as before, then scaled
+by its style (preset `styles`: whisper quieter, loud soft-limited) and the finished mix is normalised to the preset
+`mix` loudness (-14 LUFS integrated, true peak <= -1.5 dBTP). levels=False skips both and gives the exact audio of
+the earlier engine (the video frames are the same either way).
 """
 import argparse
 import bisect
@@ -21,6 +26,10 @@ import numpy as np
 from . import ROOT, W, H, FPS, SR
 from . import schema, presets as presets_mod, characters as chars_mod, audio, shots as shots_mod
 from .anim import tsec
+
+# Bump when the same inputs render differently (the app re-renders videos made by an older version).
+# 2: per-style levels, -14 LUFS loudness, whisper look. 3: quiet lines trimmed relative to their own peak.
+RENDERER_VERSION = "3"
 
 
 class MissingAudioError(audio.AudioError):
@@ -150,8 +159,17 @@ def _recipe(entry, preset):
     return r
 
 
-def build_audio(R, audio_dir, censor, tmp):
+def mix_settings(preset):
+    """-> (lufs, true_peak) from the preset `mix` block, or None when loudness normalisation is off."""
+    m = preset.get("mix")
+    if not isinstance(m, dict) or m.get("enabled", True) is False or m.get("lufs") is None:
+        return None
+    return float(m["lufs"]), float(m.get("true_peak", -1.5))
+
+
+def build_audio(R, audio_dir, censor, tmp, levels=True):
     preset, shots = R["preset"], R["shots"]
+    styles = preset.get("styles") if isinstance(preset.get("styles"), dict) else {}
     lines = [s["id"] for s in shots if s.get("speaker")]
     missing = [lid for lid in lines if audio.find_line_audio(audio_dir, lid) is None]
     if missing:
@@ -168,6 +186,8 @@ def build_audio(R, audio_dir, censor, tmp):
                 a = fx(a)
                 b = fx(b) if b is not None else None
             b = a if b is None else b
+            if levels:
+                b = audio.style_line(b, styles.get(s.get("style", "normal")))
             clips.append(b); mouth_clips.append(a)
             durs.append(shot_length(s, preset, len(a) / SR))
         else:
@@ -201,7 +221,12 @@ def build_audio(R, audio_dir, censor, tmp):
     bed = audio.music_bed(preset.get("music"), total, muted, R["bases"])
     mix.put(bed[:len(mix.a)], 0)
     out = mix.finish(float(preset.get("master", {}).get("drive", 1.1)))
-    return {"clips": mouth_clips, "durs": durs, "starts": starts, "total": total, "mix": out}
+    loud = None
+    ms = mix_settings(preset) if levels else None
+    if ms:
+        out, loud = audio.normalize_loudness(out, ms[0], ms[1])
+    return {"clips": mouth_clips, "durs": durs, "starts": starts, "total": total, "mix": out, "loudness": loud,
+            "styles": {s["id"]: s.get("style", "normal") for s in shots if s.get("speaker")}}
 
 
 # ------------------------------------------------------------------ frames
@@ -226,7 +251,7 @@ def draw_full_frame(surf, R, si, t, d, m, frame_no):
         shots_mod.draw_caption(cairo.Context(surf), shot.get("caption") or shot.get("dialogue"), R["preset"]["captions"])
 
 
-def render_episode(episode, audio_dir, out_mp4, *, censor=True, progress=None, root=ROOT):
+def render_episode(episode, audio_dir, out_mp4, *, censor=True, progress=None, root=ROOT, levels=True):
     t_start = time.time()
     prog = progress or (lambda f, msg: None)
     prog(0.0, "loading episode")
@@ -235,7 +260,7 @@ def render_episode(episode, audio_dir, out_mp4, *, censor=True, progress=None, r
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="reel_render_") as tmp:
         prog(0.02, "loading audio")
-        A = build_audio(R, Path(audio_dir), censor, tmp)
+        A = build_audio(R, Path(audio_dir), censor, tmp, levels=levels)
         wav = Path(tmp) / "mix.wav"
         audio.write_wav(wav, A["mix"])
         prog(0.08, "drawing frames")
@@ -273,7 +298,8 @@ def render_episode(episode, audio_dir, out_mp4, *, censor=True, progress=None, r
             raise RuntimeError(f"ffmpeg failed: {err.strip()[:500]}")
     prog(1.0, "done")
     return {"duration": round(A["total"], 3), "shots": [round(d, 3) for d in A["durs"]], "out": str(out_mp4),
-            "starts": [round(x, 3) for x in A["starts"]], "render_seconds": round(time.time() - t_start, 2)}
+            "starts": [round(x, 3) for x in A["starts"]], "render_seconds": round(time.time() - t_start, 2),
+            "styles": A["styles"], "loudness": A["loudness"]}
 
 
 def preview_lengths(R):
@@ -304,13 +330,16 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m engine.render", description="Render an episode to MP4")
     ap.add_argument("episode"); ap.add_argument("audio_dir"); ap.add_argument("out")
     ap.add_argument("--no-censor", action="store_true", help="do not apply beep ranges")
+    ap.add_argument("--no-levels", action="store_true",
+                    help="no per-style line gain and no final loudness normalisation (the earlier engine's audio)")
     ap.add_argument("--root", default=str(ROOT))
     a = ap.parse_args(argv)
 
     def prog(f, msg):
         print(f"\r{f * 100:5.1f}%  {msg:<40}", end="", file=sys.stderr, flush=True)
     try:
-        r = render_episode(a.episode, a.audio_dir, a.out, censor=not a.no_censor, progress=prog, root=Path(a.root))
+        r = render_episode(a.episode, a.audio_dir, a.out, censor=not a.no_censor, progress=prog, root=Path(a.root),
+                           levels=not a.no_levels)
     except (schema.EpisodeError, audio.AudioError, chars_mod.CharacterError, presets_mod.PresetError) as e:
         print(f"\nerror: {e}", file=sys.stderr)
         return 1

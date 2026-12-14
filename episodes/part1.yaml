@@ -123,6 +123,7 @@ shots:
   - id: 07_bunty
     dialogue: "Gaye."
     direction: "Defeated whisper"
+    style: whisper
     type: two-shot
     background: burst
     bg: {colors: ["3b3f66", "454a75"], speed: 0.2}
@@ -154,6 +155,7 @@ shots:
   - id: 09_pappu
     dialogue: "Sharma taklu!"
     direction: "Loud and cheerful"
+    style: loud
     type: group
     camera: {move: shake, amount: 14, follow_voice: true}
     effects: [{name: speaker-echo}]

@@ -204,6 +204,8 @@ def audio_quality(path: Path) -> dict:
     warnings = []
     if peak < config.SILENT_PEAK:
         warnings.append("silent")
+    elif n and _mostly_noise(mono, sr):
+        warnings.append("noisy")
     if clip_frac > config.CLIP_FRACTION:
         warnings.append("clipped")
     if dur < config.MIN_SECONDS:
@@ -214,11 +216,29 @@ def audio_quality(path: Path) -> dict:
             "clipped_fraction": round(clip_frac, 5), "sample_rate": sr, "warnings": warnings}
 
 
+def _mostly_noise(mono, sr: int) -> bool:
+    """True when the take is steady broadband noise with no speech in it: the level hardly changes over
+    30 ms windows (speech always has pauses) and the spectrum is flat (a hiss / fan, not a voice or tone)."""
+    import numpy as np
+    win = max(1, int(sr * 0.03))
+    nf = len(mono) // win
+    if nf < 10:
+        return False
+    frames = mono[: nf * win].reshape(nf, win).astype("float64")
+    db = 20 * np.log10(np.sqrt((frames ** 2).mean(axis=1)) + 1e-12)
+    if np.percentile(db, 90) - np.percentile(db, 10) >= config.NOISE_RANGE_DB:
+        return False
+    spec = np.abs(np.fft.rfft(frames * np.hanning(win), axis=1)) ** 2 + 1e-20
+    flat = np.exp(np.log(spec).mean(axis=1)) / spec.mean(axis=1)
+    return float(np.median(flat)) > config.NOISE_FLATNESS
+
+
 WARNING_TEXT = {
     "silent": "Almost silent. Check the microphone permission and record again.",
     "clipped": "Too loud (clipped). Move back from the mic or speak softer.",
     "too_short": "Very short. Did the recording stop too early?",
     "too_long": "Very long for one line. Trim it or split the line.",
+    "noisy": "Mostly noise. Record closer to the mic in a quieter room.",
 }
 
 

@@ -55,6 +55,7 @@ shots:
   - id: 05_arjun
     dialogue: "Ek baar aur!"
     direction: "Shout, fired up"
+    style: loud
     type: reaction
     background: burst
     transition: flash

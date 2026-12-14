@@ -15,6 +15,7 @@ DOC = ROOT / "EPISODE_FORMAT.md"
 LABELS = [
     ("genres", "Genres (`genre:`; one per presets/<name>.yaml)"),
     ("languages", "Languages (`language:`)"),
+    ("styles", "Line styles (`style:` on spoken shots)"),
     ("shot_types", "Shot types (`type:`)"),
     ("backgrounds", "Backgrounds (`background:`)"),
     ("moods", "Moods (`cast[].mood`)"),
