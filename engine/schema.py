@@ -30,9 +30,11 @@ EPISODE_KEYS = {"format", "id", "title", "series", "part", "genre", "language", 
                 "updated", "tags", "cliffhanger", "next", "fps", "resolution", "renderer"}
 SHOT_KEYS = {"id", "speaker", "dialogue", "direction", "type", "background", "bg", "cast", "camera", "transition",
              "min_seconds", "lead_in", "tail", "sfx", "beep", "props", "effects", "music", "phases", "captions",
-             "zoom_punch", "notes", "caption", "style"}
+             "zoom_punch", "notes", "caption", "style", "pass", "light", "rim"}
 CAST_KEYS = {"who", "mood", "gesture", "gesture_side", "look", "position", "x", "y", "scale", "tilt", "flip", "move",
-             "enter", "exit", "talking", "time_offset", "still", "opacity", "show", "hide", "z"}
+             "enter", "exit", "talking", "time_offset", "still", "opacity", "show", "hide", "z", "safe", "facing",
+             "held", "floor"}
+HELD_ITEMS = ["phone", "report-card", "paper", "tiffin"]
 PHASE_KEYS = {"start", "background", "bg", "cast", "props", "effects", "camera", "type"}
 SFX_KEYS = {"name", "at", "file", "repeat", "every", "gain", "vol", "type", "freq", "dur", "decay", "f0", "f1",
             "freqs", "parts", "seed", "smooth"}
@@ -346,7 +348,26 @@ def _char_search(data):
     return [Path(d) / "characters"] if d else []
 
 
+def _is_v2(data):
+    try:
+        fmt = int(data.get("format", 1) or 1)
+    except (TypeError, ValueError):
+        fmt = 1
+    return fmt >= 2 or str(data.get("renderer", "")).lower() == "v2"
+
+
+def _vocab(data):
+    """-> (moods, gestures) allowed for this episode: format 2 adds the v2 rig's expressions and body poses."""
+    if not _is_v2(data):
+        return figures.MOODS, figures.GESTURES
+    from . import rig
+    moods = list(figures.MOODS) + [m for m in list(rig.EXPR) + list(rig.MOOD_ALIAS) if m not in figures.MOODS]
+    gestures = list(figures.GESTURES) + [g for g in rig.GESTURES if g not in figures.GESTURES]
+    return moods, gestures
+
+
 def _check_cast(where, cast, data, root, errs, warns, char_ok):
+    MOODS, GESTURES = _vocab(data)
     for j, e in enumerate(cast):
         cw = f"{where}, cast {j + 1}"
         if not isinstance(e, dict) or not e.get("who"):
@@ -363,16 +384,22 @@ def _check_cast(where, cast, data, root, errs, warns, char_ok):
         mood = e.get("mood", "idle")
         if isinstance(mood, list):
             for kf in mood:
-                if not isinstance(kf, dict) or kf.get("mood") not in figures.MOODS:
-                    errs.append(f"{cw}: mood keyframes need {{t, mood}} with mood in: {', '.join(figures.MOODS)}")
+                if not isinstance(kf, dict) or kf.get("mood") not in MOODS:
+                    errs.append(f"{cw}: mood keyframes need {{t, mood}} with mood in: {', '.join(MOODS)}")
                     break
                 if not valid_tspec(kf.get("t", 0)):
                     errs.append(f"{cw}: bad keyframe time {kf.get('t')!r}")
-        elif mood not in figures.MOODS:
-            errs.append(f"{cw}: unknown mood {_allowed(mood, figures.MOODS)}")
+        elif mood not in MOODS:
+            errs.append(f"{cw}: unknown mood {_allowed(mood, MOODS)}")
         g = e.get("gesture", "none")
-        if g not in figures.GESTURES:
-            errs.append(f"{cw}: unknown gesture {_allowed(g, figures.GESTURES)}")
+        if g not in GESTURES:
+            errs.append(f"{cw}: unknown gesture {_allowed(g, GESTURES)}")
+        for k in ("safe", "floor"):
+            if k in e and not isinstance(e[k], bool):
+                errs.append(f"{cw}: '{k}' must be true or false")
+        held = e.get("held")
+        if held is not None and held not in HELD_ITEMS:
+            errs.append(f"{cw}: unknown held item {_allowed(held, HELD_ITEMS)}")
         if e.get("gesture_side", "right") not in shots_mod.GESTURE_SIDES:
             errs.append(f"{cw}: gesture_side must be left or right")
         lk = e.get("look")
@@ -468,6 +495,20 @@ def check_episode(data, root=ROOT):
             for k in s:
                 if k not in SHOT_KEYS and not str(k).startswith("_"):
                     warns.append(f"shot {i + 1} ({s.get('id', '?')}): unknown key '{k}' (ignored)")
+            ps = s.get("pass")
+            if ps is not None:
+                sw = f"shot {i + 1} ({s.get('id', '?')})"
+                if not isinstance(ps, dict) or not ps.get("from") or not ps.get("to"):
+                    errs.append(f"{sw}: pass needs {{item, from, to, at, dur}} (from/to = character ids in the cast)")
+                else:
+                    ids = {c.get("who") for c in (s.get("cast") or []) if isinstance(c, dict)}
+                    for key in ("from", "to"):
+                        if ps[key] not in ids:
+                            errs.append(f"{sw}: pass {key} '{ps[key]}' is not in the shot's cast")
+                    if ps.get("item", "phone") not in HELD_ITEMS:
+                        errs.append(f"{sw}: pass item {_allowed(ps.get('item'), HELD_ITEMS)}")
+                    if not valid_tspec(ps.get("at", .35)):
+                        errs.append(f"{sw}: bad pass time {ps.get('at')!r}")
     sfx_names = set((preset or {}).get("sfx", {}).keys())
     cache = {}
 

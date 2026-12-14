@@ -1,0 +1,2069 @@
+"""Full-body flat character rig for engine v2 (format-2 episodes).
+
+    C = build(character_yaml_dict)            # look + proportions from characters/<id>.yaml (`v2:` block)
+    pose = make_pose(C, f=.4, mood="happy", gesture="wave", look=(x, y), t=1.2, talk=.5)
+    J = solve(C, pose)                         # joints: pelvis, chest, shoulders, elbows, hands, hips, knees, ankles, head
+    draw(c, C, J, pose, light=flat.light_vec("upper-left"))
+    anchors(C, J, pose)                        # face / body / hand / foot boxes for telemetry and safe framing
+
+Units: character units, y down, ground at pose["ground"] (default 0), root x at pose["x"] (default 0). A young
+adult (height 1.0) stands about 677 units tall; the caller scales units to design pixels.
+
+Style ("best of both", docs/ENGINE_V2_LOG.md G1):
+* faces from the pycairo prototype (lab/renderer_proto/cairo/rig.py): outlined white eyes with pupils and a
+  highlight, thick ink brows, flat nose shape, flat cel-shaded head, ink outline;
+* body proportions, tapered limbs, forearms and fingers from the Remotion prototype (Character.tsx, rig.ts);
+* flat fills only (engine/flat.py): one light direction, flat shadow bands, optional rim light.
+
+Facing: f in [-1, 1] (0 = front, +1 = profile looking to screen right). Head turn `ht` is separate so heads can
+lead bodies. Arms and legs are 2-bone IK chains: a hand or ankle lands exactly on its target when reachable.
+"""
+import math
+import random
+
+import cairo
+
+from . import flat
+from .flat import (INK, TAU, src, ell_path, rrect_path, poly_path, smooth_path, capsule_path, fill_ink, cel, rim,
+                   line, curve, limb, mix, shade)
+
+VERSION = 1
+
+# ------------------------------------------------------------------ proportions (young adult, height 1.0)
+BASE = dict(head_rx=72.0, head_ry=80.0, neck=16.0, torso=200.0, thigh=150.0, shin=146.0, ankle_h=18.0,
+            upper=114.0, fore=104.0, upper_w=34.0, fore_w=27.0, wrist_w=21.0, thigh_w=50.0, knee_w=42.0,
+            ankle_w=34.0, hand_r=19.0, foot=36.0, sw=62.0, hipw=40.0)
+STAND_HEIGHT = 677.0          # units, young adult male at height 1.0 (ankle + legs + torso + neck + head)
+
+FACE_SHAPES = {"oval": (72, 80), "round": (77, 76), "square": (75, 78), "long": (66, 86), "heart": (74, 80),
+               "egg": (78, 84)}
+HAIR_STYLES = ["short", "spiky", "puff", "messy", "bald", "bald-sides", "long", "bun", "ponytail", "braid", "curly",
+               "turban", "hijab", "side-part", "buzz", "none"]
+TOPS = ["tshirt", "shirt-tie", "shirt", "kurta", "saree", "hoodie", "blazer", "uniform", "dress", "suit", "sheet"]
+BOTTOMS = ["jeans", "trousers", "shorts", "pyjama", "track", "skirt", "saree", "none"]
+SHOES = ["sneakers", "formal", "sandals", "running", "school", "none"]
+BUILDS = {"slim": (.94, .92, 0.0), "average": (1.0, 1.0, 0.0), "broad": (1.12, 1.06, 0.0),
+          "heavy": (1.12, 1.18, .55), "kid": (1.0, 1.0, 0.0)}
+MOUSTACHES = ["thin", "bushy", "walrus"]
+HAIR_TOP = {"spiky": .30, "puff": .34, "messy": .26, "bun": .42, "curly": .22, "turban": .45, "side-part": .14,
+            "short": .10, "ponytail": .10, "braid": .10, "long": .10, "hijab": .16, "buzz": .05}
+
+MOUTHS = ("closed", "small", "wide", "round")
+
+# ------------------------------------------------------------------ expressions (pycairo-prototype face params)
+# eye: open (1 = normal), pupil scale, brow raise (+ up), brow tilt (+ worried: inner end up, - angry: inner down),
+# asym: extra raise of the far brow (smug / confused), mouth: rest shape, smile (+ up / - down), eyes: special,
+# marks: comic marks drawn around the head.
+EXPR = {
+    "idle": dict(open=1.0, pupil=1.0, brow=0.0, tilt=0.0, mouth="closed", smile=.18),
+    "happy": dict(open=1.0, pupil=1.0, brow=.55, tilt=.15, mouth="grin", smile=.8, eyes="smile", marks=("blush",)),
+    "angry": dict(open=.85, pupil=.8, brow=-.35, tilt=-1.0, mouth="teeth", smile=-.4, eyes="angry",
+                  marks=("vein",)),
+    "scared": dict(open=1.3, pupil=.55, brow=.95, tilt=1.0, mouth="wavy", smile=-.2, marks=("sweat",), shake=1.0),
+    "shocked": dict(open=1.45, pupil=.5, brow=1.25, tilt=.35, mouth="shock", smile=0.0, marks=("lines",)),
+    "smug": dict(open=.58, pupil=1.0, brow=-.05, tilt=-.2, asym=.75, mouth="smirk", smile=.6, chin=-.05),
+    "sad": dict(open=.72, pupil=1.0, brow=.35, tilt=1.0, mouth="closed", smile=-.75),
+    "cry": dict(open=.62, pupil=1.0, brow=.45, tilt=1.1, mouth="wavy", smile=-.8, marks=("tears",)),
+    "love": dict(open=1.05, pupil=1.0, brow=.5, tilt=.3, mouth="closed", smile=.8, eyes="heart", marks=("blush",)),
+    "determined": dict(open=.82, pupil=.95, brow=-.15, tilt=-.55, mouth="flat", smile=-.05, eyes="angry"),
+    "confused": dict(open=1.0, pupil=.9, brow=.2, tilt=0.0, asym=.8, mouth="crooked", smile=0.0, marks=("question",)),
+    "suspicious": dict(open=.45, pupil=1.0, brow=-.1, tilt=-.3, asym=-.35, mouth="flat", smile=-.1, glance=.85),
+    "evil": dict(open=.62, pupil=.75, brow=-.4, tilt=-1.2, mouth="grin", smile=.9, eyes="angry"),
+    "laugh": dict(open=1.0, pupil=1.0, brow=.6, tilt=.25, mouth="grin", smile=1.0, eyes="smile", marks=("blush",),
+                  bounce=1.0),
+    "embarrassed": dict(open=.9, pupil=.9, brow=.3, tilt=.7, mouth="closed", smile=.35, glance=.9,
+                        marks=("blush", "sweat")),
+    "secretive": dict(open=.62, pupil=1.0, brow=-.05, tilt=0.0, mouth="small-side", smile=.1, glance=.75),
+    "dead": dict(open=1.0, pupil=1.0, brow=.5, tilt=.8, mouth="tongue", smile=-.3, eyes="x"),
+}
+MOOD_ALIAS = {"grin": "happy", "shock": "shocked", "thinking": "confused", "shy": "embarrassed"}
+SHEET_EXPRESSIONS = ["idle", "happy", "angry", "scared", "shocked", "smug"]
+# default body pose for a mood when the shot gives no gesture (acting with hands, skill §9)
+MOOD_GESTURE = {"scared": "cower", "shocked": "hands-up", "angry": "fist", "laugh": "belly", "smug": "arms-crossed",
+                "confused": "scratch-head", "embarrassed": "hand-on-neck", "sad": "none", "happy": "open-arms"}
+GESTURES = ["none", "point", "point-up", "hands-up", "wave", "facepalm", "fist", "shrug", "thumbs-up", "phone",
+            "texting", "namaste", "pray", "clap", "snatch", "chin", "akimbo", "salute", "cower", "belly",
+            "arms-crossed", "scratch-head", "hand-on-neck", "open-arms", "hold"]
+
+
+def expr(mood):
+    m = MOOD_ALIAS.get(mood, mood)
+    e = dict(EXPR["idle"])
+    e.update(EXPR.get(m, {}))
+    e["name"] = m if m in EXPR else "idle"
+    return e
+
+
+# ------------------------------------------------------------------ small vector helpers
+def add(a, b, k=1.0):
+    return (a[0] + b[0] * k, a[1] + b[1] * k)
+
+
+def lerp(a, b, k):
+    return (a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k)
+
+
+def dist(a, b):
+    return math.hypot(b[0] - a[0], b[1] - a[1])
+
+
+def ik2(root, target, l1, l2, prefer):
+    """Two-bone IK -> (joint, end, miss). prefer(j1, j2) picks the bend; end == target when reachable."""
+    dx, dy = target[0] - root[0], target[1] - root[1]
+    d = math.hypot(dx, dy)
+    dd = max(abs(l1 - l2) + 1e-3, min(d, (l1 + l2) * .9995))
+    base = math.atan2(dy, dx)
+    cosa = (l1 * l1 + dd * dd - l2 * l2) / (2 * l1 * dd)
+    a = math.acos(max(-1.0, min(1.0, cosa)))
+    j1 = (root[0] + l1 * math.cos(base + a), root[1] + l1 * math.sin(base + a))
+    j2 = (root[0] + l1 * math.cos(base - a), root[1] + l1 * math.sin(base - a))
+    end = (root[0] + dd * math.cos(base), root[1] + dd * math.sin(base))
+    return prefer(j1, j2), end, max(0.0, d - dd)
+
+
+# ------------------------------------------------------------------ build: YAML -> C
+SKIN_BY_NAME = None
+
+
+def _skin_base(spec):
+    global SKIN_BY_NAME
+    if SKIN_BY_NAME is None:
+        from .characters import SKIN_TONES
+        SKIN_BY_NAME = {k: v[0] for k, v in SKIN_TONES.items()}
+    if isinstance(spec, dict):
+        return str(spec.get("base", "e8ab78"))
+    if isinstance(spec, str) and spec in SKIN_BY_NAME:
+        return SKIN_BY_NAME[spec]
+    if isinstance(spec, str):
+        try:
+            return flat.to_hex(flat.hx(spec)) if hasattr(flat, "to_hex") else _hex(spec)
+        except Exception:
+            pass
+    return "e8ab78"
+
+
+def _hex(spec):
+    from .draw import parse_color, to_hex
+    return to_hex(parse_color(spec))
+
+
+def _norm_list(acc):
+    out = {}
+    for a in acc or []:
+        if isinstance(a, str):
+            out[a] = None
+        elif isinstance(a, dict):
+            if "name" in a:
+                out[a["name"]] = a.get("color")
+            else:
+                out.update(a)
+    return out
+
+
+DEFAULT_HEIGHT = {("kid", "male"): .66, ("kid", "female"): .64, ("teen", "male"): .92, ("teen", "female"): .88,
+                  ("young", "male"): 1.0, ("young", "female"): .95, ("adult", "male"): 1.0, ("adult", "female"): .93,
+                  ("old", "male"): .93, ("old", "female"): .87}
+DEFAULT_BOTTOM = {"tshirt": ("jeans", "2b3452"), "shirt-tie": ("trousers", "4a4038"), "shirt": ("trousers", "3a3a48"),
+                  "kurta": ("pyjama", "f2ede0"), "saree": ("saree", None), "hoodie": ("jeans", "2b3452"),
+                  "blazer": ("trousers", None), "uniform": ("shorts", "2b3a6a"), "dress": ("skirt", None),
+                  "suit": ("trousers", None), "sheet": ("none", None)}
+DEFAULT_SHOES = {"jeans": ("sneakers", "f2f0ea"), "trousers": ("formal", "2a2027"), "shorts": ("school", "1e1a20"),
+                 "pyjama": ("sandals", "6b4a2b"), "track": ("running", "e8483a"), "skirt": ("sandals", "8a3a4a"),
+                 "saree": ("sandals", "8a5a2a"), "none": ("none", None)}
+
+
+def build(d):
+    """Character YAML dict -> C (look, colours and proportions in character units).
+
+    Everything comes from characters/<id>.yaml: the `v2:` block (canonical v2 look) over the legacy keys (skin,
+    hair, clothes, accessories, age, gender, face_shape), so a new character without a `v2:` block still gets a
+    full-body figure."""
+    v2 = d.get("v2") if isinstance(d.get("v2"), dict) else {}
+    cid = str(d.get("id", "x"))
+    kind = v2.get("kind", d.get("kind", "human"))
+    species = v2.get("species", d.get("species"))
+    age = v2.get("age", d.get("age", "young"))
+    gender = v2.get("gender", d.get("gender", "male"))
+    C = dict(id=cid, name=d.get("name", cid), kind=kind, species=species, age=age, gender=gender,
+             seed=int(sum(ord(ch) * (i + 1) for i, ch in enumerate(cid))) % 100000,
+             age_given="age" in v2 or "age" in d, gender_given="gender" in v2 or "gender" in d)
+    C["height"] = float(v2.get("height", DEFAULT_HEIGHT.get((age, gender), 1.0)))
+    bname = v2.get("build", "kid" if age == "kid" else ("slim" if gender == "female" else "average"))
+    if isinstance(bname, dict):
+        bs = (float(bname.get("shoulders", 1.0)), float(bname.get("hips", 1.0)), float(bname.get("belly", 0.0)))
+    else:
+        bs = BUILDS.get(bname, BUILDS["average"])
+    C["build"] = bs
+    # skin
+    sk = v2.get("skin", d.get("skin"))
+    C["skin"] = _skin_base(sk)
+    C["skin_d"] = flat.darker(C["skin"], .8)
+    C["skin_l"] = flat.lighter(C["skin"], .3)
+    # face
+    face = v2.get("face") if isinstance(v2.get("face"), dict) else {}
+    shape = face.get("shape", d.get("face_shape", "oval"))
+    C["face_shape"] = shape if shape in FACE_SHAPES else "oval"
+    acc = _norm_list(d.get("accessories"))
+    acc.update(_norm_list(v2.get("accessories")))
+    for a in list(acc):
+        if acc[a] is None:
+            acc[a] = None
+    C["acc"] = acc
+    hair = v2.get("hair", d.get("hair") or {})
+    if isinstance(hair, str):
+        hair = {"style": hair}
+    st = hair.get("style", "short")
+    C["hair"] = st if st in HAIR_STYLES else "short"
+    C["hair_col"] = _hex(hair.get("color", "d8d5d0" if age == "old" else "1b1214"))
+    C["hair_d"] = flat.darker(C["hair_col"], .72)
+    C["hair_top"] = HAIR_TOP.get(C["hair"], 0.0)
+    br = d.get("brows") if isinstance(d.get("brows"), dict) else {}
+    br = dict(br, **(face.get("brows") or {})) if isinstance(face.get("brows"), dict) else br
+    C["brow_col"] = _hex(br.get("color", INK if C["hair"] not in ("bald-sides",) or age != "old" else C["hair_col"]))
+    C["brow_w"] = float(face.get("brow_width", 8.5 if gender != "female" else 6.2))
+    C["lashes"] = bool(face.get("lashes", gender == "female"))
+    C["lip"] = _hex(face.get("lips", d.get("lips") or ("a3344d" if gender == "female" else INK)))
+    C["eye_scale"] = float(face.get("eye_scale", 1.12 if age == "kid" else 1.0))
+    C["moustache"] = face.get("moustache") or (("bushy" if age in ("adult", "old") else "thin")
+                                               if "moustache" in acc else None)
+    C["moustache_col"] = _hex(acc.get("moustache") or face.get("moustache_color") or C["hair_col"])
+    C["beard"] = _hex(acc["beard"] or C["hair_col"]) if "beard" in acc else None
+    C["wrinkles"] = bool(face.get("wrinkles", age == "old"))
+    C["cheeks"] = face.get("cheeks")
+    C["gap_tooth"] = bool(face.get("gap_tooth", False))
+    # clothes
+    cl = d.get("clothes") or {}
+    if isinstance(cl, str):
+        cl = {"style": cl}
+    top = v2.get("top") if isinstance(v2.get("top"), dict) else {}
+    tst = top.get("style", cl.get("style", "tshirt"))
+    C["top"] = tst if tst in TOPS else "tshirt"
+    C["top_col"] = _hex(top.get("color", cl.get("color", "3f7fd6")))
+    C["top_d"] = flat.darker(C["top_col"], .78)
+    C["accent"] = _hex(top.get("accent", cl.get("accent", "e8b830")))
+    C["border"] = _hex(top.get("border", cl.get("border", "e8b830")))
+    C["collar"] = _hex(top.get("collar", cl.get("collar", flat.darker(C["top_col"], .7))))
+    C["print"] = top.get("print")
+    bt = v2.get("bottom") if isinstance(v2.get("bottom"), dict) else {}
+    dstyle, dcol = DEFAULT_BOTTOM.get(C["top"], ("jeans", "2b3452"))
+    C["bottom"] = bt.get("style", dstyle)
+    C["bottom_col"] = _hex(bt.get("color", dcol or flat.darker(C["top_col"], .85)))
+    C["bottom_d"] = flat.darker(C["bottom_col"], .75)
+    sh = v2.get("shoes") if isinstance(v2.get("shoes"), dict) else {}
+    sst, scol = DEFAULT_SHOES.get(C["bottom"], ("sneakers", "f2f0ea"))
+    C["shoes"] = sh.get("style", sst)
+    C["shoes_col"] = _hex(sh.get("color", scol or "2a2027"))
+    C["sole_col"] = _hex(sh.get("sole", "f7f4ec" if C["shoes"] in ("sneakers", "running") else
+                                flat.darker(C["shoes_col"], .7)))
+    C["sock_col"] = _hex(sh.get("socks", "f4f4f0"))
+    C["tie_col"] = _hex(acc.get("tie") or "8a1f2b") if ("tie" in acc or C["top"] == "shirt-tie") else None
+    # animal / creature colours
+    cols = d.get("colors") if isinstance(d.get("colors"), dict) else {}
+    cols = dict(cols, **(v2.get("colors") or {}))
+    C["fur"] = _hex(cols.get("fur", "c68a4e"))
+    C["fur2"] = _hex(cols.get("fur2", "f3dcc0"))
+    C["ear_col"] = _hex(cols.get("ear", flat.darker(C["fur"], .62)))
+    if kind == "creature":
+        C["ghost"] = _hex(cols.get("skin", "eef3ff"))
+        C["ghost_d"] = _hex(cols.get("shade", "b9c4de"))
+        C["skin"], C["skin_d"] = C["ghost"], C["ghost_d"]
+        C["brow_col"] = _hex(cols.get("brow", "6a7090"))
+    if kind == "animal":
+        C["skin"], C["skin_d"] = C["fur"], flat.darker(C["fur"], .78)
+    C["personality"] = v2.get("personality") or {}
+    C["idle"] = v2.get("idle", {})
+    # dimensions
+    _dims(C)
+    return C
+
+
+def _dims(C):
+    h = C["height"]
+    kid = C["age"] == "kid"
+    old = C["age"] == "old"
+    # head grows slower than the body: kids keep big heads (cartoon proportions)
+    hs = .9 if kid else (.96 if h < .95 else 1.0)
+    bs = h if not kid else h * .95
+    if not kid:
+        # head 1.0 for an adult: the body takes the rest of the height
+        bs = (h * STAND_HEIGHT - (BASE["head_ry"] * 1.9) * hs) / (STAND_HEIGHT - BASE["head_ry"] * 1.9)
+    else:
+        bs = (h * STAND_HEIGHT - (BASE["head_ry"] * 1.9) * hs) / (STAND_HEIGHT - BASE["head_ry"] * 1.9)
+    sw_k, hip_k, belly = C["build"]
+    C["hs"], C["bs"] = hs, bs
+    fx, fy = FACE_SHAPES[C["face_shape"]]
+    C["head_rx"] = fx * hs * (1.04 if kid else 1.0)
+    C["head_ry"] = fy * hs * (.97 if kid else 1.0)
+    for k in ("neck", "torso", "thigh", "shin", "ankle_h", "upper", "fore", "foot"):
+        C[k] = BASE[k] * bs
+    if kid:
+        C["torso"] *= .98
+        C["thigh"] *= .94
+        C["shin"] *= .94
+    wk = bs ** .6 * (1.0 if C["gender"] != "female" else .9)
+    for k in ("upper_w", "fore_w", "wrist_w", "thigh_w", "knee_w", "ankle_w"):
+        C[k] = BASE[k] * wk
+    if C["gender"] == "female":
+        C["thigh_w"] *= 1.04
+    C["hand_r"] = BASE["hand_r"] * (bs ** .5) * (.92 if C["gender"] == "female" else 1.0)
+    C["sw"] = BASE["sw"] * sw_k * bs ** .8 * (.86 if C["gender"] == "female" else 1.0)
+    C["hipw"] = BASE["hipw"] * hip_k * bs ** .8 * (1.06 if C["gender"] == "female" else 1.0)
+    C["belly"] = belly
+    C["hunch"] = .07 if old else 0.0
+    C["leg"] = C["thigh"] + C["shin"]
+    C["stand_height"] = C["ankle_h"] + C["leg"] * .985 + C["torso"] + C["neck"] + C["head_ry"] * 1.9
+
+
+# ------------------------------------------------------------------ pose
+def make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0, look=None, talk=0.0, blink=None,
+              lean=0.0, tilt=0.0, x=0.0, ground=0.0, held=None, stance=1.0, bob=0.0, reach=None,
+              item=None):
+    """High-level pose -> pose dict (feet, hands and face parameters filled in; solve() + draw() use it).
+
+    reach: (x, y, w, kind, item) moves the near arm's hand towards world point (x, y) by weight
+    w (0..1), with hand shape `kind`; item (or None) is held in that hand (hand-offs: both hands meet at one point)
+
+    look: world point (x, y) the pupils aim at, or None (straight ahead / along the facing)
+    talk: voice level 0..1 (mouth shape), blink: None = automatic blinks from t, gesture None = mood default."""
+    e = expr(mood)
+    if ht is None:
+        ht = f
+    if blink is None:
+        blink = auto_blink(C, t)
+    shake = e.get("shake", 0.0)
+    jit = 2.2 * math.sin(t * 47.0) * shake
+    bounce = e.get("bounce", 0.0) * 6 * abs(math.sin(t * 11))
+    pose = dict(x=x + jit, ground=ground, f=max(-1.0, min(1.0, f)), ht=max(-1.0, min(1.0, ht)), mood=e["name"],
+                expr=e, t=t, look=look, talk=float(talk or 0.0), blink=blink,
+                lean=lean + C.get("hunch", 0.0) * (1 if f >= 0 else -1) + (.05 if e["name"] == "angry" else 0.0)
+                * (1 if f >= 0 else -1) - (.04 if e["name"] == "scared" else 0.0) * (1 if f >= 0 else -1),
+                tilt=tilt + e.get("chin", 0.0) * (1 if f >= 0 else -1), bob=bob + bounce,
+                breathe=math.sin(t * 2.2 + C["seed"] % 7), held=dict(held or {}), hand_kind={"R": "relax", "L": "relax"},
+                hipk=.985)
+    if C["kind"] != "human":
+        pose["gesture"] = gesture or "none"
+        return pose
+    ct = math.cos(pose["f"] * 1.3)
+    stw = (C["hipw"] * .62 + 6) * stance
+    gx = pose["x"]
+    if C["bottom"] == "saree" or C["top"] == "saree":
+        stw *= .7
+    pose["feet"] = {"R": (gx - stw * max(.35, ct) - 4 * (1 - ct), ground - C["ankle_h"]),
+                    "L": (gx + stw * max(.35, ct) + 4 * (1 - ct), ground - C["ankle_h"])}
+    if gesture is None or gesture == "auto":
+        gesture = MOOD_GESTURE.get(e["name"], "none")
+    pose["gesture"] = gesture
+    pose["side"] = side
+    # hands need the shoulders: solve once with resting hands, then place the gesture
+    pose["hands"] = {"R": (0.0, 0.0), "L": (0.0, 0.0)}
+    J0 = solve(C, pose)
+    hands, kinds, held2 = gesture_targets(C, J0, pose, gesture, side, t)
+    pose["hands"] = hands
+    pose["hand_kind"] = kinds
+    for k, v in held2.items():
+        pose["held"].setdefault(k, item if (item and v == "phone") else v)
+    if reach is not None:
+        rx_, ry_, w, kind, item = reach
+        gk = "R" if J0["depth"]["R"] <= J0["depth"]["L"] else "L"        # the near arm reaches (drawn on top)
+        U = (C["upper"] + C["fore"]) * .97
+        sh = J0["sh"][gk]
+        dx, dy = rx_ - sh[0], ry_ - sh[1]
+        dl = math.hypot(dx, dy)
+        if dl > U:                                   # out of reach: stretch towards it
+            rx_, ry_ = sh[0] + dx * U / dl, sh[1] + dy * U / dl
+        h0 = hands[gk]
+        w = max(0.0, min(1.0, w))
+        hands[gk] = (h0[0] + (rx_ - h0[0]) * w, h0[1] + (ry_ - h0[1]) * w)
+        if w > .05 and kind:
+            kinds[gk] = kind
+        for k_ in list(pose["held"]):
+            if pose["held"][k_] in ("phone", "phone-ear") and item:
+                del pose["held"][k_]
+        if item:
+            pose["held"][gk] = item
+            kinds[gk] = "grip"
+    return pose
+
+
+def auto_blink(C, t):
+    """Blink every 2-4 s (seeded per character), 4 frames at 30 fps: half, closed, closed, half."""
+    rng = random.Random(C["seed"])
+    b = rng.uniform(.4, 1.8)
+    while b < t - .2:
+        b += rng.uniform(2.0, 3.8)
+    d = (t - b) * 30
+    if 0 <= d < 4:
+        return (.5, 1.0, 1.0, .5)[int(d)]
+    return 0.0
+
+
+def gesture_targets(C, J, pose, gesture, side, t):
+    """-> (hands {R: (x, y), L: (x, y)}, hand kinds, held items) for a gesture. side: 'right'/'left' = which
+    screen side's arm makes a one-handed gesture."""
+    U = C["upper"] + C["fore"]
+    shR, shL = J["sh"]["R"], J["sh"]["L"]
+    dirx = J["dirx"]
+    head = J["head"]
+    rx, ry = C["head_rx"], C["head_ry"]
+    s = math.sin
+    # rest: hands hang by the hips with a small sway
+    rest = {}
+    for k, sh in (("R", shR), ("L", shL)):
+        out = -1 if sh[0] <= J["P"][0] else 1
+        sw = 3.5 * s(t * 1.7 + (k == "L") * 1.3)
+        rest[k] = (sh[0] + out * (C["sw"] * .1 + 10) + sw + dirx * 6 * abs(J["st"]), sh[1] + U * .975)
+    hands = dict(rest)
+    kinds = {"R": "relax", "L": "relax"}
+    held = {}
+    # the gesture arm: screen side
+    gk = "L" if shL[0] >= shR[0] else "R"
+    if side == "left":
+        gk = "R" if gk == "L" else "L"
+    ok = "R" if gk == "L" else "L"
+    gs = 1 if J["sh"][gk][0] >= J["sh"][ok][0] else -1          # +1: the gesture arm is the screen-right one
+    sh = J["sh"][gk]
+    chest = J["C"]
+    if gesture in (None, "none", ""):
+        pass
+    elif gesture == "point":
+        hands[gk] = (sh[0] + gs * U * .93, sh[1] + U * .12 + 4 * s(t * 9))
+        kinds[gk] = "point"
+    elif gesture == "point-up":
+        hands[gk] = (sh[0] + gs * U * .32, sh[1] - U * .78)
+        kinds[gk] = "point-up"
+    elif gesture == "hands-up":
+        for k, sgn in ((gk, gs), (ok, -gs)):
+            hands[k] = (J["sh"][k][0] + sgn * U * .42, J["sh"][k][1] - U * .7 + 5 * s(t * 13 + (k == gk)))
+            kinds[k] = "open-up"
+    elif gesture == "wave":
+        hands[gk] = (sh[0] + gs * U * .5 + 14 * s(t * 9), sh[1] - U * .62)
+        kinds[gk] = "open-up"
+    elif gesture == "facepalm":
+        hands[gk] = (head[0] + gs * rx * .05, head[1] + ry * .05)
+        kinds[gk] = "palm-face"
+    elif gesture == "fist":
+        hands[gk] = (sh[0] + gs * U * .42, sh[1] + U * .3 + 10 * abs(s(t * 8)))
+        kinds[gk] = "fist"
+    elif gesture == "shrug":
+        for k, sgn in ((gk, gs), (ok, -gs)):
+            hands[k] = (J["sh"][k][0] + sgn * U * .7, J["sh"][k][1] + U * .3)
+            kinds[k] = "open-up"
+    elif gesture == "thumbs-up":
+        hands[gk] = (sh[0] + gs * U * .5, sh[1] + U * .3)
+        kinds[gk] = "thumb"
+    elif gesture == "phone":
+        hands[gk] = (head[0] + gs * rx * 1.05, head[1] + ry * .2)
+        kinds[gk] = "grip"
+        held[gk] = "phone-ear"
+    elif gesture in ("texting", "hold"):
+        # the item sits in the NEAR hand (drawn over the body), the far hand supports it from behind
+        nk = "R" if J["depth"]["R"] <= J["depth"]["L"] else "L"
+        fk = "L" if nk == "R" else "R"
+        ns = 1 if J["sh"][nk][0] >= J["sh"][fk][0] else -1
+        cy = chest[1] + C["torso"] * .32
+        hands[nk] = (chest[0] + ns * 16 + dirx * 26 * abs(J["st"]), cy)
+        hands[fk] = (chest[0] - ns * 22 + dirx * 26 * abs(J["st"]), cy + 6)
+        kinds[nk], kinds[fk] = "grip", "grip"
+        held[nk] = "phone"
+    elif gesture in ("namaste", "pray"):
+        cy = chest[1] + C["torso"] * .22
+        hands[gk] = (chest[0] + gs * 4 + dirx * 20 * abs(J["st"]), cy)
+        hands[ok] = (chest[0] - gs * 4 + dirx * 20 * abs(J["st"]), cy)
+        kinds[gk], kinds[ok] = "palm", "palm"
+    elif gesture == "clap":
+        x = 10 + 26 * abs(s(t * 9))
+        cy = chest[1] + C["torso"] * .25
+        hands[gk] = (chest[0] + gs * x, cy)
+        hands[ok] = (chest[0] - gs * x, cy)
+        kinds[gk], kinds[ok] = "palm", "palm"
+    elif gesture == "snatch":
+        for k, sgn in ((gk, gs), (ok, -gs)):
+            hands[k] = (J["sh"][k][0] + dirx * U * .55 + sgn * 10, J["sh"][k][1] + U * .25)
+            kinds[k] = "open"
+    elif gesture == "chin":
+        hands[gk] = (head[0] + gs * rx * .2, head[1] + ry * 1.02)
+        kinds[gk] = "fist"
+    elif gesture == "akimbo":
+        for k, sgn in ((gk, gs), (ok, -gs)):
+            hands[k] = (J["P"][0] + sgn * (C["hipw"] + 14), J["P"][1] - C["torso"] * .12)
+            kinds[k] = "fist"
+    elif gesture == "salute":
+        hands[gk] = (head[0] + gs * rx * .55, head[1] - ry * .55)
+        kinds[gk] = "open-flat"
+    elif gesture == "cower":
+        cy = chest[1] + C["torso"] * .12
+        for k, sgn in ((gk, gs), (ok, -gs)):
+            hands[k] = (chest[0] + sgn * 26 + 3 * s(t * 40), cy + 3 * s(t * 37 + (k == gk)))
+            kinds[k] = "fist"
+    elif gesture == "belly":
+        cy = J["P"][1] - C["torso"] * .3
+        for k, sgn in ((gk, gs), (ok, -gs)):
+            hands[k] = (chest[0] + sgn * (C["sw"] * .55), cy)
+            kinds[k] = "open"
+    elif gesture == "arms-crossed":
+        cy = chest[1] + C["torso"] * .33
+        hands[gk] = (chest[0] - gs * C["sw"] * .62, cy)
+        hands[ok] = (chest[0] + gs * C["sw"] * .62, cy + 8)
+        kinds[gk], kinds[ok] = "fist", "fist"
+    elif gesture == "scratch-head":
+        hands[gk] = (head[0] + gs * rx * .75, head[1] - ry * .75 + 4 * s(t * 18))
+        kinds[gk] = "fist"
+    elif gesture == "hand-on-neck":
+        hands[gk] = (head[0] + gs * rx * .25 - dirx * rx * .3, head[1] + ry * 1.15)
+        kinds[gk] = "open-flat"
+    elif gesture == "open-arms":
+        for k, sgn in ((gk, gs), (ok, -gs)):
+            hands[k] = (J["sh"][k][0] + sgn * U * .6, J["sh"][k][1] + U * .45 + 4 * s(t * 5))
+            kinds[k] = "open-up"
+    return hands, kinds, held
+
+
+# ------------------------------------------------------------------ solve
+def solve(C, pose):
+    f = max(-1.0, min(1.0, pose["f"]))
+    th = f * 1.3
+    ct, st = math.cos(th), math.sin(th)
+    dirx = 1 if f >= 0 else -1
+    ang = pose.get("lean", 0.0)
+    up = (math.sin(ang), -math.cos(ang))
+    rt = (math.cos(ang), math.sin(ang))
+    ground = pose.get("ground", 0.0)
+    ankle_y = ground - C["ankle_h"]
+    hip_h = C["leg"] * pose.get("hipk", .985) - pose.get("bob", 0.0)
+    P = (pose.get("x", 0.0), ankle_y - hip_h)
+    torso = C["torso"] * (1 + .01 * pose.get("breathe", 0.0))
+    Ch = add(P, up, torso)
+    J = dict(P=P, C=Ch, up=up, rt=rt, th=th, ct=ct, st=st, dirx=dirx, ang=ang, err=0.0)
+    shy = 8 + (6 if pose.get("mood") == "scared" else 0)
+    J["sh"] = {"R": add(add(Ch, rt, -C["sw"] * ct + st * 4), up, -shy),
+               "L": add(add(Ch, rt, C["sw"] * ct + st * 4), up, -shy)}
+    J["hip"] = {"R": (P[0] - C["hipw"] * ct * .72, P[1]), "L": (P[0] + C["hipw"] * ct * .72, P[1])}
+    J["depth"] = {"R": -st, "L": st}
+    J["knee"], J["ankle"] = {}, {}
+    feet = pose.get("feet") or {"R": (P[0] - 20, ankle_y), "L": (P[0] + 20, ankle_y)}
+    for s_ in "RL":
+        def knee_pref(a, b, s_=s_):
+            if abs(f) < .2:
+                return a if abs(a[0] - P[0]) > abs(b[0] - P[0]) else b
+            return a if (a[0] - b[0]) * dirx > 0 else b
+        k, e, err = ik2(J["hip"][s_], feet[s_], C["thigh"], C["shin"], knee_pref)
+        J["knee"][s_], J["ankle"][s_] = k, e
+        J["err"] = max(J["err"], err)
+    J["elbow"], J["hand"], J["hand_err"] = {}, {}, {}
+    hands = pose.get("hands") or {}
+    for s_ in "RL":
+        sh = J["sh"][s_]
+        tgt = hands.get(s_) or (sh[0], sh[1] + C["upper"] + C["fore"])
+        out = -1 if sh[0] <= P[0] else 1           # this arm's outer side on screen
+
+        def elbow_pref(a, b, out=out, sh=sh, tgt=tgt):
+            # elbows bend down and outwards; for hands above the shoulder, outwards wins
+            sa = a[1] * .6 + out * (a[0] - sh[0]) * .8 - dirx * (a[0] - sh[0]) * .25 * abs(st)
+            sb = b[1] * .6 + out * (b[0] - sh[0]) * .8 - dirx * (b[0] - sh[0]) * .25 * abs(st)
+            return a if sa > sb else b
+        k, e, err = ik2(sh, tgt, C["upper"], C["fore"], elbow_pref)
+        J["elbow"][s_], J["hand"][s_], J["hand_err"][s_] = k, e, err
+    head_rot = ang * .5 + pose.get("tilt", 0.0)
+    J["head_rot"] = head_rot
+    neck_top = add(Ch, up, C["neck"])
+    hu = (math.sin(head_rot), -math.cos(head_rot))
+    J["neck_top"] = neck_top
+    J["head"] = add(neck_top, hu, C["head_ry"] * .9)
+    ht = max(-1.0, min(1.0, pose.get("ht", f)))
+    J["ht"] = math.copysign(abs(ht) * 1.1 + max(0.0, abs(ht) - .8) * 1.5, ht)
+    return J
+
+
+# ------------------------------------------------------------------ hands
+def _hand_angle(J, s_):
+    e, h = J["elbow"][s_], J["hand"][s_]
+    return math.atan2(h[1] - e[1], h[0] - e[0])
+
+
+def draw_hand(c, C, J, pose, s_, lw, light, layer="all"):
+    """layer: 'all', 'back' (palm only, before a held object) or 'front' (fingers over a held object)."""
+    kind = pose.get("hand_kind", {}).get(s_, "relax")
+    r = C["hand_r"]
+    skin = C["skin"] if C["kind"] != "creature" else C["ghost"]
+    sd = C["skin_d"]
+    ang = _hand_angle(J, s_)
+    h = J["hand"][s_]
+    # thumb side: towards the facing direction (3/4, profile) or towards the body centre (front)
+    nrm = (-math.sin(ang), math.cos(ang))
+    inward = 1 if h[0] < J["P"][0] else -1
+    pref = (J["dirx"] if abs(J["st"]) > .3 else inward, -.4)
+    flip = 1 if nrm[0] * pref[0] + nrm[1] * pref[1] >= 0 else -1
+    c.save(); c.translate(*h)
+    if kind in ("open-up", "point-up", "palm", "open-flat"):
+        # palm turned up / fingers up: keep the hand upright-ish
+        up_ang = -math.pi / 2 + (.35 if h[0] > J["P"][0] else -.35) * (kind == "open-up")
+        if kind == "palm":
+            up_ang = -math.pi / 2 + (.12 if h[0] > J["C"][0] else -.12)
+        if kind == "open-flat":
+            up_ang = ang - .3 * flip
+        c.rotate(up_ang)
+        flip = 1 if h[0] < J["C"][0] else -1
+        if kind == "open-flat":
+            flip = 1
+    else:
+        c.rotate(ang)
+
+    def fingers_fan(n, spread, length, wf):
+        for i in range(n):
+            a = (i - (n - 1) / 2) * spread
+            tip = (r * .55 + length * math.cos(a), length * math.sin(a) * 1.15)
+            capsule_path(c, (r * .45, tip[1] * .4), tip, r * wf, r * wf * .9)
+            fill_ink(c, skin, lw * .85)
+
+    if kind in ("open", "open-up", "open-flat"):
+        fingers_fan(4, .3, r * 1.35, .26)
+        capsule_path(c, (0, flip * r * .2), (r * .45, flip * r * 1.15), r * .3, r * .26); fill_ink(c, skin, lw * .85)
+        ell_path(c, r * .2, 0, r * .95, r * .85); fill_ink(c, skin, lw)
+        ell_path(c, r * .3, -flip * r * .1, r * .45, r * .32); src(c, sd); c.fill()
+    elif kind == "palm-face":
+        fingers_fan(4, .22, r * 1.4, .27)
+        ell_path(c, r * .2, 0, r * 1.0, r * .9); fill_ink(c, skin, lw)
+    elif kind in ("point", "point-up"):
+        if kind == "point-up":
+            pass
+        capsule_path(c, (r * .3, -flip * r * .25), (r * 2.05, -flip * r * .3), r * .3, r * .26)
+        fill_ink(c, skin, lw * .9)
+        ell_path(c, r * .15, 0, r * .9, r * .82); fill_ink(c, skin, lw)
+        for k in (0, 1):
+            line(c, [(r * .55, flip * (r * .05 + k * r * .3)), (r * .82, flip * (r * .05 + k * r * .3))], INK, lw * .7)
+        capsule_path(c, (-r * .1, -flip * r * .55), (r * .55, -flip * r * .75), r * .26, r * .22)
+        fill_ink(c, skin, lw * .85)
+    elif kind == "thumb":
+        # unmistakable thumbs-up: upright fist, four curled fingers stacked towards the outside, a short thick
+        # thumb from the top inner corner, tilted outwards
+        c.restore(); c.save(); c.translate(*h)
+        io = -1 if h[0] < J["P"][0] else 1          # +1: the hand is on the screen-right of the body
+        capsule_path(c, (-io * r * .2, -r * .55), (-io * r * .05, -r * 1.75), r * .38, r * .33)
+        fill_ink(c, skin, lw * .9)
+        rrect_path(c, -r * .85, -r * .75, r * 1.7, r * 1.75, r * .55); fill_ink(c, skin, lw)
+        for k in range(4):
+            yy = -r * .48 + k * r * .42
+            ell_path(c, io * r * .45, yy, r * .4, r * .2); fill_ink(c, skin, lw * .7)
+        line(c, [(-io * r * .45, -r * .55), (-io * r * .2, -r * .35)], sd, lw * .8)
+    elif kind == "fist":
+        ell_path(c, r * .1, 0, r * .95, r * .88); fill_ink(c, skin, lw)
+        for k in (-1, 0, 1):
+            line(c, [(r * .5, k * r * .32), (r * .85, k * r * .32)], INK, lw * .7)
+        capsule_path(c, (-r * .2, -flip * r * .5), (r * .45, -flip * r * .55), r * .26, r * .24)
+        fill_ink(c, skin, lw * .8)
+    elif kind == "palm":
+        c.save(); c.scale(1, 1)
+        rrect_path(c, -r * .2, -r * .55, r * 2.1, r * 1.1, r * .5); fill_ink(c, skin, lw)
+        for k in (-1, 0, 1):
+            line(c, [(r * 1.1, k * r * .27), (r * 1.7, k * r * .27)], INK, lw * .6)
+        c.restore()
+    elif kind == "grip":
+        if layer in ("all", "back"):
+            ell_path(c, r * .15, 0, r * .95, r * .85); fill_ink(c, skin, lw)
+        if layer in ("all", "front"):
+            # curled fingers wrap over whatever is held (Remotion prototype: fingers over the object)
+            for k in range(3):
+                ell_path(c, r * .62, flip * (-r * .42 + k * r * .42), r * .34, r * .24); fill_ink(c, skin, lw * .8)
+            capsule_path(c, (-r * .05, -flip * r * .62), (r * .55, -flip * r * .78), r * .27, r * .23)
+            fill_ink(c, skin, lw * .8)
+    elif kind == "shake":
+        ell_path(c, r * .9, 0, r * 1.3, r * .78); fill_ink(c, skin, lw)
+        line(c, [(r * 1.5, -r * .22), (r * 2.0, -r * .18)], INK, lw * .8)
+        line(c, [(r * 1.5, r * .22), (r * 2.0, r * .26)], INK, lw * .8)
+        ell_path(c, r * .7, -r * .76, r * .6, r * .28, .15); fill_ink(c, skin, lw)
+    else:   # relax: soft mitten, thumb on the inner side, two finger lines
+        ell_path(c, r * .2, 0, r * 1.0, r * .82); fill_ink(c, skin, lw)
+        line(c, [(r * .85, -r * .18), (r * 1.12, -r * .16)], INK, lw * .65)
+        line(c, [(r * .85, r * .2), (r * 1.1, r * .22)], INK, lw * .65)
+        capsule_path(c, (-r * .15, flip * r * .45), (r * .5, flip * r * .7), r * .26, r * .22)
+        fill_ink(c, skin, lw * .8)
+    c.restore()
+
+
+# ------------------------------------------------------------------ held objects
+def draw_held(c, C, J, pose, s_, item, lw):
+    h = J["hand"][s_]
+    r = C["hand_r"]
+    if item in ("phone", "phone-ear"):
+        a = _hand_angle(J, s_) if item == "phone-ear" else 0.0
+        c.save(); c.translate(h[0], h[1] - (r * .9 if item == "phone" else 0)); c.rotate(a * .2)
+        if item == "phone-ear":
+            c.rotate(-a * .2 + (.25 if J["hand"][s_][0] > J["head"][0] else -.25))
+            rrect_path(c, -r * .55, -r * 1.7, r * 1.1, r * 2.3, r * .25); fill_ink(c, "1e1f26", lw)
+        else:
+            rrect_path(c, -r * .95, -r * 1.8, r * 1.9, r * 3.0, r * .3); fill_ink(c, "1e1f26", lw)
+            rrect_path(c, -r * .75, -r * 1.58, r * 1.5, r * 2.5, r * .15); src(c, "79c6f0"); c.fill()
+            rrect_path(c, -r * .75, -r * 1.58, r * 1.5, r * .6, r * .15); src(c, "a9ddf7"); c.fill()
+        c.restore()
+    elif item in ("report-card", "paper"):
+        # exam copy with a big red score: the most feared object in a desi house
+        c.save(); c.translate(h[0], h[1] - r * 1.6); c.rotate(-.08)
+        rrect_path(c, -r * 1.7, -r * 2.2, r * 3.4, r * 4.2, r * .15); fill_ink(c, "f7f3e8", lw)
+        for i in range(4):
+            yy = -r * 1.35 + i * r * .62
+            line(c, [(-r * 1.25, yy), (r * (.9 if i % 2 else 1.25), yy)], "9aa3b5", lw * .55)
+        c.save(); c.translate(r * .55, -r * 1.55)
+        c.arc(0, 0, r * .62, 0, 2 * math.pi); c.set_source_rgb(.82, .12, .12); c.set_line_width(lw * .8); c.stroke()
+        c.restore()
+        if item == "report-card":
+            line(c, [(r * .25, -r * 1.75), (r * .85, -r * 1.3)], "d11f1f", lw * .7)
+            line(c, [(r * .25, -r * 1.3), (r * .85, -r * 1.75)], "d11f1f", lw * .7)
+        c.restore()
+    elif item == "tiffin":
+        # steel tiffin carrier: two stacked tins, a clip and a handle
+        c.save(); c.translate(h[0], h[1] + r * .4)
+        c.move_to(-r * .9, -r * 1.1); c.curve_to(-r * .9, -r * 2.4, r * .9, -r * 2.4, r * .9, -r * 1.1)
+        c.set_source_rgb(.56, .58, .62); c.set_line_width(lw * 1.2); c.stroke()
+        for i, yy in enumerate((-r * 1.1, r * .1)):
+            rrect_path(c, -r * 1.5, yy, r * 3.0, r * 1.15, r * .3); fill_ink(c, "c9ccd2" if i else "dfe2e6", lw)
+            line(c, [(-r * 1.3, yy + r * .35), (r * 1.3, yy + r * .35)], "f5f6f8", lw * .6)
+        c.restore()
+
+
+# ------------------------------------------------------------------ arms and legs
+SLEEVE = {"tshirt": "short", "shirt-tie": "long", "shirt": "long", "kurta": "long", "saree": "short",
+          "hoodie": "long", "blazer": "long", "uniform": "short", "dress": "short", "suit": "long", "sheet": "none"}
+
+
+def draw_arm(c, C, J, pose, s_, lw, light, hand=True):
+    sh, el, ha = J["sh"][s_], J["elbow"][s_], J["hand"][s_]
+    far = J["depth"][s_] > .15
+    skin = C["skin"]
+    sd = C["skin_d"]
+    top, topd = C["top_col"], C["top_d"]
+    if far:
+        skin, sd = flat.darker(skin, .92), flat.darker(sd, .92)
+        top, topd = flat.darker(top, .9), flat.darker(topd, .9)
+    sl = SLEEVE.get(C["top"], "short")
+    # forearm ends at the wrist, a little before the hand centre
+    wv = (ha[0] - el[0], ha[1] - el[1])
+    wl = math.hypot(*wv) or 1.0
+    wrist = (ha[0] - wv[0] / wl * C["hand_r"] * .55, ha[1] - wv[1] / wl * C["hand_r"] * .55)
+    if sl == "long":
+        limb(c, [sh, el, wrist], [C["upper_w"] * 1.12, C["fore_w"] * 1.1, C["wrist_w"] * 1.12], top, lw, topd, light)
+        cuff_col = "f4f1ea" if C["top"] in ("blazer", "suit") else flat.darker(top, .85)
+        if C["top"] == "kurta":
+            cuff_col = C["accent"]
+        cv = (wrist[0] - el[0], wrist[1] - el[1])
+        cl_ = math.hypot(*cv) or 1.0
+        cs = (wrist[0] - cv[0] / cl_ * C["wrist_w"] * .35, wrist[1] - cv[1] / cl_ * C["wrist_w"] * .35)
+        limb(c, [cs, wrist], [C["wrist_w"] * 1.2, C["wrist_w"] * 1.2], cuff_col, lw)
+    else:
+        limb(c, [sh, el, wrist], [C["upper_w"], C["fore_w"], C["wrist_w"]], skin, lw, sd, light)
+        if sl == "short":
+            mid = lerp(sh, el, .5)
+            if C["top"] == "saree":
+                mid = lerp(sh, el, .32)
+            limb(c, [sh, mid], [C["upper_w"] * 1.3, C["upper_w"] * 1.24], top, lw, topd, light)
+            if C["top"] == "tshirt" and C.get("collar") and C["collar"] != flat.darker(C["top_col"], .7):
+                cv = (mid[0] - sh[0], mid[1] - sh[1])
+                n = math.hypot(*cv) or 1.0
+                ux, uy = cv[0] / n, cv[1] / n
+                hw_ = C["upper_w"] * .6
+                b0 = (mid[0] - ux * 5, mid[1] - uy * 5)
+                line(c, [(b0[0] - uy * hw_, b0[1] + ux * hw_), (b0[0] + uy * hw_, b0[1] - ux * hw_)], C["collar"], 6,
+                     cap=cairo.LINE_CAP_BUTT)
+    if hand:
+        item = pose.get("held", {}).get(s_)
+        if item:
+            draw_hand(c, C, J, pose, s_, lw, light, "back")
+            draw_held(c, C, J, pose, s_, item, lw)
+            draw_hand(c, C, J, pose, s_, lw, light, "front")
+        else:
+            draw_hand(c, C, J, pose, s_, lw, light)
+
+
+def draw_shoe(c, C, J, s_, lw):
+    an = J["ankle"][s_]
+    d = J["dirx"]
+    k = abs(J["st"])
+    far = J["depth"][s_] > .15
+    if C["shoes"] == "none":
+        return
+    ln = C["foot"] * (.72 + .8 * k)
+    hgt = C["foot"] * .42
+    col = C["shoes_col"] if not far else flat.darker(C["shoes_col"], .9)
+    sole = C["sole_col"] if not far else flat.darker(C["sole_col"], .92)
+    out = (-1 if an[0] < J["P"][0] else 1) * (1 - k)
+    fx = an[0] + d * ln * .42 * k + out * C["foot"] * .12
+    fy = an[1] + C["ankle_h"] * .62
+    if C["shoes"] == "sandals":
+        ell_path(c, fx, fy + hgt * .2, ln * .95, hgt * .55); fill_ink(c, C["skin"], lw)
+        ell_path(c, fx, fy + hgt * .62, ln * 1.02, hgt * .25); fill_ink(c, col, lw * .8)
+        line(c, [(fx - ln * .3, fy + hgt * .1), (fx + ln * .3 * (1 if d > 0 else -1), fy - hgt * .05)], col,
+             hgt * .3)
+        return
+    if C["shoes"] == "school":
+        limb(c, [(an[0], an[1] - C["ankle_h"] * .5), (an[0], an[1] + C["ankle_h"] * .2)],
+             [C["ankle_w"] * 1.02, C["ankle_w"]], C["sock_col"], lw)
+    c.save(); c.translate(fx, fy)
+    if d < 0:
+        c.scale(-1, 1)
+    # toe at +x
+    c.move_to(-ln * .85, hgt * .55)
+    c.curve_to(-ln * 1.0, -hgt * .2, -ln * .55, -hgt * 1.0, -ln * .1, -hgt * .95)
+    c.curve_to(ln * .35, -hgt * .9, ln * .95, -hgt * .3, ln * 1.0, hgt * .25)
+    c.curve_to(ln * 1.02, hgt * .62, ln * .9, hgt * .62, ln * .7, hgt * .62)
+    c.line_to(-ln * .7, hgt * .62)
+    c.close_path()
+    fill_ink(c, col, lw)
+    if C["shoes"] in ("sneakers", "running"):
+        c.move_to(-ln * .9, hgt * .3); c.line_to(ln * 1.0, hgt * .3); c.line_to(ln * .95, hgt * .62)
+        c.line_to(-ln * .8, hgt * .62); c.close_path(); fill_ink(c, sole, lw * .8)
+        if C["shoes"] == "running":
+            line(c, [(-ln * .3, -hgt * .3), (ln * .3, -hgt * .05)], "f7f4ec", lw * 1.2)
+    else:
+        line(c, [(-ln * .7, hgt * .52), (ln * .7, hgt * .52)], sole, lw)
+    c.restore()
+
+
+def draw_leg(c, C, J, s_, lw, light):
+    hp, kn, an = J["hip"][s_], J["knee"][s_], J["ankle"][s_]
+    far = J["depth"][s_] > .15
+    pc, pd = C["bottom_col"], C["bottom_d"]
+    skin, sd = C["skin"], C["skin_d"]
+    if far:
+        pc, pd, skin, sd = (flat.darker(x, .9) for x in (pc, pd, skin, sd))
+    w = [C["thigh_w"], C["knee_w"], C["ankle_w"]]
+    b = C["bottom"]
+    if b in ("shorts",):
+        limb(c, [hp, kn, an], w, skin, lw, sd, light)
+        if C["shoes"] == "school":
+            sock_top = lerp(kn, an, .55)
+            limb(c, [sock_top, an], [w[1] * .98, w[2] * 1.0], C["sock_col"], lw)
+        mid = lerp(hp, kn, .62)
+        limb(c, [hp, mid], [w[0] * 1.24, w[0] * 1.18], pc, lw, pd, light)
+    elif b in ("saree", "skirt", "none"):
+        if b == "skirt":
+            limb(c, [lerp(hp, kn, .6), kn, an], [w[1] * .9, w[1] * .85, w[2] * .85], skin, lw, sd, light)
+    else:
+        if b == "pyjama":
+            w = [w[0] * 1.08, w[1] * 1.08, w[2] * 1.15]
+        limb(c, [hp, kn, an], w, pc, lw, pd, light)
+        if b == "track":
+            line(c, [lerp(hp, kn, .05), kn, lerp(kn, an, .9)], "f4f1ea", lw * 1.3)
+    draw_shoe(c, C, J, s_, lw)
+
+
+# ------------------------------------------------------------------ torso
+def _T(J, u, v):
+    """Torso frame -> world: u along the shoulders (screen right), v up from the pelvis."""
+    P, up, rt = J["P"], J["up"], J["rt"]
+    return (P[0] + rt[0] * u + up[0] * v, P[1] + rt[1] * u + up[1] * v)
+
+
+def torso_geom(C, J):
+    act = abs(J["ct"])
+    st = J["st"]
+    tw = C["sw"] * (.62 + .38 * act) + 10
+    tb = C["hipw"] * (.85 + .3 * act) + 16
+    T = C["torso"]
+    bx = st * 12                                   # chest/belly push towards the facing side in 3/4
+    belly = C["belly"] * C["sw"] * .45
+    hem = -22
+    if C["top"] == "kurta":
+        hem = -C["thigh"] * .62
+    elif C["top"] in ("shirt-tie", "suit"):
+        hem = 2
+    elif C["top"] == "blazer":
+        hem = -C["thigh"] * .2
+    elif C["top"] == "hoodie":
+        hem = -30
+    elif C["top"] == "saree":
+        hem = T * .32                              # blouse ends above the waist; the skirt covers the rest
+    elif C["top"] == "dress":
+        hem = -C["thigh"] * .7
+    elif C["top"] == "uniform":
+        hem = -12
+    return dict(tw=tw, tb=tb, T=T, bx=bx, belly=belly, hem=hem)
+
+
+def torso_path(c, C, J, g=None):
+    g = g or torso_geom(C, J)
+    tw, tb, T, bx, belly, hem = g["tw"], g["tb"], g["T"], g["bx"], g["belly"], g["hem"]
+    st = J["st"]
+    d = J["dirx"]
+    front_b = belly * 1.1 * abs(st)
+    hem_w = tb + (C["thigh"] * .25 if C["top"] in ("kurta", "dress") else 0) + belly * .4
+    if C["top"] == "dress":
+        hem_w += 18
+    # right (screen) side, bottom to top
+    pts_r = [(hem_w + (bx * .5 if d > 0 else 0) + (front_b * .6 if d > 0 else 0), hem), (tb + belly * .45 + (front_b if d > 0 else 0), T * .3),
+             (tw * .97 + bx * .6, T * .78), (tw * .98 + bx * .6, T - 26)]
+    pts_l = [(-hem_w + (bx * .5 if d < 0 else 0) - (front_b * .6 if d < 0 else 0), hem),
+             (-tb - belly * .45 - (front_b if d < 0 else 0), T * .3),
+             (-tw * .97 + bx * .6, T * .78), (-tw * .98 + bx * .6, T - 26)]
+    # turned away from the camera the back of the hem tucks in towards the hips, so its corner never sticks out
+    # behind the body in side views
+    tuck = (1 - abs(J["ct"])) * tb * .22
+    if d > 0:
+        pts_l[0] = (pts_l[0][0] + tuck, pts_l[0][1])
+    else:
+        pts_r[0] = (pts_r[0][0] - tuck, pts_r[0][1])
+    W = lambda p: _T(J, p[0], p[1])
+    rr = 12.0                                      # rounded hem corners (no hard rectangle corner)
+
+    def toward(p, q, dist):
+        L = math.hypot(q[0] - p[0], q[1] - p[1]) or 1.0
+        return (p[0] + (q[0] - p[0]) * dist / L, p[1] + (q[1] - p[1]) * dist / L)
+    ar, al = pts_r[0], pts_l[0]
+    ar_up, al_up = toward(ar, pts_r[1], rr), toward(al, pts_l[1], rr)
+    c.move_to(*W((al[0] + rr, hem)))
+    c.line_to(*W((ar[0] - rr, hem)))
+    c.curve_to(*W(ar), *W(ar), *W(ar_up))
+    a, b_, e, f_ = pts_r
+    a = ar_up
+    c.curve_to(*W((a[0] + (b_[0] - a[0]) * .3, (a[1] + b_[1]) / 2)), *W((b_[0], b_[1] - T * .12)), *W(b_))
+    c.curve_to(*W((b_[0], b_[1] + T * .18)), *W((e[0], e[1] - T * .15)), *W(e))
+    c.line_to(*W(f_))
+    c.curve_to(*W((f_[0], T + 2)), *W((tw * .7 + bx, T + 12)), *W((tw * .45 + bx, T + 12)))
+    c.line_to(*W((-tw * .45 + bx, T + 12)))
+    a, b_, e, f_ = pts_l
+    c.curve_to(*W((-tw * .7 + bx, T + 12)), *W((f_[0], T + 2)), *W(f_))
+    c.line_to(*W(e))
+    c.curve_to(*W((e[0], e[1] - T * .15)), *W((b_[0], b_[1] + T * .18)), *W(b_))
+    a = al_up
+    c.curve_to(*W((b_[0], b_[1] - T * .12)), *W((a[0] + (b_[0] - a[0]) * .3, (a[1] + b_[1]) / 2)), *W(a))
+    c.curve_to(*W(al), *W(al), *W((al[0] + rr, hem)))
+    c.close_path()
+    return g
+
+
+def draw_torso(c, C, J, pose, lw, light, rim_col=None):
+    g = torso_geom(C, J)
+    T, tw, bx = g["T"], g["tw"], g["bx"]
+    W = lambda u, v: _T(J, u, v)
+    top, topd = C["top_col"], C["top_d"]
+    st_ = C["top"]
+    # things behind the torso
+    if st_ == "hoodie":
+        ell_path(c, *W(bx * .3 - J["dirx"] * 10 * abs(J["st"]), T + 6), tw * .72, 28); fill_ink(c, topd, lw)
+    if st_ == "saree":
+        # pallu hanging behind the left (screen-right) shoulder
+        p0 = W(tw * .7 + bx * .5, T - 4)
+        poly_path(c, [p0, W(tw * 1.05, T - 30), W(tw * 1.15, T * .1), W(tw * .55, T * .15)])
+        fill_ink(c, flat.darker(C["accent"], .85), lw)
+    path = lambda: torso_path(c, C, J, g)
+    cel(c, path, top, topd, lw, light, C["sw"] * .3)
+    if rim_col:
+        rim(c, path, rim_col, light, 5)
+    c.save(); path(); c.clip()
+    if st_ in ("shirt-tie", "shirt", "suit"):
+        line(c, [W(bx * .8, T), W(bx * .8, g["hem"] + 4)], flat.darker(top, .72), lw * .8)
+        for k in range(4):
+            ell_path(c, *W(bx * .8 + 5, T - 40 - k * T * .2), 3.2, 3.2); src(c, flat.darker(top, .65)); c.fill()
+        if C.get("tie_col"):
+            tx = bx * .8
+            poly_path(c, [W(tx - 9, T - 4), W(tx + 9, T - 4), W(tx + 14, T * .32), W(tx, T * .22),
+                          W(tx - 14, T * .32)])
+            fill_ink(c, C["tie_col"], lw * .8)
+            poly_path(c, [W(tx - 10, T + 4), W(tx + 10, T + 4), W(tx + 6, T - 12), W(tx - 6, T - 12)])
+            fill_ink(c, flat.darker(C["tie_col"], .85), lw * .8)
+        # tucked in: belt
+        rrect_path(c, *W(-tw * 1.3, 16), tw * 2.6, 0, 0)
+        poly_path(c, [W(-tw * 1.4, 14), W(tw * 1.4, 14), W(tw * 1.4, -2), W(-tw * 1.4, -2)])
+        fill_ink(c, "3a2a22", lw * .8)
+        rrect_path(c, *W(bx * .8 - 10, 14), 20, 15, 3); fill_ink(c, "d8b84a", lw * .6)
+    elif st_ == "kurta":
+        line(c, [W(bx * .8, T), W(bx * .8, T * .45)], flat.darker(top, .7), lw)
+        for k in range(3):
+            ell_path(c, *W(bx * .8 + 4, T - 26 - k * 26), 4, 4); fill_ink(c, C["accent"], lw * .5)
+        line(c, [W(-g["tb"] - 30, g["hem"] + 16), W(g["tb"] + 30, g["hem"] + 16)], C["accent"], 6)
+    elif st_ == "hoodie":
+        for sx in (-1, 1):
+            line(c, [W(bx + sx * 14, T - 8), W(bx + sx * 16, T * .6)], "f4f1ea", lw * 1.1)
+        rrect_path(c, *W(-tw * .62 + bx, T * .36), tw * 1.24, T * .3, 14)
+        fill_ink(c, flat.darker(top, .9), lw * .9)
+    elif st_ in ("blazer", "suit"):
+        shirt = "f4f1ea"
+        poly_path(c, [W(bx - 26, T + 14), W(bx + 26, T + 14), W(bx, T * .42)]); fill_ink(c, shirt, lw * .8)
+        if C.get("tie_col"):
+            poly_path(c, [W(bx - 7, T), W(bx + 7, T), W(bx + 10, T * .55), W(bx, T * .47), W(bx - 10, T * .55)])
+            fill_ink(c, C["tie_col"], lw * .7)
+        for sx in (-1, 1):
+            poly_path(c, [W(bx + sx * 28, T + 10), W(bx + sx * 6, T * .4), W(bx + sx * 32, T * .68),
+                          W(bx + sx * 50, T - 10)])
+            fill_ink(c, flat.darker(top, .82), lw * .8)
+        for k in range(2):
+            ell_path(c, *W(bx + 10, T * .3 - k * 34), 4.5, 4.5); fill_ink(c, flat.darker(top, .6), 0)
+    elif st_ == "uniform":
+        rrect_path(c, *W(bx + tw * .2, T * .74), tw * .5, T * .25, 5); fill_ink(c, flat.darker(top, .93), lw * .8)
+        ell_path(c, *W(bx + tw * .45, T * .63), 8, 8); fill_ink(c, C["accent"], lw * .7)
+        line(c, [W(bx, T), W(bx, g["hem"])], flat.darker(top, .8), lw * .7)
+    elif st_ == "saree":
+        # pallu across the chest from the right hip to the left shoulder, with its border
+        poly_path(c, [W(-tw * 1.2, T * .45), W(-tw * .45, T * .2), W(tw * .85, T + 14), W(tw * .2, T + 14)])
+        fill_ink(c, C["accent"], lw * .8)
+        line(c, [W(-tw * .45, T * .2), W(tw * .85, T + 14)], C["border"], 7)
+    elif st_ == "tshirt" and C.get("print"):
+        ell_path(c, *W(bx, T * .55), tw * .28, tw * .28); fill_ink(c, C["accent"], lw * .7)
+    elif st_ == "dress":
+        line(c, [W(-g["tb"] - 40, g["hem"] + 14), W(g["tb"] + 40, g["hem"] + 14)], C["accent"], 6)
+    c.restore()
+    # collar / neckline (over the torso outline)
+    col = W(bx * .9, T + 6)
+    c.save(); c.translate(*col); c.rotate(J["ang"])
+    nw = 21 + C["sw"] * .05
+    if st_ in ("shirt-tie", "shirt", "suit"):
+        for sx in (-1, 1):
+            poly_path(c, [(sx * 3, 8), (sx * nw * 1.1, -6), (sx * nw * .9, 16)]); fill_ink(c, "f8f5ee" if
+                                                                                         st_ != "shirt" else
+                                                                                         flat.lighter(top, .2), lw * .8)
+    elif st_ in ("tshirt", "uniform", "dress", "hoodie"):
+        c.move_to(-nw, -4); c.curve_to(-nw * .6, 18, nw * .6, 18, nw, -4); c.close_path()
+        fill_ink(c, C["skin_d"], lw * .8)
+        if st_ == "tshirt" or st_ == "uniform":
+            c.move_to(-nw, -4); c.curve_to(-nw * .6, 18, nw * .6, 18, nw, -4)
+            src(c, C["collar"]); c.set_line_width(5); c.stroke()
+        if st_ == "uniform":
+            for sx in (-1, 1):
+                poly_path(c, [(sx * nw * .3, 10), (sx * nw * 1.25, -4), (sx * nw * 1.05, 18)])
+                fill_ink(c, flat.lighter(top, .25), lw * .7)
+    elif st_ in ("kurta",):
+        c.move_to(-nw * .8, -4); c.curve_to(-nw * .5, 10, nw * .5, 10, nw * .8, -4); c.close_path()
+        fill_ink(c, C["skin_d"], lw * .7)
+    elif st_ == "saree":
+        c.move_to(-nw * 1.1, -6); c.curve_to(-nw * .7, 22, nw * .7, 22, nw * 1.1, -6); c.close_path()
+        fill_ink(c, C["skin_d"], lw * .7)
+    c.restore()
+    # accessories on the body
+    acc = C["acc"]
+    if "necklace" in acc:
+        for k in range(7):
+            q = (k - 3) / 3
+            ell_path(c, *W(bx * .9 + q * 22, T - 2 - 18 * (1 - q * q)), 4.2, 4.2)
+            fill_ink(c, acc["necklace"] or "e8b830", lw * .5)
+    if "lanyard" in acc:
+        line(c, [W(bx - 16, T + 4), W(bx, T * .45), W(bx + 16, T + 4)], acc["lanyard"] or "2b5fd9", 4)
+        rrect_path(c, *W(bx - 14, T * .47), 28, 36, 4); fill_ink(c, "ffffff", lw * .6)
+    if "dupatta" in acc:
+        line(c, [W(-tw * .9, T - 10), W(bx, T * .55), W(tw * .9, T - 10)], acc["dupatta"] or "e84a8a", 16)
+    return g
+
+
+def draw_pelvis(c, C, J, lw):
+    b = C["bottom"]
+    if b in ("saree", "none"):
+        return
+    P, rt = J["P"], J["rt"]
+    w = C["hipw"] * abs(J["ct"]) * .72 + C["thigh_w"] * .55
+    col = C["bottom_col"] if b not in ("skirt",) else C["bottom_col"]
+    top = 34 if C["top"] in ("shirt-tie", "suit") else 26
+    poly_path(c, [_T(J, -w, top), _T(J, w, top), _T(J, w * .85, -16), _T(J, -w * .85, -16)])
+    fill_ink(c, col, 0)
+
+
+def draw_skirt(c, C, J, lw, light):
+    """Saree / skirt drape from the waist to the ankles (legs hidden; only the feet show)."""
+    b = C["bottom"]
+    if b not in ("saree", "skirt"):
+        return
+    P = J["P"]
+    xs = [J["ankle"][s][0] for s in "RL"]
+    ay = max(J["ankle"][s][1] for s in "RL")
+    wl = C["hipw"] * (.9 + .25 * abs(J["ct"])) + 14 + C["belly"] * 10
+    if b == "saree":
+        hem_y = ay + C["ankle_h"] * .2
+        x0, x1 = min(xs) - 24, max(xs) + 24
+    else:
+        hem_y = lerp(J["knee"]["R"], J["ankle"]["R"], .15)[1]
+        x0, x1 = min(xs) - 40, max(xs) + 40
+    col = C["top_col"] if b == "saree" else C["bottom_col"]
+    dark = flat.darker(col, .8)
+    waist = _T(J, 0, C["torso"] * .36)
+
+    def path():
+        c.move_to(waist[0] - wl, waist[1])
+        c.line_to(waist[0] + wl, waist[1])
+        c.curve_to(waist[0] + wl + 6, (waist[1] + hem_y) / 2, x1 + 4, hem_y - 60, x1 + 6, hem_y)
+        c.line_to(x0 - 6, hem_y)
+        c.curve_to(x0 - 4, hem_y - 60, waist[0] - wl - 6, (waist[1] + hem_y) / 2, waist[0] - wl, waist[1])
+        c.close_path()
+    cel(c, path, col, dark, lw, light, C["hipw"] * .4)
+    if b == "saree":
+        c.save(); path(); c.clip()
+        # pleats and border
+        for k in range(3):
+            xk = waist[0] + J["dirx"] * 10 + (k - 1) * 12
+            line(c, [(xk, waist[1] + (hem_y - waist[1]) * .45), (xk + (k - 1) * 8, hem_y)], dark, lw * .8)
+        c.rectangle(x0 - 20, hem_y - 16, x1 - x0 + 40, 16); src(c, C["border"]); c.fill()
+        c.restore()
+
+
+# ------------------------------------------------------------------ head, hair, face
+def _hairline(C, J, low=0.0):
+    rx, ry = C["head_rx"], C["head_ry"]
+    sn = math.sin(J["ht"])
+    pts = []
+    for i in range(15):
+        u = -1.15 + 2.3 * i / 14
+        x = u * rx
+        face = 1 - min(1.0, abs(u - sn) / 1.1)
+        y = ry * (-.34 - .5 * face + low * face) + ry * .36 * max(0.0, -u * sn) * (1 - face)
+        pts.append((x, y))
+    return pts
+
+
+def _cap(c, C, J, lw, col, low=0.0, grow=1.06, lift=0.0):
+    rx, ry = C["head_rx"], C["head_ry"]
+    pts = _hairline(C, J, low)
+
+    def cap():
+        c.move_to(*pts[0])
+        for p in pts[1:]:
+            c.line_to(*p)
+        c.line_to(rx * 1.4, -ry * 1.6); c.line_to(-rx * 1.4, -ry * 1.6); c.close_path()
+
+    def dome():
+        ell_path(c, 0, -lift, rx * grow, ry * grow)
+    c.save(); dome(); c.clip()
+    cap(); src(c, col); c.fill()
+    c.restore()
+    c.save(); cap(); c.clip()
+    dome(); src(c, INK); c.set_line_width(lw); c.stroke()
+    c.restore()
+    c.save(); ell_path(c, 0, 0, rx * .985, ry * .985); c.clip()
+    poly_path(c, pts, close=False); src(c, INK); c.set_line_width(lw); c.set_line_join(1); c.stroke()
+    c.restore()
+
+
+def _hair_back(c, C, J, lw):
+    st, col = C["hair"], C["hair_d"]
+    rx, ry = C["head_rx"], C["head_ry"]
+    sn = math.sin(J["ht"])
+    back = -1 if sn > 0 else 1
+    if st == "puff":
+        ell_path(c, -sn * rx * .22, -ry * .42, rx * 1.16, ry * .78); fill_ink(c, C["hair_col"], lw)
+    elif st == "long":
+        c.move_to(-rx * 1.05, -ry * .3)
+        c.curve_to(-rx * 1.25, ry * .7, -rx * 1.25, ry * 1.4, -rx * 1.0 + sn * 20, ry * 1.75)
+        c.line_to(rx * 1.0 + sn * 20, ry * 1.75)
+        c.curve_to(rx * 1.25, ry * 1.4, rx * 1.25, ry * .7, rx * 1.05, -ry * .3)
+        c.curve_to(rx, -ry * 1.3, -rx, -ry * 1.3, -rx * 1.05, -ry * .3)
+        c.close_path(); fill_ink(c, col, lw)
+    elif st == "bun":
+        bx = back * rx * .55 * abs(sn) - sn * 0
+        ell_path(c, bx, -ry * (1.0 - .25 * abs(sn)), rx * .42, ry * .34); fill_ink(c, C["hair_col"], lw)
+        line(c, [(bx - rx * .25, -ry * (1.0 - .25 * abs(sn)) + 6), (bx + rx * .2, -ry * (1.0 - .25 * abs(sn)) - 8)],
+             col, lw)
+    elif st == "ponytail":
+        side = back if abs(sn) > .15 else 1
+        px = side * rx * (.75 + .25 * abs(sn))
+        c.move_to(px - side * 8, -ry * .55)
+        c.curve_to(px + side * rx * .55, -ry * .3, px + side * rx * .5, ry * .8, px + side * rx * .1, ry * 1.25)
+        c.curve_to(px - side * rx * .05, ry * .7, px - side * rx * .15, ry * .1, px - side * 8, -ry * .55)
+        c.close_path(); fill_ink(c, C["hair_col"], lw)
+        ell_path(c, px + side * 4, -ry * .5, 12, 9, .5); fill_ink(c, "e0485a", lw * .8)
+    elif st == "braid":
+        side = back if abs(sn) > .15 else 1
+        for k in range(6):
+            ell_path(c, side * rx * (.88 + .03 * k), -ry * .15 + k * ry * .3, rx * .2, ry * .19, .3 * (-1) ** k)
+            fill_ink(c, C["hair_col"], lw)
+    elif st == "hijab":
+        c.move_to(-rx * 1.2, -ry * .1)
+        c.curve_to(-rx * 1.3, ry * .9, -rx * 1.5, ry * 1.4, -rx * 1.45, ry * 1.8)
+        c.line_to(rx * 1.45, ry * 1.8)
+        c.curve_to(rx * 1.5, ry * 1.4, rx * 1.3, ry * .9, rx * 1.2, -ry * .1)
+        c.curve_to(rx * 1.12, -ry * 1.4, -rx * 1.12, -ry * 1.4, -rx * 1.2, -ry * .1)
+        c.close_path(); fill_ink(c, C.get("accent", col), lw)
+
+
+def _hair_front(c, C, J, lw):
+    st, col = C["hair"], C["hair_col"]
+    rx, ry = C["head_rx"], C["head_ry"]
+    sn = math.sin(J["ht"])
+    if st in ("none", "bald", "hijab"):
+        if st == "bald":
+            ell_path(c, -rx * .3 - sn * rx * .2, -ry * .72, rx * .3, ry * .1, -.4); src(c, C["skin_l"]); c.fill()
+        return
+    if st == "bald-sides":
+        for side in (-1, 1):
+            a = J["ht"] + side * math.pi / 2
+            x, dep = rx * math.sin(a), math.cos(a)
+            if dep < -.3:
+                continue
+            for k in range(3):
+                ell_path(c, x * .94, -ry * .32 + k * ry * .2, rx * .2, ry * .16)
+                fill_ink(c, col, 0)
+            c.save(); ell_path(c, 0, 0, rx, ry); c.clip()
+            ell_path(c, x * .94, -ry * .14, rx * .22, ry * .38); src(c, col); c.fill()
+            c.restore()
+        ell_path(c, -rx * .35 - sn * rx * .2, -ry * .7, rx * .32, ry * .1, -.45); src(c, C["skin_l"]); c.fill()
+        return
+    if st == "buzz":
+        _cap(c, C, J, lw * .6, mix(col, C["skin"], .35), low=.1, grow=1.0)
+        return
+    if st == "turban":
+        ell_path(c, 0, -ry * .62, rx * 1.12, ry * .62); fill_ink(c, C.get("accent", "e8483a"), lw)
+        for k in range(3):
+            c.move_to(-rx * 1.0, -ry * (.4 + k * .22)); c.curve_to(0, -ry * (.75 + k * .22), rx * .5, -ry * (.9 + k * .1),
+                                                                  rx * 1.0, -ry * (.55 + k * .25))
+            src(c, flat.darker(C.get("accent", "e8483a"), .8)); c.set_line_width(lw); c.stroke()
+        return
+    low = {"short": .16, "messy": .06, "curly": .14, "side-part": .06, "spiky": 0.0, "puff": .04}.get(st, 0.0)
+    _cap(c, C, J, lw, col, low=low, grow=1.07 if st != "short" else 1.09, lift=ry * .04 if st == "short" else 0)
+    if st == "spiky":
+        pts = []
+        n = 13
+        for i in range(n + 1):
+            a = math.pi * 1.04 + math.pi * .92 * i / n
+            spike = i % 2 == 1
+            r = 1.2 + .06 * math.sin(i * 2.3) if spike else .99
+            x = math.cos(a) * rx * r - (sn * rx * .24 if spike else 0)
+            pts.append((x, math.sin(a) * ry * r))
+        hl = _hairline(C, J, low)
+        c.save(); ell_path(c, 0, 0, rx * 1.3, ry * 1.3); c.clip()
+        poly_path(c, pts + [p for p in reversed(hl) if abs(p[0]) <= rx * 1.0], close=True); src(c, col); c.fill()
+        c.restore()
+        poly_path(c, pts, close=False); src(c, INK); c.set_line_width(lw); c.set_line_join(0); c.stroke()
+        # front flick over the forehead
+        fx = sn * rx * .55
+        poly_path(c, [(fx - rx * .35, -ry * .62), (fx + rx * .1, -ry * .42), (fx + rx * .05, -ry * .7)])
+        fill_ink(c, col, lw)
+    elif st == "puff":
+        # top wave of the puff, swept back
+        c.move_to(-rx * .9 - sn * 8, -ry * .55)
+        c.curve_to(-rx * .7, -ry * 1.25, rx * .6, -ry * 1.32, rx * .95 - sn * 8, -ry * .62)
+        c.curve_to(rx * .5, -ry * .95, -rx * .3, -ry * .9, -rx * .9 - sn * 8, -ry * .55)
+        c.close_path(); fill_ink(c, col, lw)
+        line(c, [(-rx * .3 + sn * 20, -ry * 1.02), (rx * .35 + sn * 20, -ry * 1.08)], C["hair_d"], lw * 1.2)
+    elif st == "messy":
+        rng = random.Random(C["seed"])
+        pts = []
+        n = 11
+        for i in range(n + 1):
+            a = math.pi * 1.02 + math.pi * .96 * i / n
+            r = (1.18 + rng.uniform(-.04, .06)) if i % 2 else 1.0
+            pts.append((math.cos(a) * rx * r - sn * rx * .15 * (i % 2), math.sin(a) * ry * r))
+        hl = [p for p in reversed(_hairline(C, J, low)) if abs(p[0]) <= rx * 1.0]
+        c.save(); ell_path(c, 0, 0, rx * 1.3, ry * 1.3); c.clip()
+        smooth_path(c, pts, close=False)
+        for p in hl:
+            c.line_to(*p)
+        c.close_path(); src(c, col); c.fill()
+        c.restore()
+        smooth_path(c, pts, close=False); src(c, INK); c.set_line_width(lw); c.stroke()
+        for k in range(2):
+            x0 = sn * rx * .5 + (k - .5) * rx * .5
+            poly_path(c, [(x0 - 12, -ry * .66), (x0 + 6, -ry * .42), (x0 + 10, -ry * .7)]); fill_ink(c, col, lw * .9)
+    elif st == "curly":
+        rng = random.Random(C["seed"])
+        for k in range(13):
+            a = math.pi * (.95 + 1.1 * k / 12)
+            ell_path(c, math.cos(a) * rx * 1.02 - sn * 6, math.sin(a) * ry * 1.0 + ry * .06, rx * .26, ry * .22)
+            fill_ink(c, col, lw)
+    elif st == "side-part":
+        px = rx * (.35 - sn * .4)
+        c.move_to(px, -ry * .98)
+        c.curve_to(px - rx * .9, -ry * 1.12, -rx * 1.1, -ry * .7, -rx * 1.02, -ry * .25)
+        c.curve_to(-rx * .7, -ry * .62, px - rx * .3, -ry * .55, px + rx * .2, -ry * .62)
+        c.close_path(); fill_ink(c, col, lw)
+        line(c, [(px, -ry * .98), (px + rx * .1, -ry * .7)], C["hair_d"], lw)
+    elif st in ("bun", "ponytail", "braid", "long"):
+        # centre parting: runs down the head's centre line, which moves round the skull as the head turns (it
+        # stays on the hair cap, never above the outline)
+        c.save(); ell_path(c, 0, 0, rx * .98, ry * .98); c.clip()
+        line(c, [(sn * rx * .2, -ry * .97), (sn * rx * .62, -ry * .72)], C["hair_d"], lw)
+        c.restore()
+        if st == "long":
+            for sx in (-1, 1):
+                a = J["ht"] + sx * math.pi / 2
+                if math.cos(a) > -.2:
+                    x = rx * math.sin(a)
+                    c.move_to(x * .92, -ry * .5)
+                    c.curve_to(x * 1.12, ry * .2, x * 1.08, ry * .6, x * .98, ry * .9)
+                    c.line_to(x * .86, ry * .4); c.close_path(); fill_ink(c, col, lw)
+
+
+def _ears(c, C, J, lw, front):
+    rx, ry = C["head_rx"], C["head_ry"]
+    ht = J["ht"]
+    s = C["hs"]
+    if C["hair"] in ("hijab", "long") and not front:
+        return
+    for side in (-1, 1):
+        a = ht + side * math.pi / 2
+        x, dep = rx * math.sin(a), math.cos(a)
+        if dep < -.25:
+            continue
+        inner = abs(x) <= rx * .8
+        if front != inner:
+            continue
+        if inner:
+            ell_path(c, x, 8 * s, 10 * s, 17 * s); fill_ink(c, C["skin"], lw)
+            ell_path(c, x, 9 * s, 4 * s, 8 * s); src(c, C["skin_d"]); c.fill()
+        else:
+            ell_path(c, x * 1.0, 8 * s, 13 * s, 19 * s); fill_ink(c, C["skin"], lw)
+            ell_path(c, x * 1.02, 9 * s, 5.5 * s, 10 * s); src(c, C["skin_d"]); c.fill()
+        if "earrings" in C["acc"] and C["hair"] != "hijab":
+            col = C["acc"]["earrings"] or "e8b830"
+            ell_path(c, x * (1.0 if not inner else 1.0), 26 * s, 5 * s, 5 * s); fill_ink(c, col, lw * .6)
+            ell_path(c, x, 37 * s, 6 * s, 8 * s); fill_ink(c, col, lw * .6)
+
+
+def head_path_fn(c, C):
+    from .figures import head_path
+    shape = C["face_shape"]
+    rx, ry = C["head_rx"], C["head_ry"]
+    return lambda: head_path(c, "oval" if shape == "round" else shape, rx, ry)
+
+
+def draw_head(c, C, J, pose, lw, light, features=True, rim_col=None):
+    rx, ry = C["head_rx"], C["head_ry"]
+    ht = J["ht"]
+    sn = math.sin(ht)
+    c.save(); c.translate(*J["head"]); c.rotate(J["head_rot"])
+    # light in head space (the head is only slightly rotated)
+    lv = light
+    if features:
+        _hair_back(c, C, J, lw)
+    _ears(c, C, J, lw, front=False)
+    # profile nose bump (drawn before the head so the head covers its inner half)
+    if features and abs(sn) > .55 and C["kind"] == "human":
+        nx = rx * .98 * sn
+        ell_path(c, nx + sn * 6, 12 * C["hs"], 11 * C["hs"], 12 * C["hs"]); fill_ink(c, C["skin"], lw)
+    hp = head_path_fn(c, C)
+    cel(c, hp, C["skin"], C["skin_d"], lw, lv, rx * .2)
+    if rim_col:
+        rim(c, hp, rim_col, lv, 4.5)
+    if C["wrinkles"] and features:
+        for k in range(2):
+            curve(c, (-rx * .35 + sn * rx * .4, -ry * .52 + k * 11), (sn * rx * .4, -ry * .58 + k * 11),
+                  (rx * .35 + sn * rx * .4, -ry * .52 + k * 11), C["skin_d"], lw * .8)
+    _ears(c, C, J, lw, front=True)
+    if features:
+        _hair_front(c, C, J, lw)
+        _face(c, C, J, pose, lw)
+        if "cap" in C["acc"]:
+            col = C["acc"]["cap"] or "d63a3a"
+            c.move_to(-rx * 1.05, -ry * .38); c.curve_to(-rx * 1.05, -ry * 1.3, rx * 1.05, -ry * 1.3, rx * 1.05, -ry * .38)
+            c.close_path(); fill_ink(c, col, lw)
+            ell_path(c, sn * rx * .6 + rx * .2, -ry * .42, rx * .8, ry * .12); fill_ink(c, flat.darker(col, .8), lw)
+    c.restore()
+
+
+def _eye_target(C, J, pose):
+    """Unit vector (head space) the pupils point to."""
+    e = pose["expr"]
+    look = pose.get("look")
+    ht = J["ht"]
+    if look is None:
+        v = (math.sin(ht) * .85, .05)
+    else:
+        ew = (J["head"][0] + C["head_rx"] * .6 * math.sin(ht), J["head"][1] - 6)
+        v = (look[0] - ew[0], look[1] - ew[1])
+    if e.get("glance"):
+        g = e["glance"] * (1 if (math.sin(ht) if abs(math.sin(ht)) > .1 else 1) > 0 else -1)
+        v = (v[0] * .3 + g * 3, v[1] * .3)
+    n = math.hypot(*v)
+    if n < 1e-6:
+        return (0.0, 0.0)
+    k = 1.0 if look is not None or abs(v[0]) > .2 else n
+    return (v[0] / n * k, v[1] / n * k)
+
+
+def _face(c, C, J, pose, lw):
+    rx, ry = C["head_rx"], C["head_ry"]
+    ht = J["ht"]
+    sn = math.sin(ht)
+    s = C["hs"]
+    e = pose["expr"]
+    t = pose.get("t", 0.0)
+    acc = C["acc"]
+    vx, vy = _eye_target(C, J, pose)
+    blink = pose.get("blink", 0.0)
+    eo = e["open"] * (1 - blink)
+    eyes = e.get("eyes")
+    if C["kind"] == "creature":
+        es = 1.15
+    else:
+        es = C["eye_scale"]
+    face_c = rx * math.sin(ht)
+    for side in (-1, 1):
+        a = ht + side * .42
+        dep = math.cos(a)
+        if dep < .15:
+            continue
+        ex = rx * .98 * math.sin(a)
+        ey = -1 * s
+        wf = .45 + .55 * dep
+        erx, ery = 13.5 * s * wf * es, 17 * s * es
+        inner_left = ex > face_c       # this eye's inner corner is on its left (screen)
+        if eyes == "smile" or (eyes is None and False):
+            curve(c, (ex - erx, ey + 4 * s), (ex, ey - ery * 1.05), (ex + erx, ey + 4 * s), INK, lw * 1.25)
+        elif eyes == "x":
+            for d_ in (-1, 1):
+                line(c, [(ex - erx * .8, ey - ery * .6 * d_), (ex + erx * .8, ey + ery * .6 * d_)], INK, lw * 1.2)
+        elif eo < .15:
+            curve(c, (ex - erx, ey + 2), (ex, ey + 7 * s), (ex + erx, ey + 2), INK, lw * 1.1)
+        else:
+            ery2 = ery * min(1.45, max(eo, .2) if eo > 1 else 1.0)
+            ell_path(c, ex, ey, erx * (1.06 if eo > 1.2 else 1.0), ery2); fill_ink(c, "ffffff", lw * .9)
+            pr = 7.5 * s * e["pupil"] * min(1.0, es)
+            px = ex + vx * max(0.0, erx - pr * .95)
+            py = ey + vy * max(0.0, ery2 - pr * 1.15)
+            if e["name"] == "scared":
+                px += 1.2 * math.sin(t * 31)
+            if eyes == "heart":
+                c.save(); c.translate(px, py); c.scale(pr * .11, pr * .11)
+                c.move_to(0, 12); c.curve_to(-22, -2, -14, -22, 0, -10); c.curve_to(14, -22, 22, -2, 0, 12)
+                c.restore(); src(c, "e53950"); c.fill()
+            else:
+                ell_path(c, px, py, pr * min(1, wf + .2), pr); src(c, "1a0f12"); c.fill()
+                ell_path(c, px - 2.4 * s, py - 3 * s, 2.2 * s * max(.6, e["pupil"]), 2.2 * s * max(.6, e["pupil"]))
+                src(c, "ffffff"); c.fill()
+            # lids: half-closed (smug, sad, suspicious) and angry slant
+            lid = 0.0
+            if eo < .8:
+                lid = (1 - eo / .8) * .95
+            c.save(); ell_path(c, ex, ey, erx, ery2); c.clip()
+            if lid > 0:
+                yl = ey - ery2 + ery2 * 2 * lid
+                c.rectangle(ex - erx - 2, ey - ery2 - 2, erx * 2 + 4, yl - (ey - ery2) + 2)
+                src(c, C["skin_d"]); c.fill()
+                line(c, [(ex - erx - 2, yl), (ex + erx + 2, yl)], INK, lw * .9)
+            if eyes == "angry":
+                hi = ey - ery2 * .1
+                lo = ey - ery2 - 2
+                pin = (ex - erx - 2, hi) if inner_left else (ex + erx + 2, hi)
+                pout = (ex + erx + 2, lo) if inner_left else (ex - erx - 2, lo)
+                poly_path(c, [pin, pout, (pout[0], ey - ery2 - 20), (pin[0], ey - ery2 - 20)])
+                src(c, C["skin_d"]); c.fill()
+                line(c, [pin, pout], INK, lw * .9)
+            c.restore()
+            if C["lashes"] and lid < .3:
+                outer = -1 if inner_left else 1
+                for k in range(2):
+                    bx = ex + outer * erx * (.7 + .2 * k)
+                    by = ey - ery2 * (.72 - .3 * k)
+                    line(c, [(bx, by), (bx + outer * 6 * s, by - 5 * s)], INK, lw * .8)
+        # brows
+        if C.get("brow_w", 8) > 0 and C["kind"] != "animal":
+            raise_ = e["brow"] + (e.get("asym", 0.0) if side == (1 if sn >= 0 else -1) else 0.0)
+            by = ey - 23 * s * es - raise_ * 9 * s - (ery * .3 if eo > 1.2 else 0)
+            bt = e["tilt"]
+            bx0, bx1 = ex - erx * 1.15, ex + erx * 1.15
+            y_in, y_out = by - bt * 7 * s, by + bt * 3 * s
+            if inner_left:
+                pts = [(bx0, y_in), (bx1, y_out)]
+            else:
+                pts = [(bx0, y_out), (bx1, y_in)]
+            mxp, myp = (pts[0][0] + pts[1][0]) / 2, min(pts[0][1], pts[1][1]) - 5 * s
+            c.set_line_cap(1)
+            # skin-coloured halo: brows stay readable where they cross dark hair (shocked, scared)
+            c.move_to(*pts[0]); c.curve_to(mxp, myp, mxp, myp, *pts[1])
+            src(c, C["skin"]); c.set_line_width(C["brow_w"] * s + lw * 1.6); c.stroke()
+            c.move_to(*pts[0]); c.curve_to(mxp, myp, mxp, myp, *pts[1])
+            src(c, C["brow_col"]); c.set_line_width(C["brow_w"] * s); c.stroke()
+    # glasses
+    for gname in ("round-glasses", "glasses", "sunglasses"):
+        if gname not in acc:
+            continue
+        col = acc[gname] or "2b2030"
+        centres = []
+        for side in (-1, 1):
+            a = ht + side * .42
+            dep = math.cos(a)
+            if dep < .08:
+                continue
+            ex = rx * .98 * math.sin(a)
+            wf = .45 + .55 * dep
+            centres.append((ex, wf))
+            if gname == "round-glasses":
+                ell_path(c, ex, -1 * s, 21 * s * wf, 21 * s); src(c, col); c.set_line_width(lw * 1.3); c.stroke()
+                line(c, [(ex - 10 * s * wf, -11 * s), (ex - 4 * s * wf, -16 * s)], "ffffff", lw * .9)
+            elif gname == "glasses":
+                rrect_path(c, ex - 21 * s * wf, -19 * s, 42 * s * wf, 32 * s, 9 * s)
+                src(c, col); c.set_line_width(lw * 1.3); c.stroke()
+            else:
+                rrect_path(c, ex - 22 * s * wf, -17 * s, 44 * s * wf, 28 * s, 11 * s); fill_ink(c, col, lw)
+                line(c, [(ex - 12 * s * wf, -9 * s), (ex - 4 * s * wf, -13 * s)], "ffffff", lw * .8)
+        if len(centres) == 2:
+            (a, wa), (b, wb) = centres
+            line(c, [(a + 21 * s * wa * (1 if b > a else -1), -3 * s), (b - 21 * s * wb * (1 if b > a else -1), -3 * s)],
+                 col, lw * 1.2)
+        # temple arm towards the visible ear
+        if abs(sn) > .25 and centres:
+            ex, wf = centres[0] if sn < 0 else centres[-1]
+            far = ex - (21 * s * wf if sn > 0 else -21 * s * wf)
+            line(c, [(far, -3 * s), (-sn * rx * .7, 1 * s)], col, lw * 1.1)
+    # nose
+    if C["kind"] == "human":
+        nx = rx * 1.0 * math.sin(ht)
+        ell_path(c, nx + 3 * math.sin(ht) * s, 20 * s, 8 * s, 10 * s); src(c, C["skin_d"]); c.fill()
+    # cheeks / blush
+    marks = e.get("marks", ())
+    if "blush" in marks or C.get("cheeks"):
+        for side in (-1, 1):
+            a = ht + side * .5
+            if math.cos(a) < .15:
+                continue
+            ell_path(c, rx * .95 * math.sin(a), 24 * s, 11 * s * (.5 + .5 * math.cos(a)), 6.5 * s)
+            src(c, mix(C["skin"], "ff5a7a", .45)); c.fill()
+    # beard (under the mouth)
+    mx = rx * .9 * math.sin(ht)
+    my = 44 * s
+    mw = (.55 + .45 * math.cos(ht)) * s
+    if C.get("beard"):
+        c.save(); head_path_fn(c, C)(); c.clip()
+        c.move_to(-rx * 1.05, ry * .22)
+        c.curve_to(-rx * .9, ry * 1.25, rx * .9, ry * 1.25, rx * 1.05, ry * .22)
+        c.curve_to(rx * .7, ry * .5, mx + 24 * mw, my - 4 * s, mx, my - 8 * s)
+        c.curve_to(mx - 24 * mw, my - 4 * s, -rx * .7, ry * .5, -rx * 1.05, ry * .22)
+        c.close_path(); src(c, C["beard"]); c.fill()
+        c.restore()
+        c.save(); ell_path(c, mx, my + 5 * s, 24 * mw, 13 * s); src(c, C["skin"]); c.fill(); c.restore()
+    _mouth(c, C, pose, mx, my, mw, lw)
+    if C.get("moustache"):
+        col = C["moustache_col"]
+        kind = C["moustache"]
+        tw = 2.5 * math.sin(t * 30) if e["name"] == "angry" else 0
+        for side in (-1, 1):
+            if kind == "thin":
+                ell_path(c, mx + side * 13 * mw, my - 13 * s, 15 * mw, 6.5 * s, side * .25)
+                src(c, col); c.fill()
+            elif kind == "walrus":
+                ell_path(c, mx + side * 15 * mw, my - 9 * s + tw, 19 * mw, 11 * s, side * .3); fill_ink(c, col, lw * .8)
+            else:
+                ell_path(c, mx + side * 14 * mw, my - 12 * s + side * tw * .5, 17 * mw, 8 * s, side * .2)
+                fill_ink(c, col, lw * .8)
+    if "bindi" in acc:
+        ell_path(c, sn * rx * .85, -30 * s, 4.2 * s, 4.2 * s); src(c, acc["bindi"] or "d01c2c"); c.fill()
+    if "tilak" in acc:
+        line(c, [(sn * rx * .85, -48 * s), (sn * rx * .85, -30 * s)], acc["tilak"] or "e0502a", 5 * s)
+    if "nose-ring" in acc:
+        c.new_sub_path(); c.arc(rx * math.sin(ht) + 7 * s, 22 * s, 4.5 * s, -1.0, 4.0)
+        src(c, acc["nose-ring"] or "e8b830"); c.set_line_width(2.5 * s); c.stroke()
+    # comic marks (funny, flat)
+    if "sweat" in marks:
+        sx = -rx * .92 if sn >= 0 else rx * .92
+        yy = -ry * .55 + ((t * 40) % 30)
+        c.move_to(sx, yy - 14 * s); c.curve_to(sx + 9 * s, yy, sx + 6 * s, yy + 8 * s, sx, yy + 8 * s)
+        c.curve_to(sx - 6 * s, yy + 8 * s, sx - 9 * s, yy, sx, yy - 14 * s)
+        fill_ink(c, "9be0ff", lw * .8)
+    if "vein" in marks:
+        vx0, vy0 = (rx * .55 if sn <= .3 else -rx * .1), -ry * .62
+        for a in range(4):
+            ang = a * math.pi / 2 + .785
+            cx_, cy_ = vx0 + math.cos(ang) * 7 * s, vy0 + math.sin(ang) * 7 * s
+            c.new_sub_path(); c.arc(cx_, cy_, 5.5 * s, ang + math.pi * .55, ang + math.pi * 1.45)
+            src(c, "d62f3a"); c.set_line_width(lw * 1.1); c.stroke()
+    if "lines" in marks:
+        for k in range(5):
+            a = -math.pi * (.15 + .7 * k / 4)
+            r0, r1 = 1.32, 1.55
+            line(c, [(math.cos(a) * rx * r0, math.sin(a) * ry * r0 - ry * .1),
+                     (math.cos(a) * rx * r1, math.sin(a) * ry * r1 - ry * .1)], INK, lw * 1.1)
+    if "tears" in marks:
+        for side in (-1, 1):
+            a = ht + side * .42
+            if math.cos(a) < .1:
+                continue
+            ex = rx * .98 * math.sin(a)
+            yy = 12 * s + ((t * 60 + side * 9) % 40) * s
+            ell_path(c, ex + side * 4, yy, 4 * s, 6 * s); fill_ink(c, "9be0ff", lw * .6)
+    if "question" in marks:
+        c.save(); c.translate(rx * 1.25 * (1 if sn >= 0 else -1), -ry * 1.05); c.scale(s, s)
+        c.move_to(-9, -8); c.curve_to(-9, -22, 11, -22, 11, -8); c.curve_to(11, 2, 1, 2, 1, 12)
+        src(c, INK); c.set_line_width(5); c.set_line_cap(1); c.stroke()
+        ell_path(c, 1, 22, 3.2, 3.2); src(c, INK); c.fill()
+        c.restore()
+
+
+def _mouth(c, C, pose, x, y, w, lw):
+    e = pose["expr"]
+    m = pose.get("talk", 0.0)
+    shape = e["mouth"]
+    smile = e["smile"]
+    s = C["hs"]
+    dark, tongue = "4a1420", "e2707c"
+    lip = C["lip"]
+    if m > .08:
+        if e["name"] in ("shocked", "scared"):
+            shape = "round"
+        elif e["name"] in ("happy", "laugh", "evil"):
+            shape = "grin"
+        elif e["name"] == "angry":
+            shape = "shout"
+        else:
+            shape = "wide" if m > .5 else "small"
+    if shape in ("closed", "flat"):
+        k = smile * 10 * s if shape == "closed" else 0
+        c.set_line_cap(1)
+        c.move_to(x - 17 * w, y - k * .4); c.curve_to(x - 6 * w, y + k, x + 6 * w, y + k, x + 17 * w, y - k * .4)
+        src(c, lip); c.set_line_width(lw * (1.25 if lip != INK else 1.1)); c.stroke()
+        return
+    if shape == "smirk":
+        sd = 1 if math.sin(pose.get("ht", 0) * 1.1) >= 0 else -1
+        c.set_line_cap(1)
+        c.move_to(x - sd * 16 * w, y + 2 * s)
+        c.curve_to(x - sd * 4 * w, y + 6 * s, x + sd * 8 * w, y + 4 * s, x + sd * 19 * w, y - 8 * s)
+        src(c, lip); c.set_line_width(lw * 1.2); c.stroke()
+        return
+    if shape == "crooked":
+        line(c, [(x - 14 * w, y + 2 * s), (x - 2 * w, y + 4 * s), (x + 14 * w, y - 3 * s)], lip, lw * 1.1)
+        return
+    if shape == "wavy":
+        pts = []
+        for i in range(7):
+            pts.append((x - 18 * w + i * 6 * w, y + (3 * s if i % 2 else -2 * s) + 1.2 * math.sin(pose["t"] * 40)))
+        line(c, pts, lip, lw * 1.05)
+        return
+    if shape == "small-side":
+        ell_path(c, x + 6 * w, y + 2, 7 * w, 5 * s); fill_ink(c, dark, lw * .8)
+        return
+    if shape == "teeth":
+        rrect_path(c, x - 16 * w, y - 6 * s, 32 * w, 13 * s, 5 * s); fill_ink(c, "ffffff", lw)
+        line(c, [(x - 15 * w, y + .5 * s), (x + 15 * w, y + .5 * s)], INK, lw * .6)
+        for k in (-1, 0, 1):
+            line(c, [(x + k * 8 * w, y - 5 * s), (x + k * 8 * w, y + 6 * s)], INK, lw * .5)
+        return
+    if shape == "tongue":
+        curve(c, (x - 14 * w, y), (x, y + 6 * s), (x + 14 * w, y), lip, lw * 1.1)
+        ell_path(c, x + 4 * w, y + 9 * s, 7 * w, 9 * s); fill_ink(c, tongue, lw * .8)
+        return
+    # open shapes
+    if shape == "grin":
+        op = .6 + .6 * max(m, .3) if m > .08 else .8
+        rx_, ry_ = 21 * w, 15 * s * op
+        c.move_to(x - rx_, y - 4 * s)
+        c.curve_to(x - rx_ * .5, y - 7 * s, x + rx_ * .5, y - 7 * s, x + rx_, y - 4 * s)
+        c.curve_to(x + rx_ * .9, y + ry_ * 1.3, x - rx_ * .9, y + ry_ * 1.3, x - rx_, y - 4 * s)
+        c.close_path()
+        c.save(); fill_ink(c, dark, 0); c.restore()
+        c.save()
+        c.move_to(x - rx_, y - 4 * s)
+        c.curve_to(x - rx_ * .5, y - 7 * s, x + rx_ * .5, y - 7 * s, x + rx_, y - 4 * s)
+        c.curve_to(x + rx_ * .9, y + ry_ * 1.3, x - rx_ * .9, y + ry_ * 1.3, x - rx_, y - 4 * s)
+        c.close_path(); c.clip()
+        c.rectangle(x - rx_, y - 8 * s, rx_ * 2, 8 * s); src(c, "ffffff"); c.fill()
+        if C.get("gap_tooth"):
+            c.rectangle(x - 3 * w, y - 8 * s, 6 * w, 8 * s); src(c, dark); c.fill()
+        ell_path(c, x, y + ry_ * .95, rx_ * .55, ry_ * .45); src(c, tongue); c.fill()
+        c.restore()
+        c.move_to(x - rx_, y - 4 * s)
+        c.curve_to(x - rx_ * .5, y - 7 * s, x + rx_ * .5, y - 7 * s, x + rx_, y - 4 * s)
+        c.curve_to(x + rx_ * .9, y + ry_ * 1.3, x - rx_ * .9, y + ry_ * 1.3, x - rx_, y - 4 * s)
+        c.close_path(); src(c, INK); c.set_line_width(lw); c.stroke()
+        return
+    if shape == "shock":
+        rx_, ry_ = 13 * w, 22 * s
+        yy = y + 8 * s
+    elif shape == "small":
+        rx_, ry_ = 11 * w, (5 + 6 * m) * s
+        yy = y + 3 * s
+    elif shape == "round":
+        rx_, ry_ = 11 * w, (11 + 8 * m) * s
+        yy = y + 6 * s
+    elif shape == "shout":
+        rx_, ry_ = 22 * w, (10 + 10 * m) * s
+        yy = y + 5 * s
+    else:   # wide
+        rx_, ry_ = 21 * w, (9 + 9 * m) * s
+        yy = y + 4 * s
+    ell_path(c, x, yy, rx_, ry_); fill_ink(c, dark, 0)
+    c.save(); ell_path(c, x, yy, rx_, ry_); c.clip()
+    ell_path(c, x, yy + ry_ * .78, rx_ * .7, ry_ * .5); src(c, tongue); c.fill()
+    if shape in ("wide", "shout"):
+        c.rectangle(x - rx_, yy - ry_, rx_ * 2, ry_ * .42); src(c, "ffffff"); c.fill()
+        if shape == "shout":
+            c.rectangle(x - rx_, yy + ry_ * .72, rx_ * 2, ry_ * .3); src(c, "ffffff"); c.fill()
+    c.restore()
+    ell_path(c, x, yy, rx_, ry_); src(c, INK); c.set_line_width(lw); c.stroke(); c.new_path()
+
+
+def _shadow_src(c, shadow):
+    if isinstance(shadow, (tuple, list)):
+        src(c, shadow[0], shadow[1])
+    else:
+        src(c, shadow)
+
+
+# ------------------------------------------------------------------ whole figure
+def draw(c, C, J, pose, lw=None, light=None, rim_col=None, parts=("far", "body", "near"), shadow=None):
+    """Draw a solved figure. parts lets two characters interleave (far arm, body, near arm).
+    shadow: flat floor-shadow colour (drawn under the feet), or None."""
+    light = light or flat.light_vec()
+    if lw is None:
+        lw = flat.ink_width(1.0)
+    kind = C["kind"]
+    if kind == "animal":
+        return draw_dog(c, C, pose, lw, light, rim_col, shadow)
+    if kind == "creature":
+        return draw_ghost(c, C, pose, lw, light, rim_col, shadow)
+    back = [s for s in "RL" if J["depth"][s] > .15]
+    front = [s for s in "RL" if J["depth"][s] <= .15]
+    if "far" in parts:
+        for s_ in back:
+            draw_arm(c, C, J, pose, s_, lw, light)
+    if "body" in parts:
+        if shadow:
+            gx = (J["ankle"]["R"][0] + J["ankle"]["L"][0]) / 2
+            ell_path(c, gx - light[0] * 26, pose.get("ground", 0.0) + 2, C["foot"] * 2.6 + C["hipw"] * .6,
+                     C["foot"] * .42)
+            _shadow_src(c, shadow); c.fill()
+        if C["bottom"] == "saree":
+            for s_ in sorted("RL", key=lambda s: -J["depth"][s]):
+                draw_shoe(c, C, J, s_, lw)
+            draw_skirt(c, C, J, lw, light)
+        else:
+            for s_ in sorted("RL", key=lambda s: -J["depth"][s]):
+                draw_leg(c, C, J, s_, lw, light)
+            draw_pelvis(c, C, J, lw)
+            if C["bottom"] == "skirt":
+                draw_skirt(c, C, J, lw, light)
+        # neck: flat shadow colour (reads as the shadow under the chin)
+        limb(c, [add(J["C"], J["up"], -12), add(J["neck_top"], J["up"], 16)], [30 * C["hs"] * C["bs"] ** .3] * 2,
+             C["skin_d"], lw)
+        draw_torso(c, C, J, pose, lw, light, rim_col)
+        draw_head(c, C, J, pose, lw, light, rim_col=rim_col)
+    if "near" in parts:
+        for s_ in front:
+            draw_arm(c, C, J, pose, s_, lw, light)
+
+
+def anchors(C, J, pose):
+    """Boxes in world units: face (head incl. hair), body (whole figure), hands, feet, held items."""
+    if C["kind"] == "animal":
+        return dog_anchors(C, pose)
+    if C["kind"] == "creature":
+        return ghost_anchors(C, pose)
+    hx_, hy_ = J["head"]
+    rx, ry = C["head_rx"], C["head_ry"]
+    top = ry * (1.0 + C["hair_top"])
+    face = (hx_ - rx * 1.12, hy_ - top, hx_ + rx * 1.12, hy_ + ry * (1.12 if C.get("beard") else 1.0))
+    pts = [face[:2], face[2:]]
+    hands = []
+    for s_ in "RL":
+        h = J["hand"][s_]
+        r = C["hand_r"] * 1.6
+        hands.append((h[0] - r, h[1] - r, h[0] + r, h[1] + r))
+        pts += [h, J["elbow"][s_], J["sh"][s_]]
+    feet = []
+    g = pose.get("ground", 0.0)
+    for s_ in "RL":
+        a = J["ankle"][s_]
+        L = C["foot"] * 1.3
+        feet.append((a[0] - L, a[1] - C["ankle_h"], a[0] + L, g + 2))
+        pts += [(a[0] - L, a[1]), (a[0] + L, g)]
+    tw = C["sw"] + 14 + C["belly"] * 20
+    pts += [(J["C"][0] - tw, J["C"][1]), (J["C"][0] + tw, J["C"][1])]
+    xs = [p[0] for p in pts]
+    ys = [p[1] for p in pts]
+    held = []
+    for s_, item in (pose.get("held") or {}).items():
+        h = J["hand"][s_]
+        r = C["hand_r"]
+        held.append((item, (h[0] - r * 1.2, h[1] - r * 2.8, h[0] + r * 1.2, h[1] + r * 1.4)))
+    return {"face": face, "body": (min(xs), min(ys), max(xs), max(ys)), "hands": hands, "feet": feet, "held": held,
+            "head_centre": (hx_, hy_)}
+
+
+# ------------------------------------------------------------------ dog (Tommy)
+def _dog_geom(C, pose):
+    f = pose["f"]
+    th = f * 1.3
+    st, ct = math.sin(th), math.cos(th)
+    side = abs(st)
+    dirx = 1 if f >= 0 else -1
+    h = C["height"]
+    k = 1.0 * h
+    g = pose.get("ground", 0.0)
+    x = pose.get("x", 0.0)
+    bob = pose.get("bob", 0.0)
+    body_len = (70 + 95 * side) * k
+    body_h = 72 * k
+    leg = 70 * k
+    by = g - leg - body_h * .35 - bob
+    head_r = 62 * k
+    bx = x - dirx * body_len * .25 * side
+    hx_ = x + dirx * body_len * .55 * side
+    hy_ = by - body_h * .55 - head_r * .75
+    return dict(st=st, ct=ct, side=side, dirx=dirx, k=k, g=g, x=x, body_len=body_len, body_h=body_h, leg=leg, by=by,
+                bx=bx, head_r=head_r, hx=hx_, hy=hy_)
+
+
+def draw_dog(c, C, pose, lw, light, rim_col=None, shadow=None):
+    G = _dog_geom(C, pose)
+    fur, fur2, ear = C["fur"], C["fur2"], C["ear_col"]
+    furd = flat.darker(fur, .78)
+    t = pose.get("t", 0.0)
+    e = pose["expr"]
+    d, side, k = G["dirx"], G["side"], G["k"]
+    if shadow:
+        ell_path(c, G["x"] - light[0] * 20, G["g"] + 2, 80 * k + G["body_len"] * .6, 12 * k); _shadow_src(c, shadow); c.fill()
+    # tail (behind), wagging
+    wag = math.sin(t * 14) * (.9 if e["name"] in ("happy", "laugh", "love") else .35)
+    tb = (G["bx"] - d * G["body_len"] * .85 * max(side, .25), G["by"] - G["body_h"] * .2)
+    if side < .3:
+        tb = (G["bx"] + 40 * k * wag, G["by"] - G["body_h"] * .6)
+    tip = (tb[0] - d * 30 * k + 26 * k * wag, tb[1] - 62 * k)
+    c.move_to(*tb); c.curve_to(tb[0] - d * 34 * k, tb[1] - 10 * k, tip[0] - d * 10 * k, tip[1] + 30 * k, *tip)
+    src(c, INK); c.set_line_width(20 * k + 2 * lw); c.set_line_cap(1); c.stroke()
+    c.move_to(*tb); c.curve_to(tb[0] - d * 34 * k, tb[1] - 10 * k, tip[0] - d * 10 * k, tip[1] + 30 * k, *tip)
+    src(c, fur); c.set_line_width(20 * k); c.stroke()
+    # legs: far pair (darker) then body then near pair
+    legs = []
+    span = G["body_len"] * .62 * max(side, .0)
+    for fb in (1, -1):                        # front, back
+        for nf in (-1, 1):                    # far, near
+            lx = G["bx"] + d * fb * span * .5 + (nf * 16 * k * (1 - side) * 2.2 if side < .9 else nf * 8 * k)
+            if side < .5:
+                # facing the camera: both front legs stand in front of the chest, the back legs show either
+                # side of the body behind them (symmetric, not bunched on one side)
+                if fb > 0:
+                    legs.append((fb, 1, G["bx"] + nf * 22 * k + d * span * .5))
+                else:
+                    legs.append((fb, -1, G["bx"] + nf * 40 * k - d * span * .5))
+                continue
+            legs.append((fb, nf, lx))
+    step = math.sin(t * 6) * 0
+    for fb, nf, lx in legs:
+        if nf > 0:
+            continue
+        col = flat.darker(fur, .86)
+        limb(c, [(lx, G["by"] - 4), (lx + d * 4 * k * fb, G["g"] - 10 * k)], [30 * k, 26 * k], col, lw)
+        ell_path(c, lx + d * 8 * k * side, G["g"] - 6 * k, 15 * k * (1 + side * .3), 8 * k); fill_ink(c, col, lw)
+    # body
+    def body():
+        ell_path(c, G["bx"], G["by"], G["body_len"] * .62 + 28 * k, G["body_h"] * .78)
+    cel(c, body, fur, furd, lw, light, 14 * k)
+    c.save(); body(); c.clip()
+    ell_path(c, G["bx"] + d * G["body_len"] * .3 * side, G["by"] + G["body_h"] * .35, G["body_len"] * .35 + 18 * k,
+             G["body_h"] * .45); src(c, fur2); c.fill()
+    c.restore()
+    for fb, nf, lx in legs:
+        if nf < 0:
+            continue
+        limb(c, [(lx, G["by"] + 4), (lx + d * 4 * k * fb, G["g"] - 10 * k)], [32 * k, 28 * k], fur, lw, furd, light)
+        ell_path(c, lx + d * 8 * k * side, G["g"] - 6 * k, 16 * k * (1 + side * .3), 9 * k); fill_ink(c, fur2, lw)
+    # head
+    J = dict(head=(G["hx"], G["hy"]), ht=pose.get("ht", pose["f"]) * 1.1, head_rot=pose.get("tilt", 0.0))
+    hr = G["head_r"]
+    sn = math.sin(J["ht"])
+    c.save(); c.translate(G["hx"], G["hy"]); c.rotate(J["head_rot"])
+    # ears (floppy, flap a little)
+    flap = 4 * math.sin(t * 5)
+    for sd in (-1, 1):
+        a = J["ht"] + sd * math.pi / 2.4
+        dep = math.cos(a)
+        ex = hr * .82 * math.sin(a)
+        if dep < -.4:
+            continue
+        # ears act too: pinned back and low when scared or sad, pricked up when angry or shocked
+        er, ey_ = {"scared": (1.05, .15), "sad": (.95, .12), "cry": (.95, .12), "angry": (.2, -.28),
+                   "shocked": (.15, -.35)}.get(e["name"], (.45, -.15))
+        ell_path(c, ex + sd * 6 * k, hr * ey_ + flap * sd, 20 * k, 40 * k, sd * er); fill_ink(c, ear, lw)
+    hp = lambda: ell_path(c, 0, 0, hr * 1.02, hr * .92)
+    cel(c, hp, fur, furd, lw, light, hr * .18)
+    # muzzle towards the facing side
+    mzx = sn * hr * .55
+    ell_path(c, mzx, hr * .35, hr * (.55 - .1 * abs(sn)), hr * .4); fill_ink(c, fur2, lw)
+    ell_path(c, mzx + sn * hr * .25, hr * .12, 13 * k, 9 * k); fill_ink(c, INK, 0)
+    ell_path(c, mzx + sn * hr * .25 - 4 * k, hr * .09, 4 * k, 2.5 * k); src(c, "ffffff"); c.fill()
+    # mouth
+    my = hr * .42
+    talk = pose.get("talk", 0.0)
+    shape = e.get("mouth", "closed")
+    mx = mzx + sn * hr * .2
+    if shape == "shock" or (talk > .1 and e["name"] in ("scared", "shocked")):
+        # jaw dropped: a tall round O
+        ell_path(c, mx, my + 12 * k, 13 * k, (19 + 6 * talk) * k); fill_ink(c, "4a1420", lw * .8)
+        ell_path(c, mx, my + 22 * k, 7 * k, 6 * k); src(c, "e2707c"); c.fill()
+    elif shape == "teeth":
+        # snarl: lips pulled back over a row of teeth
+        c.move_to(mx - 22 * k, my + 4 * k); c.curve_to(mx - 8 * k, my - 6 * k, mx + 8 * k, my - 6 * k, mx + 22 * k, my + 4 * k)
+        c.curve_to(mx + 10 * k, my + 20 * k, mx - 10 * k, my + 20 * k, mx - 22 * k, my + 4 * k); c.close_path()
+        fill_ink(c, "4a1420", lw * .8)
+        pts = [(mx - 17 * k + i * 34 * k / 6, my + (1 if i % 2 == 0 else 9) * k) for i in range(7)]
+        c.move_to(mx - 18 * k, my - 1 * k)
+        for q in pts:
+            c.line_to(*q)
+        c.line_to(mx + 18 * k, my - 1 * k); c.close_path(); fill_ink(c, "ffffff", lw * .5)
+    elif e["name"] in ("happy", "laugh", "love", "evil") or talk > .1:
+        op = 10 + 18 * max(talk, .45)
+        ell_path(c, mx, my + op * .3 * k, 16 * k, op * .5 * k); fill_ink(c, "4a1420", lw * .8)
+        ell_path(c, mx + 2 * k, my + op * .6 * k + 6 * k, 9 * k, 13 * k); fill_ink(c, "e2707c", lw * .7)
+    elif shape == "wavy":
+        pts = [(mzx - 18 * k + i * 6 * k, my + 6 * k + (3 * k if i % 2 else -3 * k)) for i in range(7)]
+        line(c, pts, INK, lw)
+    elif shape == "smirk":
+        sd = 1 if sn >= 0 else -1
+        c.move_to(mzx - sd * 14 * k, my + 4 * k)
+        c.curve_to(mzx, my + 9 * k, mzx + sd * 10 * k, my + 6 * k, mzx + sd * 20 * k, my - 6 * k)
+        src(c, INK); c.set_line_width(lw); c.stroke()
+    elif e.get("smile", 0.0) < -.3:
+        curve(c, (mzx - 16 * k, my + 8 * k), (mzx, my - 2 * k), (mzx + 16 * k, my + 8 * k), INK, lw)
+    else:
+        curve(c, (mzx - 16 * k, my), (mzx, my + 8 * k), (mzx + 16 * k, my), INK, lw)
+    # eyes + brows (pycairo eyes, smaller)
+    vx, vy = _eye_target({"head_rx": hr}, J, pose)
+    for sd in (-1, 1):
+        a = J["ht"] + sd * .45
+        dep = math.cos(a)
+        if dep < .1:
+            continue
+        ex = hr * .82 * math.sin(a)
+        ey = -hr * .2
+        wf = .5 + .5 * dep
+        eo = e["open"] * (1 - pose.get("blink", 0.0))
+        erx, ery = 12 * k * wf, 14 * k * min(1.35, max(eo, .4))
+        if e.get("eyes") == "smile":
+            curve(c, (ex - erx, ey + 3), (ex, ey - ery), (ex + erx, ey + 3), INK, lw * 1.2)
+        elif eo < .15:
+            curve(c, (ex - erx, ey), (ex, ey + 5 * k), (ex + erx, ey), INK, lw)
+        else:
+            ell_path(c, ex, ey, erx, ery); fill_ink(c, "ffffff", lw * .8)
+            pr = 7 * k * e["pupil"]
+            ell_path(c, ex + vx * (erx - pr), ey + vy * (ery - pr), pr, pr); src(c, "1a0f12"); c.fill()
+            ell_path(c, ex + vx * (erx - pr) - 2 * k, ey + vy * (ery - pr) - 2.5 * k, 2 * k, 2 * k)
+            src(c, "ffffff"); c.fill()
+        by = ey - 22 * k - e["brow"] * 7 * k
+        bt = e["tilt"]
+        inner_left = ex > hr * math.sin(J["ht"])
+        y_in, y_out = by - bt * 5 * k, by + bt * 2 * k
+        pts = [(ex - erx, y_in), (ex + erx, y_out)] if inner_left else [(ex - erx, y_out), (ex + erx, y_in)]
+        line(c, pts, flat.darker(fur, .5), 6 * k)
+    marks = e.get("marks", ())
+    if "sweat" in marks:
+        sx = -hr * .95
+        ell_path(c, sx, -hr * .3 + (t * 30) % 20, 5 * k, 8 * k); fill_ink(c, "9be0ff", lw * .7)
+    if "lines" in marks:                         # shock lines fanning out above the head
+        for q in range(5):
+            a = -math.pi * (.15 + .7 * q / 4)
+            line(c, [(math.cos(a) * hr * 1.3, math.sin(a) * hr * 1.22), (math.cos(a) * hr * 1.55, math.sin(a) * hr * 1.45)],
+                 INK, lw * 1.1)
+    if "vein" in marks:                          # anger mark
+        vx0, vy0 = (hr * .5 if sn <= .3 else -hr * .15), -hr * .62
+        for q in range(4):
+            ang = q * math.pi / 2 + .785
+            c.new_sub_path(); c.arc(vx0 + math.cos(ang) * 6 * k, vy0 + math.sin(ang) * 6 * k, 5 * k,
+                                    ang + math.pi * .55, ang + math.pi * 1.45)
+            src(c, "d62f3a"); c.set_line_width(lw * 1.1); c.stroke()
+    c.restore()
+    # collar with tag
+    if "collar" in C["acc"]:
+        col = C["acc"]["collar"] or "d63a3a"
+        cx_, cy_ = G["hx"] - d * 6 * k * side, G["hy"] + hr * .82
+        ell_path(c, cx_, cy_, hr * .62, 9 * k); fill_ink(c, col, lw)
+        ell_path(c, cx_ + d * 10 * k * side, cy_ + 12 * k, 8 * k, 8 * k); fill_ink(c, "f5c542", lw * .8)
+
+
+def dog_anchors(C, pose):
+    G = _dog_geom(C, pose)
+    hr = G["head_r"]
+    face = (G["hx"] - hr * 1.4, G["hy"] - hr * 1.15, G["hx"] + hr * 1.4, G["hy"] + hr * 1.05)
+    body = (min(face[0], G["bx"] - G["body_len"] - 40), face[1], max(face[2], G["bx"] + G["body_len"] + 40), G["g"])
+    return {"face": face, "body": body, "hands": [], "feet": [(G["bx"] - G["body_len"], G["g"] - 20,
+                                                              G["bx"] + G["body_len"], G["g"])], "held": [],
+            "head_centre": (G["hx"], G["hy"])}
+
+
+# ------------------------------------------------------------------ ghost (Saaya)
+def _ghost_geom(C, pose):
+    h = C["height"]
+    g = pose.get("ground", 0.0)
+    t = pose.get("t", 0.0)
+    hover = 40 * h + 12 * math.sin(t * 2.4)
+    hr = 80 * h
+    hx_ = pose.get("x", 0.0)
+    hy_ = g - hover - 470 * h
+    return dict(h=h, g=g, hover=hover, hr=hr, hx=hx_, hy=hy_, hem=g - hover)
+
+
+def draw_ghost(c, C, pose, lw, light, rim_col=None, shadow=None):
+    G = _ghost_geom(C, pose)
+    t = pose.get("t", 0.0)
+    h, hr = G["h"], G["hr"]
+    sn = math.sin(pose.get("ht", pose["f"]) * 1.1)
+    base, dark = C["ghost"], C["ghost_d"]
+    if shadow:
+        ell_path(c, G["hx"], G["g"] + 2, 120 * h, 14 * h); _shadow_src(c, shadow); c.fill()
+    hx_, hy_, hem = G["hx"], G["hy"], G["hem"]
+    wl = hr * 1.75
+    sway = 14 * h * math.sin(t * 2.0)
+
+    def body():
+        c.move_to(hx_ - hr, hy_)
+        c.curve_to(hx_ - hr, hy_ - hr * 1.38, hx_ + hr, hy_ - hr * 1.38, hx_ + hr, hy_)
+        c.curve_to(hx_ + hr * 1.15, hy_ + 180 * h, hx_ + wl + sway, hem - 120 * h, hx_ + wl + sway, hem)
+        n = 7
+        for i in range(n + 1):
+            x = hx_ + wl + sway - i * (2 * wl) / n
+            y = hem + (22 * h if i % 2 else -8 * h) + 8 * h * math.sin(t * 6 + i)
+            c.line_to(x + sway * .5 * (i / n), y)
+        c.curve_to(hx_ - wl, hem - 120 * h, hx_ - hr * 1.15, hy_ + 180 * h, hx_ - hr, hy_)
+        c.close_path()
+    # arms (sleeve flaps)
+    g = pose.get("gesture", "none")
+    for sd in (-1, 1):
+        sh = (hx_ + sd * hr * .95, hy_ + 120 * h)
+        if g in ("hands-up", "wave", "cower") or pose["expr"]["name"] in ("angry", "scared"):
+            tip = (hx_ + sd * hr * 1.9, hy_ - 10 * h + 10 * h * math.sin(t * 5 + sd))
+        else:
+            tip = (hx_ + sd * hr * 1.6, hy_ + 260 * h + 10 * h * math.sin(t * 3 + sd))
+        limb(c, [sh, lerp(sh, tip, .5), tip], [44 * h, 38 * h, 26 * h], base, lw, dark, light)
+    cel(c, body, base, dark, lw, light, hr * .3)
+    if rim_col:
+        rim(c, body, rim_col, light, 5)
+    # face
+    J = dict(head=(hx_, hy_ - 10 * h), ht=pose.get("ht", pose["f"]) * 1.1, head_rot=0.0)
+    C2 = dict(C, head_rx=hr * .9, head_ry=hr, hs=h * 1.05, eye_scale=1.25, lashes=False, moustache=None, beard=None,
+              kind="creature", acc={}, lip="2a1f3a")
+    c.save(); c.translate(*J["head"])
+    # hollow eye rings (spooky but cute)
+    for sd in (-1, 1):
+        a = J["ht"] + sd * .42
+        if math.cos(a) < .08:
+            continue
+        ell_path(c, hr * .9 * .98 * math.sin(a), 0, 27 * h * (.5 + .5 * math.cos(a)), 30 * h)
+        src(c, mix(dark, "6a7090", .35)); c.fill()
+    _face(c, C2, J, pose, lw)
+    c.restore()
+
+
+def ghost_anchors(C, pose):
+    G = _ghost_geom(C, pose)
+    hr = G["hr"]
+    face = (G["hx"] - hr * 1.05, G["hy"] - hr * 1.1, G["hx"] + hr * 1.05, G["hy"] + hr * .95)
+    body = (G["hx"] - hr * 2.0, face[1], G["hx"] + hr * 2.0, G["hem"] + 30)
+    return {"face": face, "body": body, "hands": [], "feet": [], "held": [], "head_centre": (G["hx"], G["hy"])}
+
+
+# ------------------------------------------------------------------ convenience
+def figure_height(C):
+    """Standing height in units (ground to the top of the hair)."""
+    if C["kind"] == "animal":
+        G = _dog_geom(C, dict(f=.9, ground=0.0))
+        return -(G["hy"] - G["head_r"] * 1.1)
+    if C["kind"] == "creature":
+        G = _ghost_geom(C, dict(f=0.0, ground=0.0, t=0.0))
+        return -(G["hy"] - G["hr"] * 1.4)
+    return C["stand_height"] + C["head_ry"] * C["hair_top"]
+
+
+def head_centre_height(C):
+    """Height of the head centre above the ground in a neutral standing pose (units)."""
+    if C["kind"] == "animal":
+        return -_dog_geom(C, dict(f=.9, ground=0.0))["hy"]
+    if C["kind"] == "creature":
+        return -_ghost_geom(C, dict(f=0.0, ground=0.0, t=0.0))["hy"]
+    return C["ankle_h"] + C["leg"] * .985 + C["torso"] + C["neck"] + C["head_ry"] * .9
+
+
+def render(c, C, x, ground, k, lw_px=None, light=None, rim_col=None, shadow=None, **pose_kw):
+    """Place and draw a character: root at design (x, ground), k design px per unit. -> (pose, J, anchors in design
+    coordinates)."""
+    c.save(); c.translate(x, ground); c.scale(k, k)
+    pose = make_pose(C, **pose_kw)
+    J = solve(C, pose) if C["kind"] == "human" else None
+    lw = (lw_px / k) if lw_px else flat.ink_width(k)
+    draw(c, C, J, pose, lw, light, rim_col, shadow=shadow)
+    c.restore()
+    a = anchors(C, J, pose)
+
+    def tr(b):
+        return (x + b[0] * k, ground + b[1] * k, x + b[2] * k, ground + b[3] * k)
+    out = {"face": tr(a["face"]), "body": tr(a["body"]), "hands": [tr(b) for b in a["hands"]],
+           "feet": [tr(b) for b in a["feet"]], "held": [(n, tr(b)) for n, b in a["held"]]}
+    return pose, J, out

@@ -10,3 +10,15 @@ hair: {style: bun, color: "1b1214"}
 clothes: {style: saree, color: "c2185b", accent: "f06292", border: "e8b830"}
 accessories: [bindi, earrings, necklace]
 voice: {speaker: "Hindi (Female)", text: "Beta, khana kha le pehle, phir baat karte hain.", locked: false}
+# v2 look (format-2 episodes). Permanent: guarded by characters/sheets/mummy.png and tests/test_engine_v2_sheets.py
+v2:
+  height: 0.92
+  build: {shoulders: 1.0, hips: 1.2, belly: 0.45}
+  skin: "d4935f"
+  face: {shape: round}
+  hair: {style: bun, color: "1b1214"}
+  top: {style: saree, color: "c2185b", accent: "f06292", border: "e8b830"}
+  bottom: {style: saree}
+  shoes: {style: sandals, color: "8a5a2a"}
+  accessories: [bindi, earrings, necklace]
+  personality: "Loving but strict: hands on hips, the look that ends arguments."

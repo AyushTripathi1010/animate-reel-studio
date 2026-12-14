@@ -129,6 +129,28 @@ def check_safe_zone_platform(tel, ds):
                  f"{len(bad)} face(s) out of the safe box in {len(shots)} of {len(tel['shots'])} shots", items)
 
 
+def check_feet_on_floor(tel, ds):
+    """Format 2: every standing character's feet on or below the location's stand line (nobody floats on the
+    wall or the furniture), except while an enter/exit move runs. Telemetry without floor data: not checked."""
+    have = any("floor" in ch for fr in tel["frames"] for ch in fr.get("chars", []))
+    title = "Feet on the floor (no character floating above the location's floor line)"
+    if not have:
+        return _item("feet_on_floor", title, "not-checked", detail="telemetry has no floor lines (format 1)")
+    tol = 2.0
+    counts = {}
+    for fr in tel["frames"]:
+        for ch in fr.get("chars", []):
+            if ch.get("enter") or ch.get("floor") is None or ch.get("opacity", 1) <= .05:
+                continue
+            if ch["ground"] < ch["floor"] - tol:
+                counts.setdefault((fr["s"], ch["id"]), []).append(round(ch["floor"] - ch["ground"], 1))
+    bad = {k: v for k, v in counts.items() if len(v) > int(ds["safe_zone_frames"])}
+    items = [{"shot": tel["shots"][s]["id"], "who": who, "frames": len(v), "max_px_above": max(v)}
+             for (s, who), v in sorted(bad.items())]
+    return _item("feet_on_floor", title, "pass" if not bad else "fail", {"floating": len(bad)},
+                 f"{len(bad)} character(s) floating above the floor line", items)
+
+
 def punch_shots(tel):
     """Shots that open with a zoom punch: zoom at the first frame >= 1.02 x the zoom 0.3 s later (starts zoomed,
     then relaxes), or a camera move named zoom-punch / punch-in."""
@@ -285,6 +307,7 @@ def check(episode, video=None, telemetry=None, root=ROOT, audio_dir=None):
         check_output_format(video, ep),
         check_safe_zone_skill(tel, ds),
         check_safe_zone_platform(tel, ds),
+        check_feet_on_floor(tel, ds),
         check_zoom_punch(tel, ds),
         check_captions(tel, ep),
         check_frame1_motion(video, ds),

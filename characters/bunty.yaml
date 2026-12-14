@@ -5,10 +5,35 @@ kind: human
 age: young
 gender: male
 face_shape: oval
-head: [150, 175]
-skin: {base: "f6c49a", shade: "c98a62", light: "ffe0c0"}
-hair: {style: short, color: "2a1a14"}
-clothes: {style: tshirt, color: "3f7fd6"}
+head:
+- 150
+- 175
+skin:
+  base: f6c49a
+  shade: c98a62
+  light: ffe0c0
+hair:
+  style: short
+  color: 2a1a14
+clothes:
+  style: tshirt
+  color: 3f7fd6
 accessories: []
 blink_offset: 3.5
-voice: {speaker: "Hindi (Male)", text: "Arre yaar, ab kya hoga? Main toh gaya!", locked: false}
+voice:
+  speaker: Punjabi (Male)
+  text: अरे भाई, कल क्लास में क्या हुआ पता है? मैं तो बस चुपचाप बैठा था, और अचानक
+    सर ने मेरा नाम ले लिया!
+  locked: false
+# v2 look (format-2 episodes). Permanent: guarded by characters/sheets/bunty.png and tests/test_engine_v2_sheets.py
+v2:
+  height: 1.04
+  build: slim
+  skin: "c98b5f"
+  face: {shape: oval}
+  hair: {style: spiky, color: "1d1619"}
+  top: {style: tshirt, color: "2f7fd6"}
+  bottom: {style: jeans, color: "2b3452"}
+  shoes: {style: sneakers, color: "f2f0ea"}
+  accessories: []
+  personality: "Panics first, thinks later: big eyes, sweat, hands up."

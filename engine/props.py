@@ -121,6 +121,16 @@ def souls_leaving(c, t, d, p, ctx):
         st = ctx["cast"].get(who, {"x": 360, "y": 800, "s": 1})
         x = xs[i] if xs and i < len(xs) else st["x"]
         y0 = p.get("y", st["y"] - 270)
+        if "C" in st:                      # v2: the character's own full-body rig floats up, flat and see-through
+            from . import rig, stage2
+            C = st["C"]
+            k = V(p, "scale", t, d, .55) * stage2.K0
+            fy = y0 - t * V(p, "rise", t, d, 130)
+            c.save(); c.push_group()
+            rig.render(c, C, x, fy + rig.head_centre_height(C) * k, k, mood="dead", gesture="open-arms", t=t,
+                       blink=0.0, bob=1.0)
+            c.pop_group_to_source(); c.paint_with_alpha(alpha); c.restore()
+            continue
         c.save(); c.push_group()
         figures.draw_figure(c, F, x, y0 - t * V(p, "rise", t, d, 130), V(p, "scale", t, d, .55), "dead", 0, t)
         c.pop_group_to_source(); c.paint_with_alpha(alpha); c.restore()
@@ -204,9 +214,13 @@ def candle(c, t, d, p, ctx):
     x, y, s = V(p, "x", t, d, 600), V(p, "y", t, d, 1060), V(p, "scale", t, d, 1.0)
     c.save(); c.translate(x, y); c.scale(s, s)
     fl = 1 + .12 * math.sin(t * 17) + .08 * math.sin(t * 31)
-    g = cairo.RadialGradient(0, -120, 5, 0, -120, 260 * fl)
-    g.add_color_stop_rgba(0, 1, .8, .4, .45); g.add_color_stop_rgba(1, 1, .6, .2, 0)
-    c.set_source(g); c.arc(0, -120, 260 * fl, 0, TAU); c.fill()
+    if ctx.get("flat"):                    # v2 flat style: stepped glow discs
+        for rr, al in ((260, .07), (175, .09), (100, .12)):
+            c.set_source_rgba(1, .72, .32, al); c.arc(0, -120, rr * fl, 0, TAU); c.fill()
+    else:
+        g = cairo.RadialGradient(0, -120, 5, 0, -120, 260 * fl)
+        g.add_color_stop_rgba(0, 1, .8, .4, .45); g.add_color_stop_rgba(1, 1, .6, .2, 0)
+        c.set_source(g); c.arc(0, -120, 260 * fl, 0, TAU); c.fill()
     rrect(c, -30, -90, 60, 170, 10, p.get("color", "f2ead8"), 6)
     stroke(c, [(0, -90), (0, -108)], INK, 4)
     c.save(); c.translate(0, -125); c.scale(14 * fl, 30 * fl)

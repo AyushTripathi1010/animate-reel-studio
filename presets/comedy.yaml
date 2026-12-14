@@ -47,3 +47,5 @@ publish:
   hashtags: ["#comedy", "#hindicomedy", "#collegelife", "#animation", "#reels", "#funny", "#desi"]
   caption_template: "{title} 😂 Part {part}. Follow for the next part! {hashtags}"
 master: {drive: 1.1}
+# Engine v2 (format 2) look: cel-shadow light direction and the rim light on dark scenes
+direction: {light: upper-left, rim_color: "fff1d0"}

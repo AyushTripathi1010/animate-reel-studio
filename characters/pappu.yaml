@@ -12,3 +12,15 @@ clothes: {style: tshirt, color: "e0483a"}
 accessories: []
 blink_offset: 3.5
 voice: {speaker: "Bhojpuri (Male)", text: "Arre chill kar bhai, kuch nahi hoga.", locked: false}
+# v2 look (format-2 episodes). Permanent: guarded by characters/sheets/pappu.png and tests/test_engine_v2_sheets.py
+v2:
+  height: 0.97
+  build: {shoulders: 1.1, hips: 1.12, belly: 0.15}
+  skin: "a46d48"
+  face: {shape: round, moustache: thin}
+  hair: {style: puff, color: "231916"}
+  top: {style: tshirt, color: "e8483a"}
+  bottom: {style: jeans, color: "5a4d40"}
+  shoes: {style: sneakers, color: "3a2a24", sole: "e9e2d2"}
+  accessories: [{name: moustache, color: "231916"}, {name: necklace, color: "e8b830"}]
+  personality: "Chill swag: half-lidded smirk, gold chain, phone always in hand."

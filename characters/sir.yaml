@@ -15,3 +15,15 @@ accessories:
   - {name: tie, color: "8a1f2b"}
 blink_offset: 2.1
 voice: {speaker: "Maithili (Male)", text: "Sab sunenge. Koi bahar nahi jayega.", locked: false}
+# v2 look (format-2 episodes). Permanent: guarded by characters/sheets/sir.png and tests/test_engine_v2_sheets.py
+v2:
+  height: 1.0
+  build: {shoulders: 1.04, hips: 1.12, belly: 0.5}
+  skin: "edb688"
+  face: {shape: oval, moustache: bushy}
+  hair: {style: bald-sides, color: "555058"}
+  top: {style: shirt-tie, color: "c9b26a"}
+  bottom: {style: trousers, color: "5a4a3a"}
+  shoes: {style: formal, color: "2a2027"}
+  accessories: [{name: round-glasses, color: "2b2030"}, {name: moustache, color: "2a2028"}, {name: tie, color: "8a1f2b"}]
+  personality: "Slow, evil calm: glasses glint, one raised brow."

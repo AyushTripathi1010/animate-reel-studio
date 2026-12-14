@@ -107,6 +107,9 @@ Only these folders and file types are used. Paths inside the YAML are **relative
 | `music` | `false` mutes the music bed during this shot |
 | `phases` | sub-shots inside one shot (see Phases) |
 | `captions` | per-shot override of the episode `captions` |
+| `pass` | format 2: hand an object from one cast member to another: `{item: phone, from: pappu, to: bunty, at: "0.5s", dur: 1.0}`. Both near hands meet at one point between them, the item changes hands there, both look at it |
+| `light` | format 2: key light direction for the cel shadows: `upper-left` (default), `left`, `right`, `upper-right`, `top`. Genre default in `presets/<genre>.yaml` under `direction: {light: ...}` |
+| `rim` | format 2: rim light colour (hex), `auto` (default: on for dark backgrounds) or `false` |
 
 Canvas coordinates: 720 wide x 1280 tall, origin top-left. A character's `x, y` is the **centre of its head**;
 at `scale: 1` the head is ~170 px tall and the body reaches 640 px below the head centre.
@@ -127,7 +130,15 @@ at `scale: 1` the head is ~170 px tall and the body reaches 640 px below the hea
 | `show` / `hide` | time spec: appear after / disappear after (e.g. `show: "-0.7s"` = last 0.7 s only) |
 | `time_offset` | seconds added to this figure's idle animation (so copies don't move in sync) |
 | `still` | freeze idle animation (breathing, blinking) |
-| `z` | draw order (higher = in front) |
+| `z` | draw order (higher = in front). Format 2 then draws the figure whose feet are lower in front, and someone pointing at a neighbour in front of them |
+| `held` | format 2: an object held at the chest: `phone`, `report-card`, `paper`, `tiffin` |
+| `safe` | format 2: `false` lets this face leave the platform safe box (default: faces, and the hand of a key-action gesture such as `point`, `thumbs-up`, `wave` or a held object, are kept inside it) |
+| `floor` | format 2: `false` lets this figure stand above the location's floor line (on a bed, a wall, a branch). Default: feet are planted on the floor; a shot can move the line with `bg: {floor: <design y>}` or turn it off with `bg: {floor: false}` |
+| `facing` | format 2: body turn -1 (screen left, profile) .. 0 (front) .. 1 (screen right); default: towards the person looked at |
+
+Format 2 (`format: 2`) draws the full-body v2 rigs and accepts more moods (`happy`, `shocked`, `confused`,
+`suspicious`, `embarrassed`, ...) and gestures (`cower`, `belly`, `arms-crossed`, `scratch-head`,
+`hand-on-neck`, `open-arms`, `hold`). Format-1 episodes keep the list in Allowed values.
 
 ## Time specs and animations
 
@@ -227,6 +238,25 @@ voice: {speaker: "Hindi (Female)", text: "Sample sentence for the voice.", locke
 Animals: `{kind: animal, species: dog, colors: {fur: "c68a4e", fur2: "f3dcc0"}, accessories: [collar]}`.
 Creatures: `{kind: creature, species: ghost}` (optional `colors`, `skin`, `hair`, `clothes`).
 Every character supports every mood, gesture and lip sync.
+
+**v2 look (format 2).** The `v2:` block is the character's permanent full-body look. It is drawn the same in
+every format-2 episode and on its model sheet `characters/sheets/<id>.png` (front, 3/4 and side views, six
+expressions). `python -m engine.sheets` redraws the sheets; `python -m engine.sheets --golden` re-blesses the
+regression goldens in `tests/golden/sheets/` after an intended change.
+
+```yaml
+v2:
+  height: 1.04                # 1.0 = young adult man; kids ~0.66, dadi 0.86
+  build: {shoulders: 1.0, hips: 1.0, belly: 0.0}   # or slim | average | broad | heavy | kid
+  skin: "c98b5f"
+  face: {shape: oval, moustache: thin, gap_tooth: false, wrinkles: false}
+  hair: {style: spiky, color: "1d1619"}
+  top: {style: tshirt, color: "2f7fd6"}           # tshirt shirt-tie shirt kurta saree hoodie blazer uniform ...
+  bottom: {style: jeans, color: "2b3452"}         # jeans trousers shorts pyjama track skirt saree
+  shoes: {style: sneakers, color: "f2f0ea"}       # sneakers formal sandals running school
+  accessories: [bindi, glasses, {name: necklace, color: "e8b830"}]
+  personality: "One line: how the character acts."
+```
 
 ## Allowed values
 

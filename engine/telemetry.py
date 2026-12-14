@@ -17,7 +17,9 @@ Per-frame record (boxes are [x0, y0, x1, y1] in output pixels, rounded to 0.1 px
      "cam": {"zoom": z, "punch": z_punch, "cx": x, "cy": y, "roll": rad, "move": name},
             (cx, cy) = the design-space point at the centre of the frame; zoom includes the punch
      "chars": [{"id", "i" (cast index), "face", "face_layout", "body", "hands": [...], "feet": [...],
-                "mood", "gesture", "look": [dx, dy], "mouth", "talk", "enter": bool (enter/exit running)}],
+                "mood", "gesture", "look": [dx, dy], "mouth", "talk", "enter": bool (enter/exit running),
+                format 2 also: "ground": y of the feet line, "floor": y of the location's stand line under the
+                character or null (no floor / opted out)}],
      "objs": [{"id", "kind": "prop"|"held", "box", "holder": who|null}],
      "layers": ["bg", "props-back", "mg", "props-front"], "fx": [effect names], "caption": bool,
      "tr": [transition in or null, transition out or null]}

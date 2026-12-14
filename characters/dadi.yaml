@@ -10,3 +10,15 @@ hair: {style: bun, color: "cfc9c0"}
 clothes: {style: saree, color: "e9e4d4", accent: "c9b98f", border: "8a5a1a"}
 accessories: [round-glasses, bindi]
 voice: {speaker: "Hindi (Female)", text: "Raat ko us purani haveli ki taraf mat jaana, beta.", locked: false}
+# v2 look (format-2 episodes). Permanent: guarded by characters/sheets/dadi.png and tests/test_engine_v2_sheets.py
+v2:
+  height: 0.86
+  build: {shoulders: 0.95, hips: 1.1, belly: 0.3}
+  skin: "e0a47a"
+  face: {shape: oval, wrinkles: true}
+  hair: {style: bun, color: "cfc9c0"}
+  top: {style: saree, color: "e9e4d4", accent: "c9b98f", border: "8a5a1a"}
+  bottom: {style: saree}
+  shoes: {style: sandals, color: "6b4a2b"}
+  accessories: [round-glasses, bindi]
+  personality: "Knows every ghost story: slight stoop, specs, slow knowing nod."

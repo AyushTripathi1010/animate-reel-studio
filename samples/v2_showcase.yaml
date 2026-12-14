@@ -1,0 +1,115 @@
+# Engine v2 (G1) showcase: every permanent character, the flat look, safe-zone slots and the phone hand-off.
+# Format 2 = full-body v2 rigs (characters/*.yaml `v2:` blocks). Original story and art.
+format: 2
+id: v2_showcase
+title: "Report Card Ka Din"
+series: "Engine v2 proofs"
+part: 1
+genre: comedy
+language: hinglish
+target_seconds: 30
+captions: false
+characters: [sir, bunty, pappu, riya, arjun, principal, mummy, dadi, chintu, tommy, chudail, narrator]
+shots:
+  - id: 01_sir
+    speaker: sir
+    dialogue: "Kal test hai! Sab log phone jama karo, abhi!"
+    direction: "Strict, loud"
+    type: wide
+    background: classroom
+    cast:
+      - {who: sir, mood: angry, gesture: point}
+      - {who: bunty, mood: scared}
+      - {who: pappu, mood: smug, held: phone}
+    min_seconds: 2.6
+
+  - id: 02_pappu
+    speaker: pappu
+    dialogue: "Bhai, le, chhupa le jaldi!"
+    direction: "Whisper, sneaky"
+    type: two-shot
+    background: classroom
+    cast:
+      - {who: pappu, mood: secretive}
+      - {who: bunty, mood: confused}
+    pass: {item: phone, from: pappu, to: bunty, at: "0.5s", dur: 1.0}
+    min_seconds: 2.4
+
+  - id: 03_bunty
+    speaker: bunty
+    dialogue: "Mere paas kyun diya?!"
+    direction: "Panicked"
+    type: close-up
+    background: classroom
+    cast:
+      - {who: bunty, mood: shocked, held: phone}
+    min_seconds: 1.6
+
+  - id: 04_sir
+    speaker: sir
+    dialogue: "Bunty... haath mein kya hai?"
+    direction: "Slow, threatening"
+    type: face-off
+    background: classroom
+    camera: {move: push-in, amount: 0.06}
+    cast:
+      - {who: sir, mood: suspicious}
+      - {who: principal, mood: angry, gesture: arms-crossed}
+      - {who: bunty, mood: scared, held: phone}
+    min_seconds: 2.4
+
+  - id: 05_riya
+    speaker: riya
+    dialogue: "Sir, Arjun ke paas bhi hai!"
+    direction: "Snitching, sweet"
+    type: two-shot
+    background: classroom
+    cast:
+      - {who: riya, mood: smug, gesture: point}
+      - {who: arjun, mood: shocked, gesture: hands-up}
+    min_seconds: 2.0
+
+  - id: 06_mummy
+    speaker: mummy
+    dialogue: "Ye barah number?! Aaj chappal padegi!"
+    direction: "Angry mother"
+    type: two-shot
+    background: home
+    cast:
+      - {who: mummy, mood: angry, held: report-card}
+      - {who: bunty, mood: scared, gesture: cower}
+    min_seconds: 2.4
+
+  - id: 07_dadi
+    speaker: dadi
+    dialogue: "Humare zamane mein toh fail hone pe ladoo bantte the."
+    direction: "Proud, slow"
+    type: group
+    background: home
+    cast:
+      - {who: dadi, mood: smug}
+      - {who: chintu, mood: laugh, gesture: belly}
+      - {who: tommy, mood: happy}
+      - {who: mummy, mood: confused}
+    min_seconds: 2.8
+
+  - id: 08_chudail
+    speaker: chudail
+    dialogue: "Padhai kar le beta... warna main aa jaungi."
+    direction: "Spooky but caring"
+    type: two-shot
+    background: night-room
+    cast:
+      - {who: bunty, mood: scared, gesture: cower}
+      - {who: chudail, mood: evil, enter: right}
+    min_seconds: 2.6
+
+  - id: 09_narrator
+    speaker: narrator
+    dialogue: "Moral: phone chhupao, report card nahi."
+    direction: "Deadpan"
+    type: close-up
+    background: stage
+    cast:
+      - {who: narrator, mood: smug, gesture: thumbs-up}
+    min_seconds: 2.0

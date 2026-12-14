@@ -113,7 +113,7 @@ def _resolve_look(spec, me, others, t, d):
     return (0.0, 0.0)
 
 
-def resolve_cast(shot, view, t, d, m, figs, style=None):
+def resolve_cast(shot, view, t, d, m, figs, style=None, slot_fn=None):
     """-> list of dict(who, x, y, s, mood, mouth, t, look, gesture, side, tilt, flip, opacity, z), and by-id map.
 
     style: the preset's settings for the line's style (preset styles[shot.style]). Its `mood` and `mouth` apply to
@@ -132,7 +132,7 @@ def resolve_cast(shot, view, t, d, m, figs, style=None):
         F = figs.get(who)
         if F is None:
             continue
-        sx, sy, ss, stilt, sz = slot_for(stype, i, n)
+        sx, sy, ss, stilt, sz = (slot_fn or slot_for)(stype, i, n)
         pos = e.get("position")
         if isinstance(pos, str) and pos in POSITIONS:
             sx, sy = POSITIONS[pos]
@@ -151,17 +151,20 @@ def resolve_cast(shot, view, t, d, m, figs, style=None):
                 if key == "x": x = val(spec, t, d)
                 else: y = val(spec, t, d)
         enter = e.get("enter")
+        eoff = [0.0, 0.0]
         if enter in ("left", "right", "bottom", "top"):
             k = min(1.0, t / .3)
             k = 1 - (1 - k) ** 3
             off = {"left": (-700, 0), "right": (700, 0), "bottom": (0, 900), "top": (0, -900)}[enter]
             x += off[0] * (1 - k); y += off[1] * (1 - k)
+            eoff[0] += off[0] * (1 - k); eoff[1] += off[1] * (1 - k)
         ex = e.get("exit")
         if ex in ("left", "right", "bottom", "top"):
             k = max(0.0, min(1.0, (t - (d - .3)) / .3))
             k = k ** 3
             off = {"left": (-700, 0), "right": (700, 0), "bottom": (0, 900), "top": (0, -900)}[ex]
             x += off[0] * k; y += off[1] * k
+            eoff[0] += off[0] * k; eoff[1] += off[1] * k
         s = val(e["scale"], t, d) if "scale" in e else float(ss)
         size = F.get("size", 1.0)
         if size != 1.0:
@@ -191,7 +194,8 @@ def resolve_cast(shot, view, t, d, m, figs, style=None):
         out.append(dict(who=who, F=F, x=x, y=y, s=s, mood=mood, mouth=mouth, t=ft, entering=entering,
                         look_spec=e.get("look"), gesture=e.get("gesture", "none"), side=e.get("gesture_side", "right"),
                         tilt=tilt, flip=bool(e.get("flip", False)), opacity=val(e.get("opacity", 1.0), t, d, 1.0),
-                        z=z, show=(e.get("show"), e.get("hide")), talking=talking, i=i))
+                        z=z, show=(e.get("show"), e.get("hide")), talking=talking, i=i, from_slot=from_slot,
+                        entry=e, gesture_given="gesture" in e, eoff=eoff))
     by_id = {}
     for st in out:
         by_id.setdefault(st["who"], st)
@@ -243,7 +247,7 @@ def camera_transform(c, cam, t, d, m, shot_index):
         c.translate(dx, dy)
 
 
-def draw_visual_effects(c, effects, t, d, m):
+def draw_visual_effects(c, effects, t, d, m, flat=False):
     for e in effects or []:
         name = e.get("name")
         if name not in VISUAL_EFFECTS or name in ("desaturate", "grain"):
@@ -257,7 +261,7 @@ def draw_visual_effects(c, effects, t, d, m):
             col = parse_color(e.get("color", [.2, .3, .6]))
             c.set_source_rgba(col[0], col[1], col[2], val(e.get("alpha", .25), t, d)); c.paint()
         elif name == "vignette":
-            vignette(c, val(e.get("strength", .6), t, d))
+            vignette(c, val(e.get("strength", .6), t, d), flat)
         elif name == "flash-pulse":
             a = max(0.0, math.sin(t * val(e.get("freq", 10), t, d))) * val(e.get("alpha", .35), t, d)
             col = parse_color(e.get("color", "ffffff"))
@@ -267,10 +271,21 @@ def draw_visual_effects(c, effects, t, d, m):
             c.set_source_rgba(.8, 0, 0, a); c.paint()
 
 
-def vignette(c, strength):
+def vignette(c, strength, flat=False):
     if strength <= 0:
         return
     c.save(); to_design_space(c)
+    if flat:
+        # v2 flat style: three stepped dark rings (even-odd) instead of a smooth radial ramp
+        c.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
+        a = min(1.0, strength)
+        for r, al in ((H * .66, .22), (H * .74, .3), (H * .82, .42)):
+            c.rectangle(-W, -H, W * 3, H * 3)
+            c.save(); c.translate(W / 2, H * .45); c.scale(.82, 1.0)
+            c.arc(0, 0, r, 0, 2 * math.pi); c.restore()
+            c.set_source_rgba(0, 0, 0, a * al); c.fill()
+        c.restore()
+        return
     g = cairo.RadialGradient(W / 2, H * .45, H * .22, W / 2, H * .45, H * .78)
     g.add_color_stop_rgba(0, 0, 0, 0, 0); g.add_color_stop_rgba(1, 0, 0, 0, min(1.0, strength))
     c.set_source(g); c.paint(); c.restore()
@@ -280,7 +295,7 @@ OPS = {"soft-light": cairo.OPERATOR_SOFT_LIGHT, "overlay": cairo.OPERATOR_OVERLA
        "screen": cairo.OPERATOR_SCREEN, "normal": cairo.OPERATOR_OVER, "color": cairo.OPERATOR_HSL_COLOR}
 
 
-def apply_lighting(surf, c, L, t, frame_no, extra_effects=(), d=1.0):
+def apply_lighting(surf, c, L, t, frame_no, extra_effects=(), d=1.0, flat=False):
     """Preset lighting (+ desaturate / grain effects). Operates in device space."""
     c.save(); c.identity_matrix()
     if L.get("tint") and L.get("tint_alpha", 0) > 0:
@@ -292,7 +307,7 @@ def apply_lighting(surf, c, L, t, frame_no, extra_effects=(), d=1.0):
         c.set_source_rgba(0, 0, 0, L["darkness"]); c.paint()
     c.restore()
     if L.get("vignette", 0) > 0:
-        vignette(c, L["vignette"])
+        vignette(c, L["vignette"], flat)
     sat = float(L.get("saturation", 1.0))
     con = float(L.get("contrast", 1.0))
     grain = float(L.get("grain", 0.0))
@@ -473,16 +488,33 @@ def build_scene(c, R, si, t, d, m, tel=None):
     pal = backgrounds.palette_for(bgname, preset["backgrounds"].get("colors"), bgp.get("colors"), si, preset)
     if view.get("type") == "doorway" and "dark" not in bgp:
         bgp["dark"] = .45
-    layers = [("bg", bgname, lambda cc: backgrounds.draw_background(cc, bgname, t, d, bgp, pal))]
+    v2 = bool(R.get("v2"))
+    if v2:
+        from . import stage2, bg2
+        light = stage2.scene_light(shot, view, preset)
+        rim_col = stage2.scene_rim(shot, view, preset, bgname, bg2.DARK)
+        if bg2.has(bgname):
+            pal2 = (preset.get("direction") or {}).get("palette") if isinstance(preset.get("direction"), dict) else None
+            layers = [("bg", bgname, lambda cc: bg2.draw(cc, bgname, t, d, bgp, pal2, pal))]
+        else:
+            layers = [("bg", bgname, lambda cc: backgrounds.draw_background(cc, bgname, t, d, bgp, pal, flat=True))]
+    else:
+        layers = [("bg", bgname, lambda cc: backgrounds.draw_background(cc, bgname, t, d, bgp, pal))]
     styles = R["preset"].get("styles") or {}
-    cast, by_id = resolve_cast(shot, view, t, d, m, R["figs"],
-                               styles.get(shot.get("style")) if isinstance(styles, dict) else None)
+    cast, by_id = resolve_cast(shot, view, t, d, m, R["rigs"] if v2 else R["figs"],
+                               styles.get(shot.get("style")) if isinstance(styles, dict) else None,
+                               slot_fn=stage2.slot_v2 if v2 else None)
+    if v2:
+        cast = stage2.place_cast(cast, shot, view, R, t, d, bgname, bgp)
+        by_id = {}
+        for st in cast:
+            by_id.setdefault(st["who"], st)
     plist = list(view.get("props") or [])
     names = {p.get("name") for p in plist}
     for ap in AUTO_PROPS.get(view.get("type"), []):
         if ap["name"] not in names and not (ap["name"] == "phone-recorder" and "voice-note" in names):
             plist.append(dict(ap))
-    ctx = {"cast": by_id, "figs": R["figs"], "mouth": m, "speaker": shot.get("speaker")}
+    ctx = {"cast": by_id, "figs": R["figs"], "mouth": m, "speaker": shot.get("speaker"), "flat": v2}
 
     def prop_layers(layer):
         out = []
@@ -493,6 +525,19 @@ def build_scene(c, R, si, t, d, m, tel=None):
         return out
 
     def fig_layer(st):
+        if v2:
+            shadow = (("000000", .16) if view.get("type") in ("wide", "two-shot", "group", "face-off", "doorway")
+                      or bgname in ("classroom",) else None)
+
+            def draw2(cc):
+                op = st["opacity"]
+                if op < 1:
+                    cc.save(); cc.push_group()
+                stage2.draw_character(cc, st, light, rim_col, shadow)
+                if op < 1:
+                    cc.pop_group_to_source(); cc.paint_with_alpha(max(0.0, op)); cc.restore()
+            return draw2
+
         def draw(cc):
             op = st["opacity"]
             if op < 1:
@@ -505,7 +550,11 @@ def build_scene(c, R, si, t, d, m, tel=None):
 
     layers += prop_layers("back")
     shown = []
-    for st in sorted(cast, key=lambda s: s["z"]):
+    if v2:      # depth: explicit z first, then feet lower on screen (nearer the camera) in front
+        order = stage2.draw_order(cast)
+    else:
+        order = sorted(cast, key=lambda s: s["z"])
+    for st in order:
         sh, hd = st["show"]
         if not active(sh, hd, t, d):
             continue
@@ -526,6 +575,27 @@ def _scene_telemetry(c, tel, cam, punch, shown, view, t, d):
                                        cam if isinstance(cam, str) else (cam or {}).get("move", "static"))
     chars, objs = [], []
     for st in shown:
+        if "C" in st:                      # v2 rig
+            from . import stage2
+            a = stage2.anchors_for(st)
+            moving = bool(st.get("entering"))
+            chars.append({"id": st["who"], "i": st["i"], "face": tel_mod.box_r(tel_mod.matrix_box(M, a["face"])),
+                          "face_layout": tel_mod.box_r(tel_mod.matrix_box(L, st["face_rest"])),
+                          "body": tel_mod.box_r(tel_mod.matrix_box(M, a["body"])),
+                          "hands": [tel_mod.box_r(tel_mod.matrix_box(M, h)) for h in a["hands"]],
+                          "feet": [tel_mod.box_r(tel_mod.matrix_box(M, h)) for h in a["feet"]],
+                          "mood": st["mood"], "gesture": a["gesture"],
+                          "look": [round(float(v), 3) for v in (st["look"] or (0.0, 0.0))],
+                          "mouth": round(float(st["mouth"]), 3), "talk": bool(st["talking"]), "enter": moving,
+                          "opacity": round(float(st["opacity"]), 3), "facing": round(float(st["f"]), 3),
+                          "height": st["C"]["height"],
+                          "ground": tel_mod.r1(M.transform_point(st["root"][0], st["root"][1])[1]),
+                          "floor": (None if st.get("floor") is None else
+                                    tel_mod.r1(M.transform_point(st["root"][0], st["floor"])[1]))})
+            for name, b in a["held"]:
+                objs.append({"id": name, "kind": "held", "box": tel_mod.box_r(tel_mod.matrix_box(M, b)),
+                             "holder": st["who"]})
+            continue
         F = st["F"]
         a = figures.figure_anchors(F, st["mood"], st["t"], st["gesture"], st["side"])
         x, y, s, fl = st["x"], st["y"], st["s"], -1.0 if st["flip"] else 1.0
@@ -566,7 +636,7 @@ def draw_shot(c, R, si, t, d, m, tel=None):
         fn(c)
     if tel is not None:
         tel["layers"] = sorted({k for k, _, _ in layers})
-    draw_visual_effects(c, view.get("effects"), t, d, m)
+    draw_visual_effects(c, view.get("effects"), t, d, m, flat=bool(R.get("v2")))
     return view
 
 

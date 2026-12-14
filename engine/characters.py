@@ -53,7 +53,10 @@ SVARA_SPEAKERS = [f"{l} ({g})" for l in SVARA_LANGS for g in ("Male", "Female")]
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
 KNOWN_KEYS = {"id", "name", "kind", "species", "age", "gender", "face_shape", "head", "skin", "hair", "brows",
               "clothes", "accessories", "build", "size", "blink_offset", "voice", "colors", "eyes", "lips",
-              "description", "notes"}
+              "description", "notes", "v2"}
+
+V2_KEYS = {"height", "build", "skin", "face", "hair", "top", "bottom", "shoes", "accessories", "personality", "kind",
+           "species", "age", "gender", "colors", "idle"}
 
 
 class CharacterError(ValueError):
@@ -159,12 +162,79 @@ def validate_character(d):
             errs.append(f"{who}: unknown accessory '{a}'. Allowed: {', '.join(ACCESSORIES)}")
         elif col is not None and not valid_color(col):
             errs.append(f"{who}: bad colour for {a}: {col!r}")
+    errs += validate_v2(d)
     v = d.get("voice")
     if v is not None:
         if not isinstance(v, dict):
             errs.append(f"{who}: voice must be a mapping {{speaker, text, locked}}")
         elif v.get("speaker") and v["speaker"] not in SVARA_SPEAKERS:
             errs.append(f"{who}: unknown voice speaker '{v['speaker']}'. Allowed: {', '.join(SVARA_SPEAKERS)}")
+    return errs
+
+
+def validate_v2(d):
+    """Checks the optional `v2:` block (the permanent full-body look used by format-2 episodes)."""
+    v2 = d.get("v2")
+    if v2 is None:
+        return []
+    who = f"character '{d.get('id')}' v2"
+    if not isinstance(v2, dict):
+        return [f"{who}: must be a mapping"]
+    from . import rig
+    errs = []
+
+    def style(key, allowed):
+        blk = v2.get(key)
+        if blk is None:
+            return
+        if isinstance(blk, str):
+            blk = {"style": blk}
+        if not isinstance(blk, dict):
+            errs.append(f"{who}: {key} must be a mapping")
+            return
+        if "style" in blk and blk["style"] not in allowed:
+            errs.append(f"{who}: unknown {key} style '{blk['style']}'. Allowed: {', '.join(allowed)}")
+        for ck in ("color", "accent", "border", "collar", "sole", "socks"):
+            if ck in blk and not valid_color(blk[ck]):
+                errs.append(f"{who}: bad {key} {ck} {blk[ck]!r}")
+
+    style("hair", rig.HAIR_STYLES)
+    style("top", rig.TOPS)
+    style("bottom", rig.BOTTOMS)
+    style("shoes", rig.SHOES)
+    h = v2.get("height")
+    if h is not None and (not isinstance(h, (int, float)) or not .3 <= float(h) <= 1.4):
+        errs.append(f"{who}: height must be a number between 0.3 and 1.4 (1.0 = young adult man)")
+    b = v2.get("build")
+    if isinstance(b, str) and b not in rig.BUILDS:
+        errs.append(f"{who}: unknown build '{b}'. Allowed: {', '.join(rig.BUILDS)}")
+    elif isinstance(b, dict):
+        for bk, bv in b.items():
+            if bk not in ("shoulders", "hips", "belly") or not isinstance(bv, (int, float)):
+                errs.append(f"{who}: build.{bk} must be one of shoulders/hips/belly with a number")
+    sk = v2.get("skin")
+    if isinstance(sk, str) and sk not in SKIN_TONES and not valid_color(sk):
+        errs.append(f"{who}: unknown skin '{sk}'")
+    f = v2.get("face")
+    if f is not None:
+        if not isinstance(f, dict):
+            errs.append(f"{who}: face must be a mapping")
+        else:
+            if "shape" in f and f["shape"] not in rig.FACE_SHAPES:
+                errs.append(f"{who}: unknown face shape '{f['shape']}'. Allowed: {', '.join(rig.FACE_SHAPES)}")
+            if f.get("moustache") and f["moustache"] not in rig.MOUSTACHES:
+                errs.append(f"{who}: unknown moustache '{f['moustache']}'. Allowed: {', '.join(rig.MOUSTACHES)}")
+    for a, col in _acc_list(v2.get("accessories")).items():
+        if a not in ACCESSORIES:
+            errs.append(f"{who}: unknown accessory '{a}'. Allowed: {', '.join(ACCESSORIES)}")
+        elif col is not None and not valid_color(col):
+            errs.append(f"{who}: bad colour for {a}: {col!r}")
+    cols = v2.get("colors")
+    if isinstance(cols, dict):
+        for ck, cv in cols.items():
+            if not valid_color(cv):
+                errs.append(f"{who}: bad colour {ck}: {cv!r}")
+    errs += [f"{who}: unknown key '{k}'" for k in v2 if k not in V2_KEYS]
     return errs
 
 

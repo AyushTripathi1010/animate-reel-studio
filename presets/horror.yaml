@@ -49,3 +49,5 @@ publish:
   hashtags: ["#horror", "#horrorstory", "#bhoot", "#hindihorror", "#animation", "#reels", "#scary"]
   caption_template: "{title} 👻 Part {part}. Don't watch alone... {hashtags}"
 master: {drive: 1.2}
+# Engine v2 (format 2) look: cel-shadow light direction and the cold rim light on dark scenes
+direction: {light: top, rim_color: "b9c8ff"}

@@ -120,3 +120,226 @@ shot) and the `part1_v2.direction_report.{txt,json}` report.
   between identical runs. Compare timings only within the same run.
 - `characters/bunty.yaml` has uncommitted edits (speaker and sample line) made by the running Studio app. They
   are not G0 work and must not be part of the G0 commit.
+
+---
+
+## G1: look and permanent characters (S2 + S3 + art pass)
+
+User verdict this stage follows: from the Remotion prototype take the phone hand-off staging, the detailed board
+writing, the positioning and composition, and forearms with fingers. From the pycairo prototype take the
+background life (more students, a sleeping kid, whisperers) and the faces. Keep the humour and the desi flavour.
+Everything here applies only to `format: 2` / `renderer: v2`. Format-1 episodes draw exactly as before.
+
+### What was built
+
+- **Flat style kit** (`engine/flat.py`). One ink colour and line weight. Cel shading is a dark fill plus the same
+  shape moved towards the light in the base colour, clipped to the shape. The rim light is an even-odd band.
+  Limbs are tapered capsules with one merged outline. There are no gradients anywhere in v2 art. The light
+  direction is named (`upper-left` default, `left`, `right`, `upper-right`, `top`, `front`).
+- **Full-body rig** (`engine/rig.py`). It has a two-bone IK for arms and legs, a body turn (front / 3/4 / side)
+  separate from the head turn, and a draw order of far arm, body, near arm.
+  - **Faces.** The pycairo faces were kept and improved: brows on a skin halo so they read over dark hair, and
+    lids, lashes and a gap tooth. Moustaches come in thin, bushy and walrus styles. Also bindi, tilak, nose-ring,
+    glasses, beard and wrinkles, plus comic marks: sweat, anger vein, shock lines, tears and a question mark.
+  - **Moods and gestures.** There are 17 moods, with aliases for the legacy names. Each mood has a default
+    body pose: scared cowers, laugh holds the belly, smug crosses the arms. New gestures: `cower`, `belly`,
+    `arms-crossed`, `scratch-head`, `hand-on-neck`, `open-arms` and `hold`.
+  - **Hands, clothes and figures.** Hands have fingers: relax, open, point, fist, grip and shake. A
+    thumbs-up is an upright fist with the thumb on top, so it cannot be misread. Clothes include saree pleats
+    and border, dupatta, collars, tie, lanyard, necklace and school socks. Dog and ghost bodies are drawn in the
+    same style.
+- **Held objects and the hand-off** (Remotion staging):
+  - `cast[].held: phone | report-card | paper | tiffin` holds the object at the chest. The object goes in the
+    near hand, drawn over the body, with fingers over it.
+  - A shot-level `pass: {item, from, to, at, dur}` makes both near hands reach to one point between the two
+    characters. The object is attached to the holder's actual hand every frame and changes hands at that
+    point, and both characters look at it. The receiver then pulls it back to the chest.
+  - `phone-screen` shots default to the texting pose (`stage2.TYPE_GESTURE`).
+- **Permanent characters.**
+  - **Single source.** `characters/<id>.yaml` stays the single source. All 12 now have a `v2:` block (height,
+    build, skin, face, hair, top, bottom, shoes, accessories, personality) that keeps each identity.
+    `characters.validate_v2` checks every style and colour.
+  - **Bunty's file.** The Studio app's uncommitted edits to `characters/bunty.yaml` (voice speaker and sample
+    line) are untouched. The `v2:` block was only appended.
+  - **Model sheets.** `characters/sheets/<id>.png` is 2400x1560 and shows front, 3/4 and side views on one
+    ground line with a height ruler, the six expressions (idle, happy, angry, scared, shocked, smug), the
+    description and colour swatches. `python -m engine.sheets` redraws them, and
+    `python -m engine.sheets --golden` re-blesses the goldens after an intended change.
+- **Best-of-both classroom** (`engine/bg2.py`, flat):
+  - From Remotion: a detailed board with "E = mc²", "x² + y² = ?", a graph, a triangle, a smiley and
+    "Kal TEST hai!!".
+  - From pycairo: background life, with hazed students in desks (one asleep with Zzz, two whispering).
+  - Also a ceiling fan, a window with sun and a swaying branch, a clock, a poster, floor planks with a window
+    light patch, and the teacher's desk with a cup of chai.
+  - Other backgrounds are drawn in flat mode (`backgrounds.draw_background(..., flat=True)`): gradients become
+    5 flat bands and glows become 3 flat discs.
+  - The preset vignette and the candle glow become stepped rings.
+- **Staging and safe-zone slots** (`engine/stage2.py`):
+  - **Layout slots.** Each shot type has layout slots: close-up, reaction, two-shot, face-off, group,
+    doorway, phone-screen, and wide rows of 1 to 4.
+  - **Turning.** Characters turn towards whoever they look at, and the pupils aim at the clamped face
+    position.
+  - **Safe framing.** Every face, padded for acting motion and a ghost's hover, is fitted into the platform
+    safe box. The box is first shrunk by the shot's largest camera zoom, push-in, pan and shake. The fit is
+    computed on the resting layout position, without the enter/exit slide, so a character slides in to a
+    safe spot.
+  - **Opt-outs.** `cast[].safe: false` turns the fitting off and `cast[].facing` overrides the body turn.
+  - **Depth order.** Within the same `z`, lower feet draw in front.
+  - **Floor shadows.** Characters get flat floor shadows in staged shots.
+  - **Genre values.** Light direction and rim colour come from `presets/<genre>.yaml` under `direction:`
+    (comedy, horror and romance added). The code holds no genre-specific values.
+  - **Souls-leaving.** The souls-leaving prop draws the character's own rig in v2.
+- **Schema.** Format 2 accepts the v2 moods and gestures and the `held`, `safe`, `facing`, `pass`, `light` and
+  `rim` keys. Format 1 keeps the legacy vocabulary, and a test checks that. EPISODE_FORMAT.md documents all of
+  them and the `v2:` character block.
+- **Test episode.** `samples/v2_showcase.yaml` ("Report Card Ka Din") has 9 shots, all 12 characters, the
+  classroom, home, a dark night room with rim light, and stage backgrounds, and a phone hand-off.
+- **Tests:**
+  - `tests/test_engine_v2_look.py` (32 tests): flat checks, light, rim, ramps, safe zones, hand-off, schema
+    and preview speed.
+  - `tests/test_engine_v2_sheets.py` (45 tests): v2 blocks, sheets, golden regression and sensitivity, and
+    identity.
+
+### Gate numbers
+
+| gate | result |
+|---|---|
+| Flat style: at most 4 colours in the head mask | PASS. All 10 human characters have 2 colours of at least 0.3 % each (skin and cel shade), covering more than 99 % of the eroded head-skin mask. |
+| Flat style: no ramps | PASS. Ramp share is the share of neighbouring pixel pairs that differ by 1 to 3 levels. Results: v2 classroom 0.0024. Flat legacy backgrounds 0.0001 to 0.010 (legacy versions 0.03 to 0.26). The 9 showcase frames 0.005 to 0.009. Legacy Part 1 frame 0.051, which shows the metric sees gradients. |
+| Shadow follows the light | PASS. The cel-shadow centroid is +68 px from the head centre with an upper-left light and -68 px with an upper-right light. Rim pixels appear only when the rim is on. |
+| Zero safe-zone failures on a v2 episode | PASS. The real render of v2_showcase has 0 faces outside the skill zone and 0 outside the platform box in 9 shots. Dry runs of Part 1, horror_sample and motivational_sample migrated to format 2 in memory also have 0 and 0 each. The G0 baseline was 7 and 13 on Part 1. |
+| Model sheets for all 12 characters | PASS. `characters/sheets/*.png`, checked visually (the contact sheet is `videos/v2_proofs/G1/all_sheets.png`). |
+| Sheet regression | PASS. Each sheet is re-rendered from YAML and compared with the RGB golden at 0.35 scale with labels off; the lowest per-channel SSIM is 1.000. Sensitivity: changing hair style, face shape, glasses, top colour (same brightness) or height drops the score below 0.995 (0.90 to 0.989). |
+| Legacy SSIM >= 0.99 | PASS. Every frame of part1 (732), horror_sample (434) and motivational_sample (464) has SSIM min 1.000 and mean 1.000 (`tools/golden.py check`, `videos/v2_proofs/G1/legacy_ssim_gate.json`). The 52 PNG goldens in pytest also pass. |
+| Full test suite | 445 passed, 1 skipped, up from 368 at G0. |
+
+### Timings (machine load 5 to 8, voice bake-off running)
+
+- **Single-frame preview at 1080x1920**, warm (`render_shot_preview`, including prepare and PNG write):
+  - v2_showcase: median 0.168 s, max 0.206 s.
+  - Part 1 as format 2: median 0.206 s, max 0.238 s.
+  - Legacy Part 1 in the same run: median 0.167 s.
+  - Drawing alone takes 11 to 18 ms per frame, so the rest is the episode load and the PNG encode. Earlier at
+    load about 2: prepare 0.038 s, draw 0.011 s, PNG 0.041 s.
+- **Full render** with 6 workers, matte every 6th frame:
+  - v2_showcase: 24.7 s of video in 20.2 s, which is **0.82 s per second of video**.
+  - Part 1 as format 2: 30.5 s in 24.1 s, which is **0.79 s per s**.
+  - G0 measured 0.23 to 0.66 s per s under lighter or similar load. Most of the time is the load from the
+    bake-off.
+
+Proofs in `videos/v2_proofs/G1/`:
+
+| file | contents |
+|---|---|
+| `v2_showcase_1080x1920_30fps.mp4` and `part1_v2_1080x1920_30fps.mp4` | proof clips, each with its `.direction.json` sidecar and `.matte.npz` matte file |
+| `*_strip_4fps.png` | frame strips with the telemetry overlay |
+| `*_shots.png` | shot sheets |
+| `keys_*/` | full-size key frames |
+| `*.direction_report.{txt,json}` | direction reports |
+| `sheets/` | copies of the 12 model sheets |
+| `all_sheets.png` | one contact sheet of all 12 |
+| `legacy_ssim_gate.json` | legacy SSIM gate result |
+
+### Known issues
+
+- **Zoom punch still on every shot** (9/9 and 12/12). The direction checker fails this check. It belongs to a
+  later stage (the cut and punch rhythm) and was not changed in G1.
+- **Wide shots with 3 people are crowded** when someone points, because the arm crosses the next person. The
+  wide shot is still readable but the slots could use more room.
+- **Gesture hands are not part of the safe fit.** The safe fit covers faces only. In close-ups a gesture hand
+  can reach the frame edge: the narrator's thumbs-up sits at the right edge.
+- **Pointing arm can be hidden.** In two-shots the pointing arm is the screen-side arm and can pass behind
+  the other character (Riya's point in 05_riya).
+- **Classroom only.** Only the classroom has a dedicated v2 background. The others are the legacy designs
+  drawn flat: same layout, banded instead of graded.
+- **Small object set.** Hand-off and held objects cover phone, report card, paper and tiffin. Other objects
+  need a drawing in `rig.draw_held`.
+- **Sheet goldens and fonts.** The sheet goldens leave the text out on purpose, because fonts differ between
+  machines. A change to label layout is therefore not caught by the test.
+
+## G1 fixes after the checker's review (floating figures, perspective, sheets)
+
+The checker failed G1 on visual defects: Tommy and Mummy floated above the home floor in `07_dadi`, the face-off
+drew the nearest figure smallest, plus sheet and drawing glitches. Every item was fixed at its root cause.
+
+### What changed
+
+- **Feet on the floor** (`engine/stage2.py`, `engine/bg2.py`).
+  - Root cause: slot placement set `ground = face y + head height × k` and nothing checked that line against the
+    location's floor.
+  - Every location with a floor now has a stand line (`bg2.STAND`, in design y). `stage2.plant()` moves a figure
+    whose feet are above the line down onto it. If that pushes the face out of the safe box, the figure grows about
+    its feet (it comes nearer the camera). It is never lifted back off the floor.
+  - Opt-outs: `cast[].floor: false` for one figure, and `bg: {floor: y|false}` for one shot. Both are in the schema
+    and in EPISODE_FORMAT.md.
+  - Telemetry gains `ground` and `floor` per figure. The direction checker has a new check, `feet_on_floor`.
+- **Home drawn for v2** (`bg2.home`).
+  - The legacy home's floor started at 70 % of the frame height, below the safe box's bottom edge (65 %). A dog
+    standing on that floor could only keep its face in the safe box by growing 1.45×.
+  - The new home follows the Remotion composition: window light from the left, a family photo with a marigold
+    garland, a calendar, the clock, the fan, a sofa, a tulsi plant on a stool, a steel lota and a rug.
+  - Its floor line is at y 780, as in the classroom. Genre colours still apply, because it reads the legacy
+    `home` palette keys (horror's dark home keeps working).
+- **Layouts obey perspective.**
+  - Face-off: the front slot was scale .58 and is now .82. The two at the back are at .78 and stand wider apart
+    and higher.
+  - Group: the speaker is in front, two figures flank a step behind, and the fourth stands farthest back, off-centre
+    between the speaker and the left figure.
+  - Close-up: the small second slot is now behind the main figure (it was z=1).
+  - A test checks every layout: a larger slot stands lower on screen and is never drawn behind a smaller one.
+- **Key-action hands in the safe box.** For point, point-up, thumbs-up, wave, phone, snatch, texting and hold, the
+  hand (and any object it holds) joins the face in the horizontal safe fit. Whole-body reactions (hands-up, shrug,
+  open-arms) are body language and are left free; including them pushed Arjun into Riya.
+- **Pointing reads** (`stage2.draw_order`). A figure pointing or snatching towards someone at the same depth is
+  drawn in front of them. Riya's point is now in front of Arjun.
+- **Sheets.**
+  - Tommy:
+    - Each mood has its own mouth: a snarl with teeth, a wavy scared mouth, a shocked "O", a smirk and a sad
+      curve.
+    - The ears act: pinned back when scared, pricked up when angry or shocked.
+    - Shock lines and the anger mark are drawn.
+    - Eyes narrow for smug and angry.
+    - In the front view, both front legs stand in front of the chest and the back legs show symmetrically.
+  - Saaya (chudail): `gender: female` is set. For animals and creatures the sheet now prints only the age and gender
+    the YAML gives, never a default.
+  - The centre parting follows the head's centre line, clipped to the head. It no longer pokes out above the
+    hair (Mummy, Dadi, Riya).
+  - The torso hem has rounded corners, and in side views its back tucks in towards the hips (Bunty, Riya, Sir,
+    Principal, Narrator, Chintu).
+  - Expression heads start below the label, so the shock lines no longer cross the "shocked" text (Arjun and
+    others).
+  - All 12 sheets and their goldens were redrawn and re-blessed.
+
+### Gate numbers
+
+| gate | result |
+|---|---|
+| Feet on the floor | `feet_on_floor` passes on the showcase render (sidecar) and the Part 1 format-2 render. The dry run also passes for horror_sample and motivational_sample migrated to format 2. In `07_dadi`, Tommy's feet are at y 1336 px and Mummy's at y 1397 px; the home floor line is at y 1170 px and the stand line at y 1200 px. The Part 1 back-row Buntys and Pappu now stand at y 1275 px, in front of the students' desks. |
+| Face-off perspective | Bunty k is 1.07 against Sir and Principal at 1.01 (they were .75 and 1.01), and his feet are lower on screen. |
+| Safe zone | 0 faces outside the skill zone and 0 outside the platform box: showcase 9 shots, Part 1 as format 2 12 shots, horror 7, motivational 7. The narrator's thumbs-up hand is now inside x 950. |
+| No ramps | v2 home background 0.0054. The 9 showcase frames 0.0057 to 0.0093. |
+| Legacy SSIM | part1 732/732, horror_sample 434/434, motivational_sample 464/464: min 1.000, mean 1.000 (`videos/v2_proofs/G1/legacy_ssim_gate.json`). |
+| Tests | 471 passed, 1 skipped (was 445). New: `tests/test_engine_v2_staging.py`, 26 tests (perspective per layout, floor per episode and the opt-outs, stand line on the drawn floor, thumbs-up hand in the box, pointer draw order, dog moods, dog front legs, no default gender). |
+
+### Timings (load about 3.5 to 4)
+
+- **Warm single-frame preview at 1080x1920**, including episode load and PNG write: showcase median 0.085 s
+  (max 0.103 s), Part 1 as format 2 median 0.075 s.
+- **Full render** with 6 workers: showcase 24.7 s of video in 10.2 s, which is **0.41 s per second of video**.
+  Part 1 v2: 30.5 s in 11.7 s, which is **0.39 s per s**.
+
+Proofs in `videos/v2_proofs/G1/` (the first attempt is kept in `_attempt1/`): the MP4s with sidecars, strips,
+shot sheets, `keys_*`, direction reports, `sheets/`, `all_sheets.png` and `legacy_ssim_gate.json`.
+
+### Known issues (still open)
+
+- **Zoom punch on every shot** (fails the direction check). This is the later rhythm stage.
+- **Hands outside the safe box.** Whole-body gestures (hands-up, shrug, open-arms) can still reach past the safe
+  edge. Arjun's raised hand in `05_riya` reaches about x 1000 px.
+- **Point ends at the chest.** Riya's pointing finger now reads, but it ends at Arjun's chest because the point
+  reach is fixed and does not stop short of the target.
+- **Other locations keep their legacy floors.** Office, night-room and stage keep the legacy floor lines. A short
+  figure (a dog or a kid) in a back slot there is planted on the floor and may be scaled up to keep its face safe.
+  The fix is a v2 drawing with a higher floor, as was done for home.
+- **No feminine cues for Saaya.** She is a plain sheet ghost: gender is now labelled, but nothing drawn says
+  female.

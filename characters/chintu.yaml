@@ -10,3 +10,15 @@ hair: {style: messy, color: "2a1a14"}
 clothes: {style: uniform, color: "9fd0f0", accent: "e8b830"}
 accessories: []
 voice: {speaker: "Hindi (Male)", text: "Mummy! Maine kuch nahi kiya, sach mein!", locked: false}
+# v2 look (format-2 episodes). Permanent: guarded by characters/sheets/chintu.png and tests/test_engine_v2_sheets.py
+v2:
+  height: 0.66
+  build: kid
+  skin: "f0bb8e"
+  face: {shape: round, gap_tooth: true}
+  hair: {style: messy, color: "2a1a14"}
+  top: {style: uniform, color: "9fd0f0", accent: "e8b830"}
+  bottom: {style: shorts, color: "2b3a6a"}
+  shoes: {style: school, color: "1e1a20", socks: "f4f4f0"}
+  accessories: []
+  personality: "Naughty 8-year-old: gap-tooth grin, innocent face after every crime."

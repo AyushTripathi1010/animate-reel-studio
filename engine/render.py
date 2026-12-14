@@ -86,8 +86,13 @@ def prepare(episode, root=ROOT, fps=None, resolution=None):
     bases = [root / "assets" / "user" / ep["id"]]
     if ep.get("_dir"):
         bases.append(Path(ep["_dir"]))
-    return {"ep": ep, "preset": preset, "figs": figs, "chars": chars, "shots": ep["shots"], "root": root,
-            "bases": bases, "out": spec}
+    R = {"ep": ep, "preset": preset, "figs": figs, "chars": chars, "shots": ep["shots"], "root": root,
+         "bases": bases, "out": spec}
+    if spec.v2:
+        from . import rig
+        R["v2"] = True
+        R["rigs"] = {cid: rig.build(d) for cid, d in chars.items()}
+    return R
 
 
 def _frames(d, fps=FPS):
@@ -266,7 +271,8 @@ def draw_full_frame(surf, R, si, t, d, m, frame_no, tel=None):
         tel["_scale"], tel["_size"] = k, (surf.get_width(), surf.get_height())
     shot = R["shots"][si]
     view = shots_mod.draw_shot(c, R, si, t, d, m, tel)
-    shots_mod.apply_lighting(surf, cairo.Context(surf), R["preset"]["lighting"], t, frame_no, view.get("effects"), d)
+    shots_mod.apply_lighting(surf, cairo.Context(surf), R["preset"]["lighting"], t, frame_no, view.get("effects"), d,
+                             flat=bool(R.get("v2")))
     tr_in = shot.get("transition") if si > 0 else None
     tr_out = R["shots"][si + 1].get("transition") if si + 1 < len(R["shots"]) else None
     shots_mod.transition_overlay(surf, cairo.Context(surf), tr_in, tr_out, t, d, frame_no)

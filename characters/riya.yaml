@@ -10,3 +10,15 @@ hair: {style: ponytail, color: "2a1612"}
 clothes: {style: hoodie, color: "8a4fd1"}
 accessories: [earrings, {name: bindi, color: "d01c2c"}]
 voice: {speaker: "Hindi (Female)", text: "Tum log kabhi nahi sudhroge, sach mein.", locked: false}
+# v2 look (format-2 episodes). Permanent: guarded by characters/sheets/riya.png and tests/test_engine_v2_sheets.py
+v2:
+  height: 0.95
+  build: slim
+  skin: "e8ab78"
+  face: {shape: heart}
+  hair: {style: ponytail, color: "2a1612"}
+  top: {style: hoodie, color: "8a4fd1"}
+  bottom: {style: jeans, color: "3b4a6b"}
+  shoes: {style: sneakers, color: "f2f0ea"}
+  accessories: [earrings, {name: bindi, color: "d01c2c"}]
+  personality: "Smart and sharp: arms crossed, one eyebrow up."

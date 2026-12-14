@@ -6,3 +6,9 @@ species: dog
 colors: {fur: "c68a4e", fur2: "f3dcc0", ear: "7a4a28"}
 accessories: [collar]
 voice: {speaker: "Hindi (Male)", text: "Bhow! Bhow!", locked: false}
+# v2 look (format-2 episodes). Permanent: guarded by characters/sheets/tommy.png and tests/test_engine_v2_sheets.py
+v2:
+  height: 1.0
+  colors: {fur: "c68a4e", fur2: "f3dcc0", ear: "7a4a28"}
+  accessories: [{name: collar, color: "d63a3a"}]
+  personality: "Neighbourhood desi dog who sees everything: tongue out, tail never stops."

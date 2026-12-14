@@ -57,17 +57,58 @@ def _c(pal, k):
     return pal.get(k)
 
 
+# Flat mode (engine v2, format-2 episodes): no gradient is ever drawn. Vertical gradients become FLAT_BANDS flat
+# colour bands and radial glows become a few concentric flat discs (engine/flat.py style rules). Set by
+# draw_background(..., flat=True) for the duration of one background draw; False keeps the legacy look exactly.
+FLAT = False
+FLAT_BANDS = 5
+
+
+def _stop_color(stops, k):
+    cols = [(off, parse_color(col)[:3]) for off, col in stops]
+    if k <= cols[0][0]:
+        return cols[0][1]
+    for (o0, c0), (o1, c1) in zip(cols, cols[1:]):
+        if k <= o1:
+            u = (k - o0) / max(o1 - o0, 1e-9)
+            return tuple(c0[i] + (c1[i] - c0[i]) * u for i in range(3))
+    return cols[-1][1]
+
+
 def _grad(c, stops, y0=0, y1=H):
+    if FLAT:
+        c.set_source_rgb(*_stop_color(stops, 0.0)); c.paint()
+        n = FLAT_BANDS
+        for i in range(n):
+            top = y0 + (y1 - y0) * i / n
+            c.set_source_rgb(*_stop_color(stops, (i + .5) / n))
+            c.rectangle(-2000, top, 5000, (y1 - y0) / n + (5000 if i == n - 1 else 1)); c.fill()
+        return
     g = cairo.LinearGradient(0, y0, 0, y1)
     for off, col in stops:
         g.add_color_stop_rgb(off, *parse_color(col)[:3])
     c.set_source(g); c.paint()
 
 
-def classroom(c, t, shift, pal, p):
-    g = cairo.LinearGradient(0, 0, 0, H)
-    g.add_color_stop_rgb(0, *parse_color(pal["wall_top"])[:3]); g.add_color_stop_rgb(1, *parse_color(pal["wall_bottom"])[:3])
+def _glow(c, x, y, r0, r1, col, a0, a1=0.0):
+    """Radial glow painted over the whole frame (legacy) or as 3 flat discs (flat mode)."""
+    if FLAT:
+        for k in range(3):
+            r = r0 + (r1 - r0) * (1 - k / 3) * .8
+            c.arc(x, y, max(r, 1), 0, TAU); c.set_source_rgba(col[0], col[1], col[2], (a0 - a1) / 3.5); c.fill()
+        return
+    g = cairo.RadialGradient(x, y, r0, x, y, r1)
+    g.add_color_stop_rgba(0, col[0], col[1], col[2], a0); g.add_color_stop_rgba(1, col[0], col[1], col[2], a1)
     c.set_source(g); c.paint()
+
+
+def classroom(c, t, shift, pal, p):
+    if FLAT:
+        _grad(c, [(0, pal["wall_top"]), (1, pal["wall_bottom"])])
+    else:
+        g = cairo.LinearGradient(0, 0, 0, H)
+        g.add_color_stop_rgb(0, *parse_color(pal["wall_top"])[:3]); g.add_color_stop_rgb(1, *parse_color(pal["wall_bottom"])[:3])
+        c.set_source(g); c.paint()
     rrect(c, 60 + shift, 150, 600, 340, 14, pal["board_frame"], 6)
     rrect(c, 80 + shift, 170, 560, 300, 6, pal["board"], 0)
     if p.get("chalk", True):
@@ -173,10 +214,8 @@ def night_room(c, t, shift, pal, p):
         ell(c, x, y, 2.5, 2.5, None, 0)
         c.arc(x, y, 2.5, 0, TAU); rgba(c, "ffffff", a); c.fill()
     stroke(c, [(530 + shift * .5, 150), (530 + shift * .5, 470)], INK, 6)
-    g = cairo.RadialGradient(120 + shift, 650, 10, 120 + shift, 650, 330)
     lc = parse_color(pal["lamp"])
-    g.add_color_stop_rgba(0, lc[0], lc[1], lc[2], .45); g.add_color_stop_rgba(1, lc[0], lc[1], lc[2], 0)
-    c.set_source(g); c.paint()
+    _glow(c, 120 + shift, 650, 10, 330, lc, .45)
     rrect(c, 90 + shift, 600, 60, 80, 20, pal["lamp"], 6)
     rrect(c, -40, 950, 800, 400, 0, pal["floor"], 0)
     rrect(c, 300 + shift, 820, 520, 200, 30, pal["bed"], 7)
@@ -206,9 +245,7 @@ def fog(c, t, col, alpha, y, speed=1.0):
     fc = parse_color(col)
     for k in range(4):
         x = (t * 25 * speed * (1 + k * .3) + k * 260) % 1300 - 300
-        g = cairo.RadialGradient(x, y + k * 40, 10, x, y + k * 40, 380)
-        g.add_color_stop_rgba(0, fc[0], fc[1], fc[2], alpha); g.add_color_stop_rgba(1, fc[0], fc[1], fc[2], 0)
-        c.set_source(g); c.paint()
+        _glow(c, x, y + k * 40, 10, 380, fc, alpha)
 
 
 def temple(c, t, shift, pal, p):
@@ -242,9 +279,12 @@ def stage(c, t, shift, pal, p):
     lc = parse_color(pal["light"])
     cx = 360 + shift + 30 * math.sin(t * .8)
     c.move_to(cx - 60, -50); c.line_to(cx + 60, -50); c.line_to(cx + 330, 1100); c.line_to(cx - 330, 1100); c.close_path()
-    g = cairo.LinearGradient(0, 0, 0, 1100)
-    g.add_color_stop_rgba(0, lc[0], lc[1], lc[2], .35); g.add_color_stop_rgba(1, lc[0], lc[1], lc[2], .08)
-    c.set_source(g); c.fill()
+    if FLAT:
+        c.set_source_rgba(lc[0], lc[1], lc[2], .2); c.fill()
+    else:
+        g = cairo.LinearGradient(0, 0, 0, 1100)
+        g.add_color_stop_rgba(0, lc[0], lc[1], lc[2], .35); g.add_color_stop_rgba(1, lc[0], lc[1], lc[2], .08)
+        c.set_source(g); c.fill()
     rrect(c, -40, 980, 800, 400, 0, pal["floor"], 0)
     for k in range(6):
         stroke(c, [(-40, 1000 + k * 50), (760, 1000 + k * 50)], shade(pal["floor"], .8), 4)
@@ -276,18 +316,14 @@ def dark_corridor(c, t, shift, pal, p):
     rng = random.Random(int(t * 12) * 7 + 1)
     flick = 1.0 if rng.random() > .18 * p.get("flicker", 1.0) else .25
     lc = parse_color(pal["light"])
-    g = cairo.RadialGradient(vx, 220, 10, vx, 220, 600)
-    g.add_color_stop_rgba(0, lc[0], lc[1], lc[2], .55 * flick); g.add_color_stop_rgba(1, lc[0], lc[1], lc[2], 0)
-    c.set_source(g); c.paint()
+    _glow(c, vx, 220, 10, 600, lc, .55 * flick)
     rrect(c, vx - 70, 190, 140, 22, 8, pal["light"] if flick > .5 else "556055", 4)
 
 
 def abandoned_house(c, t, shift, pal, p):
     _grad(c, [(0, pal["sky_top"]), (1, pal["sky_bottom"])], 0, 1000)
     mc = parse_color(pal["moon"])
-    g = cairo.RadialGradient(540, 230, 60, 540, 230, 260)
-    g.add_color_stop_rgba(0, mc[0], mc[1], mc[2], .35); g.add_color_stop_rgba(1, mc[0], mc[1], mc[2], 0)
-    c.set_source(g); c.paint()
+    _glow(c, 540, 230, 60, 260, mc, .35)
     ell(c, 540 + shift * .1, 230, 85, 85, pal["moon"], 0)
     x0 = 300 + shift * .5
     poly(c, [(x0 - 260, 1000), (x0 - 260, 560), (x0 - 300, 560), (x0 - 60, 330), (x0 + 30, 400), (x0 + 30, 300),
@@ -317,9 +353,7 @@ def rooftop_sunrise(c, t, shift, pal, p):
         a = k * TAU / 14 + t * .15
         c.move_to(360, sy); c.arc(360, sy, 1400, a, a + TAU / 40); c.close_path()
         c.set_source_rgba(sc[0], sc[1], sc[2], .10); c.fill()
-    g = cairo.RadialGradient(360, sy, 60, 360, sy, 330)
-    g.add_color_stop_rgba(0, sc[0], sc[1], sc[2], .7); g.add_color_stop_rgba(1, sc[0], sc[1], sc[2], 0)
-    c.set_source(g); c.paint()
+    _glow(c, 360, sy, 60, 330, sc, .7)
     ell(c, 360, sy, 120, 120, pal["sun"], 0)
     rng = random.Random(9)
     for col, base, par in ((pal["city2"], 780, .3), (pal["city"], 840, .6)):
@@ -426,10 +460,15 @@ def palette_for(name, preset_colors, shot_colors, shot_index=0, preset=None):
     return pal
 
 
-def draw_background(c, name, t, d, params, pal):
+def draw_background(c, name, t, d, params, pal, flat=False):
+    global FLAT
     params = params or {}
     shift = val(params.get("shift", 0), t, d)
-    FUNCS.get(name, gradient)(c, t, shift, pal, params)
+    FLAT = bool(flat)
+    try:
+        FUNCS.get(name, gradient)(c, t, shift, pal, params)
+    finally:
+        FLAT = False
     dark = val(params.get("dark", 0), t, d)
     if dark:
         dc = parse_color(params.get("dark_color", pal.get("dark", [.05, 0, .1])))
