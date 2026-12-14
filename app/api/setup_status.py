@@ -77,6 +77,15 @@ def status() -> dict:
 
     items.append(item("iso", "Apple voice cleaner (optional)", c.iso_bin.exists(),
                       "" if c.iso_bin.exists() else "using the ffmpeg cleaner", "iso", "optional"))
+    try:  # status only (no fix step): svara-env + mlx-audio + the model in the HF cache; checked once per start
+        from . import pipeline
+        ml = pipeline.ml_cleaners()
+        for name, label in (("dfn", "Noise cleaner (DeepFilterNet)"), ("mossformer2", "Whisper cleaner (MossFormer2)")):
+            fb = pipeline.clean_cfg("whisper" if name == "mossformer2" else "normal")["engine"]
+            items.append(item(f"clean:{name}", f"{label} (optional)", name in ml,
+                              "" if name in ml else f"using {fb} · restart after installing", None, "optional"))
+    except Exception:  # noqa: BLE001
+        pass
     try:
         from . import vc_engines
         used = set()

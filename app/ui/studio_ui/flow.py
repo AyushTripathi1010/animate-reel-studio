@@ -12,7 +12,7 @@ import streamlit as st
 from . import api
 
 # order on the page; setup only shows when broken
-SECTIONS = [("setup", "Fix setup"), ("episode", "Episode"), ("cast", "Voices"), ("record", "Record"),
+SECTIONS = [("setup", "Fix setup"), ("episode", "Reel"), ("cast", "Voices"), ("record", "Record"),
             ("process", "Clean & voice"), ("render", "Video"), ("publish", "Post")]
 TITLES = dict(SECTIONS)
 NUM = {"episode": 1, "cast": 2, "record": 3, "process": 4, "render": 5, "publish": 6}

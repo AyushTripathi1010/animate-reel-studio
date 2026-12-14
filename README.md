@@ -57,8 +57,8 @@ again if you unlock a voice it depends on. A failed line is not retried until yo
 | # | Card | What you do | What happens by itself |
 |---|---|---|---|
 | 0 | **Fix setup** | press **Fix it** (only shown when a tool, environment or model is missing) | the matching `setup.sh` step runs with a progress bar |
-| 1 | **Episode** | pick an episode at the top; **Edit lines**, **Paste script** (`Name: line (direction)`), **Import pack** | the script is checked; problems are listed in red |
-| 2 | **Voices** | listen, **Change** (generate with Svara, upload, make a whisper voice, pick the engine), **Lock all voices** | |
+| 1 | **Reel** | pick a reel at the top or press **New reel**; **Edit lines**, **Paste script** (`Name: line (direction)`), **Import pack**, **Export**, **Direction** notes | the script is checked; problems are listed in red |
+| 2 | **Voices** | pick a voice per character (My voices first), listen, **Lock for all reels**; the tune icon opens generate / upload / tweak / whisper / engine; **Lock all voices** | |
 | 3 | **Record** | read the line on the teleprompter and record (Space starts and stops the mic) | the page moves to the next missing line; a take that is silent, clipped, too short/long or noisy asks **Keep** or **Redo**; **Undo** puts the previous take back |
 | 4 | **Clean & voice** | (manual mode) one button; listen to *Mine / Cleaned / Character* per line, **Redo** a line | each take is cleaned, then converted into the character's voice |
 | 5 | **Video** | **Beep words**, **Download MP4** (uncensored and clean) | the video is made and kept up to date |
@@ -85,15 +85,18 @@ Before conversion every take is cleaned (`workers/clean_audio.py`), into `clean/
 
 1. noise removal with one of these engines:
    - `iso`: Apple voice isolation via `tools/iso/iso` (its ~56 ms delay is measured by cross-correlation and removed),
+   - `dfn`: DeepFilterNet3 (`workers/mlx_enhance.py`, runs in `svara-env` on the GPU),
    - `mossformer2`: MossFormer2 speech enhancement (`starkdmi/MossFormer2-SE-fp16`, runs in `svara-env` on the GPU),
    - `afftdn`: ffmpeg `highpass=70,afftdn=nr=10:nf=-50:tn=1`,
    - `off`;
 2. peak normalised to -3 dBFS (at most +12 dB), silence trimmed at both ends (the threshold follows the take's
    own level, so a quiet whisper is kept whole), 44.1 kHz mono 16-bit.
 
-Whispered lines get a gentler setting (iso mix 70 %, afftdn `nr=6`), because strong denoisers eat whispers.
-The default engine is `iso` when `tools/iso/iso` is built, else `afftdn`. Engine and per-style strengths are
-in `config.CLEAN_DEFAULTS` (`app/api/config.py`); `REEL_CLEAN_ENGINE=afftdn ./run.sh` overrides the engine.
+Normal and loud takes are cleaned with `dfn` (DeepFilterNet3, `mlx-community/DeepFilterNet-mlx`, svara-env, GPU
+queue), whispers with `mossformer2`, because strong denoisers eat whispers (the bake-off winners). When svara-env or a
+model is missing the engine falls back dfn → mossformer2 → iso → afftdn (setup lists both as optional items).
+Engine and per-style strengths are in `config.CLEAN_DEFAULTS` (`app/api/config.py`);
+`REEL_CLEAN_ENGINE=afftdn ./run.sh` overrides the engine for every style.
 Changing them re-cleans and so re-converts the affected lines. Cleaned files are cached (iso is not
 deterministic, so a take is never cleaned twice for the same settings).
 
@@ -126,13 +129,39 @@ an Indic fine-tune is in `lab/ckpt/indic/`) and `seedvc_v2`. Quality = diffusion
 
 ### Sharing the GPU
 
-Seed-VC, Svara and MossFormer2 jobs share one "gpu" queue, so the app never runs two models at once. If other
-model jobs run on the same Mac, start the app with a lock command and every gpu job waits for it (the card says
-`Waiting for the GPU`):
+Seed-VC, Svara, DeepFilterNet and MossFormer2 jobs share one "gpu" queue, so the app never runs two models at once.
+If other model jobs run on the same Mac, every gpu job waits for a lock command (the card says `Waiting for the GPU`).
+`run.sh` uses `python3 lab/tools/gpu_lock.py` automatically when that file exists; set the variable yourself to use
+another command, or to an empty value to turn it off:
 
 ```bash
 REEL_GPU_LOCK_CMD="python3 $PWD/lab/tools/gpu_lock.py" ./run.sh
 ```
+
+### Reels, cast and voices
+
+A **reel** is an episode with a domain and a cast. **New reel** (top bar) asks for a title, a domain (School comedy,
+Horror, Chanakya, Office friends, or any roster tag), the characters, optional direction notes, the genre and the
+language; a domain whose brief has two languages (Chanakya) can make a Hindi + English twin in one go. Then paste
+the script or import a pack into it.
+
+- **Cast:** the Voices card lists the speakers, then characters placed in shots, then characters you added
+  (**+ Character** opens the roster, filtered by domain tag; roles and tags live in `roster/roster.yaml`).
+- **One voice per character, for every reel.** Pick a voice from the row (My voices first, **Browse library** for the
+  rest) and press **Lock for all reels**. A voice another character of the same reel already has is shown "used by X"
+  and cannot be picked; the same speaker in a variant or a voice used in other reels only warns. If a change re-converts
+  lines in other reels, the Studio asks first; **Unlock** asks too, because Autopilot stops in every reel that uses the
+  character. The Studio never edits `characters/*.yaml` for voice actions.
+- **My voices** is your starred shortlist of the library (the star in the Library tab).
+- **Direction:** each reel has notes (`episodes/<id>.direction.md`), each domain a brief (`directions/<domain>.md`).
+  Precedence: reel notes > domain brief > genre preset > the video-direction skill, whose hard rules always hold.
+  **Export → Pack for Claude** downloads a zip with the episode, `BRIEF.md` (cast, notes, brief, rules),
+  `EPISODE_FORMAT.md` and the skill, ready for a Claude chat; a pack that comes back with a `direction.md` fills the notes.
+- **First-time cast:** after updating, restart `run.sh`, then run `app-env/bin/python tools/seed_cast.py --dry-run` and
+  `app-env/bin/python tools/seed_cast.py --api http://127.0.0.1:8765` (adds the two Svara originals to the library,
+  writes My voices, gives Bunty, Pappu, Sharma Sir and the Principal their new voices; safe to run again).
+
+Details: docs/CAST_SPEC.md.
 
 ### Episode packs
 

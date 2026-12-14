@@ -256,3 +256,16 @@ div[data-testid="stSegmentedControl"] button{font-weight:600}
 [class*="st-key-card__"][class*="__running"][class*="__next"]::before,[class*="st-key-card__"][class*="__waiting"][class*="__next"]::before{background:var(--rs-run)}
 [class*="st-key-card__"][class*="__error"] .rs-bar span{background:#3A4254}
 [class*="st-key-card__"][class*="__paused"]::before{background:var(--rs-stale)}
+
+/* ---------------------------------------------------------------- cast rows, roster, reel (CAST_SPEC 8) */
+.src{margin-left:.5rem;font-size:.72rem;font-weight:500;color:var(--rs-muted);border:1px solid var(--rs-line2);
+  border-radius:999px;padding:.05rem .45rem;vertical-align:middle}
+.tags{color:var(--rs-muted);font-size:.8rem;display:flex;flex-wrap:wrap;gap:.3rem;align-items:center;margin-top:.15rem}
+.chip{font-size:.72rem;color:var(--rs-text);background:rgba(124,140,255,.12);border-radius:999px;padding:.05rem .5rem}
+.chip.more{background:transparent;color:var(--rs-muted)}
+.vname{color:var(--rs-text);font-size:.92rem;padding:.3rem .2rem}
+.warnt{color:var(--rs-stale)}
+.warn{color:var(--rs-stale);font-size:.85rem}
+[class*="st-key-cast_ctl_"] [data-baseweb="select"]{min-width:200px}
+@media (max-width:640px){[class*="st-key-cast_ctl_"]{flex-wrap:wrap}
+  [class*="st-key-cast_ctl_"] [data-testid="stSelectbox"]{width:100%}}

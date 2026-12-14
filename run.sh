@@ -11,6 +11,10 @@ for port in $API_PORT $UI_PORT; do
   fi
 done
 mkdir -p jobs
+# take turns on the GPU with other model jobs on this machine (lab/tools/gpu_lock.py, when it exists)
+if [ -z "${REEL_GPU_LOCK_CMD+x}" ] && [ -f lab/tools/gpu_lock.py ]; then
+  export REEL_GPU_LOCK_CMD="python3 lab/tools/gpu_lock.py"
+fi
 API_PID=""; UI_PID=""
 cleanup() {
   trap - INT TERM EXIT

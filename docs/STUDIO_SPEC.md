@@ -69,7 +69,9 @@ Scale is 1–10. For implementation risk, 10 means lowest risk.
 
 **Header**
 - Logo "Reel Studio".
-- Episode selectbox: `key="ep"`, `bind="query-params"`, with the last-used episode from `GET /api/studio/state` as fallback.
+- Reel switcher (`key="ep_pick"`, `?ep=` in the URL), labelled "Title · Domain label", newest first, with the last-used
+  reel from `GET /api/studio/state` as fallback. **New reel** next to it (always secondary; docs/CAST_SPEC.md §8.1).
+- "Engine room updated · restart run.sh" banner when `GET /api/health` `api_version` is older than the page needs.
 - Autopilot toggle. It is disabled with the help text "Lock voices first" until every voice the episode uses is locked.
 
 **Next strip, directly under the header**
@@ -82,8 +84,8 @@ Scale is 1–10. For implementation risk, 10 means lowest risk.
 | # | Card | Shown | States | Open content (short labels only) | Done summary |
 |---|---|---|---|---|---|
 | 0 | Fix setup | only if `setup_status.ready` is false | error / running | the first failing item's plain label; **Fix it** (runs the failing steps in order); progress bar; "Details" popover with paths and log | (hidden when ready) |
-| 1 | Episode | always | ready / done | picker is in the header. **Import pack** (zip; preview, then import), **Paste script** (dialog: title + text → `/episodes/import` as .txt), **Edit lines** (`st.dialog` with a data_editor of speaker, dialogue, direction; save = PUT + renumber; small "Delete episode" at the bottom); validation errors, one red line each | `Class Group Disaster · 11 lines · comedy` |
-| 2 | Voices | always | locked (no episode) / ready / done | tiles for **this episode's speakers only**: avatar (cached by look hash), name, small player, Locked/Unlocked/No voice label, **Change** → dialog with tabs Generate (Svara) / Upload (permission checkbox) / Engine (installed engines + quality) / Lock. Primary **Lock all voices**, which also turns Autopilot on | `4 voices locked · Bunty, Pappu, Sir, Principal` |
+| 1 | Reel | always | ready / error / done | switcher and New reel are in the header; with no reel only **New reel**. **Edit lines** (`st.dialog` with a data_editor of speaker, dialogue, direction; save = PUT + renumber; small "Delete episode" at the bottom), **Paste script** (into this reel → `POST /api/episodes/{ep}/script`), **Import pack** (into this reel), **Export** (Pack for Claude .zip), **Direction** expander (domain, notes, brief); validation errors, one red line each (docs/CAST_SPEC.md §8.3) | `Class Group Disaster · 11 lines · School comedy` |
+| 2 | Voices | always | locked (no reel / script errors) / ready / error (speakers share a voice) / done | one row per **cast member** (speakers, then characters in shots, then added ones): avatar, name, source chip, role and tags, voice picker (My voices first, "used by X" blocked), play, **Lock for all reels** / Locked + **Unlock** (confirm), tune icon → Voice dialog (Library / Generate / Upload / Tweak / Whisper / Engine). **+ Character** (roster). Primary **Lock all voices** for the speakers, which also turns Autopilot on (docs/CAST_SPEC.md §8.4) | `4 voices locked · Bunty, Pappu, Sir, Principal` |
 | 3 | Record | always | locked / ready / done | numbered dot row (keyed buttons `dot__{i}__{status}`), speaker small caps, dialogue 2.05 rem bold, direction italic, gradient 60 px mic (`st.audio_input(sample_rate=48000, key=f"mic_{ep}_{lid}_{take_no}")` inside `container(key="rs_mic")`), row: ← Back · Upload ▾ (file or zip) · Skip → (`shortcut="Left"/"Right"`), ✎ to fix dialogue. After a clean take: jump to the next missing line, keeping a slim "Last: 08 ✓ ▶ Undo" row. After a take with a warning: stay on the line with one amber label ("Too loud – redo?") and **Keep** / **Redo** | `11/11 takes · 1 too loud` |
 | 4 | Clean & voice | always | locked / waiting / running / ready (manual) / stale / error / done | indigo progress bar with "7 of 11 · ~40 s left"; one chip per line (grey waiting, indigo outline cleaning, indigo fill converting, green ✓, red error); **Listen**: line select + segmented Mine / Cleaned / Character + one `st.audio`; while waiting: "Starts in 12 s" + **Start now**; **Stop**; ⋯ popover: Auto on/off, Redo this line, Redo all | `11 lines in character voice` |
 | 5 | Video | always | locked / running / ready (manual) / stale / error / done | progress while running; stale: "Out of date: 2 lines changed" + **Make video** (manual mode); **Beep words** popover: line select + `st.pills` of words, saved immediately; ⋯: Auto on/off, "Quick check with my raw takes" | `Up to date · 0:31 · uncensored + clean` |
@@ -211,12 +213,19 @@ all lines voice fresh, any wanted variant stale, nothing active for ep, now - la
 - If the take changed during the job, the record no longer matches, so the line shows stale and is redone. The order of events does not matter.
 - Render refuses any line that is not fresh (`audio=converted`), and uses the record hashes in `render.json`.
 
-### 4.5 Clean step (`workers/clean_audio.py`, app-env, queue "audio")
+### 4.5 Clean step (`workers/clean_audio.py`, app-env; queue "audio", or "gpu" for dfn / mossformer2)
 
 - **Input:** JSON items `{src, dest}`. Writes `.part.wav`, then `os.replace`, then the record (written by the API from `OK` lines).
+- **Engines and defaults (built, docs/CAST_SPEC.md §7):** normal and loud use `dfn` (DeepFilterNet3,
+  `mlx-community/DeepFilterNet-mlx` v3, MLX in svara-env via `workers/mlx_enhance.py`), whisper uses `mossformer2`. Fallback
+  when not installed: dfn → mossformer2 → iso → afftdn (mossformer2 → iso → afftdn). Availability is probed once per API
+  process (`pipeline.ml_cleaners()`; env `REEL_ML_CLEANERS` pins it). `REEL_CLEAN_ENGINE` overrides every style. The engine
+  and model are in the clean fingerprint, so switching re-cleans and re-converts each take once. Both MLX engines run on the
+  **gpu** queue (under `REEL_GPU_LOCK_CMD`), so a clean can wait behind a conversion; the model itself is fast (load about
+  0.2 s, a take in well under 0.1 s). Setup lists both as optional, status-only items.
 - **Steps:**
   1. Highpass at 70 Hz.
-  2. Denoise with the engine from `CLEAN_DEFAULTS["engine"]`: `off` | `afftdn` | `deepfilternet` (DeepFilterNet in its own venv on the gpu queue). Whisper-safe: attenuation limit 12–18 dB, no gate.
+  2. Denoise with the style's engine (above), padded or cropped to the input length. Whisper-safe: mossformer2 or iso mix 70 / afftdn `nr=6`, no gate.
   3. Trim using 30 ms RMS windows; threshold `max(-45 dBFS, noise_floor + 10 dB)`; keep 120 ms before speech and 200 ms after.
   4. Peak-normalise to -3 dBFS, at most +12 dB.
   5. Write 44.1 kHz mono.
@@ -432,6 +441,7 @@ Prototype references:
 | GET / PUT | `/api/studio/state` | last episode |
 | PUT | `/api/characters/{cid}/voice/engine {engine, opts}` | 409 while locked |
 | PUT | `/api/characters/{cid}/fx {preset, params} \| null` | line effect; 409 while locked (docs/VOICE_FX.md) |
+| | reels, roster, My voices, directions, script into a reel, export zip, voice usage | docs/CAST_SPEC.md §4 |
 
 ---
 

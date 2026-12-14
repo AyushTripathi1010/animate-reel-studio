@@ -81,7 +81,7 @@ def apply(src: Path, dest: Path, spec, max_seconds: float | None = None) -> dict
 
 # ------------------------------------------------------------------ voice library
 LIB_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
-LIB_FIELDS = ("name", "description", "gender", "age", "style", "language", "licence", "source")
+LIB_FIELDS = ("name", "description", "gender", "age", "style", "language", "licence", "source", "persona")
 
 
 def library_dir() -> Path:
@@ -121,6 +121,7 @@ def library() -> list[dict]:
         seen.add(v["id"])
         e = {"id": v["id"], **{k: (str(v.get(k)) if v.get(k) is not None else None) for k in LIB_FIELDS}}
         e["name"] = e["name"] or v["id"]
+        e["persona"] = e["persona"] or v["id"].split("_")[0]   # variants of one speaker share it (abhay_young*)
         e["tags"] = [str(t) for t in v.get("tags") or [] if isinstance(t, (str, int))][:12]
         e["credit"] = str(v["credit"]) if v.get("credit") else None
         e["seconds"] = v.get("seconds") if isinstance(v.get("seconds"), (int, float)) else None

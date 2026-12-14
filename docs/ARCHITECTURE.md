@@ -20,17 +20,24 @@ reel_studio/
   app/api/               FastAPI backend (jobs, pipeline state, Director, storage, uploads, packs)
   app/ui/                Streamlit UI: one page, Home.py + studio_ui/ (talks to the API only over HTTP)
   workers/               programs run as subprocesses (make_voice, convert_batch, clean_audio,
-                         mossformer2_enhance, whisperize)
+                         mlx_enhance (DeepFilterNet3 / MossFormer2, svara-env), whisperize)
   tools/iso/iso.swift    Apple voice isolation as a CLI (setup.sh iso builds tools/iso/iso, gitignored)
   presets/<genre>.yaml   genre presets (user editable, user can add more)
-  characters/<id>.yaml   character definitions (look + voice settings)
-  episodes/<id>.yaml     episodes (shots + lines)
+  characters/<id>.yaml   character definitions (look + default voice settings); read-only for the Studio
+  episodes/<id>.yaml     episodes / reels (shots + lines)
+  episodes/<id>.reel.yaml       reel sidecar: domain + extras (characters added by hand)   (tracked)
+  episodes/<id>.direction.md    the reel's direction notes, at most 32 KB                (tracked)
+  roster/roster.yaml     character roles + domain tags (app-writable, tracked: edits show as git diffs)
+  directions/<domain>.md domain briefs (front matter label/genre/languages; _TEMPLATE.md); read-only in the app
+  tools/seed_cast.py     idempotent seeding of the cast voices (writes only voices/**)
   samples/               shipped sample episodes (horror, motivational)
   assets/                user uploaded music / sfx / images (gitignored: assets/user/)
   voices/<char>.wav      reference voice, normal style          (gitignored)
   voices/<char>__whisper.wav, voices/<char>__loud.wav   optional per-style references
   voices/<char>.json     voice meta: lock, engine + opts, per-style source, line effect fx (docs/VOICE_FX.md)
-  voices/library/        read-only voice library: library.json + <id>.wav (tools/seed_voice_library.py)
+  voices/library/        voice library: library.json + <id>.wav (tools/seed_voice_library.py, tools/seed_cast.py)
+  voices/_my_voices.json My voices: starred library ids in display order (gitignored)
+  voices/_cast_seed.json what tools/seed_cast.py already did (gitignored)
   raw/<episode>/<line_id>.wav        my recordings (raw/<episode>/.prev/ = previous take, for Undo)
   clean/<episode>/<line_id>.wav+.json   cleaned takes + their fingerprint     (gitignored)
   converted/<episode>/<line_id>.wav+.json  Seed-VC output (+ line effect) + its fingerprint  (gitignored)
@@ -111,8 +118,8 @@ python -m engine.render EPISODE.yaml AUDIO_DIR OUT.mp4 [--no-censor]       # CLI
 
 ## Backend (FastAPI, 127.0.0.1:8765)
 
-- **Jobs** (`jobs.py`): one worker thread per queue: `gpu` (Svara voice, Seed-VC convert, MossFormer2 clean: never two
-  models at once), `audio` (clean with iso / afftdn, whisperize), `render`, `setup`. `jobs/<job_id>.json` (status
+- **Jobs** (`jobs.py`): one worker thread per queue: `gpu` (Svara voice, Seed-VC convert, DeepFilterNet / MossFormer2
+  clean: never two models at once), `audio` (clean with iso / afftdn, whisperize), `render`, `setup`. `jobs/<job_id>.json` (status
   queued|running|done|failed|cancelled, progress 0..1, plain-language message, created/updated) + `jobs/<job_id>.log`.
   Survives restart as read-only history (interrupted jobs are marked). Workers run in their own process group;
   the job file records its pid (`pgid`), the API kills every worker group on exit (`JobManager.shutdown()`), and a
@@ -137,7 +144,8 @@ python -m engine.render EPISODE.yaml AUDIO_DIR OUT.mp4 [--no-censor]       # CLI
   copies, so the record written on `OK` always names the audio that was actually processed. The old record of a file
   is invalidated as soon as the worker starts that item (a kill before `OK` leaves it stale, never wrongly fresh).
 - **Clean job**: `app-env/bin/python workers/clean_audio.py items.json [--iso tools/iso/iso] [--svara-python ...]`;
-  settings per style from `config.CLEAN_DEFAULTS` (engine `auto` = iso if built, else afftdn).
+  settings per style from `config.CLEAN_DEFAULTS` (normal/loud `dfn`, whisper `mossformer2`, with fallbacks;
+  `REEL_CLEAN_ENGINE` overrides every style).
 - **Voice job**: `svara-env/bin/python workers/make_voice.py --speaker "Hindi (Female)" --text ... --out ...`
   (per style); **whisperize**: `workers/whisperize.py` makes `<id>__whisper.wav` from the normal voice.
 - **Convert job** (`vc_engines.py`): `seed-vc/.venv/bin/python workers/convert_batch.py items.json` (cwd `seed-vc/`)
@@ -153,12 +161,31 @@ python -m engine.render EPISODE.yaml AUDIO_DIR OUT.mp4 [--no-censor]       # CLI
 - **Episode packs**: zip with one episode .yaml/.json, optional `characters/*.yaml`, `audio/<line_id>.(wav|m4a|mp3)`,
   `music/`, `sfx/`, `images/`. Data only, never executed.
 
+- **Reels and cast** (`reels.py`, `cast.py`, docs/CAST_SPEC.md): a reel's cast is derived, never stored: speakers (always
+  listed), then characters placed in shots, then the sidecar's extras. The episode's own `characters:` list is ignored.
+  **One global voice per character** (`voices/<cid>.wav`); "Lock" means "Lock for all reels". A voice is identified by its
+  library id or file sha1 and a persona; two characters that share any reel may not share a voice (409), the same persona
+  or a shared voice across reels only warns. `GET /api/voice-library?for=` gives the picker the same status the API checks.
+- **The Studio never writes `characters/`.** Voice actions never write `characters/`: `voices/<cid>.json` holds the lock,
+  speaker and engine (its `locked` wins over the yaml's `voice.locked`, which is only a default for a voice never touched
+  here). Roster roles and tags live in `roster/roster.yaml`.
+- **Directions**: briefs (`directions/*.md`) and reel notes steer whoever writes the shot list (the exported pack's
+  `BRIEF.md` carries them); the engine does not read them. Precedence: reel notes > domain brief > genre preset > the
+  video-direction skill, whose hard rules always hold.
+- **Clean engines**: normal/loud default to DeepFilterNet3 (`dfn`), whisper to MossFormer2, both on the gpu queue through
+  `workers/mlx_enhance.py` in svara-env; availability is probed once per process (`pipeline.ml_cleaners()`), with the
+  fallback dfn → mossformer2 → iso → afftdn.
+- **API version**: `GET /api/health` returns `api_version` (`config.API_VERSION`); the UI shows "Engine room updated ·
+  restart run.sh" when the running API is older than the page.
+
 ## UI (Streamlit, 127.0.0.1:8501)
 
 One page (`app/ui/Home.py` → `studio_ui/page.py`), no sidebar. Each run makes one `GET .../pipeline` call; cards
 (`sec_setup`, `sec_episode`, `sec_voices`, `sec_record`, `sec_process`, `sec_render`, `sec_post`) draw themselves from
 their section, joined by arrows (`flow.py`). Cards that change by themselves (Clean & voice, Video, the Next strip,
 voice tiles while a voice is made) are `st.fragment(run_every=1.5)` that poll `?lite=1` and rerun the page when a
-state changes, except while you are recording or a dialog is open. Dialogs (`dialogs.py`): Edit lines, Paste
-script, Import pack, Fix line, Voice (generate / upload / whisper from normal / engine). The UI never infers line
+state changes, except while you are recording or a dialog is open. The top bar has the reel switcher ("Title · Domain")
+and **New reel**. Dialogs (`dialogs.py`): Edit lines, Paste script (into the current reel), Import pack, Fix line, Voice
+(library with My voices first / generate / upload / tweak / whisper from normal / engine); `dialogs_cast.py`: New reel,
+Characters (roster), voice change confirm, unlock confirm. A dialog never opens another dialog. The UI never infers line
 styles itself: it shows the API's `style` and only writes `style` when you change it.

@@ -4,11 +4,13 @@ Pure reads + small records; the Director (director.py) acts on `decide()`. JSON 
 """
 from __future__ import annotations
 
+import os
 import threading
 import time
 from pathlib import Path
 
-from . import config, records, store, vc_engines
+from . import cast as castmod
+from . import config, records, reels, store, vc_engines
 from . import engine_bridge as eng
 from .config import settings
 from .jobs import is_active
@@ -29,15 +31,54 @@ REQ_LOCK = threading.RLock()
 
 
 # ------------------------------------------------------------------ clean settings
+_ML: dict = {"v": None}
+CLEAN_FALLBACK = {"dfn": ("mossformer2", "iso", "afftdn"), "mossformer2": ("iso", "afftdn"), "iso": ("afftdn",)}
+
+
+def _probe_ml_cleaners() -> frozenset:
+    """Which MLX cleaners (config.ML_CLEANERS) can run here: svara-env with the mlx_audio model package and the
+    model in the Hugging Face cache (the worker runs offline). REEL_ML_CLEANERS="dfn,mossformer2" (or "") pins it."""
+    env = os.environ.get("REEL_ML_CLEANERS")
+    if env is not None:
+        return frozenset(x.strip() for x in env.split(",") if x.strip())
+    if not settings.svara_python.exists():
+        return frozenset()
+    from .setup_status import _hf_cached, hf_hub_dir
+    sites = list((settings.code / "svara-env" / "lib").glob("python*/site-packages/mlx_audio/sts/models"))
+    hub = hf_hub_dir()
+    return frozenset(name for name, (pkg, model) in config.ML_CLEANERS.items()
+                     if any((d / pkg).is_dir() for d in sites) and _hf_cached(hub, model))
+
+
+def ml_cleaners() -> frozenset:
+    """Cached for the life of the process (no TTL): a cleaner that comes and goes would change every clean
+    fingerprint and make Autopilot re-clean and re-convert every reel. A restart picks up an install."""
+    if _ML["v"] is None:
+        _ML["v"] = _probe_ml_cleaners()
+    return _ML["v"]
+
+
+def dfn_available() -> bool:
+    return "dfn" in ml_cleaners()
+
+
+def clean_available(engine: str) -> bool:
+    if engine in config.ML_CLEANERS:
+        return engine in ml_cleaners()
+    if engine == "iso":
+        return settings.iso_bin.exists()   # tools/iso/iso (./setup.sh iso)
+    return True
+
+
 def clean_cfg(style: str) -> dict:
-    """Resolved clean settings for a line style (config.CLEAN_DEFAULTS)."""
+    """Resolved clean settings for a line style (config.CLEAN_DEFAULTS; REEL_CLEAN_ENGINE overrides every
+    style). An engine that is not installed falls back along CLEAN_FALLBACK."""
     d = config.CLEAN_DEFAULTS
     st = d["styles"].get(style) or d["styles"]["normal"]
-    engine = st.get("engine") or d.get("engine") or "auto"
-    if engine not in config.CLEAN_ENGINES:  # "auto" (or a typo): the best one that is installed
+    engine = os.environ.get("REEL_CLEAN_ENGINE") or st.get("engine") or d.get("engine") or "auto"
+    if engine not in config.CLEAN_ENGINES:  # "auto" (or a typo): the best classic one that is installed
         engine = "iso"
-    if engine == "iso" and not settings.iso_bin.exists():  # tools/iso/iso not built (./setup.sh iso)
-        engine = "afftdn"
+    engine = next((e for e in (engine, *CLEAN_FALLBACK.get(engine, ())) if clean_available(e)), "afftdn")
     cfg = {"engine": engine, "highpass_hz": d["highpass_hz"], "peak_dbfs": d["peak_dbfs"],
            "max_gain_db": d["max_gain_db"], "sample_rate": d["sample_rate"], "trim": dict(d["trim"])}
     if engine == "iso":
@@ -46,6 +87,8 @@ def clean_cfg(style: str) -> dict:
         cfg.update(afftdn_nr=st.get("afftdn_nr", 10), afftdn_nf=d["afftdn_nf"])
     elif engine == "mossformer2":
         cfg["model"] = config.MOSSFORMER2_MODEL
+    elif engine == "dfn":
+        cfg["model"] = config.DFN_MODEL
     return cfg
 
 
@@ -354,6 +397,18 @@ def _look(cid: str) -> str | None:
         return None
 
 
+def _reel_fields(ep: str, data: dict | None) -> dict:
+    """sections.episode: domain (sidecar, or a guess from the genre), its label, notes, brief."""
+    try:
+        side = reels.load_sidecar(ep)
+        dom, guessed = reels.reel_domain(ep, data, side)
+        info = reels.domain_info(dom)
+        return {"domain": dom, "domain_label": info["label"], "domain_guessed": guessed,
+                "has_notes": reels.direction_path(ep).exists(), "brief": dom if info["brief"] else None}
+    except Exception:  # noqa: BLE001
+        return {"domain": None, "domain_label": None, "has_notes": False, "brief": None}
+
+
 def analyse(ep: str | None, now: float | None = None, ctx: Ctx | None = None) -> dict:
     """Everything the cards and the Director need (internal shape; compute() turns it into the API JSON)."""
     now = time.time() if now is None else now
@@ -379,30 +434,64 @@ def analyse(ep: str | None, now: float | None = None, ctx: Ctx | None = None) ->
     lines = A["lines"]
     A["autopilot"] = records.autopilot(ep, ctx.st) if ep else {"on": False, "process": True, "render": True}
 
-    # cast
-    speakers = list(dict.fromkeys(l["speaker"] for l in lines if l["speaker"]))
+    # cast: speakers, characters placed in shots, extras (reels.reel_cast); only speakers gate the flow
+    rows = []
+    if ep and data is not None:
+        try:
+            rows = reels.reel_cast(data, reels.load_sidecar(ep))
+        except Exception:  # noqa: BLE001
+            rows = [{"id": c, "source": "speaks", "lines": 0, "speaks": True}
+                    for c in dict.fromkeys(l["speaker"] for l in lines if l["speaker"])]
     cast = []
     vjobs = []
-    if speakers:
+    if rows:
         from .runtime import jobs
         vjobs = [d for d in jobs().list(active_only=True, limit=200) if d.get("kind") in ("voice", "whisperize")]
-    for cid in speakers:
+        lib = castmod.Lib()
+        ros = castmod.load_roster()
+        starred = set(castmod.load_my_voices())
+    for r in rows:
+        cid = r["id"]
         vm = ctx.voice(cid)
         styles = {s: {"exists": bool(((vm.get("styles") or {}).get(s) or {}).get("exists")),
                       "mtime": ((vm.get("styles") or {}).get(s) or {}).get("mtime")} for s in store.VOICE_STYLES}
         job = next((d for d in vjobs if (d.get("params") or {}).get("cid") == cid), None)
         engine = vm.get("engine") or vc_engines.DEFAULT
+        try:
+            vi = castmod.voice_info(cid, lib, vm)
+        except Exception:  # noqa: BLE001
+            vi = {"key": None, "persona": None, "library_id": None, "name": None, "in_library": False}
+        ro = ros.get(cid) or {}
         cast.append({"id": cid, "name": _name(cid), "look": _look(cid), "mtime": vm.get("mtime"),
+                     "role": ro.get("role"), "tags": ro.get("tags") or [],
+                     "source": r["source"], "lines": r["lines"], "speaks": r["speaks"],
                      "has_voice": bool(vm.get("exists")),
                      "locked": bool(vm.get("locked")), "engine": engine,
                      "engine_label": vc_engines.ENGINES.get(engine, {}).get("label", engine),
                      "engine_installed": vc_engines.installed(engine),
                      "fx": vm.get("fx"),
                      "styles": styles,
+                     "voice": {k: vi.get(k) for k in ("key", "library_id", "name", "persona", "in_library")}
+                     | {"starred": bool(vi.get("library_id") in starred)},
+                     "conflict": None,
                      "needs": sorted({l["style"] for l in lines if l["speaker"] == cid},
                                      key=store.VOICE_STYLES.index),
                      "job": job["id"] if job else None})
+    shared = []   # [(a, b)] speakers sharing one voice
+    for c in cast:
+        key, persona = c["voice"]["key"], c["voice"]["persona"]
+        same = [d["id"] for d in cast if d is not c and key and d["voice"]["key"] == key]
+        near = [d["id"] for d in cast if d is not c and persona and d["voice"]["key"] != key
+                and d["voice"]["persona"] == persona]
+        if same:
+            c["conflict"] = {"kind": "same_voice", "with": same}
+            for d in cast:
+                if d["id"] in same and c["speaks"] and d["speaks"] and (d["id"], c["id"]) not in shared:
+                    shared.append((c["id"], d["id"]))
+        elif near:
+            c["conflict"] = {"kind": "same_persona", "with": near}
     A["cast"] = cast
+    A["shared_voices"] = shared
 
     blockers = []
     if not A["setup"].get("ready"):
@@ -413,13 +502,18 @@ def analyse(ep: str | None, now: float | None = None, ctx: Ctx | None = None) ->
             blockers.append(f"The script has {n} problem{'s' if n != 1 else ''}")
         if not lines:
             blockers.append("The script has no lines")
+        names = {c["id"]: c["name"] for c in cast}
         for c in cast:
+            if not c["speaks"]:
+                continue
             if not c["has_voice"]:
                 blockers.append(f"{c['name']} has no voice")
             elif not c["locked"]:
                 blockers.append(f"{c['name']}'s voice is not locked")
             elif not c["engine_installed"]:
                 blockers.append(f"{c['engine_label']} is not installed")
+        for a_, b_ in shared:
+            blockers.append(f"{names[a_]} and {names[b_]} share a voice")
     elif ep:
         blockers.append("Episode not found")
     else:
@@ -553,7 +647,8 @@ def _sections(A: dict, lite: bool) -> dict:
     # episode
     if not ep or not A["exists"]:
         S["episode"] = {"state": "ready", "id": ep if A["exists"] else None, "title": None, "genre": None,
-                        "lines": 0, "errors": [], "summary": None}
+                        "lines": 0, "errors": [], "summary": None, "domain": None, "domain_label": None,
+                        "has_notes": False, "brief": None}
     else:
         n = len(lines)
         state = "error" if A["errors"] else ("ready" if n == 0 else "done")
@@ -561,15 +656,22 @@ def _sections(A: dict, lite: bool) -> dict:
         S["episode"] = {"state": state, "id": ep, "title": title, "genre": (data or {}).get("genre"), "lines": n,
                         "errors": A["errors"],
                         "summary": f"{title} · {_plural(n, 'line')}" + (f" · {data.get('genre')}" if data and
-                                                                         data.get("genre") else "")}
+                                                                         data.get("genre") else ""),
+                        **_reel_fields(ep, data)}
     ep_done = S["episode"]["state"] == "done"
 
-    # cast
+    # cast (only speakers count; with no lines yet the card is open so voices can be picked early)
     cast = A["cast"]
-    if not ep_done:
+    speakers = [c for c in cast if c["speaks"]]
+    names = {c["id"]: c["name"] for c in cast}
+    if not ep or not A["exists"] or A["errors"] or data is None:
         cstate = "locked"
+    elif not lines:
+        cstate = "ready"
+    elif A["shared_voices"]:
+        cstate = "error"
     else:
-        todo = [c for c in cast if not (c["has_voice"] and c["locked"])]
+        todo = [c for c in speakers if not (c["has_voice"] and c["locked"])]
         if not todo:
             cstate = "done"
         elif any(not c["job"] for c in todo):
@@ -577,7 +679,8 @@ def _sections(A: dict, lite: bool) -> dict:
         else:
             cstate = "running"
     S["cast"] = {"state": cstate, "chars": cast,
-                 "summary": (f"{_plural(len(cast), 'voice')} locked · " + ", ".join(c["name"] for c in cast))
+                 "shared": [[names[a], names[b]] for a, b in A["shared_voices"]],
+                 "summary": (f"{_plural(len(speakers), 'voice')} locked · " + ", ".join(c["name"] for c in speakers))
                  if cstate == "done" else None}
     cast_done = cstate == "done"
 
@@ -712,12 +815,15 @@ def _next_text(name: str, S: dict) -> str:
             f"Fix setup: {(s.get('missing') or [{'label': 'tools'}])[0]['label']}"
     if name == "episode":
         if not s.get("id"):
-            return "Create an episode"
+            return "New reel"
         if state == "error":
             return f"Fix the script ({_plural(len(s.get('errors') or []), 'problem')})"
-        return "Add the script"
+        return "Paste the script"
     if name == "cast":
-        chars = s.get("chars") or []
+        chars = [c for c in s.get("chars") or [] if c.get("speaks", True)]
+        if state == "error" and s.get("shared"):
+            a, b = s["shared"][0]
+            return f"Pick another voice for {a} or {b}"
         if state == "running":
             c = next((c for c in chars if c.get("job")), None)
             return f"Working: making {c['name']}'s voice" if c else "Working: making voices"

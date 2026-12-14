@@ -186,7 +186,7 @@ def test_autopilot_toggle_calls_api(studio):
 def test_lock_all_voices_locks_and_turns_autopilot_on(studio):
     at, fake = studio("voices")
     button(at, "lock_all").click().run()
-    assert all(c["locked"] for c in fake.chars.values())
+    assert all(fake.chars[c]["locked"] for c in dict.fromkeys(x["speaker"] for x in fake.spoken()))
     assert fake.autopilot["on"] is True
     no_errors(at)
     assert any(k.startswith("card__record__ready__next") for k in cards(at))
@@ -355,8 +355,8 @@ def test_voice_change_opens_dialog(studio):
     button(at, "vchange_sir").click().run()
     assert at.session_state["dialog"] == {"name": "voice", "ep": "demo", "cid": "sir"}
     no_errors(at)
-    assert any(t.key == "vd_lock_sir" for t in at.toggle)  # the dialog itself rendered
-    assert any(b.key == "vg_go_sir" for b in at.button)
+    assert any(b.key == "vg_go_sir" for b in at.button)       # the dialog itself rendered
+    assert not any(t.key == "vd_lock_sir" for t in at.toggle)  # no unlock without a confirm (cast rows lock)
 
 
 def test_build_shots_applies_rows_and_style():
@@ -382,16 +382,20 @@ def test_parse_script_to_txt_rows():
     assert errs == ["Line 3: use  Name: what they say (how)"]
 
 
-def test_paste_script_creates_episode(studio):
+def test_paste_script_fills_the_current_reel(studio):
     at, fake = studio("empty")
+    assert not any(b.key == "ep_paste" for b in at.button)    # no reel yet: only New reel
+    button(at, "ep_new").click().run()
+    at.text_input(key="nr_title").set_value("Big Test").run()
+    button(at, "nr_go").click().run()
+    assert "big_test" in fake.episodes and at.session_state["ep_pick"] == "big_test"
+    assert any(k.startswith("card__episode__ready__next") for k in cards(at))
     button(at, "ep_paste").click().run()
-    at.text_input(key="ps_title").set_value("Big Test")
-    at.text_area(key="ps_text").set_value("Bunty: Hello! (loud)\nPappu: Hi.")
-    at.run()
+    at.text_area(key="ps_text").set_value("Bunty: Hello! (loud)\nPappu: Hi.").run()
     button(at, "ps_go").click().run()
-    assert "big_test" in fake.episodes
-    assert fake.episodes["big_test"]["title"] == "Big Test"
     assert fake.last_import.splitlines()[0] == "01_bunty|Hello!|loud"
+    assert fake.episodes["big_test"]["title"] == "Big Test"   # only the lines changed
+    assert ("POST", "/api/episodes/big_test/script") in fake.calls
 
 
 # ---------------------------------------------------------------- graceful degradation
@@ -432,8 +436,8 @@ def test_real_api_fresh_episode(client, monkeypatch):
 
 def test_real_api_locked_voices_record_card(client, monkeypatch):
     root = client.root
-    for cid in ("bunty", "pappu"):
-        write_wav(root / "voices" / f"{cid}.wav", freq=300)
+    for cid, freq in (("bunty", 300), ("pappu", 330)):
+        write_wav(root / "voices" / f"{cid}.wav", freq=freq)
         assert client.post(f"/api/characters/{cid}/voice/lock", json={"locked": True}).status_code == 200
     at = _real(client, monkeypatch)
     assert not at.exception, [e.value for e in at.exception]
@@ -500,13 +504,11 @@ def test_failed_take_upload_is_kept_and_not_resent(studio):
     assert len([c for c in api.CALLS if c[0] == "POST" and "/recordings/" in c[1]]) == 2  # "Save again"
 
 
-def test_lock_toggle_error_shows_in_the_dialog(studio):
+def test_lock_error_shows_on_the_card(studio):
     at, fake = studio("voices", deny=("/voice/lock",))
-    button(at, "vchange_sir").click().run()
-    next(t for t in at.toggle if t.key == "vd_lock_sir").set_value(True).run()
-    assert at.session_state["dialog"]["name"] == "voice"     # still open, with the error in it
+    button(at, "cast_lock_sir").click().run()
     assert "Not Found" in html(at)
-    assert "vd_err" not in at.session_state
+    assert fake.chars["sir"]["locked"] is False
 
 
 def test_voice_job_notice_only_while_the_job_runs(studio):
@@ -618,3 +620,180 @@ def test_voice_dialog_tweak_preview_and_save_as_voice(client, monkeypatch):
     no_errors(at)
     assert (root / "voices" / "bunty.wav").read_bytes() != old
     assert client.get("/api/characters/bunty/voice").json()["source"] == "fx"
+
+
+# ---------------------------------------------------------------- reels, cast rows, roster (docs/CAST_SPEC.md 8)
+def widget(at, key, kind="button_group"):
+    return next(w for w in at.get(kind) if getattr(w, "key", None) == key)
+
+
+def test_api_version_banner(studio, monkeypatch):
+    at, fake = studio("record", run=False)
+    fake.api_version = 1
+    at.run()
+    assert "Engine room updated · restart run.sh" in html(at)
+    at, fake = studio("record")
+    assert "Engine room updated" not in html(at)
+
+
+def test_reel_switcher_shows_the_domain_and_new_reel_is_secondary(studio):
+    at, _ = studio("done")
+    sb = at.selectbox(key="ep_pick")
+    assert sb.options == ["Class Group Disaster · School comedy"]
+    assert button(at, "rs_new").proto.type == "secondary"
+    assert "School comedy" in html(at)                       # the header line
+
+
+def test_new_reel_dialog_creates_and_selects(studio):
+    at, fake = studio("done")
+    button(at, "rs_new").click().run()
+    assert at.session_state["dialog"]["name"] == "new_reel"
+    at.text_input(key="nr_title").set_value("Uno Night").run()
+    widget(at, "nr_domain").set_value("office_friends").run()
+    pills = widget(at, "nr_chars")
+    assert set(pills.options) == {"Bunty", "Pappu", "Riya"}    # the domain's characters
+    pills.set_value(["bunty", "riya"]).run()
+    at.text_area(key="nr_notes").set_value("Bunty loses every round.").run()
+    button(at, "nr_go").click().run()
+    no_errors(at)
+    kind, body = fake.posted[-1]
+    assert kind == "reels" and body["domain"] == "office_friends" and body["characters"] == ["bunty", "riya"]
+    assert body["genre"] == "comedy" and body["language"] == "hinglish" and body["notes"].startswith("Bunty")
+    assert at.session_state["ep_pick"] == "uno_night" and "dialog" not in at.session_state
+    assert any(k.startswith("card__episode__ready__next") for k in cards(at))
+    assert "Paste the script" in html(at)
+    assert {k for k in keys(at.main) if k.startswith("tile__")} == {"tile__bunty__locked", "tile__riya__none"}
+
+
+def test_new_reel_twin_for_a_two_language_domain(studio):
+    at, fake = studio("done")
+    button(at, "rs_new").click().run()
+    at.text_input(key="nr_title").set_value("Patience").run()
+    widget(at, "nr_domain").set_value("chanakya_motivation").run()
+    lang = widget(at, "nr_lang")
+    assert "Hindi + English" in lang.options and lang.value == "Hindi + English"
+    button(at, "nr_go").click().run()
+    body = fake.posted[-1][1]
+    assert body["languages"] == ["hindi", "english"] and "language" not in body
+    assert {"patience_hi", "patience_en"} <= set(fake.episodes)
+
+
+def test_cast_rows_sources_and_taken_voice_labels(studio):
+    at, fake = studio("cast")
+    no_errors(at)
+    tiles = [k for k in keys(at.main) if k.startswith("tile__")]
+    assert [t.split("__")[1] for t in tiles] == ["bunty", "pappu", "sir", "principal", "riya"]
+    assert "speaks 5" in html(at) and ">added<" in html(at) and "Student" in html(at)
+    assert any(b.key == "cast_unlock_bunty" for b in at.button)          # locked row: Unlock
+    assert any(b.key == "cast_lock_sir" for b in at.button)              # unlocked row: Lock for all reels
+    assert any(b.key == "cast_rm_riya" for b in at.button)               # added row: remove
+    sb = at.selectbox(key="cast_v_sir")
+    assert sb.options[0] == "Siddhant · anchor"
+    assert "Abhay · young · used by Bunty" in sb.options
+    assert sb.options[-1] == "Browse library"
+
+
+def test_picking_a_taken_voice_makes_no_api_call(studio):
+    at, fake = studio("cast")
+    at.selectbox(key="cast_v_sir").set_value("abhay_young").run()
+    assert not [p for p in fake.posted if p[0] == "from-library"]
+    assert "Already Bunty&#x27;s voice" in html(at) or "Already Bunty's voice" in html(at)
+    assert at.selectbox(key="cast_v_sir").value == "siddhant_anchor_polished"
+    assert fake.voice_of["sir"] == "siddhant_anchor_polished"
+
+
+def test_pick_that_reconverts_lines_asks_first(studio):
+    at, fake = studio("cast")                     # 2 of Sir's lines are converted
+    at.selectbox(key="cast_v_sir").set_value("nivedita_young").run()
+    assert at.session_state["dialog"]["name"] == "voice_confirm"
+    assert fake.voice_of["sir"] == "siddhant_anchor_polished"
+    assert "2 lines re-convert" in html(at)
+    button(at, "vc_go").click().run()
+    assert fake.voice_of["sir"] == "nivedita_young"
+    assert fake.posted[-1][1].get("episode") == "demo" and not fake.posted[-1][1].get("dry_run")
+
+
+def test_pick_without_affected_reels_applies_at_once(studio):
+    at, fake = studio("cast")
+    at.selectbox(key="cast_v_principal").set_value("nivedita_young").run()
+    assert fake.voice_of["principal"] == "nivedita_young"
+    assert "dialog" not in at.session_state
+
+
+def test_unlock_asks_for_confirmation(studio):
+    at, fake = studio("cast")
+    button(at, "cast_unlock_bunty").click().run()
+    assert at.session_state["dialog"]["name"] == "unlock_confirm" and fake.chars["bunty"]["locked"]
+    assert "Autopilot turns off in: Class Group Disaster" in html(at)
+    button(at, "uc_go").click().run()
+    assert fake.chars["bunty"]["locked"] is False
+
+
+def test_lock_for_all_reels_posts_the_lock(studio):
+    at, fake = studio("cast")
+    button(at, "cast_lock_principal").click().run()
+    assert fake.chars["principal"]["locked"] is True
+    assert ("POST", "/api/characters/principal/voice/lock") in fake.calls
+
+
+def test_library_tab_my_voices_first_and_star(studio):
+    at, fake = studio("cast")
+    button(at, "vchange_sir").click().run()
+    no_errors(at)
+    ks = keys(at._tree)
+    assert ks.index("vl_my_sir") < ks.index("vl_list_sir")
+    my_rows = ks[ks.index("vl_my_sir"):ks.index("vl_list_sir")]
+    assert "vl_row_abhay_young" in my_rows and "vl_row_abhay_young_polished" not in my_rows
+    assert button(at, "vl_use_sir_abhay_young").disabled                       # Bunty's
+    assert button(at, "vl_use_sir_abhay_young").label == "Bunty's"
+    button(at, "vl_star_abhay_young_polished").click().run()
+    assert "abhay_young_polished" in fake.starred
+
+
+def test_roster_dialog_filters_adds_and_saves_tags(studio):
+    at, fake = studio("voices")
+    button(at, "cast_add").click().run()
+    d = at.session_state["dialog"]
+    assert d["name"] == "roster" and d["tag"] == "school_comedy"
+    widget(at, "ro_tag").set_value("office_friends").run()
+    rows = {k for k in keys(at._tree) if k.startswith("ro_row_")}
+    assert rows == {"ro_row_bunty", "ro_row_pappu", "ro_row_riya"}
+    assert button(at, "ro_add_bunty").disabled                                  # In reel
+    button(at, "ro_add_riya").click().run()
+    assert fake.reels["demo"]["extras"] == ["riya"]
+    at.multiselect(key="ro_tags_riya").set_value(["office_friends", "horror"]).run()
+    button(at, "ro_save_riya").click().run()
+    assert fake.roster["riya"]["tags"] == ["office_friends", "horror"]
+
+
+def test_direction_expander_saves_notes(studio):
+    at, fake = studio("done")
+    button(at, "edit_episode").click().run()
+    at.text_area(key="ep_notes_demo").set_value("Sir turns slowly.").run()
+    button(at, "ep_notes_save").click().run()
+    assert fake.reels["demo"]["notes"] == "Sir turns slowly."
+    assert any(b.key == "ep_zip" for b in at.get("download_button"))
+
+
+def test_real_api_cast_picker_blocks_and_applies(client, monkeypatch):
+    import json as _json
+    root = client.root
+    lib = root / "voices" / "library"
+    write_wav(lib / "abhay_young.wav", freq=210)
+    write_wav(lib / "shaunak_young.wav", freq=150)
+    (lib / "library.json").write_text(_json.dumps({"voices": [
+        {"id": "abhay_young", "name": "Abhay · young", "gender": "male"},
+        {"id": "shaunak_young", "name": "Shaunak · young", "gender": "male"}]}))
+    for lid in ("abhay_young", "shaunak_young"):
+        assert client.put(f"/api/voice-library/{lid}/star", json={"starred": True}).status_code == 200
+    assert client.post("/api/characters/pappu/voice/from-library", json={"library_id": "shaunak_young"}).status_code == 200
+    at = _real(client, monkeypatch)
+    no_errors(at)
+    sb = at.selectbox(key="cast_v_bunty")
+    assert sb.options == ["No voice", "Abhay · young", "Shaunak · young · used by Pappu", "Browse library"]
+    sb.set_value("shaunak_young").run()
+    assert not (root / "voices" / "bunty.wav").exists()                     # blocked without a call
+    at.selectbox(key="cast_v_bunty").set_value("abhay_young").run()
+    no_errors(at)
+    assert (root / "voices" / "bunty.wav").read_bytes() == (lib / "abhay_young.wav").read_bytes()
+    assert at.selectbox(key="cast_v_bunty").value == "abhay_young"

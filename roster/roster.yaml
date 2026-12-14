@@ -1,0 +1,17 @@
+# Characters: role + domain tags (edited in the Studio's Characters dialog).
+# Name, look and personality come from characters/<id>.yaml (read-only here). Tags are domain ids
+# (directions/<domain>.md); a character may have several. docs/CAST_SPEC.md 2.3.
+version: 1
+characters:
+  bunty: {role: Student, tags: [school_comedy, office_friends]}
+  pappu: {role: Student, tags: [school_comedy, office_friends]}
+  sir: {role: Teacher, tags: [school_comedy]}
+  principal: {role: Principal, tags: [school_comedy]}
+  riya: {role: Student, tags: [school_comedy, office_friends]}
+  chintu: {role: Kid, tags: [school_comedy, family]}
+  chudail: {role: Ghost, tags: [horror]}
+  dadi: {role: Grandmother, tags: [horror, family]}
+  tommy: {role: Dog, tags: [horror]}
+  narrator: {role: Host, tags: [chanakya_motivation]}
+  arjun: {role: Runner, tags: [chanakya_motivation]}
+  mummy: {role: Mother, tags: [family]}

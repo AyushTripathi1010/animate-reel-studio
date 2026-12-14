@@ -13,6 +13,7 @@ import streamlit as st
 
 API = os.environ.get("REEL_API", "http://127.0.0.1:8765").rstrip("/")
 TIMEOUT = 60
+API_VERSION = 2   # the engine room this page needs (GET /api/health api_version); older -> restart banner
 
 # counts calls per path prefix (tests assert "one /pipeline call per rerun")
 CALLS: list[tuple[str, str]] = []
@@ -178,6 +179,20 @@ def pipeline(ep: str | None, lite: bool = False, max_age: float = 1.0) -> dict:
             P = no_episode_pipeline()  # the episode was deleted elsewhere
     c[key] = (now, P)
     return P
+
+
+def api_version_ok() -> bool:
+    """False when the engine room is older than this page (run.sh was not restarted after an update)."""
+    def _get():
+        try:
+            h = get("/api/health")
+        except ApiDown:
+            raise
+        except ApiError:
+            return None
+        return h.get("api_version", 1) if isinstance(h, dict) else None
+    v = cached("health", 120.0, _get)
+    return v is None or (isinstance(v, int) and v >= API_VERSION)
 
 
 def no_episode_pipeline() -> dict:

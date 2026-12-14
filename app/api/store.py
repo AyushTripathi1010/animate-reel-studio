@@ -16,6 +16,7 @@ from .safety import LINE_ID_RE, UnsafeError, check_line_id, check_slug, safe_joi
 
 _lock = threading.RLock()
 EP_EXTS = (".yaml", ".yml", ".json")
+SIDECAR_SUFFIXES = (".publish.yaml", ".reel.yaml")   # episodes/<ep>.<kind>.yaml (never an episode)
 
 
 class NotFound(LookupError):
@@ -37,7 +38,7 @@ def list_episode_ids() -> list[str]:
         return []
     ids = set()
     for p in settings.episodes.iterdir():
-        if p.suffix in EP_EXTS and not p.name.endswith((".publish.yaml",)) and p.is_file():
+        if p.suffix in EP_EXTS and not p.name.endswith(SIDECAR_SUFFIXES) and p.is_file():
             stem = p.stem
             try:
                 check_slug(stem)
@@ -69,6 +70,8 @@ def load_episode(ep_id: str) -> dict:
 def episode_summary(ep_id: str) -> dict:
     p = episode_file(ep_id)
     out = {"id": ep_id, "file": p.name if p else None}
+    from . import reels
+    out.update(reels.summary_fields(ep_id, p))
     try:
         data = load_episode(ep_id)
         ids = line_ids(data)
@@ -123,9 +126,10 @@ def delete_episode(ep_id: str) -> None:
     if not p:
         raise NotFound(f"Episode '{ep_id}' not found")
     p.unlink()
-    pub = publish_file(ep_id)
-    if pub.exists():
-        pub.unlink()
+    from . import reels
+    for side in (publish_file(ep_id), reels.sidecar_path(ep_id), reels.direction_path(ep_id)):
+        if side.exists():
+            side.unlink()
 
 
 def line_ids(data: dict) -> list[str]:
@@ -387,12 +391,17 @@ def voice_meta(cid: str) -> dict:
     cv = character_voice_block(cid)
     meta["speaker"] = cv.get("speaker")
     meta["text"] = cv.get("text")
+    stored: dict = {}
     if p.exists():
         try:
-            meta.update({k: v for k, v in json.loads(p.read_text()).items() if v is not None})
+            stored = json.loads(p.read_text())
+            stored = stored if isinstance(stored, dict) else {}
+            meta.update({k: v for k, v in stored.items() if v is not None})
         except Exception:  # noqa: BLE001
-            pass
-    meta["locked"] = bool(meta.get("locked") or cv.get("locked"))
+            stored = {}
+    # voices/<cid>.json is the source of truth (the Studio never writes characters/); the yaml voice: block
+    # is only a default for a character whose voice was never touched here
+    meta["locked"] = bool(stored["locked"]) if isinstance(stored.get("locked"), bool) else bool(cv.get("locked"))
     w = voice_wav(cid)
     meta["exists"] = w.exists()
     meta["mtime"] = w.stat().st_mtime if w.exists() else None
@@ -413,7 +422,7 @@ def voice_meta(cid: str) -> dict:
     return meta
 
 
-VOICE_PROVENANCE = ("library_id", "library_name", "licence", "made_from", "fx_applied", "original_name")
+VOICE_PROVENANCE = ("library_id", "library_name", "licence", "made_from", "fx_applied", "original_name", "persona_of")
 
 
 def save_voice_meta(cid: str, style: str = "normal", **kw) -> dict:
@@ -434,8 +443,10 @@ def save_voice_meta(cid: str, style: str = "normal", **kw) -> dict:
     for k in ("exists", "mtime", "fx_hash"):
         meta.pop(k, None)
     settings.voices.mkdir(parents=True, exist_ok=True)
-    voice_meta_path(cid).write_text(json.dumps(meta, indent=1))
-    _sync_character_voice(cid, meta)
+    dest = voice_meta_path(cid)
+    tmp = dest.with_name(f".{dest.name}.tmp")
+    tmp.write_text(json.dumps(meta, indent=1))
+    tmp.replace(dest)
     return voice_meta(cid)
 
 
@@ -453,23 +464,6 @@ def clear_style_meta(cid: str, style: str) -> dict:
             raw["updated"] = time.time()
             p.write_text(json.dumps(raw, indent=1))
     return voice_meta(cid)
-
-
-def _sync_character_voice(cid: str, meta: dict) -> None:
-    """Keep characters/<id>.yaml voice: {speaker, text, locked} in step (best effort)."""
-    try:
-        c = load_character(cid)
-    except Exception:  # noqa: BLE001
-        return
-    v = dict(c.get("voice") or {}) if isinstance(c.get("voice"), dict) else {}
-    new = dict(v, locked=bool(meta.get("locked")))
-    if meta.get("source") == "svara" and meta.get("speaker"):
-        new.update(speaker=meta["speaker"], text=meta.get("text") or v.get("text"))
-    if new != v:
-        try:
-            save_character({**c, "voice": new})
-        except Exception:  # noqa: BLE001
-            pass
 
 
 def backup_voice(cid: str, style: str = "normal") -> None:

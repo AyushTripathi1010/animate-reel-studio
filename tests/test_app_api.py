@@ -254,15 +254,18 @@ def test_characters_voice_lock_and_upload(client, tmp_path):
         assert r.status_code == 200 and r.json()["permission_confirmed"] and r.json()["source"] == "upload"
     else:
         write_wav(client.root / "voices" / "meera.wav")
+    yaml_before = (client.root / "characters" / "meera.yaml").read_bytes()
     assert client.post("/api/characters/meera/voice/lock", json={"locked": True}).json()["locked"]
-    assert yaml.safe_load((client.root / "characters" / "meera.yaml").read_text())["voice"]["locked"] is True
+    # voices/<cid>.json holds the lock; characters/*.yaml are never rewritten by voice actions (CAST_SPEC D6)
+    assert (client.root / "characters" / "meera.yaml").read_bytes() == yaml_before
     r = client.post("/api/characters/meera/voice/generate", json={"speaker": "Hindi (Female)", "text": "namaste ji"})
     assert r.status_code == 409
     r = client.post("/api/characters/meera/voice/upload", files={"file": ("v.wav", b"x")}, data={"permission": "true"})
     assert r.status_code == 409
     assert client.delete("/api/characters/meera").status_code == 409  # locked
     client.post("/api/characters/meera/voice/lock", json={"locked": False})
-    assert yaml.safe_load((client.root / "characters" / "meera.yaml").read_text())["voice"]["locked"] is False
+    assert client.get("/api/characters/meera/voice").json()["locked"] is False
+    assert (client.root / "characters" / "meera.yaml").read_bytes() == yaml_before
     r = client.post("/api/characters/meera/voice/generate", json={"speaker": "Klingon (Male)", "text": "hi there"})
     assert r.status_code == 400
     assert client.delete("/api/characters/bunty").status_code == 409  # used by ep1

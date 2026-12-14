@@ -39,8 +39,15 @@ def _remember(ep: str | None):
             pass
 
 
+def reel_label(e: dict) -> str:
+    """Switcher label: "Title · Domain label"."""
+    t = e.get("title") or e["id"]
+    return f"{t} · {e['domain_label']}" if e.get("domain_label") else str(t)
+
+
 def pick_episode(eps: list[dict]) -> str | None:
-    """Header picker. ?ep= in the URL wins, then the last used episode, then the first."""
+    """Reel switcher (newest first). ?ep= in the URL wins, then the last used reel, then the newest."""
+    eps = sorted(eps, key=lambda e: -float(e.get("mtime") or 0))
     ids = [e["id"] for e in eps]
     want = st.session_state.pop("_select_ep", None)
     if want in ids:
@@ -55,14 +62,19 @@ def pick_episode(eps: list[dict]) -> str | None:
         if cur not in ids:
             cur = ids[0]
         st.session_state["ep_pick"] = cur
-    labels = {e["id"]: (e.get("title") or e["id"]) for e in eps}
+    labels = {e["id"]: reel_label(e) for e in eps}
     with st.container(key="rs_picker", width=270):
-        st.selectbox("Episode", ids, key="ep_pick", format_func=lambda i: labels.get(i, i),
+        st.selectbox("Reel", ids, key="ep_pick", format_func=lambda i: labels.get(i, i),
                      label_visibility="collapsed")
     ep = st.session_state["ep_pick"]
     if st.query_params.get("ep") != ep:
         st.query_params["ep"] = ep
     return ep
+
+
+def new_reel_button():
+    if st.button("New reel", key="rs_new", icon=":material/add:", type="secondary"):
+        dialogs.open_dialog("new_reel")
 
 
 def _toggle_autopilot(ep: str):
@@ -74,8 +86,11 @@ def _toggle_autopilot(ep: str):
 def header(P: dict, ep: str | None, eps: list[dict]):
     epsec = flow.sec(P, "episode")
     info = next((e for e in eps if e["id"] == ep), {})
-    title = epsec.get("title") or info.get("title") or ("New episode" if not ep else ep)
+    title = epsec.get("title") or info.get("title") or ("New reel" if not ep else ep)
     bits = []
+    dom = epsec.get("domain_label") or info.get("domain_label")
+    if ep and dom:
+        bits.append(str(dom))
     if info.get("series"):
         bits.append(str(info["series"]))
     if info.get("part"):
@@ -137,6 +152,9 @@ def _run():
             eps = []
             flow.err(f"Episodes: {e}")
         ep = pick_episode(eps)
+        new_reel_button()
+    if not api.api_version_ok():
+        st.html('<div class="rs-banner">Engine room updated · restart run.sh</div>')
     try:
         P = api.pipeline(ep)
     except api.ApiDown:

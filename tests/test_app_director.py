@@ -284,7 +284,10 @@ def test_lock_all_voices_turns_autopilot_on(client, fake_workers):
     write_wav(c.root / "voices" / "bunty.wav")
     r = c.post("/api/episodes/ep1/voices/lock", json={"autopilot": True}).json()
     assert r["locked"] == ["bunty"] and r["missing"] == ["pappu"] and r["blockers"]
-    write_wav(c.root / "voices" / "pappu.wav")
+    write_wav(c.root / "voices" / "pappu.wav")                 # the same file as Bunty's: refused
+    r = c.post("/api/episodes/ep1/voices/lock", json={"autopilot": True})
+    assert r.status_code == 409 and "share a voice" in r.json()["detail"]
+    write_wav(c.root / "voices" / "pappu.wav", freq=330)
     r = c.post("/api/episodes/ep1/voices/lock", json={"autopilot": True}).json()
     assert r["locked"] == ["bunty", "pappu"] and r["autopilot"]["on"] is True
 

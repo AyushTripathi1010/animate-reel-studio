@@ -21,6 +21,9 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 os.environ["REEL_DIRECTOR"] = "0"  # no background Director thread in tests: they call director.tick(now)
 os.environ.setdefault("REEL_ALLOWED_HOSTS", "testserver")  # TestClient's Host header (the API is local-only)
+# no MLX cleaners (DeepFilterNet / MossFormer2) in tests, whatever this machine has: clean_cfg falls back to
+# iso / afftdn. Tests of the dfn branch monkeypatch pipeline.ml_cleaners.
+os.environ["REEL_ML_CLEANERS"] = ""
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -356,7 +359,8 @@ def lock_voices(c, *cids, make=True):
     root = c.root
     for cid in cids:
         if make and not (root / "voices" / f"{cid}.wav").exists():
-            write_wav(root / "voices" / f"{cid}.wav", freq=300 + 40 * len(cid))
+            # a different tone per character: two characters of one reel can never share a voice (409)
+            write_wav(root / "voices" / f"{cid}.wav", freq=300 + 7 * (sum(map(ord, cid)) % 60))
         r = c.post(f"/api/characters/{cid}/voice/lock", json={"locked": True})
         assert r.status_code == 200, r.text
 

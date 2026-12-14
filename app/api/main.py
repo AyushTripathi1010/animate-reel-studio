@@ -15,7 +15,8 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
-from . import config, director, packs, pipeline, records, runtime, setup_status, store, tasks, vc_engines, voicefx
+from . import cast, config, director, packs, pipeline, records, reels, runtime, setup_status, store, tasks, vc_engines
+from . import voicefx
 from . import engine_bridge as eng
 from .config import settings
 from .jobs import JobManager
@@ -132,16 +133,8 @@ def submit_or_409(kind: str, fn, **kw) -> dict:
 
 
 def episodes_using(cid: str) -> list[str]:
-    out = []
-    for eid in store.list_episode_ids():
-        try:
-            data = store.load_episode(eid)
-        except Exception:  # noqa: BLE001
-            continue
-        if cid in (data.get("characters") or []) or any(
-                isinstance(s, dict) and s.get("speaker") == cid for s in data.get("shots") or []):
-            out.append(eid)
-    return out
+    """Reels whose cast (or stored characters list) has cid: over-approximates for safety actions."""
+    return reels.reels_using_safe(cid)
 
 
 def kick_character(cid: str) -> None:
@@ -169,7 +162,7 @@ def process_busy(ep: str) -> None:
 # ------------------------------------------------------------------ basics
 @app.get("/api/health")
 def health():
-    return {"ok": True, "root": str(settings.root)}
+    return {"ok": True, "root": str(settings.root), "api_version": config.API_VERSION}
 
 
 @app.get("/api/setup/status")
@@ -284,16 +277,11 @@ def delete_character(cid: str):
         raise HTTPException(404, f"Character '{cid}' not found")
     if store.voice_meta(cid).get("locked"):
         raise HTTPException(409, "Unlock the voice before deleting this character")
-    used = []
-    for eid in store.list_episode_ids():
-        try:
-            if cid in (store.load_episode(eid).get("characters") or []):
-                used.append(eid)
-        except Exception:  # noqa: BLE001
-            pass
+    used = reels.reels_using_safe(cid)
     if used:
         raise HTTPException(409, f"Character is used by episode(s): {', '.join(used)}")
     p.unlink()
+    cast.drop_roster_entry(cid)
     return {"deleted": cid, "voice_kept": store.voice_wav(cid).exists()}
 
 
@@ -352,7 +340,7 @@ def voice_generate(cid: str, req: VoiceGen):
     j = submit_or_409("voice", tasks.make_voice_job(cid, req.speaker, req.text, req.seed, req.style),
                       queue_name="gpu", title=f"Voice for {cid} ({req.speaker}, {req.style})",
                       params=_voice_job_params(cid, req.style, speaker=req.speaker))
-    return j
+    return {**j, "affected": reels.affected(cid) if req.style == "normal" else []}
 
 
 @app.post("/api/characters/{cid}/voice/upload")
@@ -374,15 +362,17 @@ async def voice_upload(cid: str, file: UploadFile = File(...), permission: bool 
         q = audio_quality(norm)
         if "silent" in q["warnings"]:
             raise HTTPException(400, "That file is silent.")
+        check = _voice_change_check(cid, norm) if style == "normal" else {"warnings": [], "affected": []}
+        extra = {} if style == "normal" else {"made_for": cast.voice_info(cid)["key"]}
         store.backup_voice(cid, style)
         dest = store.voice_wav(cid, style)
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(norm), dest)
         store.save_voice_meta(cid, style=style, source="upload", speaker=None, text=None, seed=None,
-                              permission_confirmed=True, original_name=Path(file.filename).name[:120])
+                              permission_confirmed=True, original_name=Path(file.filename).name[:120], **extra)
         remade = tasks.refresh_derived_styles(cid) if style == "normal" else []
         kick_character(cid)
-        return {**store.voice_meta(cid), "quality": q, "style": style, "remade": remade}
+        return {**store.voice_meta(cid), "quality": q, "style": style, "remade": remade, **check}
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -443,8 +433,20 @@ def voice_engine(cid: str, req: EngineReq):
 
 @app.post("/api/characters/{cid}/voice/lock")
 def voice_lock(cid: str, locked: bool = Body(..., embed=True)):
+    """Lock for all reels (one global voice per character). Locking is refused while the voice is another cast
+    member's voice in a reel they share; unlocking turns Autopilot off in every reel that uses the character."""
+    check_slug(cid, "character id")
     if locked and not store.voice_wav(cid).exists():
         raise HTTPException(400, "There is no voice to lock yet")
+    if locked:
+        lib = cast.Lib()
+        vidx = cast.voice_index(lib)
+        vi = vidx.get(cid) or cast.voice_info(cid, lib)
+        st = cast.voice_status(cid, vi["key"], vi["persona"], vidx)
+        if st["blocked_by"]:
+            b = st["blocked_by"][0]
+            raise HTTPException(409, detail={"message": f"Same voice as {b['name']} in {b['reel_title']}. "
+                                                        "Pick another first.", "conflict": _conflict(st)})
     meta = store.save_voice_meta(cid, locked=bool(locked))
     if not locked:
         meta["autopilot_off"] = director.autopilot_off_for_character(cid)
@@ -483,8 +485,12 @@ def _check_voice_free(cid: str, what: str = "change it") -> None:
     voice_busy(cid)
 
 
-def _install_voice(cid: str, style: str, src: Path, **meta) -> dict:
-    """Put a ready wav in place as a character's reference (backup of the old one), update the meta."""
+def _install_voice(cid: str, style: str, src: Path, follow: bool = False, **meta) -> dict:
+    """Put a ready wav in place as a character's reference (backup of the old one), update the meta.
+    A whisper / loud reference records the normal voice it was made for. follow=True (a library voice, a new
+    speaker): style references not made for the new voice are removed too (backups kept)."""
+    if style != "normal":
+        meta.setdefault("made_for", cast.voice_info(cid)["key"])
     store.backup_voice(cid, style)
     dest = store.voice_wav(cid, style)
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -492,9 +498,32 @@ def _install_voice(cid: str, style: str, src: Path, **meta) -> dict:
     shutil.copyfile(src, part)
     part.replace(dest)
     store.save_voice_meta(cid, style=style, **meta)
-    remade = tasks.refresh_derived_styles(cid) if style == "normal" else []
+    remade = []
+    if style == "normal":
+        remade = tasks.refresh_derived_styles(cid, new_key=cast.voice_info(cid)["key"] if follow else None)
     kick_character(cid)
     return {**store.voice_meta(cid), "style": style, "remade": remade}
+
+
+def _conflict(st: dict) -> dict:
+    b = st["blocked_by"][0]
+    return {"with": b["id"], "with_name": b["name"], "reel": b["reel"], "reel_title": b["reel_title"]}
+
+
+def _voice_change_check(cid: str, new_wav: Path | None = None, key: str | None = None, persona: str | None = None,
+                        episode: str | None = None) -> dict:
+    """Before a character's normal voice is replaced: 409 when the new voice is another cast member's voice in a
+    reel they share (one voice per character in a reel). Returns {warnings, affected} (same speaker, also used
+    outside these reels; the reels whose lines re-convert)."""
+    lib = cast.Lib()
+    vidx = cast.voice_index(lib)
+    if new_wav is not None and key is None:
+        key = cast.voice_key_for(records.sha1_cached(new_wav), {}, lib)
+        persona = cast.persona_for(key, {}, lib)
+    st = cast.voice_status(cid, key, persona, vidx)
+    if st["blocked_by"]:
+        raise HTTPException(409, detail={"message": cast.conflict_message(st), "conflict": _conflict(st)})
+    return {"warnings": cast.status_warnings(st), "affected": reels.affected(cid, episode)}
 
 
 @app.get("/api/voice-fx/presets")
@@ -545,10 +574,17 @@ async def voice_fx_apply(cid: str, req: FxApplyReq):
         base = store.voice_meta(cid)
         made_from = {"cid": cid, "style": req.style, "source": (base.get("styles") or {}).get(req.style, {}).get(
             "source") if req.style != "normal" else base.get("source")}
-        return await run_in_threadpool(
+        persona_of = base.get("library_id") or base.get("persona_of")
+        check = {"warnings": [], "affected": []}
+        if to_style == "normal":
+            lib = cast.Lib()
+            key = cast.voice_key_for(records.sha1_cached(out), {}, lib)
+            check = _voice_change_check(to, key=key, persona=lib.persona(persona_of) if persona_of else None)
+        res = await run_in_threadpool(
             _install_voice, to, to_style, out, source="fx", speaker=None, text=None, seed=None,
             permission_confirmed=bool(base.get("permission_confirmed")), made_from=made_from,
-            fx_applied={**spec, "fx_hash": info.get("fx_hash")})
+            fx_applied={**spec, "fx_hash": info.get("fx_hash")}, persona_of=persona_of)
+        return {**res, **check}
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -566,8 +602,34 @@ def put_character_fx(cid: str, fx: FxSpec | None = Body(None)):
 
 
 @app.get("/api/voice-library")
-def voice_library():
-    return {"voices": voicefx.library()}
+def voice_library(for_: str | None = Query(None, alias="for")):
+    """The library with persona, starred and used_by; My voices (starred, in order) and starred ids whose voice is
+    gone (missing). for=cid[,cid...]: per character and voice {blocked_by, same_persona_as, also_voice_of,
+    current}: the same function the API uses to refuse a pick (409), so labels and checks agree."""
+    lib = cast.Lib()
+    state = cast.my_voices_state(lib.entries)
+    starred = set(state["my_voices"])
+    vidx = cast.voice_index(lib)
+    used: dict[str, list[str]] = {}
+    for c, v in vidx.items():
+        if v.get("key") and v["key"].startswith("lib:"):
+            used.setdefault(v["key"][4:], []).append(c)
+    out = {"voices": [{**e, "starred": e["id"] in starred, "used_by": used.get(e["id"], [])} for e in lib.entries],
+           **state}
+    if for_:
+        cids = [check_slug(c.strip(), "character id") for c in for_.split(",") if c.strip()][:30]
+        out["status"] = cast.library_status(cids, lib, vidx)
+    return out
+
+
+class StarReq(BaseModel):
+    starred: bool
+
+
+@app.put("/api/voice-library/{lid}/star")
+def voice_library_star(lid: str, req: StarReq):
+    """Star / unstar a library voice (My voices). Never touches any character's voice."""
+    return cast.set_star(lid, req.starred)
 
 
 @app.get("/api/voice-library/{lid}.wav")
@@ -579,16 +641,84 @@ def voice_library_audio(lid: str):
 class FromLibraryReq(BaseModel):
     library_id: str
     style: Literal["normal", "whisper", "loud"] = "normal"
+    episode: str | None = None   # the reel the pick is made from: left out of `affected` unless it has converted lines
+    dry_run: bool = False
 
 
 @app.post("/api/characters/{cid}/voice/from-library")
 def voice_from_library(cid: str, req: FromLibraryReq):
+    """Give a character a library voice (global: every reel). normal style: 409 when locked, busy, or the voice is
+    another cast member's voice in a shared reel; re-picking the current voice changes nothing. dry_run: nothing
+    changes; returns {ok, locked, conflict, message, warnings, affected} for the confirm step."""
     check_slug(cid, "character id")
+    if req.episode:
+        check_slug(req.episode, "episode id")
     e = voicefx.library_entry(req.library_id)
-    _check_voice_free(cid, "replace it")
-    return _install_voice(cid, req.style, voicefx.library_wav(e["id"]), source="library", speaker=None, text=None,
-                          seed=None, permission_confirmed=True, library_id=e["id"],
-                          library_name=e["name"], licence=e.get("licence"))
+    meta = store.voice_meta(cid)
+    install = dict(source="library", speaker=None, text=None, seed=None, permission_confirmed=True,
+                   library_id=e["id"], library_name=e["name"], licence=e.get("licence"))
+    if req.style != "normal":  # whisper / loud picks: no uniqueness (the normal voice decides identity)
+        if req.dry_run:
+            return {"ok": not meta.get("locked"), "locked": bool(meta.get("locked")), "conflict": None,
+                    "message": None, "warnings": [], "affected": []}
+        _check_voice_free(cid, "replace it")
+        return _install_voice(cid, req.style, voicefx.library_wav(e["id"]), **install)
+    if meta.get("locked") and not req.dry_run:
+        raise HTTPException(409, "Locked for all reels. Unlock first.")
+    lib = cast.Lib()
+    vidx = cast.voice_index(lib)
+    key = f"lib:{e['id']}"
+    if (vidx.get(cid) or {}).get("key") == key:  # re-picking the current voice: nothing changes
+        return {**meta, "ok": True, "unchanged": True, "conflict": None, "message": None, "warnings": [],
+                "affected": []}
+    st = cast.voice_status(cid, key, e["persona"], vidx)
+    conflict = _conflict(st) if st["blocked_by"] else None
+    message = cast.conflict_message(st) if conflict else None
+    warnings, aff = cast.status_warnings(st), reels.affected(cid, req.episode)
+    if req.dry_run:
+        return {"ok": not conflict and not meta.get("locked"), "locked": bool(meta.get("locked")),
+                "conflict": conflict, "message": message or ("Locked for all reels. Unlock first."
+                                                             if meta.get("locked") else None),
+                "warnings": warnings, "affected": aff}
+    voice_busy(cid)
+    if conflict:
+        raise HTTPException(409, detail={"message": message, "conflict": conflict})
+    out = _install_voice(cid, "normal", voicefx.library_wav(e["id"]), follow=True, **install)
+    return {**out, "warnings": warnings, "affected": aff}
+
+
+@app.get("/api/characters/{cid}/usage")
+def character_usage(cid: str):
+    """Reels that use the character (speaks / in shots / added) and how many of its lines are converted."""
+    check_slug(cid, "character id")
+    return {"locked": bool(store.voice_meta(cid).get("locked")), "reels": reels.usage(cid)}
+
+
+# ------------------------------------------------------------------ roster
+@app.get("/api/roster")
+def get_roster():
+    return cast.roster()
+
+
+@app.put("/api/roster/{cid}")
+def put_roster(cid: str, data: dict = Body(...)):
+    """{tags?: [slug], role?: str | null}: roster/roster.yaml only (characters/*.yaml are never written)."""
+    check_slug(cid, "character id")
+    if "tags" not in data and "role" not in data:
+        raise HTTPException(400, "Send tags or role")
+    return cast.update_roster(cid, tags=data.get("tags") if "tags" in data else None, role=data.get("role"),
+                              set_role="role" in data)
+
+
+# ------------------------------------------------------------------ domain briefs (directions/*.md, read-only here)
+@app.get("/api/directions")
+def list_directions():
+    return reels.list_briefs()
+
+
+@app.get("/api/directions/{domain}")
+def get_direction_brief(domain: str):
+    return reels.load_brief(check_slug(domain, "domain"))
 
 
 # ------------------------------------------------------------------ presets
@@ -704,6 +834,10 @@ def duplicate_episode(ep: str, new_id: str = Body(..., embed=True), copy_audio: 
     data["id"] = new_id
     data["title"] = (data.get("title") or ep) + " (copy)"
     warnings = store.save_episode(data, new_id)
+    for src, dst in ((reels.sidecar_path(ep), reels.sidecar_path(new_id)),
+                     (reels.direction_path(ep), reels.direction_path(new_id))):
+        if src.exists():
+            shutil.copyfile(src, dst)
     if copy_audio:
         for base in (settings.raw, settings.converted):
             src = base / ep
@@ -714,12 +848,17 @@ def duplicate_episode(ep: str, new_id: str = Body(..., embed=True), copy_audio: 
 
 @app.get("/api/episodes/{ep}/export")
 def export_episode(ep: str, fmt: str = "yaml"):
+    if fmt == "zip":  # pack for a Claude chat: episode + BRIEF.md + notes + the format doc and the skill
+        check_slug(ep, "episode id")
+        return Response(reels.export_zip(ep), media_type="application/zip",
+                        headers={"Content-Disposition": f'attachment; filename="{ep}_pack.zip"',
+                                 "X-Content-Type-Options": "nosniff"})
     data = store.load_episode(ep)
     if fmt == "json":
         return Response(json.dumps(data, indent=2, ensure_ascii=False), media_type="application/json",
                         headers={"Content-Disposition": f'attachment; filename="{ep}.json"'})
     if fmt != "yaml":
-        raise HTTPException(400, "fmt must be yaml or json")
+        raise HTTPException(400, "fmt must be yaml, json or zip")
     text = yaml.safe_dump(data, allow_unicode=True, sort_keys=False)
     return Response(text, media_type="application/x-yaml",
                     headers={"Content-Disposition": f'attachment; filename="{ep}.yaml"'})
@@ -753,6 +892,228 @@ async def import_pack(file: UploadFile = File(...), new_id: str = Form(""), over
         return rep
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+# ------------------------------------------------------------------ reels (sidecars, cast, direction notes)
+class NewReel(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    domain: str | None = None
+    genre: str | None = None
+    language: str | None = None
+    languages: list[str] | None = Field(None, max_length=4)   # a twin: one reel per language (<id>_hi, <id>_en)
+    characters: list[str] = Field(default_factory=list, max_length=reels.MAX_EXTRAS)
+    notes: str = ""
+    id: str | None = None
+
+
+def _presets() -> list[str]:
+    try:
+        return list(eng.rooted("presets", "list_presets")())
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _languages() -> list[str]:
+    return list((eng.options() or {}).get("languages") or ["hindi", "hinglish", "english"])
+
+
+def _check_domain(domain) -> dict | None:
+    if domain is None:
+        return None
+    check_slug(domain, "domain")
+    d = next((d for d in reels.domains() if d["id"] == domain), None)
+    if d is None:
+        raise HTTPException(400, f"Unknown domain '{domain}'")
+    return d
+
+
+@app.post("/api/reels")
+def create_reel(req: NewReel):
+    """A new, empty reel: writes only episodes/<id>.yaml (no shots, characters: []), <id>.reel.yaml (domain +
+    the picked characters as extras) and <id>.direction.md (when there are notes). Never touches voices or
+    other reels. languages with two or more entries makes a twin (one reel per language, same sidecars)."""
+    dom = _check_domain(req.domain)
+    presets = _presets()
+    genre = req.genre or ((dom or {}).get("genre") if (dom or {}).get("genre") in presets else None) or \
+        ("comedy" if "comedy" in presets or not presets else presets[0])
+    if presets and genre not in presets:
+        raise HTTPException(400, f"Unknown genre '{genre}'")
+    known_langs = _languages()
+    langs = [l for l in dict.fromkeys(req.languages or [])]
+    if not langs:
+        brief_langs = (dom or {}).get("languages") or []
+        langs = [req.language or (brief_langs[0] if brief_langs else "hinglish")]
+    for lang in langs:
+        if lang not in known_langs:
+            raise HTTPException(400, f"Unknown language '{lang}'")
+    known = set(store.list_characters())
+    picks = list(dict.fromkeys(check_slug(c, "character id") for c in req.characters))
+    unknown = [c for c in picks if c not in known]
+    if unknown:
+        raise HTTPException(400, f"Unknown character(s): {', '.join(unknown)}")
+    reels.check_text(req.notes, reels.MAX_NOTES, "Direction notes")
+    taken = set(store.list_episode_ids())
+    ids = reels.new_ids(req.title, req.id, langs, taken)
+    clash = [i for i in ids if i in taken or store.episode_file(i)]
+    if clash:
+        raise HTTPException(409, f"Reel '{clash[0]}' already exists")
+    warnings: list[str] = []
+    for eid, lang in zip(ids, langs):
+        title = req.title.strip() + (f" · {lang.title()}" if len(langs) > 1 else "")
+        data = {"format": 1, "id": eid, "title": title, "genre": genre, "language": lang, "characters": [],
+                "shots": []}
+        warnings += [w for w in store.save_episode(data, eid) if not _empty_shots_warning(w)]
+        reels.save_sidecar(eid, domain=req.domain, extras=picks)
+        if req.notes.strip():
+            reels.save_notes(eid, req.notes)
+    records.update_state(lambda st: st.__setitem__("last_episode", ids[0]))
+    return {"id": ids[0], "ids": ids, "warnings": list(dict.fromkeys(warnings))}
+
+
+def _reel(ep: str) -> dict:
+    data = reels.episode_data(ep)
+    side = reels.load_sidecar(ep)
+    dom, guessed = reels.reel_domain(ep, data, side)
+    brief = reels.brief_for(dom)
+    rows = reels.reel_cast(data, side)
+    return {"id": ep, "title": data.get("title") or ep, "genre": data.get("genre"), "language": data.get("language"),
+            "domain": dom, "domain_label": reels.domain_info(dom)["label"], "domain_guessed": guessed,
+            "extras": side["extras"], "notes": reels.load_notes(ep)["notes"], "brief": brief,
+            "precedence": reels.PRECEDENCE,
+            "cast": [{**r, "name": cast.char_name(r["id"])} for r in rows]}
+
+
+@app.get("/api/reels/{ep}")
+def get_reel(ep: str):
+    check_slug(ep, "episode id")
+    if not store.episode_file(ep):
+        raise HTTPException(404, f"Reel '{ep}' not found")
+    return _reel(ep)
+
+
+@app.put("/api/reels/{ep}/meta")
+def put_reel_meta(ep: str, data: dict = Body(...)):
+    """{domain?: slug | null, genre?: preset, language?}. Genre and language edit the raw episode file (never the
+    normalised episode: that would bake the old preset's shot defaults into every shot)."""
+    check_slug(ep, "episode id")
+    p = store.episode_file(ep)
+    if not p:
+        raise HTTPException(404, f"Reel '{ep}' not found")
+    if "domain" in data:
+        _check_domain(data["domain"])
+    raw_changes = {}
+    if "genre" in data:
+        if data["genre"] not in _presets():
+            raise HTTPException(400, f"Unknown genre '{data['genre']}'")
+        raw_changes["genre"] = data["genre"]
+    if "language" in data:
+        if data["language"] not in _languages():
+            raise HTTPException(400, f"Unknown language '{data['language']}'")
+        raw_changes["language"] = data["language"]
+    if "domain" in data:
+        reels.save_sidecar(ep, domain=data["domain"])
+    if raw_changes:
+        raw = store.read_raw_file(p)
+        raw.update(raw_changes)
+        store.save_episode(raw, ep)
+        director.kick(ep)
+    return _reel(ep)
+
+
+class ExtrasReq(BaseModel):
+    add: list[str] = Field(default_factory=list, max_length=reels.MAX_EXTRAS)
+    remove: list[str] = Field(default_factory=list, max_length=reels.MAX_EXTRAS)
+
+
+@app.put("/api/reels/{ep}/extras")
+def put_reel_extras(ep: str, req: ExtrasReq):
+    """Characters added to the reel by hand (background / extras). The shot list decides where they appear.
+    Removing a character the script uses is a no-op with a warning."""
+    check_slug(ep, "episode id")
+    if not store.episode_file(ep):
+        raise HTTPException(404, f"Reel '{ep}' not found")
+    known = set(store.list_characters())
+    for c in [*req.add, *req.remove]:
+        check_slug(c, "character id")
+        if c not in known and c not in req.remove:
+            raise HTTPException(404, f"Character '{c}' not found")
+    data = reels.episode_data(ep)
+    side = reels.load_sidecar(ep)
+    in_script = {r["id"] for r in reels.reel_cast(data, {"extras": []})}
+    warnings = [f"{cast.char_name(c)} is in the script" for c in req.remove if c in in_script]
+    extras = [c for c in side["extras"] if c not in set(req.remove)]
+    extras += [c for c in req.add if c not in extras]
+    if len(extras) > reels.MAX_EXTRAS:
+        raise HTTPException(400, f"At most {reels.MAX_EXTRAS} added characters")
+    side = reels.save_sidecar(ep, extras=extras)
+    if req.add:
+        lib = cast.Lib()
+        vidx = cast.voice_index(lib)
+        rows = reels.reel_cast(data, side)
+        for c in req.add:
+            v = vidx.get(c) or {}
+            for r in rows:
+                d = r["id"]
+                if d != c and v.get("key") and (vidx.get(d) or {}).get("key") == v["key"]:
+                    warnings.append(f"{cast.char_name(c)} has the same voice as {cast.char_name(d)}")
+    director.kick(ep)
+    return {"extras": side["extras"], "cast": _reel(ep)["cast"], "warnings": warnings}
+
+
+class DirectionReq(BaseModel):
+    notes: str = ""
+
+
+@app.get("/api/reels/{ep}/direction")
+def get_reel_direction(ep: str):
+    check_slug(ep, "episode id")
+    if not store.episode_file(ep):
+        raise HTTPException(404, f"Reel '{ep}' not found")
+    r = _reel(ep)
+    return {**reels.load_notes(ep), "domain": r["domain"], "brief": r["brief"], "precedence": reels.PRECEDENCE}
+
+
+@app.put("/api/reels/{ep}/direction")
+def put_reel_direction(ep: str, req: DirectionReq):
+    check_slug(ep, "episode id")
+    if not store.episode_file(ep):
+        raise HTTPException(404, f"Reel '{ep}' not found")
+    return reels.save_notes(ep, req.notes)
+
+
+@app.post("/api/episodes/{ep}/script")
+async def script_into_reel(ep: str, file: UploadFile = File(...), replace: bool = Form(False)):
+    """Paste / upload a script into this reel. Only the shots change (plus any key a yaml/json upload sets);
+    title, genre, language, series, part and the sidecars stay. 409 when the reel already has lines (unless
+    replace) or while its lines are being cleaned or converted."""
+    check_slug(ep, "episode id")
+    p = store.episode_file(ep)
+    if not p:
+        raise HTTPException(404, f"Reel '{ep}' not found")
+    ext = upload_ext(file.filename, {".yaml", ".yml", ".json", ".txt"})
+    raw = store.read_raw_file(p)
+    if store.line_ids(raw) and not replace:
+        raise HTTPException(409, "This reel already has lines. Tick Replace lines to replace them.")
+    process_busy(ep)
+    work = tmpdir("scr_")
+    try:
+        src = await save_upload(file, work / ("script" + ext), config.MAX_TEXT_UPLOAD)
+        new = await run_in_threadpool(packs.parse_script, src, Path(file.filename).name, ep)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    if ext == ".txt":
+        merged = {**raw, "shots": new.get("shots") or []}
+        spk = [s.get("speaker") for s in merged["shots"] if isinstance(s, dict) and s.get("speaker")]
+        merged["characters"] = list(dict.fromkeys([*(raw.get("characters") or []), *spk]))
+    else:
+        merged = {**raw, **{k: v for k, v in new.items() if k != "id"}}
+    merged["id"] = ep
+    errors = store.validate(merged, with_root=False)
+    if errors:
+        raise packs.PackError(errors)
+    warnings = store.save_episode(merged, ep)
+    director.kick(ep)
+    return {"id": ep, "warnings": warnings, "lines": len(store.line_ids(merged))}
 
 
 @app.post("/api/episodes/{ep}/validate")
@@ -1141,6 +1502,13 @@ def lock_episode_voices(ep: str, autopilot: bool = Body(True, embed=True)):
     """'Lock all voices': lock every speaker voice that exists, then (optionally) turn Autopilot on."""
     data = store.load_episode(ep)
     speakers = list(dict.fromkeys(s["speaker"] for s in store.spoken_shots(data)))
+    vidx = cast.voice_index()
+    keys = {c: (vidx.get(c) or {}).get("key") for c in speakers}
+    for i, a in enumerate(speakers):
+        for b in speakers[i + 1:]:
+            if keys[a] and keys[a] == keys[b]:
+                raise HTTPException(409, f"{cast.char_name(a)} and {cast.char_name(b)} share a voice. "
+                                         "Pick another voice for one of them first.")
     locked, missing = [], []
     for cid in speakers:
         if store.voice_wav(cid).exists():

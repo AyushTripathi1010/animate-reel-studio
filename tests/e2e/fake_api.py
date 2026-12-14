@@ -44,7 +44,34 @@ SAMPLE_EPISODE = {
         {"id": "10_principal", "speaker": "principal", "dialogue": "PAPPU! Office mein aao!", "direction": "Shouting"},
         {"id": "11_sir", "speaker": "sir", "dialogue": "Attendance... zero.", "direction": "Whisper, smug"},
     ]}
-NAMES = {"bunty": "Bunty", "pappu": "Pappu", "sir": "Sharma Sir", "principal": "Principal"}
+NAMES = {"bunty": "Bunty", "pappu": "Pappu", "sir": "Sharma Sir", "principal": "Principal", "riya": "Riya"}
+LIBRARY = [
+    {"id": "abhay_young", "name": "Abhay · young", "gender": "male", "age": "young", "style": "casual", "persona": "abhay"},
+    {"id": "abhay_young_polished", "name": "Abhay · polished", "gender": "male", "age": "young", "style": "casual",
+     "persona": "abhay"},
+    {"id": "shaunak_young", "name": "Shaunak · young", "gender": "male", "age": "young", "style": "casual",
+     "persona": "shaunak"},
+    {"id": "siddhant_anchor_polished", "name": "Siddhant · anchor", "gender": "male", "age": "adult",
+     "style": "professional", "persona": "siddhant"},
+    {"id": "vasant_sage_calm", "name": "Vasant · calm sage", "gender": "male", "age": "mature", "style": "sage",
+     "persona": "vasant"},
+    {"id": "nivedita_young", "name": "Nivedita · young", "gender": "female", "age": "young", "style": "casual",
+     "persona": "nivedita"}]
+VOICE_OF = {"bunty": "abhay_young", "pappu": "shaunak_young", "sir": "siddhant_anchor_polished",
+            "principal": "vasant_sage_calm"}
+ROSTER = {"bunty": {"role": "Student", "tags": ["school_comedy", "office_friends"]},
+          "pappu": {"role": "Student", "tags": ["school_comedy", "office_friends"]},
+          "sir": {"role": "Teacher", "tags": ["school_comedy"]},
+          "principal": {"role": "Principal", "tags": ["school_comedy"]},
+          "riya": {"role": "Student", "tags": ["school_comedy", "office_friends"]}}
+DOMAINS = [{"id": "chanakya_motivation", "label": "Chanakya", "genre": "motivational", "languages": ["hindi", "english"],
+            "brief": True},
+           {"id": "horror", "label": "Horror", "genre": "horror", "languages": ["hinglish"], "brief": True},
+           {"id": "office_friends", "label": "Office friends", "genre": "comedy", "languages": ["hinglish"],
+            "brief": True},
+           {"id": "school_comedy", "label": "School comedy", "genre": "comedy", "languages": ["hinglish"],
+            "brief": True}]
+DOMAIN_LABEL = {d["id"]: d["label"] for d in DOMAINS}
 
 
 def infer_style(direction: str) -> str:
@@ -110,9 +137,26 @@ class Fake:
                         "hashtags": "#comedy #hindicomedy #collegelife #animation #reels #funny #desi"}
         self.voice_jobs: list[dict] = []
         self.last_state = {"last_episode": self.ep}
+        self.voice_of = {c: VOICE_OF.get(c) for c in self.chars}
+        self.voice_of["riya"] = None
+        self.chars.setdefault("riya", {"name": "Riya", "has_voice": False, "locked": False, "styles": {},
+                                       "engine": "seedvc_v1", "mtime": None})
+        self.starred = ["abhay_young", "shaunak_young", "siddhant_anchor_polished", "vasant_sage_calm",
+                        "nivedita_young"]
+        self.roster = copy.deepcopy(ROSTER)
+        self.reels = {eid: {"domain": "school_comedy", "extras": [], "notes": "", "mtime": 1765700000.0}
+                      for eid in self.episodes}
+        self.converted = {}   # {(ep, cid): n} converted lines (the voice confirm lists them)
+        self.posted: list[tuple[str, dict]] = []
         ids = self.line_ids()
-        if name in ("setup", "voices"):
+        if name in ("setup", "voices", "cast"):
             self.autopilot["on"] = False
+            if name == "cast":   # one unlocked speaker on a voice that is taken, plus an extra
+                for c in ("sir", "principal"):
+                    if c in self.chars:
+                        self.chars[c]["locked"] = False
+                self.reels[ep["id"]]["extras"] = ["riya"]
+                self.converted[(ep["id"], "sir")] = 2
             if name == "voices":
                 for c in ("sir", "principal"):
                     if c in self.chars:
@@ -167,6 +211,40 @@ class Fake:
     def line_ids(self, ep: str | None = None) -> list[str]:
         return [s["id"] for s in self.spoken(ep)]
 
+    # ------------------------------------------------------------------ cast helpers (CAST_SPEC 2.8, 5)
+    def reel_cast(self, ep: str) -> list[dict]:
+        lines = self.spoken(ep)
+        rows = [{"id": c, "source": "speaks", "speaks": True, "lines": sum(1 for s in lines if s["speaker"] == c)}
+                for c in dict.fromkeys(s["speaker"] for s in lines)]
+        for c in (self.reels.get(ep) or {}).get("extras") or []:
+            if all(r["id"] != c for r in rows):
+                rows.append({"id": c, "source": "added", "speaks": False, "lines": 0})
+        return rows
+
+    def reels_using(self, cid: str) -> list[str]:
+        return [e for e in self.episodes if any(r["id"] == cid for r in self.reel_cast(e))]
+
+    def status(self, cid: str, lid: str) -> dict:
+        persona = next((v["persona"] for v in LIBRARY if v["id"] == lid), None)
+        blocked, same = [], []
+        for e in self.reels_using(cid):
+            for r in self.reel_cast(e):
+                d = r["id"]
+                if d == cid:
+                    continue
+                hit = {"id": d, "name": NAMES.get(d, d.title()), "reel": e, "reel_title": self.episodes[e].get("title")}
+                theirs = self.voice_of.get(d)
+                if theirs == lid:
+                    blocked.append(hit)
+                elif theirs and persona and next((v["persona"] for v in LIBRARY if v["id"] == theirs), None) == persona:
+                    same.append(hit)
+        return {"blocked_by": blocked, "same_persona_as": same, "also_voice_of": [],
+                "current": self.voice_of.get(cid) == lid}
+
+    def usage(self, cid: str) -> list[dict]:
+        return [{"id": e, "title": self.episodes[e].get("title"), "converted": self.converted.get((e, cid), 0)}
+                for e in self.reels_using(cid)]
+
     # ------------------------------------------------------------------ pipeline
     def pipeline(self, ep: str) -> dict:
         data = self.episode(ep)
@@ -177,11 +255,13 @@ class Fake:
             "state": "running" if self.setup_jobs else "error",
             "missing": [{"key": "seed-vc-models", "label": "Seed-VC models", "fix": "seedvc-models"}]}
         ep_state = "error" if self.ep_errors else ("ready" if not ids else "done")
-        S["episode"] = {"state": ep_state, "title": data.get("title"), "lines": len(ids), "genre": data.get("genre"),
-                        "errors": self.ep_errors}
-        speakers = list(dict.fromkeys(s["speaker"] for s in lines))
+        dom = (self.reels.get(ep) or {}).get("domain")
+        S["episode"] = {"state": ep_state, "id": ep, "title": data.get("title"), "lines": len(ids),
+                        "genre": data.get("genre"), "errors": self.ep_errors, "domain": dom,
+                        "domain_label": DOMAIN_LABEL.get(dom), "brief": dom, "has_notes": False}
+        rows = {r["id"]: r for r in self.reel_cast(ep)}
         chars = []
-        for cid in speakers:
+        for cid in rows:
             c = self.chars.setdefault(cid, {"name": NAMES.get(cid, cid.title()), "has_voice": False, "locked": False,
                                             "styles": {}, "engine": "seedvc_v1", "mtime": None})
             needs = sorted({s.get("style") or infer_style(s.get("direction", "")) for s in lines if s["speaker"] == cid},
@@ -190,12 +270,24 @@ class Fake:
             chars.append({"id": cid, "name": c["name"], "has_voice": c["has_voice"], "locked": c["locked"],
                           "engine": c["engine"], "engine_label": {"seedvc_v1": "Seed-VC v1", "seedvc_v2": "Seed-VC v2"}
                           .get(c["engine"], c["engine"]), "engine_installed": True, "job": job,
-                          "mtime": c.get("mtime"), "needs": needs,
+                          "mtime": c.get("mtime"), "needs": needs, "source": rows[cid]["source"],
+                          "speaks": rows[cid]["speaks"], "lines": rows[cid]["lines"],
+                          "role": self.roster.get(cid, {}).get("role"), "tags": self.roster.get(cid, {}).get("tags", []),
+                          "voice": {"key": f"lib:{self.voice_of[cid]}" if self.voice_of.get(cid) else None,
+                                    "library_id": self.voice_of.get(cid),
+                                    "name": next((v["name"] for v in LIBRARY if v["id"] == self.voice_of.get(cid)),
+                                                 None),
+                                    "persona": None, "in_library": bool(self.voice_of.get(cid)),
+                                    "starred": self.voice_of.get(cid) in self.starred},
+                          "conflict": None,
                           "styles": {k: {"exists": bool(v), "mtime": (c.get("mtime") or 2) if v else None}
                                      for k, v in {"normal": c["has_voice"], "whisper": False, "loud": False,
                                                   **c.get("styles", {})}.items()}})
-        cast_ok = bool(chars) and all(c["has_voice"] and c["locked"] for c in chars)
-        if ep_state != "done":
+        sp = [c for c in chars if c["speaks"]]
+        cast_ok = bool(sp) and all(c["has_voice"] and c["locked"] for c in sp)
+        if ep_state == "ready" and not ids and chars:
+            cast_state = "ready"
+        elif ep_state != "done":
             cast_state = "locked"
         else:
             cast_state = "done" if cast_ok else "ready"
@@ -282,7 +374,7 @@ class Fake:
                       [{"key": "seed-vc-models", "label": "Seed-VC models", "fix": "seedvc-models"}]}
         S["episode"] = {"state": "ready", "id": None, "title": None, "lines": 0, "errors": []}
         nxt = {"section": "setup", "text": "Fix setup: Seed-VC models"} if not self.setup_ok else \
-            {"section": "episode", "text": "Create an episode"}
+            {"section": "episode", "text": "New reel"}
         return {"rev": "none", "episode": None, "order": ORDER, "next": nxt, "sections": S, "activity": None,
                 "autopilot": {"on": False, "process": True, "render": True, "allowed": False,
                               "blockers": ["No episode"]}}
@@ -295,8 +387,9 @@ class Fake:
         running = next((k for k in ORDER if st_(k) in ("running", "waiting")), None)
         k = target or running or "publish"
         text = {
-            "setup": "Fix setup: Seed-VC models missing", "episode": "Add an episode" if not ids else "Fix the episode",
-            "cast": "Lock the voices" if all(c["has_voice"] for c in S["cast"]["chars"]) else "Give every speaker a voice",
+            "setup": "Fix setup: Seed-VC models missing", "episode": "Paste the script" if not ids else "Fix the episode",
+            "cast": "Lock the voices" if all(c["has_voice"] for c in S["cast"]["chars"] if c["speaks"])
+            else "Give every speaker a voice",
             "record": f"Record line {ids.index(missing[0]) + 1 if missing else len(ids)} of {len(ids)}",
             "process": "Clean & voice your takes", "render": "Make the video", "publish": "Copy caption and post"}[k]
         if not target and running == "render":
@@ -325,7 +418,7 @@ def make_app(fake: Fake) -> FastAPI:
 
     @app.get("/api/health")
     def health():
-        return {"ok": True}
+        return {"ok": True, "api_version": fake.api_version if hasattr(fake, "api_version") else 2}
 
     @app.get("/api/setup/status")
     def setup_status():
@@ -390,8 +483,10 @@ def make_app(fake: Fake) -> FastAPI:
         out = []
         for eid, d in fake.episodes.items():
             ids = fake.line_ids(eid)
+            dom = (fake.reels.get(eid) or {}).get("domain")
             out.append({"id": eid, "title": d.get("title"), "genre": d.get("genre"), "series": d.get("series"),
-                        "part": d.get("part"), "lines": len(ids), "ok": True})
+                        "part": d.get("part"), "lines": len(ids), "ok": True, "domain": dom,
+                        "domain_label": DOMAIN_LABEL.get(dom), "mtime": (fake.reels.get(eid) or {}).get("mtime")})
         return out
 
     @app.get("/api/episodes/{ep}")
@@ -616,6 +711,11 @@ def make_app(fake: Fake) -> FastAPI:
 
     @app.post("/api/characters/{cid}/voice/lock")
     def lock(cid: str, locked: bool = Body(..., embed=True)):
+        lid = fake.voice_of.get(cid)
+        if locked and lid and fake.status(cid, lid)["blocked_by"]:
+            b = fake.status(cid, lid)["blocked_by"][0]
+            raise HTTPException(409, detail={"message": f"Same voice as {b['name']} in {b['reel_title']}. "
+                                                        "Pick another first.", "conflict": None})
         fake.chars[cid]["locked"] = bool(locked)
         if not locked:
             fake.autopilot["on"] = False
@@ -651,6 +751,152 @@ def make_app(fake: Fake) -> FastAPI:
             raise HTTPException(409, "Unlock the voice first")
         fake.chars[cid]["engine"] = body.get("engine")
         return {"engine": body.get("engine"), "opts": body.get("opts")}
+
+    # ---------------------------------------------------------------- reels, roster, library (CAST_SPEC 4)
+    def reel(ep: str) -> dict:
+        d = fake.episode(ep)
+        r = fake.reels.setdefault(ep, {"domain": None, "extras": [], "notes": "", "mtime": 1.0})
+        return {"id": ep, "title": d.get("title"), "genre": d.get("genre"), "language": d.get("language"),
+                "domain": r["domain"], "domain_label": DOMAIN_LABEL.get(r["domain"]), "domain_guessed": False,
+                "extras": r["extras"], "notes": r["notes"], "brief": r["domain"],
+                "precedence": ["reel direction notes", "domain brief", "genre preset", "video-direction skill"],
+                "cast": [{**x, "name": NAMES.get(x["id"], x["id"].title())} for x in fake.reel_cast(ep)]}
+
+    @app.post("/api/reels")
+    def new_reel(body: dict = Body(...)):
+        fake.posted.append(("reels", body))
+        base = re.sub(r"[^a-z0-9]+", "_", body["title"].lower()).strip("_") or "reel"
+        langs = body.get("languages") or [body.get("language") or "hinglish"]
+        ids = [base + ({"hindi": "_hi", "english": "_en"}.get(l, "") if len(langs) > 1 else "") for l in langs]
+        for eid, lang in zip(ids, langs):
+            if eid in fake.episodes:
+                raise HTTPException(409, f"Reel '{eid}' already exists")
+            fake.episodes[eid] = {"format": 1, "id": eid, "title": body["title"], "genre": body.get("genre") or "comedy",
+                                  "language": lang, "characters": [], "shots": []}
+            fake.reels[eid] = {"domain": body.get("domain"), "extras": list(body.get("characters") or []),
+                               "notes": body.get("notes") or "", "mtime": 1765800000.0 + len(fake.reels)}
+        fake.last_state["last_episode"] = ids[0]
+        return {"id": ids[0], "ids": ids, "warnings": []}
+
+    @app.get("/api/reels/{ep}")
+    def get_reel(ep: str):
+        return reel(ep)
+
+    @app.put("/api/reels/{ep}/meta")
+    def put_meta(ep: str, body: dict = Body(...)):
+        fake.episode(ep)
+        if "domain" in body:
+            fake.reels[ep]["domain"] = body["domain"]
+        return reel(ep)
+
+    @app.put("/api/reels/{ep}/extras")
+    def put_extras(ep: str, body: dict = Body(...)):
+        fake.episode(ep)
+        r = fake.reels[ep]
+        r["extras"] = [c for c in r["extras"] if c not in (body.get("remove") or [])]
+        r["extras"] += [c for c in body.get("add") or [] if c not in r["extras"]]
+        return {"extras": r["extras"], "cast": reel(ep)["cast"], "warnings": []}
+
+    @app.get("/api/reels/{ep}/direction")
+    def get_direction(ep: str):
+        return {"notes": reel(ep)["notes"], "domain": fake.reels[ep]["domain"]}
+
+    @app.put("/api/reels/{ep}/direction")
+    def put_direction(ep: str, body: dict = Body(...)):
+        fake.episode(ep)
+        fake.reels[ep]["notes"] = body.get("notes") or ""
+        return {"notes": fake.reels[ep]["notes"]}
+
+    @app.get("/api/directions/{domain}")
+    def get_brief(domain: str):
+        return {"id": domain, "label": DOMAIN_LABEL.get(domain, domain), "text": f"# {domain} brief"}
+
+    @app.post("/api/episodes/{ep}/script")
+    async def script(ep: str, file: UploadFile = File(...), replace: bool = Form(False)):
+        text = (await file.read()).decode()
+        if fake.line_ids(ep) and not replace:
+            raise HTTPException(409, "This reel already has lines. Tick Replace lines to replace them.")
+        shots = []
+        for row in text.splitlines():
+            if row.strip():
+                parts = row.split("|")
+                sid = parts[0].strip()
+                shots.append({"id": sid, "speaker": sid.split("_", 1)[1], "dialogue": parts[1] if len(parts) > 1 else "",
+                              "direction": parts[2] if len(parts) > 2 else ""})
+        fake.episodes[ep]["shots"] = shots
+        fake.last_import = text  # type: ignore[attr-defined]
+        return {"id": ep, "warnings": [], "lines": len(shots)}
+
+    @app.get("/api/episodes/{ep}/export")
+    def export(ep: str, fmt: str = "yaml"):
+        return Response(b"PK\x05\x06" + b"\x00" * 18, media_type="application/zip")
+
+    @app.get("/api/roster")
+    def get_roster():
+        tags = sorted({t for r in fake.roster.values() for t in r.get("tags") or []})
+        return {"domains": DOMAINS, "tags": tags, "orphans": [],
+                "characters": [{"id": c, "name": NAMES.get(c, c.title()), "kind": "human", "look": "",
+                                "role": fake.roster.get(c, {}).get("role"),
+                                "tags": fake.roster.get(c, {}).get("tags", []),
+                                "voice": {"name": next((v["name"] for v in LIBRARY if v["id"] == fake.voice_of.get(c)),
+                                                       None)},
+                                "reels": fake.reels_using(c)} for c in fake.chars]}
+
+    @app.put("/api/roster/{cid}")
+    def put_roster(cid: str, body: dict = Body(...)):
+        e = fake.roster.setdefault(cid, {"role": None, "tags": []})
+        if "tags" in body:
+            e["tags"] = list(body["tags"] or [])
+        if "role" in body:
+            e["role"] = body["role"]
+        return {"id": cid, **e}
+
+    @app.get("/api/voice-library")
+    def voice_library(request: Request):
+        q = request.query_params.get("for")
+        used = {}
+        for c, lid in fake.voice_of.items():
+            if lid:
+                used.setdefault(lid, []).append(c)
+        out = {"voices": [{**v, "starred": v["id"] in fake.starred, "used_by": used.get(v["id"], [])} for v in LIBRARY],
+               "my_voices": list(fake.starred), "missing": []}
+        if q:
+            out["status"] = {c: {v["id"]: fake.status(c, v["id"]) for v in LIBRARY} for c in q.split(",") if c}
+        return out
+
+    @app.put("/api/voice-library/{lid}/star")
+    def star(lid: str, body: dict = Body(...)):
+        if body.get("starred") and lid not in fake.starred:
+            fake.starred.append(lid)
+        elif not body.get("starred") and lid in fake.starred:
+            fake.starred.remove(lid)
+        return {"my_voices": fake.starred, "missing": []}
+
+    @app.get("/api/voice-library/{lid}.wav")
+    def lib_wav(lid: str):
+        return Response(sine_wav(freq=200), media_type="audio/wav")
+
+    @app.post("/api/characters/{cid}/voice/from-library")
+    def from_library(cid: str, body: dict = Body(...)):
+        fake.posted.append(("from-library", {"cid": cid, **body}))
+        lid = body["library_id"]
+        c = fake.chars[cid]
+        stt = fake.status(cid, lid)
+        aff = [u for u in fake.usage(cid) if u["id"] != body.get("episode") or u["converted"]]
+        msg = (f"Already {stt['blocked_by'][0]['name']}'s voice ({stt['blocked_by'][0]['reel_title']})"
+               if stt["blocked_by"] else "Locked for all reels. Unlock first." if c["locked"] else None)
+        if body.get("dry_run"):
+            return {"ok": msg is None, "locked": c["locked"], "conflict": None, "message": msg, "warnings": [],
+                    "affected": aff}
+        if msg:
+            raise HTTPException(409, detail={"message": msg, "conflict": None})
+        fake.voice_of[cid] = lid
+        c["has_voice"] = True
+        return {"ok": True, "affected": aff, "warnings": []}
+
+    @app.get("/api/characters/{cid}/usage")
+    def usage(cid: str):
+        return {"locked": fake.chars.get(cid, {}).get("locked", False), "reels": fake.usage(cid)}
 
     return app
 

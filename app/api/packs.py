@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import zipfile
 from pathlib import Path, PurePosixPath
 
 import yaml
@@ -148,6 +149,9 @@ def import_pack(zpath: Path, *, ep_id: str | None = None, overwrite: bool = Fals
                 overwrite_characters: bool = False, dry_run: bool = False) -> dict:
     """Episode pack zip:
         <episode>.yaml|.json            exactly one, at the top (or inside one wrapping folder)
+        direction.md                    optional: the reel's direction notes (top level only, UTF-8, <= 32 KB);
+                                        stored when the reel has none or overwrite is set. Every other .md
+                                        (BRIEF.md, directions/...) is ignored, so a pack never changes the briefs.
         characters/<id>.yaml            optional
         audio/<line_id>.wav|m4a|mp3     optional pre-recorded lines -> raw/<episode>/
         music/ sfx/ images/             optional media -> assets/user/<episode>/...
@@ -164,6 +168,7 @@ def import_pack(zpath: Path, *, ep_id: str | None = None, overwrite: bool = Fals
             rels = [PurePosixPath(*r.parts[1:]) for r in rels]
         base = work / prefix if prefix else work
         errors: list[str] = []
+        notes = read_pack_notes(zpath, f"{prefix}/direction.md" if prefix else "direction.md")
         ep_files = [r for r in rels if len(r.parts) == 1 and r.suffix.lower() in DATA_EXTS]
         if len(ep_files) != 1:
             raise PackError([f"The pack must contain exactly one episode .yaml or .json at the top level "
@@ -228,7 +233,7 @@ def import_pack(zpath: Path, *, ep_id: str | None = None, overwrite: bool = Fals
             raise PackError(errors)
 
         report = {"id": eid, "characters": [], "skipped_characters": [], "audio": [], "media": [],
-                  "warnings": [], "dry_run": dry_run}
+                  "warnings": [], "dry_run": dry_run, "direction": notes is not None}
         if dry_run:
             report.update(characters=[c["id"] for c in char_data], audio=sorted(audio_map),
                           media=[str(m) for m in media])
@@ -256,9 +261,40 @@ def import_pack(zpath: Path, *, ep_id: str | None = None, overwrite: bool = Fals
             except UnsafeError as e:
                 report["warnings"].append(f"{lid}: {e}")
         report["warnings"] += store.save_episode(data, eid)
+        if notes is not None:
+            from . import reels
+            if overwrite or not reels.direction_path(eid).exists():
+                reels.save_notes(eid, notes)
+            else:
+                report["direction"] = False   # the reel keeps its own notes
         return report
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+MAX_PACK_NOTES = 32 * 1024
+
+
+def read_pack_notes(zpath: Path, name: str) -> str | None:
+    """The pack's direction.md at exactly `name` (top level after the wrapper folder), or None. extract_zip has
+    already refused unsafe names. Over 32 KB, not UTF-8 or with NUL bytes: the pack is refused."""
+    with zipfile.ZipFile(zpath) as zf:
+        info = next((i for i in zf.infolist() if i.filename == name and not i.is_dir()), None)
+        if info is None:
+            return None
+        if info.file_size > MAX_PACK_NOTES:
+            raise PackError([f"{name}: direction notes are too long (limit 32 KB)"])
+        with zf.open(info) as f:
+            blob = f.read(MAX_PACK_NOTES + 1)
+    if len(blob) > MAX_PACK_NOTES:
+        raise PackError([f"{name}: direction notes are too long (limit 32 KB)"])
+    try:
+        text = blob.decode("utf-8")
+    except UnicodeDecodeError:
+        raise PackError([f"{name}: direction notes must be UTF-8 text"])
+    if "\x00" in text:
+        raise PackError([f"{name}: direction notes contain NUL bytes"])
+    return text
 
 
 def _safe_list_chars() -> list[str]:
