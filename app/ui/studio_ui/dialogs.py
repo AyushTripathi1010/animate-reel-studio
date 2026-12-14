@@ -1,4 +1,4 @@
-"""Dialogs: edit lines, paste script, import pack, change voice, fix one line.
+"""Dialogs: edit lines, paste script, import pack, change voice, fix one line (cast dialogs: dialogs_cast).
 
 A dialog is opened by `open_dialog(name, **args)`; `show_pending()` (end of every full run) re-opens it,
 so background page reruns never close a dialog the user is working in.
@@ -10,7 +10,7 @@ import re
 
 import streamlit as st
 
-from . import api, flow
+from . import api, dialogs_cast, flow
 
 STYLES = ["normal", "whisper", "loud"]
 SILENT = "(silent)"  # speaker cell of a shot without a line
@@ -60,10 +60,12 @@ def show_pending(P: dict, ep: str | None):
     name = d.get("name")
     if name == "lines" and d.get("ep"):
         lines_dialog(d["ep"])
-    elif name == "paste":
-        paste_dialog()
-    elif name == "pack":
-        pack_dialog()
+    elif name == "paste" and d.get("ep"):
+        paste_dialog(d["ep"], bool(d.get("has_lines")))
+    elif name == "pack" and d.get("ep"):
+        pack_dialog(d["ep"], bool(d.get("has_lines")))
+    elif name in dialogs_cast.DIALOGS:
+        dialogs_cast.show(name, d, P, ep)
     elif name == "voice" and d.get("cid"):
         char = next((c for c in flow.sec(P, "cast").get("chars") or [] if c.get("id") == d["cid"]), {"id": d["cid"]})
         voice_dialog(d.get("ep"), d["cid"], char)
@@ -262,97 +264,76 @@ def parse_script(text: str, chars: list[dict]) -> tuple[str, list[str]]:
 
 
 @st.dialog("Paste script", width="large", on_dismiss=_dismiss)
-def paste_dialog():
+def paste_dialog(ep: str, has_lines: bool = False):
+    """Fill this reel: only its lines change (POST /api/episodes/{ep}/script)."""
     with flow.guard("Script"):
-        title = st.text_input("Title", key="ps_title", placeholder="Class Group Disaster")
-        try:
-            genres = api.cached("presets", 300.0, lambda: api.get("/api/presets")) or ["comedy"]
-        except api.ApiError:
-            genres = ["comedy"]
-        genre = st.segmented_control("Genre", genres, default=genres[0], key="ps_genre", required=True)
-        text = st.text_area("Script", key="ps_text", height=280,
+        text = st.text_area("Script", key="ps_text", height=300, label_visibility="collapsed",
                             placeholder="Bunty: Delete kar usko! (panicked)\nPappu: Arre chill. (lazy)")
+        replace = st.checkbox("Replace lines", key="ps_replace") if has_lines else False
         _errors_box("ps_err")
-        if st.button("Create episode", type="primary", icon=":material/add:", key="ps_go",
-                     disabled=not (title or "").strip() or not (text or "").strip()):
+        if st.button("Add to reel", type="primary", icon=":material/add:", key="ps_go",
+                     disabled=not (text or "").strip() or (has_lines and not replace)):
+            body = text.strip()
+            if body.startswith("{"):
+                fname, payload = "script.json", body
+            elif body.startswith("format:") or "\nshots:" in body or body.startswith("shots:"):
+                fname, payload = "script.yaml", body
+            else:
+                payload, errs = parse_script(body, all_characters())
+                if errs:
+                    st.session_state["ps_err"] = errs[:10]
+                    st.rerun(scope="fragment")
+                fname = "script.txt"
             try:
-                eps = {e["id"] for e in api.get("/api/episodes")}
-                base = slugify(title)
-                eid, k = base, 2
-                while eid in eps:
-                    eid, k = f"{base}_{k}", k + 1
-                body = text.strip()
-                if body.startswith("{"):
-                    fname, payload = f"{eid}.json", body
-                elif body.startswith("format:") or "\nshots:" in body:
-                    fname, payload = f"{eid}.yaml", body
-                else:
-                    payload, errs = parse_script(body, all_characters())
-                    if errs:
-                        st.session_state["ps_err"] = errs[:10]
-                        st.rerun(scope="fragment")
-                    fname = f"{eid}.txt"
-                r = api.post("/api/episodes/import", files={"file": (fname, payload.encode())},
-                             data={"new_id": eid})
-                eid = (r or {}).get("id") or eid
-                d = api.get(f"/api/episodes/{eid}").get("episode") or {}
-                d["title"] = title.strip()
-                if genre:
-                    d["genre"] = genre
-                api.put(f"/api/episodes/{eid}", json=d)
+                api.post(f"/api/episodes/{ep}/script", files={"file": (fname, payload.encode())},
+                         data={"replace": str(bool(replace)).lower()})
             except api.ApiDown:
                 raise
             except api.ApiError as e:
                 _fail("ps_err", e)
                 st.rerun(scope="fragment")
-            for k in ("ps_title", "ps_text"):
+            for k in ("ps_text", "ps_replace"):
                 st.session_state.pop(k, None)
-            st.session_state["_select_ep"] = eid
             close()
 
 
 # ------------------------------------------------------------------ import pack
 @st.dialog("Import pack", on_dismiss=_dismiss)
-def pack_dialog():
+def pack_dialog(ep: str, has_lines: bool = False):
+    """Fill this reel from a pack (new_id = this reel)."""
     with flow.guard("Pack"):
         f = st.file_uploader("Episode pack (.zip)", type=["zip"], key="pk_file", label_visibility="collapsed")
+        replace = st.checkbox("Replace lines", key="pk_over") if has_lines else True
         if f is None:
             return
         blob = f.getvalue()
-        key = f"pk_preview:{f.name}:{len(blob)}"
-        over = st.session_state.get("pk_over", False)
+        key = f"pk_preview:{ep}:{f.name}:{len(blob)}"
         try:
-            prev = api.cached(key + str(over), 3600.0, lambda: api.post(
+            prev = api.cached(key, 3600.0, lambda: api.post(
                 "/api/episodes/import-pack", files={"file": (f.name, blob)},
-                data={"dry_run": "true", "overwrite": str(over).lower()}, timeout=600))
+                data={"dry_run": "true", "overwrite": "true", "new_id": ep}, timeout=600))
         except api.ApiDown:
             raise
         except api.ApiError as e:
-            exists = any("already exists" in m for m in [str(e), *e.errors])
             flow.err(str(e), e.errors)
-            if exists:
-                st.checkbox("Replace the existing episode", key="pk_over")
             return
         bits = [f"{len(prev.get('characters') or [])} characters", f"{len(prev.get('audio') or [])} takes",
-                f"{len(prev.get('media') or [])} media"]
-        st.html(f'<div class="rs-okl">&#10003; {flow.esc(prev.get("id"))}</div>'
+                f"{len(prev.get('media') or [])} media"] + (["direction"] if prev.get("direction") else [])
+        st.html(f'<div class="rs-okl">&#10003; {flow.esc(prev.get("title") or ep)}</div>'
                 f'<div class="rs-muted">{flow.esc(" · ".join(bits))}</div>')
-        if over:
-            st.checkbox("Replace the existing episode", key="pk_over")
         chars_over = st.checkbox("Replace characters with the pack's", key="pk_chars", value=False) \
             if prev.get("characters") else False
         _errors_box("pk_err")
-        if st.button("Import", type="primary", icon=":material/download:", key="pk_go"):
+        if st.button("Import", type="primary", icon=":material/download:", key="pk_go", disabled=not replace):
             try:
-                r = api.post("/api/episodes/import-pack", files={"file": (f.name, blob)},
-                             data={"overwrite": str(over).lower(), "overwrite_characters": str(chars_over).lower()},
-                             timeout=600)
+                api.post("/api/episodes/import-pack", files={"file": (f.name, blob)},
+                         data={"overwrite": "true", "new_id": ep,
+                               "overwrite_characters": str(chars_over).lower()}, timeout=600)
             except api.ApiDown:
                 raise
             except api.ApiError as e:
                 _fail("pk_err", e)
                 st.rerun(scope="fragment")
-            st.session_state["_select_ep"] = (r or {}).get("id") or prev.get("id")
             for k in ("pk_file", "pk_over", "pk_chars"):
                 st.session_state.pop(k, None)
             close()
@@ -442,14 +423,41 @@ TWEAK = {  # slider key: (label, min, max, step, param, scale)  value shown = pa
 }
 
 
-def _library() -> list[dict]:
+def library_for(cids: list[str]) -> dict:
+    """GET /api/voice-library?for=cids: voices (starred, used_by), my_voices and status per character + voice
+    ({blocked_by, same_persona_as, also_voice_of, current}), the same check the API uses to refuse a pick."""
+    q = ",".join(sorted(set(cids)))
     try:
-        d = api.cached("voice_library", 60.0, lambda: api.get("/api/voice-library"))
+        d = api.cached(f"vlib:{q}", 30.0, lambda: api.get("/api/voice-library" + (f"?for={q}" if q else "")))
     except api.ApiDown:
         raise
     except api.ApiError:
-        return []
-    return [v for v in (d or {}).get("voices") or [] if isinstance(v, dict) and v.get("id")]
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def _library() -> list[dict]:
+    return [v for v in library_for([]).get("voices") or [] if isinstance(v, dict) and v.get("id")]
+
+
+def voice_label(v: dict, status: dict | None) -> str:
+    """Picker label: name, then who already has it ("used by Pappu") or a warning."""
+    name = str(v.get("name") or v.get("id"))
+    s = status or {}
+    if s.get("current"):
+        return name
+    if s.get("blocked_by"):
+        return f"{name} · used by {s['blocked_by'][0]['name']}"
+    if s.get("same_persona_as"):
+        return f"{name} · same speaker as {s['same_persona_as'][0]['name']}"
+    if s.get("also_voice_of"):
+        return f"{name} · also {s['also_voice_of'][0]['name']}"
+    return name
+
+
+def invalidate_voices():
+    for p in ("vlib:", "vmeta:", "pipe:", "roster", "reel:", "usage:"):
+        api.invalidate(p)
 
 
 def _fx_presets() -> list[dict]:
@@ -513,39 +521,109 @@ def _fx_label(fx: dict | None, presets: list[dict]) -> str | None:
     return label
 
 
-def library_tab(cid: str):
-    voices = _library()
+def _star(lid: str, on: bool):
+    try:
+        api.put(f"/api/voice-library/{lid}/star", json={"starred": on})
+    except api.ApiDown:
+        raise
+    except api.ApiError as e:
+        st.session_state.setdefault("vd_err", []).append(str(e))
+    api.invalidate("vlib:")
+
+
+def _use_voice(ep: str | None, cid: str, lid: str, style: str, confirmed: bool = False):
+    """Library pick: dry run first; a pick that re-converts lines in other reels asks inline (no nested dialog)."""
+    body = {"library_id": lid, "style": style, "episode": ep}
+    try:
+        if style == "normal" and not confirmed:
+            chk = api.post(f"/api/characters/{cid}/voice/from-library", json={**body, "dry_run": True})
+            if not chk.get("ok"):
+                st.session_state["vd_err"] = [chk.get("message") or "Pick another voice"]
+                st.rerun(scope="fragment")
+            if chk.get("affected"):
+                st.session_state[f"vl_confirm_{cid}"] = {"lid": lid, "style": style, "affected": chk["affected"]}
+                st.rerun(scope="fragment")
+        api.post(f"/api/characters/{cid}/voice/from-library", json=body)
+    except api.ApiDown:
+        raise
+    except api.ApiError as e:
+        _fail("vd_err", e)
+        st.rerun(scope="fragment")
+    st.session_state.pop(f"vl_confirm_{cid}", None)
+    invalidate_voices()
+    close()
+
+
+def _confirm_row(ep: str | None, cid: str):
+    c = st.session_state.get(f"vl_confirm_{cid}")
+    if not isinstance(c, dict):
+        return
+    n = sum(int(a.get("converted") or 0) for a in c.get("affected") or [])
+    reels_ = ", ".join(str(a.get("title") or a.get("id")) for a in c.get("affected") or [])
+    with st.container(key=f"vl_confirm_box_{cid}", horizontal=True, vertical_alignment="center", gap="small"):
+        st.html(f'<div class="rs-warnl">&#9888;&nbsp;{flow.esc(reels_)}</div>')
+        st.space("stretch")
+        label = f"Change · {n} line{'s' if n != 1 else ''} re-convert" if n else "Change"
+        if st.button(label, key=f"vl_ok_{cid}", type="primary"):
+            _use_voice(ep, cid, c["lid"], c["style"], confirmed=True)
+        if st.button("Cancel", key=f"vl_no_{cid}", type="tertiary"):
+            st.session_state.pop(f"vl_confirm_{cid}", None)
+            st.rerun(scope="fragment")
+
+
+def _library_rows(ep: str | None, cid: str, rows: list[dict], status: dict, style: str, key: str):
+    with st.container(height=260 if len(rows) > 4 else "content", key=key, gap="small"):
+        if not rows:
+            flow.muted("No match")
+        for v in rows:
+            s = status.get(v["id"]) or {}
+            blocked = style == "normal" and bool(s.get("blocked_by"))
+            meta = " · ".join(str(x) for x in (v.get("age"), v.get("gender"), v.get("style"), v.get("language")) if x)
+            note = "" if style != "normal" else (
+                f"same speaker as {s['same_persona_as'][0]['name']}" if s.get("same_persona_as") else
+                f"also {s['also_voice_of'][0]['name']}" if s.get("also_voice_of") else "")
+            with st.container(horizontal=True, vertical_alignment="center", gap="small", key=f"vl_row_{v['id']}"):
+                # Material Symbols draws "star" and "star_outline" alike: a starred voice gets a filled star (CSS)
+                st.button("", key=f"vl_star{'red' if v.get('starred') else ''}_{v['id']}", type="tertiary",
+                          icon=":material/star:", help="Unstar" if v.get("starred") else "Star",
+                          on_click=_star, args=(v["id"], not v.get("starred")))
+                st.html(f'<div class="vl"><div class="nm">{flow.esc(v.get("name") or v["id"])}</div>'
+                        f'<div class="rs-muted">{flow.esc(meta)}'
+                        f'{f" · <span class=warnt>{flow.esc(note)}</span>" if note else ""}</div></div>')
+                st.html(flow.play_button(api.media_url(f"/api/voice-library/{v['id']}.wav", int(v.get("mtime") or 0)),
+                                         f"Play {v.get('name') or v['id']}"), width="content")
+                if s.get("current") and style == "normal":
+                    st.button("Current", key=f"vl_use_{cid}_{v['id']}", disabled=True)
+                elif blocked:
+                    st.button(f"{s['blocked_by'][0]['name']}'s", key=f"vl_use_{cid}_{v['id']}", disabled=True)
+                elif st.button("Use", key=f"vl_use_{cid}_{v['id']}", type="secondary"):
+                    _use_voice(ep, cid, v["id"], style)
+
+
+def library_tab(cid: str, ep: str | None = None):
+    d = library_for([cid])
+    voices = [v for v in d.get("voices") or [] if isinstance(v, dict) and v.get("id")]
     if not voices:
         flow.muted("No library voices")
         return
+    status = (d.get("status") or {}).get(cid) or {}
     style = st.segmented_control("Style", STYLES, default="normal", key=f"vl_style_{cid}", required=True)
+    _confirm_row(ep, cid)
+    by_id = {v["id"]: v for v in voices}
+    mine = [by_id[i] for i in d.get("my_voices") or [] if i in by_id]
+    if mine:
+        st.html('<div class="rs-label">My voices</div>')
+        _library_rows(ep, cid, mine, status, style, f"vl_my_{cid}")
+        st.html('<div class="rs-label">All library</div>')
+    rest = [v for v in voices if not v.get("starred")]
     picks = {}
     with st.container(horizontal=True, gap="small"):
         for field in ("gender", "age", "style"):
-            opts = sorted({str(v.get(field)) for v in voices if v.get(field)})
+            opts = sorted({str(v.get(field)) for v in rest if v.get(field)})
             picks[field] = st.pills(field.title(), opts, key=f"vl_f_{field}_{cid}", label_visibility="collapsed") \
                 if len(opts) > 1 else None
-    shown = filter_library(voices, picks["gender"], picks["age"], picks["style"])
-    with st.container(height=330, key=f"vl_list_{cid}", gap="small"):
-        if not shown:
-            flow.muted("No match")
-        for v in shown:
-            meta = " · ".join(str(x) for x in (v.get("age"), v.get("gender"), v.get("style"), v.get("language")) if x)
-            with st.container(horizontal=True, vertical_alignment="center", gap="small", key=f"vl_row_{v['id']}"):
-                st.html(f'<div class="vl"><div class="nm">{flow.esc(v.get("name") or v["id"])}</div>'
-                        f'<div class="rs-muted">{flow.esc(meta)}</div></div>')
-                st.html(flow.play_button(api.media_url(f"/api/voice-library/{v['id']}.wav", int(v.get("mtime") or 0)),
-                                         f"Play {v.get('name') or v['id']}"), width="content")
-                if st.button("Use", key=f"vl_use_{cid}_{v['id']}", type="secondary"):
-                    try:
-                        api.post(f"/api/characters/{cid}/voice/from-library",
-                                 json={"library_id": v["id"], "style": style})
-                    except api.ApiDown:
-                        raise
-                    except api.ApiError as e:
-                        _fail("vd_err", e)
-                        st.rerun(scope="fragment")
-                    close()
+    shown = filter_library(rest, picks["gender"], picks["age"], picks["style"])
+    _library_rows(ep, cid, shown, status, style, f"vl_list_{cid}")
 
 
 def tweak_tab(cid: str, char: dict, meta: dict):
@@ -645,6 +723,24 @@ def tweak_tab(cid: str, char: dict, meta: dict):
                 close()
 
 
+def also_in(cid: str, ep: str | None) -> list[str]:
+    """Titles of the other reels that use this character (a voice is global: one per character)."""
+    try:
+        u = api.cached(f"usage:{cid}", 30.0, lambda: api.get(f"/api/characters/{cid}/usage"))
+    except api.ApiDown:
+        raise
+    except api.ApiError:
+        return []
+    rows = [r for r in (u or {}).get("reels") or [] if isinstance(r, dict) and r.get("id") != ep]
+    return unique_titles(rows)
+
+
+def unique_titles(rows: list[dict]) -> list[str]:
+    """Reel titles, with the id added to a title two reels share ("Homework · homework_2")."""
+    titles = [str(r.get("title") or r.get("id")) for r in rows]
+    return [f"{t} · {r.get('id')}" if titles.count(t) > 1 else t for t, r in zip(titles, rows)]
+
+
 @st.dialog("Voice", width="large", on_dismiss=_dismiss)
 def voice_dialog(ep: str | None, cid: str, char: dict):
     from .sec_voices import avatar_html
@@ -662,19 +758,9 @@ def voice_dialog(ep: str | None, cid: str, char: dict):
                 f'<div><div class="nm" style="font-size:1.15rem">{flow.esc(name)}</div>'
                 f'<div class="st {"locked" if locked else "open" if char.get("has_voice") else "none"}">'
                 f'{"Locked" if locked else "Unlocked" if char.get("has_voice") else "No voice"}</div></div></div>')
-        st.space("stretch")
-        new_lock = st.toggle("Lock", value=locked, key=f"vd_lock_{cid}", disabled=not char.get("has_voice"))
-        if new_lock != locked:
-            st.session_state.pop(f"vd_lock_{cid}", None)  # the toggle shows the real state on the next run
-            try:
-                api.post(f"/api/characters/{cid}/voice/lock", json={"locked": new_lock})
-            except api.ApiDown:
-                raise
-            except api.ApiError as e:
-                _fail("vd_err", e)  # shown here, in this dialog
-                api.invalidate(f"vmeta:{cid}")
-                st.rerun(scope="fragment")
-            close()
+    also = also_in(cid, ep)
+    if also:
+        flow.muted("Also in: " + ", ".join(also))
     _errors_box("vd_err")
     vj = st.session_state.get("_vjob")
     if vj and vj.get("cid") == cid:
@@ -691,7 +777,7 @@ def voice_dialog(ep: str | None, cid: str, char: dict):
                                                      "Engine"])
     with t_lib:
         with flow.guard("Library"):
-            library_tab(cid)
+            library_tab(cid, ep)
     with t_tw:
         with flow.guard("Tweak"):
             tweak_tab(cid, char, meta)

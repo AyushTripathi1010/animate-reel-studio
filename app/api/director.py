@@ -217,17 +217,10 @@ def resume(ep: str, stages: tuple[str, ...] = ("process", "render"), lines: list
 
 
 def autopilot_off_for_character(cid: str) -> list[str]:
-    """Unlocking a voice turns Autopilot off for every episode that uses the character."""
-    affected = []
-    for ep in store.list_episode_ids():
-        try:
-            data = store.load_episode(ep)
-        except Exception:  # noqa: BLE001
-            continue
-        uses = cid in (data.get("characters") or []) or any(
-            s.get("speaker") == cid for s in data.get("shots") or [] if isinstance(s, dict))
-        if uses:
-            affected.append(ep)
+    """Unlocking a voice turns Autopilot off for every reel that uses the character (speaks, placed in shots,
+    added as an extra, or named in the stored characters list)."""
+    from . import reels
+    affected = reels.reels_using_safe(cid)
     if affected:
         def fn(state):
             a = state.setdefault("autopilot", {})

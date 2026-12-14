@@ -16,6 +16,7 @@ from .safety import LINE_ID_RE, UnsafeError, check_line_id, check_slug, safe_joi
 
 _lock = threading.RLock()
 EP_EXTS = (".yaml", ".yml", ".json")
+SIDECAR_SUFFIXES = (".publish.yaml", ".reel.yaml")   # episodes/<ep>.<kind>.yaml (never an episode)
 
 
 class NotFound(LookupError):
@@ -37,7 +38,7 @@ def list_episode_ids() -> list[str]:
         return []
     ids = set()
     for p in settings.episodes.iterdir():
-        if p.suffix in EP_EXTS and not p.name.endswith((".publish.yaml",)) and p.is_file():
+        if p.suffix in EP_EXTS and not p.name.endswith(SIDECAR_SUFFIXES) and p.is_file():
             stem = p.stem
             try:
                 check_slug(stem)
@@ -55,6 +56,39 @@ def read_raw_file(p: Path) -> dict:
     return data
 
 
+# The engine refuses an episode without shots. A new reel has none until its script is pasted: the Studio treats
+# that one error as "no lines yet" (load + validate), everywhere else (import, script upload, render) it stays.
+EMPTY_SHOTS_ERR = "'shots' must be a non-empty list"
+
+
+def is_empty_reel(data) -> bool:
+    """A reel with no shots yet (`shots: []` or no `shots` key)."""
+    return isinstance(data, dict) and data.get("shots") in (None, [])
+
+
+def _only_empty_shots(errors) -> bool:
+    errs = list(errors) if isinstance(errors, (list, tuple)) else [str(errors)]
+    return bool(errs) and all(EMPTY_SHOTS_ERR in str(x) for x in errs)
+
+
+def _empty_episode(raw: dict, p: Path) -> dict:
+    """The engine's normalised form of a reel without shots (defaults filled, shots [])."""
+    data = {**raw, "shots": []}
+    data["_dir"] = str(p.parent.resolve())
+    try:
+        out = eng.rooted("schema", "normalize_episode")(data)
+    except Exception:  # noqa: BLE001  (an engine without normalize_episode: the raw file with defaults)
+        out = dict(data)
+        out.setdefault("id", p.stem)
+        out.setdefault("title", out["id"])
+        out.setdefault("genre", "comedy")
+        out.setdefault("language", "hinglish")
+        out["characters"] = [c for c in out.get("characters") or [] if isinstance(c, str)]
+    out["shots"] = []
+    out["_warnings"] = []
+    return out
+
+
 def load_episode(ep_id: str) -> dict:
     p = episode_file(ep_id)
     if not p:
@@ -63,12 +97,22 @@ def load_episode(ep_id: str) -> dict:
     try:
         return eng.rooted("schema", "load_episode")(p)
     except getattr(schema, "EpisodeError", ValueError) as e:
+        errs = e.args[0] if e.args and isinstance(e.args[0], (list, tuple)) else [str(e)]
+        if _only_empty_shots(errs):
+            try:
+                raw = read_raw_file(p)
+            except Exception:  # noqa: BLE001
+                raw = None
+            if is_empty_reel(raw):
+                return _empty_episode(raw, p)
         raise UnsafeError(f"Episode file {p.name} is invalid: {e}")
 
 
 def episode_summary(ep_id: str) -> dict:
     p = episode_file(ep_id)
     out = {"id": ep_id, "file": p.name if p else None}
+    from . import reels
+    out.update(reels.summary_fields(ep_id, p))
     try:
         data = load_episode(ep_id)
         ids = line_ids(data)
@@ -91,9 +135,14 @@ def _fresh_count(ep_id: str, data: dict) -> int:
         return 0
 
 
-def validate(data: dict, with_root: bool = True) -> list[str]:
+def validate(data: dict, with_root: bool = True, allow_empty: bool = False) -> list[str]:
+    """Engine validation errors. allow_empty: a reel with no shots yet is not an error (the Studio's view of a
+    reel; imports, script uploads and the render keep the engine's rule)."""
     schema = eng.get("schema")
-    return list(schema.validate_episode(data, settings.root if with_root else None) or [])
+    errs = list(schema.validate_episode(data, settings.root if with_root else None) or [])
+    if allow_empty and is_empty_reel(data):
+        errs = [e for e in errs if EMPTY_SHOTS_ERR not in str(e)]
+    return errs
 
 
 def save_episode(data: dict, ep_id: str | None = None) -> list[str]:
@@ -113,7 +162,7 @@ def save_episode(data: dict, ep_id: str | None = None) -> list[str]:
             if twin.exists():
                 twin.unlink()
     try:
-        return validate(data)
+        return validate(data, allow_empty=True)
     except Exception as e:  # noqa: BLE001
         return [f"Could not validate: {e}"]
 
@@ -123,9 +172,10 @@ def delete_episode(ep_id: str) -> None:
     if not p:
         raise NotFound(f"Episode '{ep_id}' not found")
     p.unlink()
-    pub = publish_file(ep_id)
-    if pub.exists():
-        pub.unlink()
+    from . import reels
+    for side in (publish_file(ep_id), reels.sidecar_path(ep_id), reels.direction_path(ep_id)):
+        if side.exists():
+            side.unlink()
 
 
 def line_ids(data: dict) -> list[str]:
@@ -387,12 +437,17 @@ def voice_meta(cid: str) -> dict:
     cv = character_voice_block(cid)
     meta["speaker"] = cv.get("speaker")
     meta["text"] = cv.get("text")
+    stored: dict = {}
     if p.exists():
         try:
-            meta.update({k: v for k, v in json.loads(p.read_text()).items() if v is not None})
+            stored = json.loads(p.read_text())
+            stored = stored if isinstance(stored, dict) else {}
+            meta.update({k: v for k, v in stored.items() if v is not None})
         except Exception:  # noqa: BLE001
-            pass
-    meta["locked"] = bool(meta.get("locked") or cv.get("locked"))
+            stored = {}
+    # voices/<cid>.json is the source of truth (the Studio never writes characters/); the yaml voice: block
+    # is only a default for a character whose voice was never touched here
+    meta["locked"] = bool(stored["locked"]) if isinstance(stored.get("locked"), bool) else bool(cv.get("locked"))
     w = voice_wav(cid)
     meta["exists"] = w.exists()
     meta["mtime"] = w.stat().st_mtime if w.exists() else None
@@ -413,7 +468,7 @@ def voice_meta(cid: str) -> dict:
     return meta
 
 
-VOICE_PROVENANCE = ("library_id", "library_name", "licence", "made_from", "fx_applied", "original_name")
+VOICE_PROVENANCE = ("library_id", "library_name", "licence", "made_from", "fx_applied", "original_name", "persona_of")
 
 
 def save_voice_meta(cid: str, style: str = "normal", **kw) -> dict:
@@ -434,8 +489,10 @@ def save_voice_meta(cid: str, style: str = "normal", **kw) -> dict:
     for k in ("exists", "mtime", "fx_hash"):
         meta.pop(k, None)
     settings.voices.mkdir(parents=True, exist_ok=True)
-    voice_meta_path(cid).write_text(json.dumps(meta, indent=1))
-    _sync_character_voice(cid, meta)
+    dest = voice_meta_path(cid)
+    tmp = dest.with_name(f".{dest.name}.tmp")
+    tmp.write_text(json.dumps(meta, indent=1))
+    tmp.replace(dest)
     return voice_meta(cid)
 
 
@@ -453,23 +510,6 @@ def clear_style_meta(cid: str, style: str) -> dict:
             raw["updated"] = time.time()
             p.write_text(json.dumps(raw, indent=1))
     return voice_meta(cid)
-
-
-def _sync_character_voice(cid: str, meta: dict) -> None:
-    """Keep characters/<id>.yaml voice: {speaker, text, locked} in step (best effort)."""
-    try:
-        c = load_character(cid)
-    except Exception:  # noqa: BLE001
-        return
-    v = dict(c.get("voice") or {}) if isinstance(c.get("voice"), dict) else {}
-    new = dict(v, locked=bool(meta.get("locked")))
-    if meta.get("source") == "svara" and meta.get("speaker"):
-        new.update(speaker=meta["speaker"], text=meta.get("text") or v.get("text"))
-    if new != v:
-        try:
-            save_character({**c, "voice": new})
-        except Exception:  # noqa: BLE001
-            pass
 
 
 def backup_voice(cid: str, style: str = "normal") -> None:

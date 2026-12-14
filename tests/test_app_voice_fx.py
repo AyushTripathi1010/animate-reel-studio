@@ -462,11 +462,11 @@ def test_library_lists_valid_entries_and_serves_audio(client):
 
 
 def test_library_empty_or_broken_json(client):
-    assert client.get("/api/voice-library").json() == {"voices": []}
+    assert client.get("/api/voice-library").json() == {"voices": [], "my_voices": [], "missing": []}
     lib = client.root / "voices" / "library"
     lib.mkdir(parents=True)
     (lib / "library.json").write_text("{not json")
-    assert client.get("/api/voice-library").json() == {"voices": []}
+    assert client.get("/api/voice-library").json() == {"voices": [], "my_voices": [], "missing": []}
 
 
 def test_use_library_voice_copies_it_with_backup_and_respects_locks(client):

@@ -23,9 +23,19 @@ One call per full page run. `lite=1` (for the 1.5 s fragments) drops only the bu
   "sections": {
     "setup":   {"state": "done", "missing": [{"key": "ffmpeg", "label": "ffmpeg", "fix": "brew"}], "job": null},
     "episode": {"state": "done", "id": "ep1", "title": "Test", "genre": "comedy", "lines": 2,
-                "errors": [], "summary": "Test · 2 lines · comedy"},
+                "errors": [], "summary": "Test · 2 lines · comedy",
+                "domain": "school_comedy", "domain_label": "School comedy",   // sidecar, or guessed from the genre
+                "domain_guessed": true, "has_notes": false, "brief": "school_comedy"},  // brief: id or null
     "cast": {"state": "done", "summary": "2 voices locked · Bunty, Pappu",
+             "shared": [],                          // [["Bunty", "Pappu"]]: speakers sharing one voice (state error)
              "chars": [{"id": "bunty", "name": "Bunty",
+                        "role": "Student", "tags": ["school_comedy"],   // roster/roster.yaml
+                        "source": "speaks",                // speaks | in_shots | added (reel cast order)
+                        "lines": 1, "speaks": true,        // only speakers gate the flow
+                        "voice": {"key": "lib:abhay_young", "library_id": "abhay_young", "name": "Abhay · young",
+                                  "persona": "abhay", "in_library": true, "starred": true},
+                        "conflict": null,                  // {"kind": "same_voice"|"same_persona", "with": [cid]}
+                        "fx": null,
                         "look": "8abacb1378",              // avatar cache key (hash of the look)
                         "mtime": 1797247518.07,            // normal voice file mtime (player cache-buster)
                         "has_voice": true, "locked": true,
@@ -74,7 +84,7 @@ One call per full page run. `lite=1` (for the 1.5 s fragments) drops only the bu
 | section `state` | `locked` `ready` `running` `waiting` `stale` `paused` `error` `done` |
 | setup | `done` (ready) · `error` (something missing) · `running` (a setup job is active) |
 | episode | `ready` (no episode / no lines) · `error` (validation errors) · `done` |
-| cast | `locked` (episode not done) · `ready` · `running` (every missing voice is being made) · `done` (all voices exist and are locked) |
+| cast | `locked` (no episode, script errors) · `ready` (also a reel with no lines yet) · `running` (every missing voice is being made) · `error` (two speakers share a voice) · `done` (every speaker's voice exists and is locked) |
 | record | `locked` · `ready` · `done` |
 | process | `locked` (voices not done or no usable take) · `running` · `error` · `paused` · `waiting` (Autopilot will start it, or takes still missing) · `stale` (manual: some converted lines are out of date) · `ready` (manual: lines to do) · `done` |
 | render | `locked` (lines not all fresh) · `running` · `error` · `paused` · `waiting` (Autopilot) · `stale` (manual, an old video exists) · `ready` (manual, no video yet) · `done` |
@@ -89,7 +99,8 @@ One call per full page run. `lite=1` (for the 1.5 s fragments) drops only the bu
 
 `next_step()` is pure: the first card in `order` whose state is `ready`, `error`, `stale` or `paused`; otherwise the
 first `running` / `waiting` card; otherwise `publish`. Exactly one card is next. `next.text` is the short label for the
-Next strip, e.g. `Make a voice for Bunty`, `Lock the voices`, `Record line 3 of 11`, `Check line 2: too loud`,
+Next strip, e.g. `New reel`, `Paste the script`, `Make a voice for Bunty`, `Pick another voice for Bunty or Pappu`,
+`Lock the voices`, `Record line 3 of 11`, `Check line 2: too loud`,
 `Converting starts in 12 s`, `Clean 11 takes`, `Working: cleaning + converting (~40 s)`, `Some lines failed: try again`,
 `Paused: resume cleaning + converting`, `Update the video (2 lines changed)`, `Download and post`.
 
@@ -98,7 +109,7 @@ Next strip, e.g. `Make a voice for Bunty`, `Lock the voices`, `Record line 3 of 
 | Method + path | Body | Returns |
 |---|---|---|
 | PUT `/api/episodes/{ep}/autopilot` | `{on?, process?, render?}` | `{on, process, render}`; **409** `{detail, blockers}` when turning on with blockers. Turning on clears pauses. |
-| POST `/api/episodes/{ep}/voices/lock` | `{autopilot: true}` | `{locked: [cid], missing: [cid], autopilot, blockers?}` (Lock all voices, then Autopilot on) |
+| POST `/api/episodes/{ep}/voices/lock` | `{autopilot: true}` | `{locked: [cid], missing: [cid], autopilot, blockers?}` (Lock all voices of the speakers, then Autopilot on); **409** while two speakers share a voice |
 | POST `/api/episodes/{ep}/pipeline/run` | `{stage: "process"\|"render", lines?: [lid], force?: bool}` | `{started: [job_id], requested, pipeline: <lite>}`. Manual start / Start now / Redo this line (`lines` + `force`) / Redo all (`force`) / Make video. Coalesced (a second start never 409s); **409** only while a blocker stands (`detail` = the first blocker). |
 | POST `/api/episodes/{ep}/pipeline/stop` | `{stage?}` (default both) | `{cancelled: [job_id], paused: [stage], pipeline}`; returns after the cancelled jobs have ended; the card shows `paused` until Resume or its inputs change |
 | POST `/api/episodes/{ep}/pipeline/resume` = `/retry` | `{stage?, lines?}` | `{started, pipeline}`; clears pause + failure memo; in manual mode also starts the stage; **409** while a blocker stands |
@@ -115,9 +126,11 @@ Next strip, e.g. `Make a voice for Bunty`, `Lock the voices`, `Record line 3 of 
 | POST `/api/characters/{cid}/voice/upload?style=` | multipart `file`, form `permission=true` | meta + `quality` + `remade`; 409 locked / busy. A new **normal** voice removes a whisper made from the old one ("Make whisper from normal"; backup kept) and makes it again (`remade: ["whisper"]`); uploaded / generated style voices are kept. Same for `voice/generate` |
 | POST `/api/characters/{cid}/voice/whisperize` | — | job (audio queue): makes `<cid>__whisper.wav` from the normal voice |
 | DELETE `/api/characters/{cid}/voice?style=whisper\|loud` | — | removes that style (lines fall back to normal) |
-| POST `/api/characters/{cid}/voice/lock` | `{locked}` | meta; unlocking adds `autopilot_off: [ep]` (Autopilot switched off there). The lock covers every style. |
+| POST `/api/characters/{cid}/voice/lock` | `{locked}` | meta ("Lock for all reels": one global voice per character); unlocking adds `autopilot_off: [ep]` (Autopilot switched off in every reel that uses the character). **409** `{detail: {message, conflict}}` when locking a voice another cast member of a shared reel has. The lock covers every style. |
 | PUT `/api/characters/{cid}/voice/engine` | `{engine, opts: {steps?, cfg?}}` | meta; 409 while locked, 400 unknown / not installed |
 | GET `/api/voice-fx/presets`, POST `/api/characters/{cid}/voice/fx-preview` / `fx-apply`, PUT `/api/characters/{cid}/fx`, GET `/api/voice-library`, GET `/api/voice-library/{id}.wav`, POST `/api/characters/{cid}/voice/from-library` | see docs/VOICE_FX.md | voice tweaks, line effect, voice library. The voice meta has `fx` (`{preset, params}` or null) and `fx_hash`; `cast.chars[]` has `fx` |
+| GET `/api/health` | — | `{ok, api_version, ...}`; the UI shows "Engine room updated · restart run.sh" when `api_version` is older than it needs |
+| Reels, roster, My voices, directions | see docs/CAST_SPEC.md §4 | `POST /api/reels`, `GET /api/reels/{ep}`, `PUT /api/reels/{ep}/meta\|extras\|direction`, `POST /api/episodes/{ep}/script`, `GET /api/episodes/{ep}/export?fmt=zip`, `GET/PUT /api/roster[/{cid}]`, `GET /api/voice-library?for=`, `PUT /api/voice-library/{lid}/star`, `GET /api/characters/{cid}/usage`, `GET /api/directions[/{domain}]`. `from-library` takes `episode` and `dry_run` and returns `affected`; generate / upload / fx-apply return `affected` |
 | GET `/api/vc/engines` (alias `/api/vc-engines`) | — | `[{id, label, quality, installed, default}]` ids: `seedvc_v1`, `seedvc_v1_indic`, `seedvc_v2` |
 
 Job JSON (`GET /api/jobs/{id}`): `message` is plain language for known failures (out of memory, disk full, killed,

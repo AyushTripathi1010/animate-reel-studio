@@ -41,6 +41,10 @@ class Settings:
     def clean(self) -> Path: return self.root / "clean"          # cleaned takes + records
     @property
     def state(self) -> Path: return self.root / "state"          # studio.json (never under episodes/)
+    @property
+    def roster(self) -> Path: return self.root / "roster"        # roster.yaml: role + domain tags per character
+    @property
+    def directions(self) -> Path: return self.root / "directions"  # <domain>.md direction briefs
 
     # model environments (under code dir)
     @property
@@ -62,6 +66,10 @@ class Settings:
 
 
 settings = Settings()
+
+# Bumped whenever the UI needs routes or fields an older API does not have: the UI compares it with
+# GET /api/health and asks for a restart instead of breaking (the UI hot-reloads, the API does not).
+API_VERSION = 2
 
 HOST = "127.0.0.1"
 PORT = 8765
@@ -100,16 +108,18 @@ DEFAULT_VOICE_TEXT = {
 }
 
 # ---------------------------------------------------------------- clean step (workers/clean_audio.py)
-# engine: "auto" (= "iso" when tools/iso/iso is built, else "afftdn") | "iso" | "mossformer2" | "afftdn" | "off".
-# Per style (normal | whisper | loud) the engine can be overridden and has its own strength.
-# A voice bake-off picks the final values: change them here. Any change re-cleans (and so re-converts)
-# the affected lines, because the settings are part of each cleaned take's fingerprint.
+# engine per style: "dfn" (DeepFilterNet3, svara-env MLX) | "mossformer2" (svara-env MLX) | "iso" (Apple voice
+# isolation, tools/iso/iso) | "afftdn" (ffmpeg) | "off". Bake-off winner (docs/VOICE_BAKEOFF.md): DeepFilterNet for
+# normal and loud takes, MossFormer2 for whispers (DeepFilterNet removes whispers). REEL_CLEAN_ENGINE, when set,
+# overrides every style (ops / tests). An engine that is not installed falls back (pipeline.clean_cfg):
+# dfn -> mossformer2 -> iso -> afftdn; mossformer2 -> iso -> afftdn. Any change re-cleans (and so re-converts) the
+# affected lines once, because the settings are part of each cleaned take's fingerprint.
 CLEAN_DEFAULTS = {
-    "engine": os.environ.get("REEL_CLEAN_ENGINE") or "auto",
+    "engine": "auto",
     "styles": {
-        "normal": {"engine": None, "iso_mix": 100, "afftdn_nr": 10},
-        "loud": {"engine": None, "iso_mix": 100, "afftdn_nr": 10},
-        "whisper": {"engine": None, "iso_mix": 70, "afftdn_nr": 6},
+        "normal": {"engine": "dfn", "iso_mix": 100, "afftdn_nr": 10},
+        "loud": {"engine": "dfn", "iso_mix": 100, "afftdn_nr": 10},
+        "whisper": {"engine": "mossformer2", "iso_mix": 70, "afftdn_nr": 6},
     },
     "highpass_hz": 70,
     "afftdn_nf": -50,
@@ -121,8 +131,10 @@ CLEAN_DEFAULTS = {
     "trim": {"window_ms": 30, "floor_dbfs": -45.0, "floor_rel_db": 40.0, "above_noise_db": 10.0, "min_keep": 0.6,
              "pre_ms": 120, "post_ms": 200},
 }
-CLEAN_ENGINES = ("iso", "mossformer2", "afftdn", "off")
+CLEAN_ENGINES = ("dfn", "iso", "mossformer2", "afftdn", "off")
 MOSSFORMER2_MODEL = "starkdmi/MossFormer2-SE-fp16"
+DFN_MODEL = "mlx-community/DeepFilterNet-mlx"
+ML_CLEANERS = {"dfn": ("deepfilternet", DFN_MODEL), "mossformer2": ("mossformer2_se", MOSSFORMER2_MODEL)}
 STYLES = ("normal", "whisper", "loud")
 
 # ---------------------------------------------------------------- shared GPU

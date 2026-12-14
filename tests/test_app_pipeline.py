@@ -2,6 +2,7 @@
 import os
 import sys
 import time
+from pathlib import Path
 
 import pytest
 import yaml
@@ -70,7 +71,7 @@ def test_next_step_table(states, expect):
 # ------------------------------------------------------------------ scenarios through the API
 def test_no_episode(client, fake_workers):
     p = client.get("/api/pipeline").json()
-    assert p["episode"] is None and p["next"]["section"] == "episode" and p["next"]["text"] == "Create an episode"
+    assert p["episode"] is None and p["next"]["section"] == "episode" and p["next"]["text"] == "New reel"
     assert p["autopilot"]["allowed"] is False
 
 
@@ -88,7 +89,11 @@ def test_voice_missing_then_unlocked_then_record(client, fake_workers):
     assert p["next"]["text"] == "Make a voice for Bunty"
     assert s["record"] == "ready" and s["process"] == "locked"
     write_wav(client.root / "voices" / "bunty.wav")
-    write_wav(client.root / "voices" / "pappu.wav")
+    write_wav(client.root / "voices" / "pappu.wav")              # the same file: two speakers share a voice
+    p, s = P(client)
+    assert s["cast"] == "error" and p["next"]["text"] == "Pick another voice for Bunty or Pappu"
+    assert "Bunty and Pappu share a voice" in p["autopilot"]["blockers"]
+    write_wav(client.root / "voices" / "pappu.wav", freq=330)
     p, s = P(client)
     assert p["next"]["text"] == "Lock the voices" and "Bunty's voice is not locked" in p["autopilot"]["blockers"]
     lock_voices(client, "bunty", "pappu")
@@ -324,17 +329,94 @@ def test_state_file_never_listed_as_episode(client):
 
 
 def test_clean_cfg_by_style_and_default_engine(monkeypatch, tmp_path):
+    """No MLX cleaner here (pinned in app_fixtures): the defaults (dfn / mossformer2) fall back to iso, else afftdn."""
     from app.api import config
     from app.api.config import settings
+    monkeypatch.setattr(pipeline, "ml_cleaners", lambda: frozenset())
     monkeypatch.setattr(type(settings), "iso_bin", property(lambda s: tmp_path / "iso"))
     assert pipeline.clean_cfg("normal")["engine"] == "afftdn"
     assert pipeline.clean_cfg("whisper")["afftdn_nr"] == 6 and pipeline.clean_cfg("normal")["afftdn_nr"] == 10
     (tmp_path / "iso").write_text("")
     assert pipeline.clean_cfg("normal") == {**pipeline.clean_cfg("normal"), "engine": "iso", "iso_mix": 100}
     assert pipeline.clean_cfg("whisper")["iso_mix"] == 70
+    monkeypatch.setattr(pipeline, "ml_cleaners", lambda: frozenset({"mossformer2"}))
     monkeypatch.setitem(config.CLEAN_DEFAULTS["styles"], "whisper", {"engine": "mossformer2"})
     assert pipeline.clean_cfg("whisper")["engine"] == "mossformer2"
+    monkeypatch.setitem(config.CLEAN_DEFAULTS["styles"], "normal", {"engine": "iso"})
     assert pipeline.clean_cfg_hash(pipeline.clean_cfg("whisper")) != pipeline.clean_cfg_hash(pipeline.clean_cfg("normal"))
+
+
+def test_defaults_dfn_normal_loud_moss_whisper(monkeypatch):
+    monkeypatch.setattr(pipeline, "ml_cleaners", lambda: frozenset({"dfn", "mossformer2"}))
+    monkeypatch.delenv("REEL_CLEAN_ENGINE", raising=False)
+    n, l, w = (pipeline.clean_cfg(s) for s in ("normal", "loud", "whisper"))
+    assert n["engine"] == l["engine"] == "dfn" and n["model"] == "mlx-community/DeepFilterNet-mlx"
+    assert w["engine"] == "mossformer2" and w["model"] == "starkdmi/MossFormer2-SE-fp16"
+    assert "iso_mix" not in n and "afftdn_nr" not in w
+    assert pipeline.dfn_available()
+
+
+def test_env_override_all_styles(monkeypatch, tmp_path):
+    from app.api.config import settings
+    monkeypatch.setattr(pipeline, "ml_cleaners", lambda: frozenset({"dfn", "mossformer2"}))
+    monkeypatch.setattr(type(settings), "iso_bin", property(lambda s: tmp_path / "no_iso"))
+    monkeypatch.setenv("REEL_CLEAN_ENGINE", "afftdn")
+    assert {pipeline.clean_cfg(s)["engine"] for s in ("normal", "loud", "whisper")} == {"afftdn"}
+    monkeypatch.setenv("REEL_CLEAN_ENGINE", "off")
+    assert pipeline.clean_cfg("whisper")["engine"] == "off"
+
+
+def test_dfn_fallback_chain(monkeypatch, tmp_path):
+    from app.api.config import settings
+    monkeypatch.delenv("REEL_CLEAN_ENGINE", raising=False)
+    iso = tmp_path / "iso"
+    monkeypatch.setattr(type(settings), "iso_bin", property(lambda s: iso))
+    monkeypatch.setattr(pipeline, "ml_cleaners", lambda: frozenset({"mossformer2"}))
+    assert pipeline.clean_cfg("normal")["engine"] == "mossformer2"          # dfn missing -> mossformer2
+    monkeypatch.setattr(pipeline, "ml_cleaners", lambda: frozenset())
+    assert pipeline.clean_cfg("normal")["engine"] == "afftdn"               # ... -> iso (not built) -> afftdn
+    assert pipeline.clean_cfg("whisper")["engine"] == "afftdn" and pipeline.clean_cfg("whisper")["afftdn_nr"] == 6
+    iso.write_text("")
+    assert pipeline.clean_cfg("normal")["engine"] == "iso"
+    assert pipeline.clean_cfg("whisper") == {**pipeline.clean_cfg("whisper"), "engine": "iso", "iso_mix": 70}
+
+
+def test_ml_cleaners_cached_for_the_process(monkeypatch):
+    calls = []
+    monkeypatch.setattr(pipeline, "_ML", {"v": None})
+    monkeypatch.setattr(pipeline, "_probe_ml_cleaners", lambda: calls.append(1) or frozenset({"dfn"}))
+    assert pipeline.ml_cleaners() == {"dfn"} and pipeline.ml_cleaners() == {"dfn"}
+    assert calls == [1]                                                     # probed once, no TTL
+
+
+def test_ml_cleaners_probe_env_pin(monkeypatch):
+    monkeypatch.setenv("REEL_ML_CLEANERS", "dfn, mossformer2")
+    assert pipeline._probe_ml_cleaners() == {"dfn", "mossformer2"}
+    monkeypatch.setenv("REEL_ML_CLEANERS", "")
+    assert pipeline._probe_ml_cleaners() == frozenset()
+
+
+def test_dfn_change_marks_clean_and_voice_stale_once(client, fake_workers, monkeypatch):
+    """Lines cleaned with the fallback go stale once when DeepFilterNet becomes available (its fingerprint
+    differs); after a re-clean they are fresh and the convert fingerprint follows the new cleaned take."""
+    from app.api import records, store, tasks
+    lock_voices(client, "bunty", "pappu")
+    record(client.root, "01_bunty")
+    make_fresh("ep1", ["01_bunty"])
+    shot = store.shot_by_id(store.load_episode("ep1"), "01_bunty")
+    assert pipeline.line_state("ep1", shot)["clean"] == "fresh" and pipeline.line_state("ep1", shot)["voice"] == "fresh"
+    monkeypatch.setattr(pipeline, "ml_cleaners", lambda: frozenset({"dfn", "mossformer2"}))
+    ls = pipeline.line_state("ep1", shot)
+    assert ls["clean_cfg"]["engine"] == "dfn" and ls["clean"] == "stale"
+    items = tasks.plan_clean("ep1", store.load_episode("ep1"), ["01_bunty"])
+    assert tasks.clean_queue(items) == "gpu"
+    for it in items:   # what the clean job writes (a different cleaned take)
+        write_wav(Path(it["dest"]), freq=777)
+        records.write_record(Path(it["dest"]), it["fp"])
+    ls = pipeline.line_state("ep1", shot)
+    assert ls["clean"] == "fresh" and ls["voice"] == "stale"                # converted from the old cleaned take
+    make_fresh("ep1", ["01_bunty"])
+    assert pipeline.line_state("ep1", shot)["voice"] == "fresh"
 
 
 @pytest.mark.parametrize("shot,style", [

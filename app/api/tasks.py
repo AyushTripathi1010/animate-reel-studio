@@ -79,23 +79,30 @@ def whisperize_job(cid: str):
             store.backup_voice(cid, "whisper")
             dest = store.voice_wav(cid, "whisper")
             shutil.move(str(out), dest)
+            from . import cast
             store.save_voice_meta(cid, style="whisper", source="whisperize", speaker=None, text=None, seed=None,
-                                  permission_confirmed=bool(store.voice_meta(cid).get("permission_confirmed")))
+                                  permission_confirmed=bool(store.voice_meta(cid).get("permission_confirmed")),
+                                  made_for=cast.voice_info(cid)["key"])
             return {"message": f"Whisper voice for {cid} ready"}
         finally:
             shutil.rmtree(work, ignore_errors=True)
     return run
 
 
-def refresh_derived_styles(cid: str) -> list[str]:
+def refresh_derived_styles(cid: str, new_key: str | None = None) -> list[str]:
     """The normal voice was replaced: a style reference made from the old one ("Make whisper from normal")
     no longer sounds like the character. Remove it (a backup is kept; lines of that style fall back to the
-    normal voice) and make it again from the new voice. Returns the styles removed."""
+    normal voice) and make it again from the new voice. With new_key (a library voice: a new speaker), a style
+    reference not recorded as made for that voice (made_for) is removed as well. Returns the styles removed."""
     from .runtime import jobs
     meta = store.voice_meta(cid)
     gone = []
     for style, info in (meta.get("styles") or {}).items():
-        if style != "normal" and isinstance(info, dict) and info.get("source") == "whisperize":
+        if style == "normal" or not isinstance(info, dict):
+            continue
+        derived = info.get("source") == "whisperize"
+        foreign = bool(new_key) and info.get("exists") and info.get("made_for") != new_key
+        if derived or foreign:
             if info.get("exists"):
                 store.backup_voice(cid, style)
                 store.voice_wav(cid, style).unlink(missing_ok=True)
@@ -152,8 +159,9 @@ def plan_clean(ep_id: str, data: dict, lines: list[str] | None = None) -> list[d
 
 
 def clean_queue(items: list[dict]) -> str:
-    """MossFormer2 uses the GPU (MLX): it shares the gpu queue with Seed-VC and Svara."""
-    return "gpu" if any(i["cfg"].get("engine") == "mossformer2" for i in items) else "audio"
+    """DeepFilterNet and MossFormer2 use the GPU (MLX): they share the gpu queue (and its lock) with Seed-VC and
+    Svara. So while a reel converts, new takes elsewhere wait to be cleaned."""
+    return "gpu" if any(i["cfg"].get("engine") in ("dfn", "mossformer2") for i in items) else "audio"
 
 
 def clean_job(ep_id: str, items: list[dict]):

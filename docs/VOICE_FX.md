@@ -108,7 +108,8 @@ Stored in `voices/<cid>.json` as `fx: {preset, params}` (or absent). `PUT /api/c
 
 ## Voice library
 
-Folder `voices/library/` (gitignored, like all of `voices/`): `library.json` + `<id>.wav`. Read-only for the app.
+Folder `voices/library/` (gitignored, like all of `voices/`): `library.json` + `<id>.wav`. Read-only for the app
+(the seed tools write it).
 
 ```json
 {
@@ -128,6 +129,8 @@ Folder `voices/library/` (gitignored, like all of `voices/`): `library.json` + `
    "tags": ["chanakya_hi", "tweak:calm_sage"],                                          // optional
    "seconds": 18.36,                          // optional
    "file": "vasant_sage_calm.wav",            // informational; the app always uses <id>.wav
+   "persona": "vasant",                       // optional: the speaker behind the voice; default = the id's first
+                                              // token, so vasant_sage and vasant_sage_calm are one persona
    "seeded_by": "seed_voice_library"          // optional: entries the seed tool owns (it replaces them)
   }
  ]
@@ -135,9 +138,20 @@ Folder `voices/library/` (gitignored, like all of `voices/`): `library.json` + `
 ```
 
 Entries whose `<id>.wav` is missing are not listed. `GET /api/voice-library` returns `{voices: [{id, name,
-description, gender, age, style, language, licence, source, credit, tags, seconds, mtime}]}`.
-`POST /api/characters/{cid}/voice/from-library {library_id, style}` copies the file as that style's reference
-(backup kept; meta `source: library`, `library_id`, `licence`).
+description, gender, age, style, language, persona, licence, source, credit, tags, seconds, mtime, starred, used_by}],
+my_voices: [id], missing: [id]}`; with `?for=cid,...` also `status` per character and voice (docs/CAST_SPEC.md §4.1).
+`POST /api/characters/{cid}/voice/from-library {library_id, style, episode?, dry_run?}` copies the file as that style's
+reference (backup kept; meta `source: library`, `library_id`, `licence`). For the normal style it refuses (409) a voice
+another cast member of a shared reel already has, and replaces whisper / loud references not made for the new voice.
+
+**My voices:** a starred subset of the library in `voices/_my_voices.json` (`PUT /api/voice-library/{id}/star
+{starred}`); pickers show My voices first, then the whole library. Starring never changes any character's voice.
+
+**Svara originals:** `tools/seed_cast.py` adds `svara_pappu_original` (persona `svara_bhojpuri_m`) and
+`svara_sir_original` (`svara_maithili_m`), the first voices of Pappu and Sharma Sir, with `seeded_by: seed_cast`.
+Licence: Svara-TTS v1 is fine-tuned from Llama 3.2, so use is under the Llama 3.2 Community License and Acceptable Use
+Policy, and the attribution "Built with Llama" goes with the licence notice (credit: "Voice made with Svara-TTS v1
+(Built with Llama)"). The speakers are synthetic; no real person is cloned.
 
 **Seeding:** `app-env/bin/python tools/seed_voice_library.py` copies the 28 voice-casting candidates
 (`lab/voice_casting/cast/cast_manifest.json`: Maya2 Native personas reading urban office / business Hinglish,
@@ -156,9 +170,10 @@ are GPL-3 (praat-parselmouth, this ffmpeg build) or MIT (pyworld); the GPL cover
 | POST | `/api/characters/{cid}/voice/fx-preview` | `{style, preset?, params?}` | `audio/wav`, first 20 s of that style's reference through the effect; nothing saved. 404 no voice, 400 bad spec |
 | POST | `/api/characters/{cid}/voice/fx-apply` | `{style, preset?, params?, to?, to_style?, new?}` | voice meta (`source: fx`, `made_from`, `fx_applied`). Writes the tweaked reference to `to` (default: this character). 400 for reverb / colour, 409 locked / busy, 409 with `new: true` when `to` already has that voice (the UI's **Save as new** sends it) |
 | PUT | `/api/characters/{cid}/fx` | `{preset?, params?}` or `null` | voice meta with `fx`, `fx_hash`. 409 locked / busy |
-| GET | `/api/voice-library` | — | `{voices: [...]}` |
+| GET | `/api/voice-library[?for=cid,...]` | — | `{voices: [...], my_voices, missing[, status]}` |
+| PUT | `/api/voice-library/{id}/star` | `{starred}` | `{my_voices, missing}`; 404 when starring an unknown id |
 | GET | `/api/voice-library/{id}.wav` | — | WAV |
-| POST | `/api/characters/{cid}/voice/from-library` | `{library_id, style}` | voice meta; 404 unknown id, 409 locked / busy |
+| POST | `/api/characters/{cid}/voice/from-library` | `{library_id, style, episode?, dry_run?}` | voice meta + `warnings`, `affected`; `dry_run` changes nothing and returns `{ok, locked, conflict, message, warnings, affected}`. 404 unknown id, 409 locked / busy / voice taken in a shared reel |
 
 ## Install
 

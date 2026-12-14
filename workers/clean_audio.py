@@ -5,7 +5,7 @@ Runs with app-env python (numpy + soundfile + ffmpeg on PATH):
 
 ITEMS.json = [{"id": "01_bunty", "src": "/abs/raw.wav", "dest": "/abs/clean.wav", "cfg": {...}}, ...]
 cfg (see app/api/config.py CLEAN_DEFAULTS; the API resolves one per line style):
-    engine        iso | mossformer2 | afftdn | off
+    engine        dfn | mossformer2 | iso | afftdn | off   (dfn, mossformer2: workers/mlx_enhance.py in svara-env)
     highpass_hz   70 (not applied for "off")
     iso_mix       0-100 (Apple AUSoundIsolation wet mix)
     afftdn_nr / afftdn_nf    ffmpeg afftdn strength (dB) / noise floor (dB)
@@ -37,7 +37,8 @@ import numpy as np
 import soundfile as sf
 
 WORK_SR = 48000
-MOSS_WORKER = Path(__file__).resolve().parent / "mossformer2_enhance.py"
+MLX_WORKER = Path(__file__).resolve().parent / "mlx_enhance.py"
+MLX_ENGINES = {"dfn": "DeepFilterNet", "mossformer2": "MossFormer2"}
 
 
 def say(*parts):
@@ -163,7 +164,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("items")
     ap.add_argument("--iso", default=None, help="path of the compiled tools/iso/iso helper")
-    ap.add_argument("--svara-python", default=None, help="svara-env python (for mossformer2)")
+    ap.add_argument("--svara-python", default=None, help="svara-env python (for dfn and mossformer2)")
     a = ap.parse_args(argv)
     try:
         items = json.loads(Path(a.items).read_text())
@@ -177,7 +178,7 @@ def main(argv=None):
     ok = failed = 0
     work = Path(tempfile.mkdtemp(prefix="clean_"))
     try:
-        moss = []
+        mlx: dict[str, list] = {}
         for i, it in enumerate(items):
             iid, cfg = it["id"], it.get("cfg") or {}
             eng = cfg.get("engine", "afftdn")
@@ -198,8 +199,8 @@ def main(argv=None):
                            f"nf={float(cfg.get('afftdn_nf', -50)):g}:tn=1", "-c:a", "pcm_f32le", den)
                 elif eng == "off":
                     shutil.copyfile(pre, den)
-                elif eng == "mossformer2":
-                    moss.append((it, pre, den, t0))
+                elif eng in MLX_ENGINES:
+                    mlx.setdefault(eng, []).append((it, pre, den, t0))
                     continue
                 else:
                     raise ValueError(f"unknown clean engine '{eng}'")
@@ -209,16 +210,16 @@ def main(argv=None):
             except Exception as e:  # noqa: BLE001
                 failed += 1
                 say(f"ITEM_ERROR {iid} {str(e).replace(chr(10), ' ')[:400]}")
-        if moss:
-            done = run_mossformer(moss, a.svara_python, work)
-            for it, pre, den, t0 in moss:
+        for eng, group in mlx.items():  # one svara-env process per model (loaded once)
+            done = run_mlx(eng, group, a.svara_python, work)
+            for it, pre, den, t0 in group:
                 iid = it["id"]
                 try:
                     if iid not in done:
-                        raise RuntimeError(done.get(f"!{iid}") or "MossFormer2 did not process this take")
+                        raise RuntimeError(done.get(f"!{iid}") or f"{MLX_ENGINES[eng]} did not process this take")
                     info = post_process(pre, den, Path(it["dest"]), it.get("cfg") or {}, None, work)
                     ok += 1
-                    say(f"OK {iid} {time.time() - t0:.2f} mossformer2 {info}")
+                    say(f"OK {iid} {time.time() - t0:.2f} {eng} {info}")
                 except Exception as e:  # noqa: BLE001
                     failed += 1
                     say(f"ITEM_ERROR {iid} {str(e).replace(chr(10), ' ')[:400]}")
@@ -229,17 +230,18 @@ def main(argv=None):
     return 0 if failed == 0 else 1
 
 
-def run_mossformer(moss, svara_python, work: Path) -> dict:
-    """One svara-env process for all MossFormer2 takes (model loaded once). Returns {id: True, '!id': error}."""
+def run_mlx(engine: str, group, svara_python, work: Path) -> dict:
+    """One svara-env process for all takes of one MLX model. Returns {id: True, '!id': error}."""
     out: dict = {}
+    label = MLX_ENGINES[engine]
     if not svara_python or not Path(svara_python).exists():
-        for it, *_ in moss:
-            out[f"!{it['id']}"] = "svara-env is not installed (needed for MossFormer2)"
+        for it, *_ in group:
+            out[f"!{it['id']}"] = f"svara-env is not installed (needed for {label})"
         return out
-    lst = work / "moss_items.json"
-    lst.write_text(json.dumps([{"id": it["id"], "src": str(pre), "dest": str(den)} for it, pre, den, _ in moss]))
-    say("MOSSFORMER2 loading")
-    p = subprocess.Popen([svara_python, str(MOSS_WORKER), str(lst)], stdout=subprocess.PIPE,
+    lst = work / f"{engine}_items.json"
+    lst.write_text(json.dumps([{"id": it["id"], "src": str(pre), "dest": str(den)} for it, pre, den, _ in group]))
+    say(f"{label.upper()} loading")
+    p = subprocess.Popen([svara_python, str(MLX_WORKER), engine, str(lst)], stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, text=True, bufsize=1)
     assert p.stdout is not None
     for line in p.stdout:
@@ -250,12 +252,16 @@ def run_mossformer(moss, svara_python, work: Path) -> dict:
             parts = line.split(" ", 2)
             out[f"!{parts[1]}"] = parts[2] if len(parts) > 2 else "failed"
         elif line.startswith(("ERROR", "LOADED")):
-            say("MOSSFORMER2", line)
+            say(label.upper(), line)
     code = p.wait()
     if code not in (0, 1):
-        for it, *_ in moss:
-            out.setdefault(f"!{it['id']}", f"MossFormer2 worker stopped (exit {code})")
+        for it, *_ in group:
+            out.setdefault(f"!{it['id']}", f"{label} worker stopped (exit {code})")
     return out
+
+
+def run_mossformer(moss, svara_python, work: Path) -> dict:  # older name
+    return run_mlx("mossformer2", moss, svara_python, work)
 
 
 if __name__ == "__main__":

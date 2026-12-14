@@ -212,8 +212,11 @@ header[data-testid="stHeader"]{background:transparent;height:2.4rem}
 [class*="st-key-tile__"] button{min-height:32px;padding:.1rem .6rem;white-space:nowrap}
 [class*="st-key-vl_row_"]{background:var(--rs-surface2);border:1px solid var(--rs-line);border-radius:12px;
   padding:.35rem .5rem .35rem .7rem;flex-wrap:nowrap!important}
-[class*="st-key-vl_row_"] > div:first-child{flex:1 1 auto;min-width:0}
+[class*="st-key-vl_row_"] > div{flex:0 0 auto}
+[class*="st-key-vl_row_"] > div:has(.vl){flex:1 1 auto;min-width:0}   /* the name grows, the star stays small */
+[class*="st-key-vl_row_"] > div:has(.vl) .vl{text-align:left}
 [class*="st-key-vl_row_"] button{min-height:30px;padding:.1rem .7rem;white-space:nowrap}
+[class*="st-key-vl_starred_"] [data-testid="stIconMaterial"]{font-variation-settings:"FILL" 1;color:#FFC857}
 .vl .nm{font-weight:800;font-size:.92rem;line-height:1.15}
 .vl .rs-muted{font-size:.76rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
@@ -256,3 +259,16 @@ div[data-testid="stSegmentedControl"] button{font-weight:600}
 [class*="st-key-card__"][class*="__running"][class*="__next"]::before,[class*="st-key-card__"][class*="__waiting"][class*="__next"]::before{background:var(--rs-run)}
 [class*="st-key-card__"][class*="__error"] .rs-bar span{background:#3A4254}
 [class*="st-key-card__"][class*="__paused"]::before{background:var(--rs-stale)}
+
+/* ---------------------------------------------------------------- cast rows, roster, reel (CAST_SPEC 8) */
+.src{margin-left:.5rem;font-size:.72rem;font-weight:500;color:var(--rs-muted);border:1px solid var(--rs-line2);
+  border-radius:999px;padding:.05rem .45rem;vertical-align:middle}
+.tags{color:var(--rs-muted);font-size:.8rem;display:flex;flex-wrap:wrap;gap:.3rem;align-items:center;margin-top:.15rem}
+.chip{font-size:.72rem;color:var(--rs-text);background:rgba(124,140,255,.12);border-radius:999px;padding:.05rem .5rem}
+.chip.more{background:transparent;color:var(--rs-muted)}
+.vname{color:var(--rs-text);font-size:.92rem;padding:.3rem .2rem}
+.warnt{color:var(--rs-stale)}
+.warn{color:var(--rs-stale);font-size:.85rem}
+[class*="st-key-cast_ctl_"] [data-baseweb="select"]{min-width:200px}
+@media (max-width:640px){[class*="st-key-cast_ctl_"]{flex-wrap:wrap}
+  [class*="st-key-cast_ctl_"] [data-testid="stSelectbox"]{width:100%}}
