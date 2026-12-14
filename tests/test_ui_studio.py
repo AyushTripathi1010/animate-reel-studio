@@ -644,6 +644,40 @@ def test_reel_switcher_shows_the_domain_and_new_reel_is_secondary(studio):
     assert "School comedy" in html(at)                       # the header line
 
 
+def test_reel_switcher_labels_are_unique():
+    """Regression: two reels with the same title had the same switcher label, and the selectbox maps a label back
+    to the first option with it, so opening any dialog on the older reel switched the page to the newer one."""
+    from studio_ui import page
+    eps = [{"id": "homework", "title": "Homework", "domain_label": "School comedy"},
+           {"id": "homework_2", "title": "Homework", "domain_label": "School comedy"},
+           {"id": "part1", "title": "Class Group Disaster", "domain_label": "School comedy"},
+           {"id": "x", "title": None}]
+    labels = page.reel_labels(eps)
+    assert labels == {"homework": "Homework · homework · School comedy",
+                      "homework_2": "Homework · homework_2 · School comedy",
+                      "part1": "Class Group Disaster · School comedy", "x": "x"}
+    tricky = [{"id": "a", "title": "T · b"}, {"id": "b", "title": "T"}, {"id": "c", "title": "T"}]
+    assert len(set(page.reel_labels(tricky).values())) == 3
+    from studio_ui import dialogs as dlg
+    assert dlg.unique_titles([{"id": "homework", "title": "Homework"}, {"id": "homework_2", "title": "Homework"},
+                              {"id": "part1", "title": "Class"}]) == [
+        "Homework · homework", "Homework · homework_2", "Class"]
+
+
+def test_reel_switcher_keeps_a_reel_whose_title_is_shared(studio):
+    at, fake = studio("done", run=False)
+    ep = next(iter(fake.episodes))
+    fake.episodes["twin_copy"] = {**fake.episodes[ep], "id": "twin_copy"}
+    fake.reels["twin_copy"] = {**fake.reels[ep], "mtime": time.time() + 100}   # newest: first in the switcher
+    at.query_params["ep"] = ep
+    at.run()
+    sb = at.selectbox(key="ep_pick")
+    assert len(set(sb.options)) == len(sb.options) == 2 and sb.value == ep
+    at.run()
+    at.run()
+    assert at.session_state["ep_pick"] == ep
+
+
 def test_new_reel_dialog_creates_and_selects(studio):
     at, fake = studio("done")
     button(at, "rs_new").click().run()
@@ -746,8 +780,13 @@ def test_library_tab_my_voices_first_and_star(studio):
     assert "vl_row_abhay_young" in my_rows and "vl_row_abhay_young_polished" not in my_rows
     assert button(at, "vl_use_sir_abhay_young").disabled                       # Bunty's
     assert button(at, "vl_use_sir_abhay_young").label == "Bunty's"
+    assert any(k == "vl_starred_abhay_young" for k in ks)                      # starred: filled star (CSS key)
+    assert not any(k == "vl_star_abhay_young" for k in ks)
     button(at, "vl_star_abhay_young_polished").click().run()
     assert "abhay_young_polished" in fake.starred
+    assert any(k == "vl_starred_abhay_young_polished" for k in keys(at._tree))
+    css = (ROOT / "app" / "ui" / "studio_ui" / "theme.css").read_text()
+    assert '[class*="st-key-vl_starred_"]' in css and "FILL" in css
 
 
 def test_roster_dialog_filters_adds_and_saves_tags(studio):
@@ -797,3 +836,26 @@ def test_real_api_cast_picker_blocks_and_applies(client, monkeypatch):
     no_errors(at)
     assert (root / "voices" / "bunty.wav").read_bytes() == (lib / "abhay_young.wav").read_bytes()
     assert at.selectbox(key="cast_v_bunty").value == "abhay_young"
+
+
+def test_real_api_direction_shows_the_domain_brief(client, monkeypatch):
+    """Regression: GET /api/reels/{ep} returns the brief itself, the UI used it as an id and asked for
+    /api/directions/<the whole dict> (400 "Invalid domain") instead of showing the brief."""
+    import shutil as _sh
+    _sh.copytree(ROOT / "directions", client.root / "directions")
+    assert client.put("/api/reels/ep1/meta", json={"domain": "chanakya_motivation"}).status_code == 200
+    seen = []
+    route = _route(client)
+
+    def transport(method, path, **kw):
+        seen.append(path)
+        return route(method, path, **kw)
+    monkeypatch.setattr(api, "transport", transport)
+    at = AppTest.from_file(HOME, default_timeout=30)
+    at.run()
+    if any(b.key == "edit_episode" for b in at.get("button")):
+        button(at, "edit_episode").click().run()
+    no_errors(at)
+    md = "\n".join(m.value for m in at.markdown)
+    assert "Chanakya holds a scroll" in md and "label: Chanakya" not in md and "genre: motivational" not in md
+    assert not any(p.startswith("/api/directions/{") or "%7B" in p for p in seen)

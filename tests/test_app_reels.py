@@ -398,3 +398,76 @@ def test_new_unsafe_routes_refuse_foreign_origin(client):
 def test_health_has_api_version(client):
     from app.api import config
     assert client.get("/api/health").json()["api_version"] == config.API_VERSION >= 2
+
+
+def _real_empty_rule(c, monkeypatch):
+    """Make the fake engine refuse a reel without shots exactly like engine/schema.py does."""
+    sch = c.fakes["engine.schema"]
+    load0, val0 = sch.load_episode, sch.validate_episode
+    msg = "episode: 'shots' must be a non-empty list"
+
+    def load(path):
+        d = load0(path)
+        if not d.get("shots"):
+            raise sch.EpisodeError([msg])
+        return d
+
+    def validate(data, root=None):
+        errs = list(val0(data, root))
+        return errs + [msg] if not data.get("shots") else errs
+    monkeypatch.setattr(sch, "load_episode", load)
+    monkeypatch.setattr(sch, "validate_episode", validate)
+    return msg
+
+
+def test_new_reel_with_the_real_empty_shots_rule_is_ready_not_error(client, monkeypatch):
+    """Regression: the real engine refuses `shots: []`, so a brand-new reel showed 'Fix the script (1 problem)'
+    and an empty, locked Voices card. A reel without shots is 'no lines yet': the cast shows the picked
+    characters and the next step is Paste the script."""
+    msg = _real_empty_rule(client, monkeypatch)
+    char(client, "riya")
+    rid = client.post("/api/reels", json={"title": "Teacher and student", "characters": ["riya", "bunty"]}).json()["id"]
+    P = client.get(f"/api/episodes/{rid}/pipeline").json()
+    S = P["sections"]
+    assert S["episode"]["state"] == "ready" and S["episode"]["errors"] == []
+    assert P["next"] == {"section": "episode", "state": "ready", "text": "Paste the script"}
+    assert S["cast"]["state"] == "ready" and [c["id"] for c in S["cast"]["chars"]] == ["riya", "bunty"]
+    assert client.get(f"/api/episodes/{rid}").status_code == 200
+    row = next(e for e in client.get("/api/episodes").json() if e["id"] == rid)
+    assert row["ok"] and row["lines"] == 0 and row["title"] == "Teacher and student"
+    assert client.post(f"/api/episodes/{rid}/validate").json()["errors"] == []
+    # the engine's rule still holds where shots are required
+    assert msg in store.validate({"id": rid, "shots": []})
+    bad = client.root / "episodes" / "broken.yaml"
+    bad.write_text("format: 1\nid: broken\nshots: []\ngenre: 7\n")
+    monkeypatch.setattr(client.fakes["engine.schema"], "load_episode",
+                        lambda p: (_ for _ in ()).throw(client.fakes["engine.schema"].EpisodeError(
+                            [msg, "episode: genre must be text"])))
+    assert client.get("/api/episodes/broken").status_code == 400   # other errors are still reported
+
+
+def test_brief_cast_table_counts_lines_in_english(client):
+    shots = [{"id": "01_sir", "speaker": "sir", "dialogue": "Homework?", "direction": "Tired"},
+             {"id": "02_riya", "speaker": "riya", "dialogue": "Sir...", "direction": "Fast"},
+             {"id": "03_sir", "speaker": "sir", "dialogue": "Bas.", "direction": "Flat"}]
+    char(client, "sir", "riya")
+    episode(client.root, "hw", shots)
+    text = reels.brief_text("hw")
+    assert "| speaks (2 lines) |" in text and "| speaks (1 line) |" in text and "(1 lines)" not in text
+
+
+def test_first_sidecar_of_a_legacy_reel_keeps_the_guessed_domain(client):
+    """Regression: adding an extra to a legacy reel (no sidecar, domain guessed from genre comedy) wrote a sidecar with
+    domain null, so the reel lost its domain label and its brief."""
+    briefs(client.root)
+    char(client, "riya")
+    assert client.get("/api/reels/ep1").json()["domain"] == "school_comedy"     # guessed, not saved
+    assert client.put("/api/reels/ep1/extras", json={"add": ["riya"]}).status_code == 200
+    side = yaml.safe_load((client.root / "episodes" / "ep1.reel.yaml").read_text())
+    assert side["domain"] == "school_comedy" and side["extras"] == ["riya"]
+    r = client.get("/api/reels/ep1").json()
+    assert r["domain"] == "school_comedy" and r["domain_guessed"] is False and r["brief"]["id"] == "school_comedy"
+    # an explicit domain change (also to none) still wins
+    assert client.put("/api/reels/ep1/meta", json={"domain": None}).json()["domain"] is None
+    client.put("/api/reels/ep1/extras", json={"remove": ["riya"]})
+    assert client.get("/api/reels/ep1").json()["domain"] is None

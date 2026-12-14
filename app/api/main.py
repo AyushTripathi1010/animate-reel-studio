@@ -785,7 +785,7 @@ def _empty_shots_warning(w: str) -> bool:
 def get_episode(ep: str):
     data = store.load_episode(ep)
     try:
-        errors = store.validate(data)
+        errors = store.validate(data, allow_empty=True)
     except Exception as e:  # noqa: BLE001
         errors = [f"Could not validate: {e}"]
     return {"episode": data, "errors": errors, "line_ids": store.line_ids(data)}
@@ -1118,7 +1118,7 @@ async def script_into_reel(ep: str, file: UploadFile = File(...), replace: bool 
 
 @app.post("/api/episodes/{ep}/validate")
 def validate_episode(ep: str, data: dict | None = Body(None)):
-    return {"errors": store.validate(data if data else store.load_episode(ep))}
+    return {"errors": store.validate(data if data else store.load_episode(ep), allow_empty=True)}
 
 
 def _renumber(ep: str, data: dict) -> dict:

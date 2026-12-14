@@ -45,6 +45,23 @@ def reel_label(e: dict) -> str:
     return f"{t} · {e['domain_label']}" if e.get("domain_label") else str(t)
 
 
+def reel_labels(eps: list[dict]) -> dict[str, str]:
+    """{id: label}, every label unique: two reels with the same title get their id appended. The selectbox
+    maps a label back to the first option that has it, so a shared label switched the page to the other reel."""
+    base = {e["id"]: reel_label(e) for e in eps}
+    seen: dict[str, int] = {}
+    for lab in base.values():
+        seen[lab] = seen.get(lab, 0) + 1
+
+    def with_id(e: dict) -> str:   # the id right after the title, so a narrow switcher still tells them apart
+        t = e.get("title") or e["id"]
+        return f"{t} · {e['id']}" + (f" · {e['domain_label']}" if e.get("domain_label") else "")
+    out = {e["id"]: (with_id(e) if seen[base[e["id"]]] > 1 else base[e["id"]]) for e in eps}
+    if len(set(out.values())) < len(out):   # a title that already contains another reel's id: ids are unique
+        out = {e["id"]: f"{e['id']} · {base[e['id']]}" for e in eps}
+    return out
+
+
 def pick_episode(eps: list[dict]) -> str | None:
     """Reel switcher (newest first). ?ep= in the URL wins, then the last used reel, then the newest."""
     eps = sorted(eps, key=lambda e: -float(e.get("mtime") or 0))
@@ -62,7 +79,7 @@ def pick_episode(eps: list[dict]) -> str | None:
         if cur not in ids:
             cur = ids[0]
         st.session_state["ep_pick"] = cur
-    labels = {e["id"]: reel_label(e) for e in eps}
+    labels = reel_labels(eps)
     with st.container(key="rs_picker", width=270):
         st.selectbox("Reel", ids, key="ep_pick", format_func=lambda i: labels.get(i, i),
                      label_visibility="collapsed")

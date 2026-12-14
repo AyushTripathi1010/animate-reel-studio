@@ -204,10 +204,11 @@ def _close_roster():
 def voice_confirm(ep: str | None, cid: str, lid: str, affected: list[dict]):
     from .dialogs import _errors_box, _fail, close, invalidate_voices
     st.html(f'<div class="nm">{flow.esc(_name(cid, roster().get("characters") or []))}</div>')
-    for a in affected:
+    from .dialogs import unique_titles
+    for a, title in zip(affected, unique_titles(affected)):
         n = int(a.get("converted") or 0)
         right = f"{n} line{'s' if n != 1 else ''} re-convert" if n else ""
-        st.html(f'<div class="rs-prog"><span>{flow.esc(a.get("title") or a.get("id"))}</span>'
+        st.html(f'<div class="rs-prog"><span>{flow.esc(title)}</span>'
                 f'<small>{flow.esc(right)}</small></div>')
     _errors_box("vc_err")
     with st.container(horizontal=True, gap="small"):

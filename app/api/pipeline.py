@@ -427,7 +427,7 @@ def analyse(ep: str | None, now: float | None = None, ctx: Ctx | None = None) ->
     data = A["data"]
     if data is not None:
         try:
-            A["errors"] = store.validate(data)
+            A["errors"] = store.validate(data, allow_empty=True)
         except Exception as e:  # noqa: BLE001
             A["errors"] = [f"Could not validate: {e}"]
         A["lines"] = [line_state(ep, s, ctx) for s in store.spoken_shots(data)]

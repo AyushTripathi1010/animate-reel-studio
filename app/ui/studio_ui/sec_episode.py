@@ -1,6 +1,8 @@
 """Card 1: Reel. The switcher and New reel live in the top bar; here: lines, script, pack, export, direction."""
 from __future__ import annotations
 
+import re
+
 import streamlit as st
 
 from . import api, dialogs, flow
@@ -21,6 +23,12 @@ def summary(P: dict) -> str:
 def reel_info(ep: str) -> dict:
     """GET /api/reels/{ep} (domain, notes, brief), cached until something is saved."""
     return api.cached(f"reel:{ep}", 30.0, lambda: api.get(f"/api/reels/{ep}") or {})
+
+
+def brief_body(text: str) -> str:
+    """The brief without its YAML front matter (label / genre / languages are for the Studio, not the reader)."""
+    m = re.match(r"\A---\s*\n.*?\n---\s*\n?", text or "", re.S)
+    return (text or "")[m.end():] if m else (text or "")
 
 
 def domains() -> list[dict]:
@@ -49,7 +57,9 @@ def _save_domain(ep: str):
 
 def direction(ep: str, e: dict):
     r = reel_info(ep)
-    brief = r.get("brief")
+    # GET /api/reels/{ep} returns the brief itself ({id, label, text, ...}); an id alone is fetched
+    brief_doc = r.get("brief") if isinstance(r.get("brief"), dict) else None
+    brief = (brief_doc or {}).get("id") or (r.get("brief") if isinstance(r.get("brief"), str) else None)
     label = r.get("domain_label") or e.get("domain_label")
     sub = " · ".join(x for x in ("notes" if (r.get("notes") or "").strip() else "", label or "") if x)
     with st.expander("Direction" + (f" · {sub}" if sub else ""), icon=":material/movie_edit:", key="ep_dir"):
@@ -77,8 +87,9 @@ def direction(ep: str, e: dict):
                 with st.popover(f"{label or brief} brief", icon=":material/menu_book:", type="tertiary",
                                 key="ep_brief"):
                     try:
-                        b = api.cached(f"brief:{brief}", 300.0, lambda: api.get(f"/api/directions/{brief}"))
-                        st.markdown((b or {}).get("text") or "")
+                        b = brief_doc if brief_doc and brief_doc.get("text") else api.cached(
+                            f"brief:{brief}", 300.0, lambda: api.get(f"/api/directions/{brief}"))
+                        st.markdown(brief_body((b or {}).get("text") or ""))
                     except api.ApiDown:
                         raise
                     except api.ApiError as ex:

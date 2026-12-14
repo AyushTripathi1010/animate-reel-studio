@@ -56,6 +56,39 @@ def read_raw_file(p: Path) -> dict:
     return data
 
 
+# The engine refuses an episode without shots. A new reel has none until its script is pasted: the Studio treats
+# that one error as "no lines yet" (load + validate), everywhere else (import, script upload, render) it stays.
+EMPTY_SHOTS_ERR = "'shots' must be a non-empty list"
+
+
+def is_empty_reel(data) -> bool:
+    """A reel with no shots yet (`shots: []` or no `shots` key)."""
+    return isinstance(data, dict) and data.get("shots") in (None, [])
+
+
+def _only_empty_shots(errors) -> bool:
+    errs = list(errors) if isinstance(errors, (list, tuple)) else [str(errors)]
+    return bool(errs) and all(EMPTY_SHOTS_ERR in str(x) for x in errs)
+
+
+def _empty_episode(raw: dict, p: Path) -> dict:
+    """The engine's normalised form of a reel without shots (defaults filled, shots [])."""
+    data = {**raw, "shots": []}
+    data["_dir"] = str(p.parent.resolve())
+    try:
+        out = eng.rooted("schema", "normalize_episode")(data)
+    except Exception:  # noqa: BLE001  (an engine without normalize_episode: the raw file with defaults)
+        out = dict(data)
+        out.setdefault("id", p.stem)
+        out.setdefault("title", out["id"])
+        out.setdefault("genre", "comedy")
+        out.setdefault("language", "hinglish")
+        out["characters"] = [c for c in out.get("characters") or [] if isinstance(c, str)]
+    out["shots"] = []
+    out["_warnings"] = []
+    return out
+
+
 def load_episode(ep_id: str) -> dict:
     p = episode_file(ep_id)
     if not p:
@@ -64,6 +97,14 @@ def load_episode(ep_id: str) -> dict:
     try:
         return eng.rooted("schema", "load_episode")(p)
     except getattr(schema, "EpisodeError", ValueError) as e:
+        errs = e.args[0] if e.args and isinstance(e.args[0], (list, tuple)) else [str(e)]
+        if _only_empty_shots(errs):
+            try:
+                raw = read_raw_file(p)
+            except Exception:  # noqa: BLE001
+                raw = None
+            if is_empty_reel(raw):
+                return _empty_episode(raw, p)
         raise UnsafeError(f"Episode file {p.name} is invalid: {e}")
 
 
@@ -94,9 +135,14 @@ def _fresh_count(ep_id: str, data: dict) -> int:
         return 0
 
 
-def validate(data: dict, with_root: bool = True) -> list[str]:
+def validate(data: dict, with_root: bool = True, allow_empty: bool = False) -> list[str]:
+    """Engine validation errors. allow_empty: a reel with no shots yet is not an error (the Studio's view of a
+    reel; imports, script uploads and the render keep the engine's rule)."""
     schema = eng.get("schema")
-    return list(schema.validate_episode(data, settings.root if with_root else None) or [])
+    errs = list(schema.validate_episode(data, settings.root if with_root else None) or [])
+    if allow_empty and is_empty_reel(data):
+        errs = [e for e in errs if EMPTY_SHOTS_ERR not in str(e)]
+    return errs
 
 
 def save_episode(data: dict, ep_id: str | None = None) -> list[str]:
@@ -116,7 +162,7 @@ def save_episode(data: dict, ep_id: str | None = None) -> list[str]:
             if twin.exists():
                 twin.unlink()
     try:
-        return validate(data)
+        return validate(data, allow_empty=True)
     except Exception as e:  # noqa: BLE001
         return [f"Could not validate: {e}"]
 

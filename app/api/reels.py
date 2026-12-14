@@ -82,6 +82,16 @@ def load_sidecar(ep: str) -> dict:
 def save_sidecar(ep: str, **changes) -> dict:
     with _lock:
         cur = load_sidecar(ep)
+        if not cur.get("saved") and "domain" not in changes:
+            # a legacy reel's first sidecar (e.g. an extra added) keeps the domain guessed from its genre: without
+            # this the reel lost its domain, its label and its brief the moment anything was saved
+            try:
+                p = store.episode_file(ep)
+                dom, guessed = reel_domain(ep, store.read_raw_file(p) if p else None, cur)
+            except Exception:  # noqa: BLE001
+                dom, guessed = None, False
+            if guessed:
+                cur["domain"] = dom
         cur.update(changes)
         out = {"version": 1, "domain": cur.get("domain"), "extras": list(dict.fromkeys(cur.get("extras") or [])),
                "created": cur.get("created") or time.strftime("%Y-%m-%dT%H:%M:%S")}
@@ -477,7 +487,8 @@ def brief_text(ep: str) -> str:
         cid = row["id"]
         r = roster.get(cid) or {}
         v = vidx.get(cid) or {}
-        where = src_label[row["source"]] + (f" ({row['lines']} lines)" if row["lines"] else "")
+        n = row["lines"]
+        where = src_label[row["source"]] + (f" ({n} line{'s' if n != 1 else ''})" if n else "")
         tags = ", ".join(r.get("tags") or [])
         lines.append(f"| {cast.char_name(cid)} | `{cid}` | {r.get('role') or ''} | {tags} | {where} "
                      f"| {v.get('name') or 'none yet'} |")

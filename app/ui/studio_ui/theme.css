@@ -212,8 +212,11 @@ header[data-testid="stHeader"]{background:transparent;height:2.4rem}
 [class*="st-key-tile__"] button{min-height:32px;padding:.1rem .6rem;white-space:nowrap}
 [class*="st-key-vl_row_"]{background:var(--rs-surface2);border:1px solid var(--rs-line);border-radius:12px;
   padding:.35rem .5rem .35rem .7rem;flex-wrap:nowrap!important}
-[class*="st-key-vl_row_"] > div:first-child{flex:1 1 auto;min-width:0}
+[class*="st-key-vl_row_"] > div{flex:0 0 auto}
+[class*="st-key-vl_row_"] > div:has(.vl){flex:1 1 auto;min-width:0}   /* the name grows, the star stays small */
+[class*="st-key-vl_row_"] > div:has(.vl) .vl{text-align:left}
 [class*="st-key-vl_row_"] button{min-height:30px;padding:.1rem .7rem;white-space:nowrap}
+[class*="st-key-vl_starred_"] [data-testid="stIconMaterial"]{font-variation-settings:"FILL" 1;color:#FFC857}
 .vl .nm{font-weight:800;font-size:.92rem;line-height:1.15}
 .vl .rs-muted{font-size:.76rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 

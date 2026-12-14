@@ -758,7 +758,9 @@ def make_app(fake: Fake) -> FastAPI:
         r = fake.reels.setdefault(ep, {"domain": None, "extras": [], "notes": "", "mtime": 1.0})
         return {"id": ep, "title": d.get("title"), "genre": d.get("genre"), "language": d.get("language"),
                 "domain": r["domain"], "domain_label": DOMAIN_LABEL.get(r["domain"]), "domain_guessed": False,
-                "extras": r["extras"], "notes": r["notes"], "brief": r["domain"],
+                "extras": r["extras"], "notes": r["notes"],
+                "brief": {"id": r["domain"], "label": DOMAIN_LABEL.get(r["domain"], r["domain"]),
+                          "text": f"# {r['domain']} brief"} if r["domain"] else None,   # like the real API
                 "precedence": ["reel direction notes", "domain brief", "genre preset", "video-direction skill"],
                 "cast": [{**x, "name": NAMES.get(x["id"], x["id"].title())} for x in fake.reel_cast(ep)]}
 

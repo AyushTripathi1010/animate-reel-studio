@@ -247,7 +247,7 @@ Star and unstar never touch any character's voice. Unstarring a voice in use is 
 | Method | Path | Body / query | Returns | Errors / rules |
 |---|---|---|---|---|
 | POST | `/api/reels` | `{title (1-200), domain?: slug\|null, genre?: preset, language?: hinglish\|hindi\|english, languages?: [lang] (twin), characters?: [cid] (≤20), notes?: str (≤32 KB), id?: slug}` | `{id, ids, warnings}` | 400 unknown domain, genre, language or character, NUL in notes; 413 notes too long; 409 when an explicit `id` exists. Without `id`, the id is `slugify(title)` cut to **56 chars** with `_2`, `_3`, ... appended. Genre defaults to the domain's genre, else `comedy`; language to the brief's first language, else `hinglish`. Writes **only** `episodes/<id>.yaml` (`shots: []`, **`characters: []`**), `<id>.reel.yaml` (`extras: picks`) and `<id>.direction.md` when there are notes. Sets `last_episode`. Never touches voices or other reels. **Twin (R#8):** `languages` with 2+ entries makes one reel per language, ids `<base>_hi` / `<base>_en` (`_hg` for hinglish), titles "Title · Hindi" / "Title · English", same domain, extras and notes. `id` is the first. |
-| GET | `/api/reels/{ep}` | – | `{id, title, genre, language, domain, domain_label, domain_guessed, extras, notes, brief: domain id \| null, precedence: [..], cast: [{id, name, source, lines, speaks}]}` | 404 |
+| GET | `/api/reels/{ep}` | – | `{id, title, genre, language, domain, domain_label, domain_guessed, extras, notes, brief: {id, label, genre, languages, text} \| null (the brief itself; the pipeline's `sections.episode.brief` is the id), precedence: [..], cast: [{id, name, source, lines, speaks}]}` | 404 |
 | PUT | `/api/reels/{ep}/meta` | `{domain?: slug\|null, genre?: preset, language?: lang}` | the reel | 400 unknown. Genre and language edit the **raw** episode file (`store.read_raw_file` + `save_episode`), never the normalised episode, which would bake the old preset's shot defaults into every shot (R#7). Domain goes to the sidecar. Then `director.kick`. |
 | PUT | `/api/reels/{ep}/extras` | `{add?: [cid], remove?: [cid]}` | `{extras, cast, warnings}` | 404 unknown character. Removing a speaker or a placed character is a no-op with the warning "Bunty is in the script". Adding a character whose voice collides with another cast member returns a warning (no block: the script could create the same situation, and §5.2 handles it). Then `director.kick`. |
 | GET | `/api/reels/{ep}/direction` | – | `{notes, updated, domain, brief, precedence: [..]}` | 404 |
@@ -728,3 +728,30 @@ engine. 7. UI: top bar, New reel, Reel card, Voices rows, Library tab, Roster, c
   show up as git diffs (intended, they are project data).
 * Paste script into a reel with lines needs "Replace lines"; there is no line-level merge.
 * Engine schema does not know `domain` / `extras`; they live only in sidecars (§13.2).
+
+### 14.1 Verification fixes (adversarial pass, 2026-12-15)
+
+* **Empty reel with the real engine.** `engine/schema.py` refuses `shots: []` ("'shots' must be a non-empty list"), so a
+  new reel loaded as an error: the Reel card said "Fix the script (1 problem)", the Voices card was locked with no rows and
+  `GET /api/episodes/{ep}` answered 400. The Studio now treats that one error on a reel without shots as "no lines yet":
+  `store.load_episode` returns the engine's normalised form with `shots: []` (`normalize_episode`), and
+  `store.validate(..., allow_empty=True)` drops that error for the pipeline, `GET /api/episodes/{ep}`, the validate
+  route and `save_episode` warnings. Imports, script uploads and the render keep the engine's rule. The engine itself
+  is unchanged (follow-up: let `check_episode` accept an empty reel, then remove the API shim).
+* **Reel switcher labels are unique.** Two reels with the same title (e.g. "Homework excuse" twice) had the same label;
+  the selectbox maps a label back to the first option with it, so opening a dialog on the older reel switched the page
+  to the newer one (and the dialog worked on the other reel). Shared titles now get the id after the title
+  ("Homework excuse · homework_excuse_2 · School comedy"); the unlock and change-voice confirms do the same.
+* **Starred voices are visible.** Material Symbols draws `star` and `star_outline` alike; a starred library voice now has
+  a filled gold star (key `vl_starred_<id>`, CSS `FILL 1`). The library rows also keep the name column wide (the star
+  button had taken the growing first column).
+* BRIEF.md says "(1 line)" instead of "(1 lines)".
+* **Domain brief in the Reel card.** `GET /api/reels/{ep}` returns the brief itself (`{id, label, genre, languages,
+  text}`); the Direction expander used it as a domain id and asked for `/api/directions/<the dict>`, so the brief
+  popover showed a 400 "Invalid domain" error instead of the brief. The UI now shows the returned text (and fetches only
+  when it gets an id); the fake API returns the same shape as the real one.
+* **A legacy reel keeps its guessed domain.** A reel without a sidecar shows a domain guessed from its genre (part1:
+  comedy → School comedy). The first sidecar write (adding an extra) stored `domain: null`, so the reel lost its domain,
+  label and brief. `save_sidecar` now writes the guess into the first sidecar unless the call sets the domain itself.
+  (If part1 was already touched by the old build, set its domain once in Direction → Domain.)
+* The brief popover shows the brief without its YAML front matter.

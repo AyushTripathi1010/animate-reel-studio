@@ -583,8 +583,9 @@ def _library_rows(ep: str | None, cid: str, rows: list[dict], status: dict, styl
                 f"same speaker as {s['same_persona_as'][0]['name']}" if s.get("same_persona_as") else
                 f"also {s['also_voice_of'][0]['name']}" if s.get("also_voice_of") else "")
             with st.container(horizontal=True, vertical_alignment="center", gap="small", key=f"vl_row_{v['id']}"):
-                st.button("", key=f"vl_star_{v['id']}", type="tertiary",
-                          icon=":material/star:" if v.get("starred") else ":material/star_outline:",
+                # Material Symbols draws "star" and "star_outline" alike: a starred voice gets a filled star (CSS)
+                st.button("", key=f"vl_star{'red' if v.get('starred') else ''}_{v['id']}", type="tertiary",
+                          icon=":material/star:", help="Unstar" if v.get("starred") else "Star",
                           on_click=_star, args=(v["id"], not v.get("starred")))
                 st.html(f'<div class="vl"><div class="nm">{flow.esc(v.get("name") or v["id"])}</div>'
                         f'<div class="rs-muted">{flow.esc(meta)}'
@@ -730,7 +731,14 @@ def also_in(cid: str, ep: str | None) -> list[str]:
         raise
     except api.ApiError:
         return []
-    return [str(r.get("title") or r.get("id")) for r in (u or {}).get("reels") or [] if r.get("id") != ep]
+    rows = [r for r in (u or {}).get("reels") or [] if isinstance(r, dict) and r.get("id") != ep]
+    return unique_titles(rows)
+
+
+def unique_titles(rows: list[dict]) -> list[str]:
+    """Reel titles, with the id added to a title two reels share ("Homework · homework_2")."""
+    titles = [str(r.get("title") or r.get("id")) for r in rows]
+    return [f"{t} · {r.get('id')}" if titles.count(t) > 1 else t for t, r in zip(titles, rows)]
 
 
 @st.dialog("Voice", width="large", on_dismiss=_dismiss)
