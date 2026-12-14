@@ -33,7 +33,7 @@ SHOT_KEYS = {"id", "speaker", "dialogue", "direction", "type", "background", "bg
              "zoom_punch", "notes", "caption", "style", "pass", "light", "rim"}
 CAST_KEYS = {"who", "mood", "gesture", "gesture_side", "look", "position", "x", "y", "scale", "tilt", "flip", "move",
              "enter", "exit", "talking", "time_offset", "still", "opacity", "show", "hide", "z", "safe", "facing",
-             "held", "floor"}
+             "held", "floor", "ground", "crouch", "weight", "shadow"}
 HELD_ITEMS = ["phone", "report-card", "paper", "tiffin"]
 PHASE_KEYS = {"start", "background", "bg", "cast", "props", "effects", "camera", "type"}
 SFX_KEYS = {"name", "at", "file", "repeat", "every", "gain", "vol", "type", "freq", "dur", "decay", "f0", "f1",
@@ -394,7 +394,10 @@ def _check_cast(where, cast, data, root, errs, warns, char_ok):
         g = e.get("gesture", "none")
         if g not in GESTURES:
             errs.append(f"{cw}: unknown gesture {_allowed(g, GESTURES)}")
-        for k in ("safe", "floor"):
+        for k in ("ground", "crouch", "weight"):
+            if k in e and not is_anim(e[k]):
+                errs.append(f"{cw}: '{k}' must be a number or an animation mapping")
+        for k in ("safe", "floor", "shadow"):
             if k in e and not isinstance(e[k], bool):
                 errs.append(f"{cw}: '{k}' must be true or false")
         held = e.get("held")

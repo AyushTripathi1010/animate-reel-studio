@@ -81,6 +81,8 @@ SHEET_EXPRESSIONS = ["idle", "happy", "angry", "scared", "shocked", "smug"]
 # default body pose for a mood when the shot gives no gesture (acting with hands, skill §9)
 MOOD_GESTURE = {"scared": "cower", "shocked": "hands-up", "angry": "fist", "laugh": "belly", "smug": "arms-crossed",
                 "confused": "scratch-head", "embarrassed": "hand-on-neck", "sad": "none", "happy": "open-arms"}
+# knee bend that belongs to a body pose (feet stay planted, the hips drop): cowering shrinks the whole figure
+CROUCH = {"cower": .25, "belly": .12}
 GESTURES = ["none", "point", "point-up", "hands-up", "wave", "facepalm", "fist", "shrug", "thumbs-up", "phone",
             "texting", "namaste", "pray", "clap", "snatch", "chin", "akimbo", "salute", "cower", "belly",
             "arms-crossed", "scratch-head", "hand-on-neck", "open-arms", "hold"]
@@ -277,23 +279,37 @@ def build(d):
     return C
 
 
+HIPK = .985                  # standing hip height as a share of the leg length (knees very slightly soft)
+
+
+def _body_unit(kid):
+    """Head-centre height contributed by the body (ankle, legs, torso, neck) per unit of body scale `bs`."""
+    leg = (BASE["thigh"] + BASE["shin"]) * (.94 if kid else 1.0)
+    return BASE["ankle_h"] + leg * HIPK + BASE["torso"] * (.98 if kid else 1.0) + BASE["neck"]
+
+
+# head centre (eye line) height above the ground of the reference young adult at height 1.0, in units
+HEAD_CENTRE_REF = _body_unit(False) + BASE["head_ry"] * .9
+
+
 def _dims(C):
+    """Proportions from the character's `height` (S4: heights from character data).
+
+    `height` fixes the head-centre (eye-line) height exactly: head_centre_height(C) == height * HEAD_CENTRE_REF.
+    Heads grow slower than bodies (kids keep big cartoon heads), so the body scale `bs` is solved from the head
+    size, and two characters standing on one ground line at one scale show their faces at heights whose ratio is
+    their height ratio (tests/test_engine_v2_rig.py)."""
     h = C["height"]
     kid = C["age"] == "kid"
     old = C["age"] == "old"
-    # head grows slower than the body: kids keep big heads (cartoon proportions)
     hs = .9 if kid else (.96 if h < .95 else 1.0)
-    bs = h if not kid else h * .95
-    if not kid:
-        # head 1.0 for an adult: the body takes the rest of the height
-        bs = (h * STAND_HEIGHT - (BASE["head_ry"] * 1.9) * hs) / (STAND_HEIGHT - BASE["head_ry"] * 1.9)
-    else:
-        bs = (h * STAND_HEIGHT - (BASE["head_ry"] * 1.9) * hs) / (STAND_HEIGHT - BASE["head_ry"] * 1.9)
     sw_k, hip_k, belly = C["build"]
-    C["hs"], C["bs"] = hs, bs
+    C["hs"] = hs
     fx, fy = FACE_SHAPES[C["face_shape"]]
     C["head_rx"] = fx * hs * (1.04 if kid else 1.0)
     C["head_ry"] = fy * hs * (.97 if kid else 1.0)
+    bs = (h * HEAD_CENTRE_REF - C["head_ry"] * .9) / _body_unit(kid)
+    C["bs"] = bs
     for k in ("neck", "torso", "thigh", "shin", "ankle_h", "upper", "fore", "foot"):
         C[k] = BASE[k] * bs
     if kid:
@@ -311,14 +327,21 @@ def _dims(C):
     C["belly"] = belly
     C["hunch"] = .07 if old else 0.0
     C["leg"] = C["thigh"] + C["shin"]
-    C["stand_height"] = C["ankle_h"] + C["leg"] * .985 + C["torso"] + C["neck"] + C["head_ry"] * 1.9
+    C["head_centre"] = C["ankle_h"] + C["leg"] * HIPK + C["torso"] + C["neck"] + C["head_ry"] * .9
+    C["stand_height"] = C["head_centre"] + C["head_ry"]          # ground to the top of the skull
 
 
 # ------------------------------------------------------------------ pose
 def make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0, look=None, talk=0.0, blink=None,
               lean=0.0, tilt=0.0, x=0.0, ground=0.0, held=None, stance=1.0, bob=0.0, reach=None,
-              item=None):
+              item=None, crouch=None, lift=None, feet=None, weight=0.0):
     """High-level pose -> pose dict (feet, hands and face parameters filled in; solve() + draw() use it).
+
+    Ground contact (S4): both feet are planted on the ground line (the sole's outer ink edge is exactly at
+    `ground`) unless `lift` raises one. Acting motion never slides or lifts a planted foot: a scared shake moves the
+    pelvis (`sway`), a laugh bounce dips the knees, `crouch` (0..1) bends the knees with the feet planted, `weight`
+    (-1..1) shifts the hips over one foot. lift: {"R"|"L": units} raises an ankle off the ground (a step, a tap).
+    feet: {"R"|"L": (x, y)} explicit ankle targets (walk cycles, stairs), overriding the stance.
 
     reach: (x, y, w, kind, item) moves the near arm's hand towards world point (x, y) by weight
     w (0..1), with hand shape `kind`; item (or None) is held in that hand (hand-offs: both hands meet at one point)
@@ -333,25 +356,39 @@ def make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0,
     shake = e.get("shake", 0.0)
     jit = 2.2 * math.sin(t * 47.0) * shake
     bounce = e.get("bounce", 0.0) * 6 * abs(math.sin(t * 11))
-    pose = dict(x=x + jit, ground=ground, f=max(-1.0, min(1.0, f)), ht=max(-1.0, min(1.0, ht)), mood=e["name"],
-                expr=e, t=t, look=look, talk=float(talk or 0.0), blink=blink,
+    if gesture is None or gesture == "auto":
+        gesture = MOOD_GESTURE.get(e["name"], "none") if C["kind"] == "human" else "none"
+    if crouch is None:
+        crouch = CROUCH.get(gesture, 0.0)
+    crouch = max(0.0, min(1.0, float(crouch)))
+    pose = dict(x=x, sway=jit + float(weight) * 8.0, ground=ground, f=max(-1.0, min(1.0, f)),
+                ht=max(-1.0, min(1.0, ht)), mood=e["name"], expr=e, t=t, look=look, talk=float(talk or 0.0),
+                blink=blink,
                 lean=lean + C.get("hunch", 0.0) * (1 if f >= 0 else -1) + (.05 if e["name"] == "angry" else 0.0)
                 * (1 if f >= 0 else -1) - (.04 if e["name"] == "scared" else 0.0) * (1 if f >= 0 else -1),
-                tilt=tilt + e.get("chin", 0.0) * (1 if f >= 0 else -1), bob=bob + bounce,
+                tilt=tilt + e.get("chin", 0.0) * (1 if f >= 0 else -1), bob=bob - bounce,
                 breathe=math.sin(t * 2.2 + C["seed"] % 7), held=dict(held or {}), hand_kind={"R": "relax", "L": "relax"},
-                hipk=.985)
+                hipk=HIPK - .16 * crouch, crouch=crouch, weight=float(weight))
     if C["kind"] != "human":
         pose["gesture"] = gesture or "none"
         return pose
     ct = math.cos(pose["f"] * 1.3)
-    stw = (C["hipw"] * .62 + 6) * stance
-    gx = pose["x"]
+    stw = (C["hipw"] * .62 + 6) * stance * (1 + .35 * crouch)
+    gx = x
     if C["bottom"] == "saree" or C["top"] == "saree":
         stw *= .7
-    pose["feet"] = {"R": (gx - stw * max(.35, ct) - 4 * (1 - ct), ground - C["ankle_h"]),
-                    "L": (gx + stw * max(.35, ct) + 4 * (1 - ct), ground - C["ankle_h"])}
-    if gesture is None or gesture == "auto":
-        gesture = MOOD_GESTURE.get(e["name"], "none")
+    ay = ground - C["ankle_h"]
+    pose["feet"] = {"R": (gx - stw * max(.35, ct) - 4 * (1 - ct), ay),
+                    "L": (gx + stw * max(.35, ct) + 4 * (1 - ct), ay)}
+    for s_, v in (feet or {}).items():
+        if s_ in pose["feet"] and v is not None:
+            pose["feet"][s_] = (float(v[0]), float(v[1]))
+    pose["lift"] = {}
+    for s_, v in (lift or {}).items():
+        if s_ in pose["feet"] and v:
+            fx_, fy_ = pose["feet"][s_]
+            pose["feet"][s_] = (fx_, fy_ - max(0.0, float(v)))
+            pose["lift"][s_] = max(0.0, float(v))
     pose["gesture"] = gesture
     pose["side"] = side
     # hands need the shoulders: solve once with resting hands, then place the gesture
@@ -362,6 +399,14 @@ def make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0,
     pose["hand_kind"] = kinds
     for k, v in held2.items():
         pose["held"].setdefault(k, item if (item and v == "phone") else v)
+    if item and not pose["held"] and reach is None:
+        # holding something while the gesture uses the hands otherwise (a point, a fist): the object stays in a
+        # free hand, hanging at the side, instead of vanishing
+        free = [s_ for s_ in "RL" if kinds.get(s_, "relax") == "relax"]
+        if free:
+            fk = min(free, key=lambda s_: J0["depth"][s_])
+            pose["held"][fk] = item
+            kinds[fk] = "grip"
     if reach is not None:
         rx_, ry_, w, kind, item = reach
         gk = "R" if J0["depth"]["R"] <= J0["depth"]["L"] else "L"        # the near arm reaches (drawn on top)
@@ -529,18 +574,29 @@ def solve(C, pose):
     rt = (math.cos(ang), math.sin(ang))
     ground = pose.get("ground", 0.0)
     ankle_y = ground - C["ankle_h"]
-    hip_h = C["leg"] * pose.get("hipk", .985) - pose.get("bob", 0.0)
-    P = (pose.get("x", 0.0), ankle_y - hip_h)
+    hip_h = C["leg"] * pose.get("hipk", HIPK) - pose.get("bob", 0.0)
+    px = pose.get("x", 0.0) + pose.get("sway", 0.0)
+    feet = pose.get("feet") or {"R": (px - 20, ankle_y), "L": (px + 20, ankle_y)}
+    # planted feet win over the pelvis: a bob, sway or wide stance that would stretch a leg past its length lowers
+    # the hips instead (bent knees), so the IK always lands both ankles on their targets (no lifted, floating feet)
+    py = ankle_y - hip_h
+    reach = (C["thigh"] + C["shin"]) * .999
+    hoff = C["hipw"] * ct * .72
+    for s_, hx_ in (("R", px - hoff), ("L", px + hoff)):
+        fx_, fy_ = feet[s_]
+        dx = fx_ - hx_
+        if abs(dx) < reach:
+            py = max(py, fy_ - math.sqrt(reach * reach - dx * dx))
+    P = (px, py)
     torso = C["torso"] * (1 + .01 * pose.get("breathe", 0.0))
     Ch = add(P, up, torso)
     J = dict(P=P, C=Ch, up=up, rt=rt, th=th, ct=ct, st=st, dirx=dirx, ang=ang, err=0.0)
     shy = 8 + (6 if pose.get("mood") == "scared" else 0)
     J["sh"] = {"R": add(add(Ch, rt, -C["sw"] * ct + st * 4), up, -shy),
                "L": add(add(Ch, rt, C["sw"] * ct + st * 4), up, -shy)}
-    J["hip"] = {"R": (P[0] - C["hipw"] * ct * .72, P[1]), "L": (P[0] + C["hipw"] * ct * .72, P[1])}
+    J["hip"] = {"R": (P[0] - hoff, P[1]), "L": (P[0] + hoff, P[1])}
     J["depth"] = {"R": -st, "L": st}
     J["knee"], J["ankle"] = {}, {}
-    feet = pose.get("feet") or {"R": (P[0] - 20, ankle_y), "L": (P[0] + 20, ankle_y)}
     for s_ in "RL":
         def knee_pref(a, b, s_=s_):
             if abs(f) < .2:
@@ -710,13 +766,19 @@ def draw_held(c, C, J, pose, s_, item, lw):
             line(c, [(r * .25, -r * 1.3), (r * .85, -r * 1.75)], "d11f1f", lw * .7)
         c.restore()
     elif item == "tiffin":
-        # steel tiffin carrier: two stacked tins, a clip and a handle
-        c.save(); c.translate(h[0], h[1] + r * .4)
-        c.move_to(-r * .9, -r * 1.1); c.curve_to(-r * .9, -r * 2.4, r * .9, -r * 2.4, r * .9, -r * 1.1)
-        c.set_source_rgb(.56, .58, .62); c.set_line_width(lw * 1.2); c.stroke()
-        for i, yy in enumerate((-r * 1.1, r * .1)):
-            rrect_path(c, -r * 1.5, yy, r * 3.0, r * 1.15, r * .3); fill_ink(c, "c9ccd2" if i else "dfe2e6", lw)
-            line(c, [(-r * 1.3, yy + r * .35), (r * 1.3, yy + r * .35)], "f5f6f8", lw * .6)
+        # steel tiffin carrier (dabba): three stacked tins on two side clips, carried by the handle loop
+        c.save(); c.translate(h[0], h[1] - r * .2)
+        u = r * 1.25
+        c.move_to(-u * .8, 0); c.curve_to(-u * .8, -u * 1.2, u * .8, -u * 1.2, u * .8, 0)
+        src(c, INK); c.set_line_width(lw * 3.2); c.stroke()
+        c.move_to(-u * .8, 0); c.curve_to(-u * .8, -u * 1.2, u * .8, -u * 1.2, u * .8, 0)
+        src(c, "aeb3bb"); c.set_line_width(lw * 1.4); c.stroke()
+        for i in range(3):
+            yy = u * .15 + i * u * .9
+            rrect_path(c, -u * 1.2, yy, u * 2.4, u * .86, u * .22); fill_ink(c, ("e3e6ea", "d3d7dd", "c4c9d0")[i], lw)
+            line(c, [(-u * .95, yy + u * .26), (u * .95, yy + u * .26)], "f7f8fa", lw * .7)
+        for sx in (-1, 1):
+            line(c, [(sx * u * 1.2, u * .1), (sx * u * 1.2, u * 2.85)], "8d939c", lw * 1.1)
         c.restore()
 
 
@@ -773,28 +835,51 @@ def draw_arm(c, C, J, pose, s_, lw, light, hand=True):
             draw_hand(c, C, J, pose, s_, lw, light)
 
 
+def sole_y(C, J, s_):
+    """World y of the bottom of a foot (the sole's outer ink edge). A planted foot: exactly the ground line."""
+    return J["ankle"][s_][1] + C["ankle_h"]
+
+
 def draw_shoe(c, C, J, s_, lw):
+    """Shoe (or bare foot) under the ankle. Its lowest ink edge is exactly sole_y(): every style below computes
+    its centre line from that, so a planted foot touches the ground line to the pixel (S4 gate)."""
     an = J["ankle"][s_]
     d = J["dirx"]
     k = abs(J["st"])
     far = J["depth"][s_] > .15
-    if C["shoes"] == "none":
-        return
+    base = sole_y(C, J, s_) - lw / 2           # path bottom: the outline's outer edge lands on the sole line
     ln = C["foot"] * (.72 + .8 * k)
     hgt = C["foot"] * .42
     col = C["shoes_col"] if not far else flat.darker(C["shoes_col"], .9)
     sole = C["sole_col"] if not far else flat.darker(C["sole_col"], .92)
     out = (-1 if an[0] < J["P"][0] else 1) * (1 - k)
     fx = an[0] + d * ln * .42 * k + out * C["foot"] * .12
-    fy = an[1] + C["ankle_h"] * .62
+    if C["shoes"] == "none":                   # bare foot: skin, toes towards the facing
+        skin = C["skin"] if not far else flat.darker(C["skin"], .92)
+        fy = base - hgt * .5
+        c.save(); c.translate(fx, fy)
+        if d < 0:
+            c.scale(-1, 1)
+        c.move_to(-ln * .8, hgt * .5)
+        c.curve_to(-ln * .95, -hgt * .1, -ln * .5, -hgt * .9, -ln * .05, -hgt * .8)
+        c.curve_to(ln * .45, -hgt * .7, ln * .95, -hgt * .1, ln * .95, hgt * .3)
+        c.curve_to(ln * .95, hgt * .5, ln * .8, hgt * .5, ln * .6, hgt * .5)
+        c.close_path()
+        fill_ink(c, skin, lw)
+        c.restore()
+        return
     if C["shoes"] == "sandals":
+        fy = base + lw / 2 - hgt * .87 - lw * .4
         ell_path(c, fx, fy + hgt * .2, ln * .95, hgt * .55); fill_ink(c, C["skin"], lw)
         ell_path(c, fx, fy + hgt * .62, ln * 1.02, hgt * .25); fill_ink(c, col, lw * .8)
         line(c, [(fx - ln * .3, fy + hgt * .1), (fx + ln * .3 * (1 if d > 0 else -1), fy - hgt * .05)], col,
              hgt * .3)
         return
+    fy = base - hgt * .62
     if C["shoes"] == "school":
-        limb(c, [(an[0], an[1] - C["ankle_h"] * .5), (an[0], an[1] + C["ankle_h"] * .2)],
+        # sock above the shoe; its round end stays inside the shoe
+        sy1 = min(an[1] - C["ankle_h"] * .05, base - hgt * .4 - C["ankle_w"] * .5 - lw)
+        limb(c, [(an[0], min(an[1] - C["ankle_h"] * .5, sy1 - 1)), (an[0], sy1)],
              [C["ankle_w"] * 1.02, C["ankle_w"]], C["sock_col"], lw)
     c.save(); c.translate(fx, fy)
     if d < 0:
@@ -819,6 +904,13 @@ def draw_shoe(c, C, J, s_, lw):
 
 def draw_leg(c, C, J, s_, lw, light):
     hp, kn, an = J["hip"][s_], J["knee"][s_], J["ankle"][s_]
+    # the drawn shin stops a little above the ankle joint along the shin, so its round end stays inside the shoe
+    # and never pokes below the sole line
+    if C["shoes"] != "none":
+        sv = (an[0] - kn[0], an[1] - kn[1])
+        sl_ = math.hypot(*sv) or 1.0
+        cut = C["ankle_w"] * .3
+        an = (an[0] - sv[0] / sl_ * cut, an[1] - sv[1] / sl_ * cut)
     far = J["depth"][s_] > .15
     pc, pd = C["bottom_col"], C["bottom_d"]
     skin, sd = C["skin"], C["skin_d"]
@@ -1679,6 +1771,74 @@ def _shadow_src(c, shadow):
         src(c, shadow)
 
 
+# ------------------------------------------------------------------ ground contact shadows
+def _alpha_of(shadow):
+    return (shadow[0], float(shadow[1])) if isinstance(shadow, (tuple, list)) else (shadow, 1.0)
+
+
+def draw_shadow(c, C, J, pose, light, shadow):
+    """Flat ground shadows on the ground line (S4), drawn on the floor before any character of the shot:
+    * a cast shadow: one flat ellipse under the figure, pushed away from the light, as wide as its footprint;
+    * contact shadows: a smaller, darker patch under each foot (paw) that touches the ground; it shrinks and fades
+      as the foot lifts, so a planted foot always reads as touching the floor.
+    shadow: colour or (colour, alpha). Flat fills only (two alphas stacked, no gradient)."""
+    col, a = _alpha_of(shadow)
+    g = pose.get("ground", 0.0)
+    lx = light[0] if light else -.6
+    if C["kind"] == "animal":
+        G = _dog_geom(C, pose)
+        k = G["k"]
+        ell_path(c, G["x"] - lx * 20, g, 80 * k + G["body_len"] * .6, 12 * k); src(c, col, a); c.fill()
+        ell_path(c, G["bx"], g, G["body_len"] * .55 + 40 * k, 6 * k); src(c, col, a); c.fill()
+        return
+    if C["kind"] == "creature":
+        G = _ghost_geom(C, pose)
+        hov = max(0.0, G["hover"])
+        sc = max(.45, 1 - hov / 300)                 # higher hover: smaller, fainter shadow
+        ell_path(c, G["hx"] - lx * 20, g, 120 * C["height"] * sc, 14 * C["height"] * sc)
+        src(c, col, a * sc); c.fill()
+        return
+    lift = pose.get("lift") or {}
+    xs = [J["ankle"][s_][0] for s_ in "RL"]
+    gx = sum(xs) / 2
+    span = abs(xs[1] - xs[0])
+    ell_path(c, gx - lx * 26, g, C["foot"] * 2.2 + C["hipw"] * .6 + span * .25, C["foot"] * .42)
+    src(c, col, a); c.fill()
+    k = abs(J["st"])
+    for s_ in "RL":
+        up = max(0.0, g - sole_y(C, J, s_))
+        f = max(0.0, 1 - up / (C["ankle_h"] * 4 + 1e-6))
+        if f <= 0:
+            continue
+        ln = C["foot"] * (.72 + .8 * k)
+        fx = J["ankle"][s_][0] + J["dirx"] * ln * .42 * k
+        ell_path(c, fx, g, ln * 1.1 * (.6 + .4 * f), C["foot"] * .2 * (.6 + .4 * f))
+        src(c, col, a * f); c.fill()
+
+
+def rig_record(C, J, pose):
+    """Joints and ground contact in world units, for telemetry and the S4 rig gate: ground line, each foot's sole
+    y and lift, head centre and crown, every joint, and the bone lengths the IK keeps (a hand is attached to its
+    forearm when |elbow - hand| == fore)."""
+    g = pose.get("ground", 0.0)
+    if C["kind"] == "animal":
+        G = _dog_geom(C, pose)
+        return {"ground": g, "sole": [g], "air": False, "head": (G["hx"], G["hy"]),
+                "crown": G["hy"] - G["head_r"], "joints": {}, "bones": {}}
+    if C["kind"] == "creature":
+        G = _ghost_geom(C, pose)
+        return {"ground": g, "sole": [], "air": True, "head": (G["hx"], G["hy"]), "crown": G["hy"] - G["hr"],
+                "joints": {}, "bones": {}}
+    soles = [sole_y(C, J, s_) for s_ in "RL"]
+    jn = {"pelvis": [J["P"]], "chest": [J["C"]], "neck": [J["neck_top"]]}
+    for name, key in (("shoulder", "sh"), ("elbow", "elbow"), ("hand", "hand"), ("hip", "hip"), ("knee", "knee"),
+                      ("ankle", "ankle")):
+        jn[name] = [J[key]["R"], J[key]["L"]]
+    return {"ground": g, "sole": soles, "air": max(soles) < g - .5, "head": J["head"], "crouch": pose.get("crouch", 0.0),
+            "crown": J["head"][1] - C["head_ry"], "joints": jn,
+            "bones": {"upper": C["upper"], "fore": C["fore"], "thigh": C["thigh"], "shin": C["shin"]}}
+
+
 # ------------------------------------------------------------------ whole figure
 def draw(c, C, J, pose, lw=None, light=None, rim_col=None, parts=("far", "body", "near"), shadow=None):
     """Draw a solved figure. parts lets two characters interleave (far arm, body, near arm).
@@ -1688,9 +1848,13 @@ def draw(c, C, J, pose, lw=None, light=None, rim_col=None, parts=("far", "body",
         lw = flat.ink_width(1.0)
     kind = C["kind"]
     if kind == "animal":
-        return draw_dog(c, C, pose, lw, light, rim_col, shadow)
+        if shadow:
+            draw_shadow(c, C, J, pose, light, shadow)
+        return draw_dog(c, C, pose, lw, light, rim_col, None)
     if kind == "creature":
-        return draw_ghost(c, C, pose, lw, light, rim_col, shadow)
+        if shadow:
+            draw_shadow(c, C, J, pose, light, shadow)
+        return draw_ghost(c, C, pose, lw, light, rim_col, None)
     back = [s for s in "RL" if J["depth"][s] > .15]
     front = [s for s in "RL" if J["depth"][s] <= .15]
     if "far" in parts:
@@ -1698,10 +1862,7 @@ def draw(c, C, J, pose, lw=None, light=None, rim_col=None, parts=("far", "body",
             draw_arm(c, C, J, pose, s_, lw, light)
     if "body" in parts:
         if shadow:
-            gx = (J["ankle"]["R"][0] + J["ankle"]["L"][0]) / 2
-            ell_path(c, gx - light[0] * 26, pose.get("ground", 0.0) + 2, C["foot"] * 2.6 + C["hipw"] * .6,
-                     C["foot"] * .42)
-            _shadow_src(c, shadow); c.fill()
+            draw_shadow(c, C, J, pose, light, shadow)
         if C["bottom"] == "saree":
             for s_ in sorted("RL", key=lambda s: -J["depth"][s]):
                 draw_shoe(c, C, J, s_, lw)
@@ -1822,8 +1983,9 @@ def draw_dog(c, C, pose, lw, light, rim_col=None, shadow=None):
         if nf > 0:
             continue
         col = flat.darker(fur, .86)
-        limb(c, [(lx, G["by"] - 4), (lx + d * 4 * k * fb, G["g"] - 10 * k)], [30 * k, 26 * k], col, lw)
-        ell_path(c, lx + d * 8 * k * side, G["g"] - 6 * k, 15 * k * (1 + side * .3), 8 * k); fill_ink(c, col, lw)
+        limb(c, [(lx, G["by"] - 4), (lx + d * 4 * k * fb, G["g"] - 18 * k)], [30 * k, 26 * k], col, lw)
+        ell_path(c, lx + d * 8 * k * side, G["g"] - 8 * k - lw / 2, 15 * k * (1 + side * .3), 8 * k)
+        fill_ink(c, col, lw)
     # body
     def body():
         ell_path(c, G["bx"], G["by"], G["body_len"] * .62 + 28 * k, G["body_h"] * .78)
@@ -1835,8 +1997,9 @@ def draw_dog(c, C, pose, lw, light, rim_col=None, shadow=None):
     for fb, nf, lx in legs:
         if nf < 0:
             continue
-        limb(c, [(lx, G["by"] + 4), (lx + d * 4 * k * fb, G["g"] - 10 * k)], [32 * k, 28 * k], fur, lw, furd, light)
-        ell_path(c, lx + d * 8 * k * side, G["g"] - 6 * k, 16 * k * (1 + side * .3), 9 * k); fill_ink(c, fur2, lw)
+        limb(c, [(lx, G["by"] + 4), (lx + d * 4 * k * fb, G["g"] - 18 * k)], [32 * k, 28 * k], fur, lw, furd, light)
+        ell_path(c, lx + d * 8 * k * side, G["g"] - 9 * k - lw / 2, 16 * k * (1 + side * .3), 9 * k)
+        fill_ink(c, fur2, lw)
     # head
     J = dict(head=(G["hx"], G["hy"]), ht=pose.get("ht", pose["f"]) * 1.1, head_rot=pose.get("tilt", 0.0))
     hr = G["head_r"]
@@ -2048,7 +2211,7 @@ def head_centre_height(C):
         return -_dog_geom(C, dict(f=.9, ground=0.0))["hy"]
     if C["kind"] == "creature":
         return -_ghost_geom(C, dict(f=0.0, ground=0.0, t=0.0))["hy"]
-    return C["ankle_h"] + C["leg"] * .985 + C["torso"] + C["neck"] + C["head_ry"] * .9
+    return C["head_centre"]
 
 
 def render(c, C, x, ground, k, lw_px=None, light=None, rim_col=None, shadow=None, **pose_kw):

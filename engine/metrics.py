@@ -4,6 +4,8 @@
     iter_video_gray(path, size=None)      # yields uint8 greyscale frames decoded by ffmpeg
     probe(path) -> dict                   # ffprobe summary: size, fps, codecs, profile, pix_fmt, audio rate/channels
     frame_diff(a, b) -> float             # mean absolute difference (0..255)
+    components(mask) -> list[int]         # pixel counts of the 8-connected blobs of a boolean mask, largest first
+    label(mask) -> (labels, sizes)        # the same blobs as a label image
 """
 import json
 import shutil
@@ -43,6 +45,63 @@ def ssim(a, b, k=7, L=255.0):
     vxy = (_box(x * y, k) - mx * my) * cov
     s = ((2 * mx * my + c1) * (2 * vxy + c2)) / ((mx * mx + my * my + c1) * (vx + vy + c2))
     return float(s.mean())
+
+
+def label(mask):
+    """8-connected components of a 2-D boolean mask -> (labels int32 array, 0 = background, ids 1..n;
+    sizes {id: pixel count}). Run-length union-find, no scipy."""
+    m = np.asarray(mask, bool)
+    parent, sizes, allruns = [], [], []
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    runs_prev = []                      # (start, end, label) of the previous row, end exclusive
+    for y, row in enumerate(m):
+        if not row.any():
+            runs_prev = []
+            continue
+        d = np.diff(np.concatenate(([0], row.view(np.int8), [0])))
+        starts, ends = np.flatnonzero(d == 1), np.flatnonzero(d == -1)
+        runs = []
+        j = 0
+        for a, b in zip(starts.tolist(), ends.tolist()):
+            lab = None
+            while j < len(runs_prev) and runs_prev[j][1] < a:        # ends before column a-1: cannot touch
+                j += 1
+            jj = j
+            while jj < len(runs_prev) and runs_prev[jj][0] <= b:       # 8-connected: [a-1, b] overlaps
+                r = find(runs_prev[jj][2])
+                if lab is None:
+                    lab = r
+                elif r != lab:
+                    parent[r] = lab
+                    sizes[lab] += sizes[r]
+                    sizes[r] = 0
+                jj += 1
+            if lab is None:
+                lab = len(parent)
+                parent.append(lab)
+                sizes.append(0)
+            sizes[lab] += b - a
+            runs.append((a, b, lab))
+            allruns.append((y, a, b, lab))
+        runs_prev = runs
+    roots = {}
+    out = np.zeros(m.shape, np.int32)
+    for y, a, b, lab in allruns:
+        r = find(lab)
+        rid = roots.setdefault(r, len(roots) + 1)
+        out[y, a:b] = rid
+    return out, {rid: sizes[r] for r, rid in roots.items()}
+
+
+def components(mask):
+    """Sizes of the 8-connected blobs of a boolean mask, largest first. Used by the rig gate: a figure whose
+    every forearm connects to its hand is one blob (comic marks such as a sweat drop are separate on purpose)."""
+    return sorted(label(mask)[1].values(), reverse=True)
 
 
 def frame_diff(a, b):

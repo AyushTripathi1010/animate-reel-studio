@@ -1,0 +1,88 @@
+# Engine v2 (G2) rig proof: full-body rigs standing on one ground line at real heights, planted feet while
+# crouching, laughing and shaking, hands that hold and pass things, and ground shadows. Original story and art.
+format: 2
+id: v2_rig
+title: "Class Photo Ka Chakkar"
+series: "Engine v2 proofs"
+part: 1
+genre: comedy
+language: hinglish
+target_seconds: 20
+captions: false
+characters: [sir, bunty, pappu, riya, arjun, chintu, mummy, principal, narrator, tommy]
+shots:
+  - id: 01_sir
+    speaker: sir
+    dialogue: "Photo ke liye line mein! Lambe peeche, chhote aage!"
+    direction: "Loud, bossy"
+    type: wide
+    background: classroom
+    cast:
+      - {who: sir, mood: angry, gesture: point}
+      - {who: bunty, mood: confused}
+      - {who: pappu, mood: smug, gesture: arms-crossed}
+      - {who: riya, mood: happy, gesture: none}
+    min_seconds: 2.6
+
+  - id: 02_chintu
+    speaker: chintu
+    dialogue: "Main toh dikh hi nahi raha!"
+    direction: "Whiny"
+    type: wide
+    background: classroom
+    camera: {move: slow-zoom, amount: 0.03}
+    cast:
+      - {who: arjun, x: 105, ground: 950, scale: 0.42, mood: smug, gesture: none}
+      - {who: bunty, x: 218, ground: 950, scale: 0.42, mood: idle, gesture: none}
+      - {who: pappu, x: 330, ground: 950, scale: 0.42, mood: idle, gesture: none}
+      - {who: riya, x: 442, ground: 950, scale: 0.42, mood: suspicious, gesture: none}
+      - {who: chintu, x: 565, ground: 950, scale: 0.42, mood: sad, gesture: hands-up, look: left}
+    min_seconds: 2.4
+
+  - id: 03_pappu
+    speaker: pappu
+    dialogue: "Tension mat le, main thoda jhuk jaata hoon."
+    direction: "Helpful, smug"
+    type: two-shot
+    background: classroom
+    cast:
+      - {who: pappu, mood: embarrassed, gesture: none, crouch: {from: 0, to: 0.7, start: 0.15, end: 0.55}}
+      - {who: bunty, mood: laugh}
+    min_seconds: 2.4
+
+  - id: 04_mummy
+    speaker: mummy
+    dialogue: "Chintu! Tiffin bhool gaya, photo baad mein!"
+    direction: "Fond scolding"
+    type: two-shot
+    background: classroom
+    cast:
+      - {who: mummy, mood: angry, gesture: none, weight: {from: -0.6, to: 0.6, start: 0.2, end: 0.8}}
+      - {who: chintu, mood: embarrassed, gesture: none}
+    pass: {item: tiffin, from: mummy, to: chintu, at: "0.4s", dur: 1.1}
+    min_seconds: 2.6
+
+  - id: 05_principal
+    speaker: principal
+    dialogue: "Class photo mein... TIFFIN?!"
+    direction: "Outraged"
+    type: face-off
+    background: classroom
+    cast:
+      - {who: principal, mood: angry, gesture: point}
+      - {who: sir, mood: shocked}
+      - {who: chintu, mood: scared, held: tiffin}
+    min_seconds: 2.2
+
+  - id: 06_narrator
+    speaker: narrator
+    dialogue: "Aur photo mein aaya kaun? Sirf Tommy."
+    direction: "Deadpan"
+    type: wide
+    background: classroom
+    cast:
+      - {who: sir, x: 125, ground: 960, scale: 0.55, mood: shocked, gesture: none}
+      - {who: principal, x: 265, ground: 960, scale: 0.55, mood: angry, gesture: arms-crossed}
+      - {who: narrator, x: 560, ground: 960, scale: 0.55, mood: smug, gesture: thumbs-up, gesture_side: left, look: left}
+      - {who: tommy, x: 410, ground: 905, scale: 0.5, mood: happy, z: -1, look: center}
+    min_seconds: 2.4

@@ -19,7 +19,12 @@ Per-frame record (boxes are [x0, y0, x1, y1] in output pixels, rounded to 0.1 px
      "chars": [{"id", "i" (cast index), "face", "face_layout", "body", "hands": [...], "feet": [...],
                 "mood", "gesture", "look": [dx, dy], "mouth", "talk", "enter": bool (enter/exit running),
                 format 2 also: "ground": y of the feet line, "floor": y of the location's stand line under the
-                character or null (no floor / opted out)}],
+                character or null (no floor / opted out), "facing", "height" (YAML), and "rig" (S4, see rig_out):
+                {"k": output px per rig unit, "ground": y, "sole": [y right foot, y left foot] (the sole's lowest
+                ink edge; [] for a hovering ghost), "air": both feet off the ground, "crouch": knee bend 0..1,
+                "head": [x, y] head centre,
+                "crown": y top of the skull, "j": {joint: [[x, y] right, [x, y] left] or [[x, y]]} for pelvis,
+                chest, neck, shoulder, elbow, hand, hip, knee, ankle, "bones": {upper, fore, thigh, shin: px}}}],
      "objs": [{"id", "kind": "prop"|"held", "box", "holder": who|null}],
      "layers": ["bg", "props-back", "mg", "props-front"], "fx": [effect names], "caption": bool,
      "tr": [transition in or null, transition out or null]}
@@ -48,6 +53,23 @@ def r1(v):
 
 def box_r(b):
     return [r1(b[0]), r1(b[1]), r1(b[2]), r1(b[3])]
+
+
+def rig_out(m, r):
+    """Rig record in design space (stage2.anchors_for "rig") -> output px through the camera matrix m."""
+    def p(pt):
+        x, y = m.transform_point(*pt)
+        return [r1(x), r1(y)]
+    sc = math.hypot(m.xx, m.yx)
+    jn = r["joints"]
+    gx = jn["pelvis"][0][0] if "pelvis" in jn else r["head"][0]
+    sx = [a[0] for a in jn["ankle"]] if "ankle" in jn else [gx] * len(r["sole"])
+    return {"k": round(r["k"] * sc, 4), "ground": r1(m.transform_point(gx, r["ground"])[1]),
+            "sole": [r1(m.transform_point(x, v)[1]) for x, v in zip(sx, r["sole"])], "air": bool(r["air"]),
+            "crouch": round(float(r.get("crouch", 0.0)), 3),
+            "head": p(r["head"]), "crown": r1(m.transform_point(gx, r["crown"])[1]),
+            "j": {n: [p(q) for q in v] for n, v in r["joints"].items()},
+            "bones": {n: r1(v * sc) for n, v in r["bones"].items()}}
 
 
 def device_box(c, box):

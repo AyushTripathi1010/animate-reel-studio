@@ -196,7 +196,7 @@ def action_ext(st, type_gesture=None):
     kw = _pose_kw(dict(st, look=None, mouth=0.0, t=0.0, type_gesture=type_gesture,
                        held_item=str(item) if item else None, reach=None))
     key = (C["id"], round(kw["f"], 3), round(kw["ht"], 3), kw["mood"], kw["gesture"], kw["side"], kw["item"],
-           round(kw["tilt"], 3))
+           round(kw["tilt"], 3), kw.get("crouch"), kw.get("weight"))
     if key in _ACT_CACHE:
         return _ACT_CACHE[key]
     pose = rig.make_pose(C, **kw)
@@ -246,6 +246,83 @@ def plant(C, x, ground, k, f, ht, floor, allowed, ext=None):
     return x + sx, ground, k, conflict
 
 
+def _kband(C, f, ht, ground, allowed):
+    """Scales k for which a figure standing at `ground` keeps its face box inside `allowed` vertically."""
+    a = rest_face_box(C, 0.0, 0.0, 1.0, f, ht)            # relative to the feet, per unit of k
+    kmin = (ground - allowed[3]) / -a[3] if a[3] < 0 else 0.0
+    kmax = (ground - allowed[1]) / -a[1] if a[1] < 0 else 1e9
+    return kmin, kmax
+
+
+def _frame_row(members, allowed, floor, tg):
+    """Safe framing and floor planting for one row of characters (one member: a single character).
+
+    1. If any face (with its key-action hands) is too big for the safe box, the whole row shrinks by the same
+       factor about one common line, so equal grounds stay equal.
+    2. Each member then shifts on its own to keep its face in the box.
+    3. A row standing above the location's stand line is planted on it; if that pushes a face below the safe box
+       the row grows about its feet (comes nearer the camera) by one shared factor. Nobody is lifted off the floor.
+    Writes root, k, floor and floor_conflict to each member."""
+    P = []
+    for st in members:
+        entry = st.get("entry") or {}
+        ox, oy = st["eoff"]
+        safe = entry.get("safe", True) is not False
+        P.append(dict(st=st, C=st["C"], bx=st["root"][0] - ox, by=st["root"][1] - oy, safe=safe,
+                      ext=action_ext(st, tg) if safe else None,
+                      planted=entry.get("floor", True) is not False and floor is not None))
+    k = min(p["st"]["k"] for p in P)
+
+    def fb(p, k_):
+        return fit_box(p["C"], p["bx"], p["by"], k_, p["st"]["f"], p["st"]["ht"], p["ext"])
+    # 1. one scale for the row
+    sk = 1.0
+    for p in P:
+        if p["safe"]:
+            sk = min(sk, fit(fb(p, k), allowed)[2])
+    if sk < 1.0:
+        sk *= .995                          # float slack: the re-fit below must only shift
+        boxes = [fb(p, k) for p in P]
+        cy = sum((b[1] + b[3]) / 2 for b in boxes) / len(boxes)
+        for p, b in zip(P, boxes):
+            fx = (b[0] + b[2]) / 2
+            p["bx"], p["by"] = fx + (p["bx"] - fx) * sk, cy + (p["by"] - cy) * sk
+        k *= sk
+    # 2. shifts per member (a short member, a dog, may have to step back to keep its face in the box; the row keeps
+    #    its one scale, so every face height above its own feet still follows the character's height)
+    for p in P:
+        if p["safe"]:
+            sx, sy, _ = fit(fb(p, k), allowed)
+            p["bx"] += sx
+            p["by"] += sy
+    # 3. floor contact for the row
+    conflict = False
+    pl = [p for p in P if p["planted"]]
+    if pl and any(p["by"] < floor - .01 for p in pl):
+        kmin, kmax = 0.0, 1e9
+        for p in pl:
+            p["by"] = max(p["by"], floor)
+            if p["safe"]:
+                a, b = _kband(p["C"], p["st"]["f"], p["st"]["ht"], p["by"], allowed)
+                kmin, kmax = max(kmin, a), min(kmax, b)
+        conflict = kmin > kmax
+        if k < kmin:
+            k = min(kmin * 1.002, kmax) if not conflict else kmin
+        elif k > kmax and not conflict:
+            k = kmax
+        for p in P:
+            if p["safe"]:
+                sx, _, _ = fit(fb(p, k), (allowed[0], -1e9, allowed[2], 1e9))
+                p["bx"] += sx
+    for p in P:
+        st = p["st"]
+        st["k"] = k
+        st["root"] = [p["bx"] + st["eoff"][0], p["by"] + st["eoff"][1]]
+        st["floor"] = floor if p["planted"] else None
+        if p["planted"]:
+            st["floor_conflict"] = conflict
+
+
 def place_cast(cast, shot, view, R, t, d, bgname=None, bgp=None):
     """Turn resolve_cast() entries (legacy face-centre x/y and scale s) into rig placements. Adds to each entry:
     C, k, root (x, ground), f, ht, look (rig units), face_box / face_rest (design), floor (stand line or None), and
@@ -264,8 +341,22 @@ def place_cast(cast, shot, view, R, t, d, bgname=None, bgp=None):
             continue
         k = st["s"] * K0
         hc = rig.head_centre_height(C)
-        if st.get("from_slot") and "y" not in (st.get("entry") or {}):
+        entry = st.get("entry") or {}
+        for key in ("crouch", "weight"):
+            if key in entry:
+                st[key] = float(val(entry[key], t, d))
+        st["eoff"] = list(st.get("eoff") or (0.0, 0.0))
+        st["row"] = False
+        if "ground" in entry:
+            # S4: stand on an explicit ground line (design y of the feet); same-scale characters with one ground
+            # stand in one row and show their real heights
+            ground = float(val(entry["ground"], t, d)) + st["eoff"][1]
+            st["row"] = True
+        elif "y" not in entry and "position" not in entry:
+            # a slot row: every character's feet on the row's ground line (the slot's y is the face of a
+            # reference young adult), so shorter characters' faces sit lower
             ground = st["y"] + href * k
+            st["row"] = True
         else:
             ground = st["y"] + hc * k
         st.update(C=C, k=k, root=[st["x"], ground], face=(st["x"], ground - hc * k))
@@ -286,37 +377,21 @@ def place_cast(cast, shot, view, R, t, d, bgname=None, bgp=None):
         st["f"], st["ht"] = f, ht
         st["target"] = target
     # safe framing on the resting layout position (enter/exit offsets removed), the same shift moves the actual
-    # position, so a character slides in to a safe spot
+    # position, so a character slides in to a safe spot. Characters standing in one row (same slot scale and z, or
+    # the same explicit `ground`) are framed together: one scale and one vertical shift for the whole row, so their
+    # real heights still show (S4: face-height ratio = height ratio for everyone at one depth).
     tg = TYPE_GESTURE.get(view.get("type") or shot.get("type"))
+    groups = {}
+    for st in out:
+        key = ("row", round(st["s"], 4), st["z"]) if st.get("row") else ("solo", id(st))
+        groups.setdefault(key, []).append(st)
+    for members in groups.values():
+        _frame_row(members, allowed, floor, tg)
     for st in out:
         C, k = st["C"], st["k"]
-        ox, oy = st.get("eoff") or (0.0, 0.0)
-        bx, by_ = st["root"][0] - ox, st["root"][1] - oy
-        entry = st.get("entry") or {}
-        safe = entry.get("safe", True) is not False
-        ext = action_ext(st, tg) if safe else None
-        if safe:
-            fb = fit_box(C, bx, by_, k, st["f"], st["ht"], ext)
-            sx, sy, sk = fit(fb, allowed)
-            if sk < 1.0:
-                fx, fy = (fb[0] + fb[2]) / 2, (fb[1] + fb[3]) / 2
-                sk *= .995                  # float slack: the re-fit below must only shift
-                st["k"] = k = k * sk
-                bx, by_ = fx + (bx - fx) * sk, fy + (by_ - fy) * sk
-                sx, sy, _ = fit(fit_box(C, bx, by_, k, st["f"], st["ht"], ext), allowed)
-            bx += sx
-            by_ += sy
-        st["floor"] = None
-        if entry.get("floor", True) is not False and floor is not None:
-            st["floor"] = floor
-            bx, by_, k2, conflict = plant(C, bx, by_, k, st["f"], st["ht"], floor,
-                                          allowed if safe else (-1e9, -1e9, 1e9, 1e9), ext)
-            st["k"] = k = k2
-            st["floor_conflict"] = conflict
-        box = rest_face_box(C, bx, by_, k, st["f"], st["ht"])
-        st["root"] = [bx + ox, by_ + oy]
-        st["face_rest"] = box
         hc = rig.head_centre_height(C)
+        st["face_rest"] = rest_face_box(C, st["root"][0] - st["eoff"][0], st["root"][1] - st["eoff"][1], k,
+                                        st["f"], st["ht"])
         st["x"], st["y"] = st["root"][0], st["root"][1] - hc * k
         st["face"] = (st["x"], st["y"])
         st["s"] = 80 * k / 175          # legacy-equivalent scale for props anchored to a character (`of:`)
@@ -461,30 +536,94 @@ def _pose_kw(st):
     if gesture is None and st.get("type_gesture") and st["C"]["kind"] == "human":
         gesture = st["type_gesture"]         # the shot type's natural pose (phone-screen: on the phone)
     item = st.get("held_item")
-    if item and not given:
-        gesture = "hold"                     # holding something at the chest, fingers over it
-    return dict(f=st["f"], ht=st["ht"], mood=st["mood"], gesture=gesture, side=st["side"], t=st["t"],
-                look=st["look"], talk=st["mouth"], tilt=st.get("tilt", 0.0), reach=st.get("reach"), item=item)
+    if item and (not given or gesture in (None, "none")):
+        gesture = "hold"                     # holding something at the chest, fingers over it (an explicit
+                                             # `gesture: none` must not drop the object: it would vanish)
+    kw = dict(f=st["f"], ht=st["ht"], mood=st["mood"], gesture=gesture, side=st["side"], t=st["t"],
+              look=st["look"], talk=st["mouth"], tilt=st.get("tilt", 0.0), reach=st.get("reach"), item=item)
+    for k in ("crouch", "weight"):
+        if st.get(k) is not None:
+            kw[k] = st[k]
+    return kw
+
+
+def posed(st):
+    """(pose, J) of a placed cast entry, computed once per frame and shared by the shadow layer, the drawing and
+    the telemetry (the three always agree)."""
+    key = (st["t"], st["f"], st["ht"], st["mood"], st.get("mouth"), st.get("reach"), st.get("held_item"),
+           tuple(st["look"]) if st.get("look") is not None else None, st.get("crouch"), st.get("weight"))
+    hit = st.get("_posed")
+    if hit is not None and hit[0] == key:
+        return hit[1], hit[2]
+    C = st["C"]
+    pose = rig.make_pose(C, **_pose_kw(st))
+    J = rig.solve(C, pose) if C["kind"] == "human" else None
+    st["_posed"] = (key, pose, J)
+    return pose, J
 
 
 def anchors_for(st):
-    """Design-space boxes of a placed character (same pose as draw_character, nothing drawn)."""
+    """Design-space boxes of a placed character (same pose as draw_character, nothing drawn), plus its rig record
+    (joints, soles, ground, head centre; design space) under "rig"."""
     C, k = st["C"], st["k"]
     x, ground = st["root"]
-    pose = rig.make_pose(C, **_pose_kw(st))
-    J = rig.solve(C, pose) if C["kind"] == "human" else None
+    pose, J = posed(st)
     a = rig.anchors(C, J, pose)
 
     def tr(b):
         return (x + b[0] * k, ground + b[1] * k, x + b[2] * k, ground + b[3] * k)
+
+    def tp(p):
+        return (x + p[0] * k, ground + p[1] * k)
+    r = rig.rig_record(C, J, pose)
+    rr = {"k": k, "ground": ground + r["ground"] * k, "sole": [ground + v * k for v in r["sole"]], "air": r["air"],
+          "crouch": r.get("crouch", 0.0),
+          "head": tp(r["head"]), "crown": ground + r["crown"] * k,
+          "joints": {n: [tp(p) for p in v] for n, v in r["joints"].items()},
+          "bones": {n: v * k for n, v in r["bones"].items()}}
     return {"face": tr(a["face"]), "body": tr(a["body"]), "hands": [tr(b) for b in a["hands"]],
             "feet": [tr(b) for b in a["feet"]], "held": [(n, tr(b)) for n, b in a["held"]],
-            "gesture": pose.get("gesture", "none")}
+            "gesture": pose.get("gesture", "none"), "rig": rr}
 
 
-def draw_character(c, st, light, rim_col, shadow):
-    """Draw one placed cast entry (st from place_cast) at design coordinates. -> design-space anchors."""
-    C = st["C"]
+SHADOW = ("000000", .16)
+SHADOW_TYPES = ("wide", "two-shot", "group", "face-off", "doorway")
+
+
+def shadow_for(st, view, floor_line):
+    """Ground shadow colour for a placed character or None: everyone standing on a location floor gets one; on
+    floorless backgrounds only the full-figure shot types do (as before). `floor: false` cast entries (on a bed, a
+    wall) cast none."""
+    entry = st.get("entry") or {}
+    if entry.get("floor", True) is False or entry.get("shadow", True) is False:
+        return None
+    if st.get("floor") is not None or (floor_line is None and view.get("type") in SHADOW_TYPES):
+        op = max(0.0, min(1.0, float(st.get("opacity", 1.0))))
+        return (SHADOW[0], SHADOW[1] * op) if op > 0 else None
+    return None
+
+
+def draw_shadows(c, cast, light, view, floor_line):
+    """The floor shadow layer: every shown character's ground shadows, drawn before any character, so a shadow
+    lies on the floor and never paints over someone standing behind."""
+    for st in cast:
+        sh = shadow_for(st, view, floor_line)
+        if sh is None:
+            continue
+        C, k = st["C"], st["k"]
+        x, ground = st["root"]
+        pose, J = posed(st)
+        c.save(); c.translate(x, ground); c.scale(k, k)
+        rig.draw_shadow(c, C, J, pose, light, sh)
+        c.restore()
+
+
+def draw_character(c, st, light, rim_col, shadow=None):
+    """Draw one placed cast entry (st from place_cast) at design coordinates (ground shadows are a separate layer,
+    draw_shadows)."""
+    C, k = st["C"], st["k"]
     x, ground = st["root"]
-    _, _, a = rig.render(c, C, x, ground, st["k"], light=light, rim_col=rim_col, shadow=shadow, **_pose_kw(st))
-    return a
+    pose, J = posed(st)
+    c.save(); c.translate(x, ground); c.scale(k, k)
+    rig.draw(c, C, J, pose, flat.ink_width(k), light, rim_col, shadow=shadow)
+    c.restore()

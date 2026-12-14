@@ -343,3 +343,167 @@ shot sheets, `keys_*`, direction reports, `sheets/`, `all_sheets.png` and `legac
   The fix is a v2 drawing with a higher floor, as was done for home.
 - **No feminine cues for Saaya.** She is a plain sheet ghost: gender is now labelled, but nothing drawn says
   female.
+
+---
+
+## G2: full-body rig (S4)
+
+The G1 rig already had hips, a torso, a head, 2-segment arms with hands and fingers, 2-segment legs, shoes and a
+2-bone IK, ported from the two prototypes. G2 makes the rig measurable and holds it to the S4 gates: feet exactly on
+the ground line, heights taken exactly from the character data, hands that never float, and ground shadows on the
+floor. Everything applies only to format 2 (`format: 2` / `renderer: v2`). Format 1 draws exactly as before.
+
+### What was built
+
+- **Ground contact** (`engine/rig.py`).
+  - Every foot style computes its lowest ink edge from `sole_y()`. This covers sneakers, formal shoes, sandals,
+    school shoes with socks, a new bare foot, and the dog's paws. A planted sole's outer outline lands exactly on
+    the ground line.
+  - Before G2, soles sank 7 to 13 px below it at 1080x1920.
+  - The shin, sock and dog leg stop inside the shoe or paw, so nothing pokes below the sole.
+- **Planted feet under acting** (`make_pose`, `solve`).
+  - Acting motion never slides or lifts a planted foot:
+    - The scared shake now moves the pelvis (`sway`), not the whole figure. Before, both feet slid ±2.2 units.
+    - The laugh bounce is a knee dip, not a hop.
+    - If a bob, sway or wide stance would over-stretch a leg, `solve()` lowers the hips, so the leg IK always
+      lands on its target (`J["err"] == 0`).
+  - New pose controls:
+    - `crouch` 0..1: knees bend, feet stay planted. `cower` uses 0.25 and `belly` 0.12.
+    - `weight` -1..1: hips shift over one foot.
+    - `lift {R|L: units}`: raises an ankle (a step).
+    - `feet {R|L: (x, y)}`: explicit ankle targets, for the S6 walk cycle.
+- **Heights from character data** (`_dims`).
+  - `height` in `characters/<id>.yaml` now fixes the head-centre (eye-line) height exactly:
+    `head_centre_height = height × HEAD_CENTRE_REF` (597.6 units for the reference young adult).
+  - The body scale is solved from the head size, so kids keep big cartoon heads.
+  - Before G2, Chintu's face height was 9.4 % off his height ratio and the others 0 to 1.6 %. All are now exact.
+- **Ground shadows** (`rig.draw_shadow`, `stage2.draw_shadows`).
+  - Each figure gets a flat cast shadow pushed away from the light, plus a darker contact patch under each foot or
+    paw. A patch shrinks and fades as its foot lifts. A ghost's shadow shrinks with its hover height.
+  - Shadows are now one **floor layer** (`shadow` layer kind), drawn after the background and before every
+    character. A shadow never paints over someone standing behind, and the matte pass leaves shadows out.
+  - Shadows are on wherever a figure stands on a location floor, and on the full-figure shot types as before.
+  - Opt-outs: `cast[].shadow: false`, and `floor: false` (someone on a bed or a wall) casts none.
+- **Rows keep real heights on screen** (`stage2._frame_row`).
+  - Characters standing in one row share one scale through the safe fit and the floor planting. A row is a slot
+    row, or several characters with the same `scale` and the same explicit `ground`.
+  - Before, the safe fit could shrink one character alone. Motivational 04: the narrator was at k 0.881 and Arjun
+    at 1.118. They now share one scale.
+  - Vertical safe-box shifts stay per character. A dog or a kid whose face would sit below the box steps back.
+    Sharing that shift lifted Chintu above Mummy, who stands farther back, and broke perspective, so it was
+    dropped.
+  - Per-frame pose cache: `stage2.posed()` computes each character's pose once per frame and shares it between the
+    shadow layer, the drawing and the telemetry.
+- **New format-2 cast keys** (schema and EPISODE_FORMAT.md):
+  - `ground`: design y of the feet line, in place of the face `y`.
+  - `crouch`, `weight`: numbers or animations.
+  - `shadow`: true or false.
+- **Held objects never vanish** (G1 bugs found while building the proof).
+  - An explicit `gesture: none` on a character holding an item, including the giver before a `pass` and the
+    receiver after it, dropped the object from the picture. It now becomes the hold pose.
+  - A held item plus a non-holding gesture (point, fist) keeps the item in the free hand at the side.
+  - The tiffin is now a three-tier steel dabba with side clips and a handle loop.
+- **Telemetry** (`telemetry.rig_out`, sidecar field `chars[].rig`):
+  - output px per unit, ground line, each sole's y, `air`, `crouch`, head centre and crown;
+  - every joint (pelvis, chest, neck, shoulder, elbow, hand, hip, knee, ankle);
+  - the bone lengths in px.
+  - Sidecars grow from about 0.9 MB to about 1.6 MB per 25 to 30 s clip.
+- **Gates and tools.**
+  - `engine/rig_gate.py`:
+    - telemetry checks `feet_on_ground`, `limbs_attached` and `height_ratio`;
+    - a **pixel** measure that renders each character layer alone at 1080x1920 through the frame's camera and
+      checks:
+      - the lowest drawn row under each foot against the ground line;
+      - each hand inside the body's 8-connected pixel blob (comic marks such as a sweat drop may float);
+      - bone lengths.
+  - `metrics.label()` / `components()` give connected components without scipy.
+  - The direction checker gains `feet_on_ground`, `limbs_attached` and `height_ratio`.
+  - CLI: `tools/rig_gate.py EPISODE [--every N] [--format2] [--json OUT]`.
+  - `tools/frame_strip.py --overlay` draws the rig: skeleton, ground line, sole ticks and head centre.
+- **Proof episode** `samples/v2_rig.yaml` ("Class Photo Ka Chakkar", 6 shots, 17.4 s), an original story:
+  - Sir orders a height line-up.
+  - Five students stand on one ground line at one scale and tiny Chintu can't be seen.
+  - Pappu ducks to look shorter (crouch 0 to 0.7) while Bunty laughs.
+  - Mummy marches in and hands Chintu his steel tiffin, shifting her weight.
+  - The principal points at the tiffin while Chintu cowers.
+  - Tommy photobombs from behind the row.
+- **Tests**: `tests/test_engine_v2_rig.py`, 61 tests:
+  - feet in pixels for 11 figures × 4 facings × 6 moods × 4 times × 2 scales;
+  - each foot with stance, crouch and weight;
+  - lift and air;
+  - shake without sliding, bounce and crouch, hips dropping for a wide stance;
+  - exact heights;
+  - hands in the body blob for 10 humans × 25 gestures × 4 facings × with and without an item;
+  - an unreachable reach, items never vanishing;
+  - the shadow layer, the matte and the shadow opt-out;
+  - rows and `ground`;
+  - checker checks on 5 episodes;
+  - the pixel gate on the sample;
+  - fault detection (a sunk sole, a detached hand, a wrong height);
+  - labelling.
+- **Model sheets.** All 12 sheets and their goldens were redrawn and re-blessed. The intended change: feet on the
+  floor line, exact body heights (Chintu's legs and torso are now 9 % longer), and contact shadows. Checked
+  visually before and after (Chintu, Mummy, Tommy, Bunty). `characters/*.yaml` is unchanged.
+
+### Gate numbers
+
+| gate | result |
+|---|---|
+| Feet on the ground line ±1 px (pixels, the character layer rendered alone at 1080x1920) | PASS. v2_rig: 1396 foot contacts in 263 frames (every 2nd), max 0.6 px. v2_showcase: 728 contacts, max 0.6 px. Part 1 as format 2: 464 contacts, max 0.6 px. Telemetry sole vs ground: 0.00 px on all three renders. Unit sweep: 0 px for all 11 standing figures in every facing and mood (was 7 to 13 px). |
+| Face-height ratio = height ratio ±5 % (same scale, face height above the own ground line) | PASS. v2_rig: 918 pair-frames, max 2.07 %; the line-up includes Chintu, height 0.66. Showcase: 293, max 2.34 %. Part 1 v2: 102, max 0.60 %. Rest pose: exact, error below 1e-9. The remaining error is acting (breathing, lean, cower). Deliberate crouches above 0.3 are left out of the check: Pappu ducks on purpose in 03. |
+| No floating hands (forearm always connects) | PASS. Pixels: 1642 / 1536 / 1360 hands checked in v2_rig / showcase / Part 1 v2, 0 outside the body blob. Bone lengths max error 0.15 to 0.17 px, which is the 0.1 px telemetry rounding. Unit sweep: 2000 gesture poses, 0 detached. |
+| Legacy SSIM ≥ 0.99 vs G0 goldens | PASS. part1 732/732, horror_sample 434/434, motivational_sample 464/464 frames, SSIM min 1.000 and mean 1.000 (`videos/v2_proofs/G2/legacy_ssim_gate.json`). |
+| Direction checker, the three G2 renders | pass: output format, skill zone, platform box (0 faces out), feet_on_floor, feet_on_ground, limbs_attached, height_ratio, frame-1 motion, no still second, loudness −14.0 LUFS. fail: zoom_punch (known, a later stage). |
+| Full test suite | 532 passed, 1 skipped (471 + G2's 61). |
+
+### Timings (load about 3.5)
+
+- **Warm single-frame preview at 1080x1920**, including episode load and PNG write:
+  - v2_rig: median 0.085 s, max 0.087 s;
+  - showcase: median 0.084 s;
+  - legacy Part 1: 0.058 s.
+- **Drawing one frame**: 7.5 to 9.8 ms.
+- **Full render** with 6 workers and the matte on every 6th frame, in seconds of render per second of video:
+
+  | clip | video | render time | s per s |
+  |---|---|---|---|
+  | v2_rig | 17.4 s | 4.0 s | 0.23 |
+  | showcase | 24.7 s | 5.9 s | 0.24 |
+  | Part 1 v2 | 30.5 s | 7.8 s | 0.26 |
+
+  At G1, under heavier load, the same clips took 0.39 to 0.41 s per s.
+- **Pixel rig gate**: about 6 to 7.5 s per clip at every 2nd frame.
+
+Proofs in `videos/v2_proofs/G2/`:
+
+| file | contents |
+|---|---|
+| `{v2_rig,v2_showcase,part1_v2}_1080x1920_30fps.mp4` | proof clips, each with its `.direction.json` sidecar and `.matte.npz` matte file |
+| `*_strip_4fps.png` | frame strips with the telemetry and rig overlay |
+| `*_shots.png` | shot sheets |
+| `keys_*/` | full-size key frames |
+| `rig_overlay_*/` | full-size key frames with skeleton, ground lines and sole ticks |
+| `*.rig_gate.{txt,json}` | pixel gate results |
+| `*.direction_report.{txt,json}` | direction reports |
+| `*.timing.json` | render timings |
+| `legacy_ssim_gate.json` | legacy SSIM gate result |
+
+### Known issues
+
+- **Zoom punch on every shot** (the checker fails it). This belongs to the camera stage, S13.
+- **The safe box can still pull a figure off its row.**
+  - A short figure, such as a dog or a kid, whose face would sit below the platform safe box steps back up the
+    floor at the row's scale. It then stands a little higher than its row.
+  - Tommy in a front row ends up looking big for where he stands. In `v2_rig` 06 he was placed behind the row
+    instead.
+  - The face-height check is per character, so it is unaffected. A real fix is a perspective-aware fit that also
+    shrinks the figure when it steps back (S5 framing).
+- **Legacy props still float.** Format-1 free props carried into v2 (the phone in Part 1 `s07_sir_phone` and `05_bunty`)
+  still hang in the air. Attaching props to hands or surfaces is S9.
+- **Point length.** Pointing still uses a fixed reach and stops at the target's chest (S8). In wide shots with
+  three people, Sir's pointing arm crosses Bunty.
+- **Deep crouch reads as a squat.** At `crouch` above about 0.6 the knees splay outwards, which suits the gag but
+  is not a clean kneel. A proper sit or kneel pose needs a chair or floor contact for the hips (S10 / 8.14).
+- **Sidecar size.** The rig records grow the sidecar by about 0.7 MB per 30 s clip.
+- **Contact checks are static.** Feet don't slide yet because no one walks. Foot-plant drift checks come with the
+  walk cycle in S6. `lift` and `feet` are ready for it.

@@ -135,6 +135,10 @@ at `scale: 1` the head is ~170 px tall and the body reaches 640 px below the hea
 | `safe` | format 2: `false` lets this face leave the platform safe box (default: faces, and the hand of a key-action gesture such as `point`, `thumbs-up`, `wave` or a held object, are kept inside it) |
 | `floor` | format 2: `false` lets this figure stand above the location's floor line (on a bed, a wall, a branch). Default: feet are planted on the floor; a shot can move the line with `bg: {floor: <design y>}` or turn it off with `bg: {floor: false}` |
 | `facing` | format 2: body turn -1 (screen left, profile) .. 0 (front) .. 1 (screen right); default: towards the person looked at |
+| `ground` | format 2: design y (0-1280) of the line the feet stand on, instead of the face position `y`. Characters with the same `scale` and `ground` stand in one row: one scale, feet on one line, so their real heights show (a slot row does the same) |
+| `crouch` | format 2: knee bend 0..1 (feet stay planted, the hips drop); default from the pose (`cower` 0.25) |
+| `weight` | format 2: hips shifted over one foot, -1 (screen left) .. 1 (screen right) |
+| `shadow` | format 2: `false` turns off this figure's ground shadow (default: on wherever the figure stands on a floor) |
 
 Format 2 (`format: 2`) draws the full-body v2 rigs and accepts more moods (`happy`, `shocked`, `confused`,
 `suspicious`, `embarrassed`, ...) and gestures (`cower`, `belly`, `arms-crossed`, `scratch-head`,

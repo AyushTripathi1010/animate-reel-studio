@@ -5,7 +5,8 @@
 
 --fps      frames per second of video in the strip (default 4, the skill's minimum for studying reels)
 --overlay  draw telemetry on the thumbnails (needs <video>.direction.json): safe box (cyan), face boxes (green
-           inside the platform safe box, red outside), hand boxes (yellow), objects (magenta)
+           inside the platform safe box, red outside), hand boxes (yellow), objects (magenta); format 2 also the
+           rig: skeleton (white), ground line (orange), sole contacts (red), head centre (white dot)
 --shots    one row per shot: first, middle and last frame, labelled with the shot id (needs telemetry)
 --keys     write full-size PNGs of key frames (the middle frame of every shot, or --key-times seconds)
 """
@@ -77,9 +78,42 @@ def _overlay(c, tel, fno, k):
             box(hb, (1, .9, .1, .8))
         for fb in ch.get("feet", []):
             box(fb, (1, .5, 0, .8))
+        _rig(c, ch.get("rig"), k)
     for o in fr.get("objs", []):
         if o.get("kind") != "fx":
             box(o["box"], (1, .2, 1, .8))
+
+
+BONES = (("pelvis", "chest"), ("chest", "neck"), ("shoulder", "elbow"), ("elbow", "hand"), ("hip", "knee"),
+         ("knee", "ankle"))
+
+
+def _rig(c, r, k):
+    """S4 rig overlay: skeleton (white), ground line (orange) and each sole's contact (red tick)."""
+    if not r or not r.get("j"):
+        return
+    j = r["j"]
+    c.set_line_width(max(1.0, 2.2 * k * 2))
+    c.set_source_rgba(1, 1, 1, .85)
+    for a, b in BONES:
+        if a not in j or b not in j:
+            continue
+        pa, pb = j[a], j[b]
+        for i in range(max(len(pa), len(pb))):
+            p, q = pa[min(i, len(pa) - 1)], pb[min(i, len(pb) - 1)]
+            c.move_to(p[0] * k, p[1] * k); c.line_to(q[0] * k, q[1] * k)
+    c.stroke()
+    xs = [p[0] for p in j.get("ankle", [])]
+    if xs:
+        c.set_source_rgba(1, .55, 0, .95)
+        c.move_to((min(xs) - 60) * k, r["ground"] * k); c.line_to((max(xs) + 60) * k, r["ground"] * k); c.stroke()
+        c.set_source_rgba(1, .1, .1, .95)
+        for x, y in zip(xs, r.get("sole", [])):
+            c.move_to((x - 14) * k, y * k); c.line_to((x + 14) * k, y * k)
+        c.stroke()
+    hx, hy = r["head"]
+    c.set_source_rgba(1, 1, 1, .9)
+    c.arc(hx * k, hy * k, max(2.0, 5 * k * 2), 0, 2 * math.pi); c.fill()
 
 
 def _label(c, x, y, text, size=13):

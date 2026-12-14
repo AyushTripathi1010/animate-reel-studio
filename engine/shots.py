@@ -526,14 +526,11 @@ def build_scene(c, R, si, t, d, m, tel=None):
 
     def fig_layer(st):
         if v2:
-            shadow = (("000000", .16) if view.get("type") in ("wide", "two-shot", "group", "face-off", "doorway")
-                      or bgname in ("classroom",) else None)
-
             def draw2(cc):
                 op = st["opacity"]
                 if op < 1:
                     cc.save(); cc.push_group()
-                stage2.draw_character(cc, st, light, rim_col, shadow)
+                stage2.draw_character(cc, st, light, rim_col)
                 if op < 1:
                     cc.pop_group_to_source(); cc.paint_with_alpha(max(0.0, op)); cc.restore()
             return draw2
@@ -559,6 +556,10 @@ def build_scene(c, R, si, t, d, m, tel=None):
         if not active(sh, hd, t, d):
             continue
         shown.append(st)
+    if v2 and shown:            # S4: ground shadows lie on the floor, under every character of the shot
+        fl = stage2.stand_line(bgname, bgp)
+        layers.append(("shadow", "floor", lambda cc, sh_=tuple(shown): stage2.draw_shadows(cc, sh_, light, view, fl)))
+    for st in shown:
         layers.append(("char", f"{st['who']}#{st['i']}", fig_layer(st)))
     layers += prop_layers("front")
     if tel is not None:
@@ -589,6 +590,7 @@ def _scene_telemetry(c, tel, cam, punch, shown, view, t, d):
                           "mouth": round(float(st["mouth"]), 3), "talk": bool(st["talking"]), "enter": moving,
                           "opacity": round(float(st["opacity"]), 3), "facing": round(float(st["f"]), 3),
                           "height": st["C"]["height"],
+                          "rig": tel_mod.rig_out(M, a["rig"]),
                           "ground": tel_mod.r1(M.transform_point(st["root"][0], st["root"][1])[1]),
                           "floor": (None if st.get("floor") is None else
                                     tel_mod.r1(M.transform_point(st["root"][0], st["floor"])[1]))})
@@ -651,7 +653,7 @@ def matte_frame(R, si, t, d, m, w, h, legend):
     labels = np.zeros((h, w), np.uint8)
     stride = cairo.ImageSurface.format_stride_for_width(cairo.FORMAT_A8, w)
     for kind, key, fn in layers:
-        if kind == "bg":
+        if kind in ("bg", "shadow"):
             continue
         s2 = cairo.ImageSurface(cairo.FORMAT_A8, w, h)
         c2 = cairo.Context(s2); c2.set_matrix(M); c2.set_antialias(cairo.ANTIALIAS_NONE)

@@ -151,6 +151,47 @@ def check_feet_on_floor(tel, ds):
                  f"{len(bad)} character(s) floating above the floor line", items)
 
 
+def _has_rig(tel):
+    return any("rig" in ch for fr in tel["frames"] for ch in fr.get("chars", []))
+
+
+def check_feet_on_ground(tel, ds):
+    """S4: every planted foot's sole exactly on its character's ground line (+-1 px), every frame."""
+    from . import rig_gate
+    title = "Feet touch the ground line (+-1 px, planted feet)"
+    if not _has_rig(tel):
+        return _item("feet_on_ground", title, "not-checked", detail="telemetry has no rig records (format 1)")
+    worst, bad = rig_gate.feet_on_ground(tel)
+    return _item("feet_on_ground", title, "pass" if not bad else "fail", {"max_dev_px": round(worst, 2)},
+                 f"max sole deviation {worst:.2f} px, {len(bad)} bad contact(s)", bad[:20])
+
+
+def check_limbs_attached(tel, ds):
+    """S4: no floating hands or feet: every bone keeps its length (the hand sits at the end of its forearm)."""
+    from . import rig_gate
+    title = "Hands attached (forearm and upper arm keep their length; legs too)"
+    if not _has_rig(tel):
+        return _item("limbs_attached", title, "not-checked", detail="telemetry has no rig records (format 1)")
+    worst, bad = rig_gate.limbs_attached(tel)
+    return _item("limbs_attached", title, "pass" if not bad else "fail", {"max_dev_px": round(worst, 2)},
+                 f"max bone length error {worst:.2f} px, {len(bad)} bad", bad[:20])
+
+
+def check_height_ratio(tel, ds):
+    """S4: characters at one depth show their real heights: face height above the ground, ratio = YAML height
+    ratio +-5 % (acting poses such as a crouch use part of that tolerance)."""
+    from . import rig_gate
+    title = "Heights from character data (face-height ratio = height ratio +-5 % at one depth)"
+    if not _has_rig(tel):
+        return _item("height_ratio", title, "not-checked", detail="telemetry has no rig records (format 1)")
+    tol = float(ds.get("height_tol", rig_gate.HEIGHT_TOL))
+    worst, n, bad = rig_gate.height_ratio(tel, tol)
+    if not n:
+        return _item("height_ratio", title, "info", {"pairs": 0}, "no two characters at one depth")
+    return _item("height_ratio", title, "pass" if not bad else "fail", {"pairs": n, "max_err": round(worst, 4)},
+                 f"{n} pair-frames, max error {worst * 100:.1f} %", bad[:20])
+
+
 def punch_shots(tel):
     """Shots that open with a zoom punch: zoom at the first frame >= 1.02 x the zoom 0.3 s later (starts zoomed,
     then relaxes), or a camera move named zoom-punch / punch-in."""
@@ -308,6 +349,9 @@ def check(episode, video=None, telemetry=None, root=ROOT, audio_dir=None):
         check_safe_zone_skill(tel, ds),
         check_safe_zone_platform(tel, ds),
         check_feet_on_floor(tel, ds),
+        check_feet_on_ground(tel, ds),
+        check_limbs_attached(tel, ds),
+        check_height_ratio(tel, ds),
         check_zoom_punch(tel, ds),
         check_captions(tel, ep),
         check_frame1_motion(video, ds),
