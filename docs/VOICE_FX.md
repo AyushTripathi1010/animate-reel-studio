@@ -39,7 +39,10 @@ peak -3 dBFS, 48 kHz mono PCM16.
 - **Reverb**: a synthetic impulse response (seeded noise tail with separate low / high decay, early reflections,
   pre-delay), calibrated on a speech-shaped probe so `reverb` is the real wet/dry RMS ratio (0.25 = -12 dB);
   convolved with scipy (identical to ffmpeg `afir`). A line gets a short faded tail (room 0.3 s, hall 0.8 s,
-  temple / cave 1.2 s).
+  temple / cave 1.2 s). Known limit: the renderer trims each line's quiet ends (engine/audio.py `load_line`,
+  threshold 0.02), which removes most of that tail (measured on a real 2.1 s line: hall keeps ~0 s, temple /
+  cave ~0.24 s) and ends the reverb at about -30 dB below the peak. Reverb inside the line is kept.
+- Clips shorter than 0.1 s skip the reshape step (Praat / WORLD cannot analyse them).
 
 ### Spec
 
@@ -151,7 +154,7 @@ are GPL-3 (praat-parselmouth, this ffmpeg build) or MIT (pyworld); the GPL cover
 |---|---|---|---|
 | GET | `/api/voice-fx/presets` | — | `{presets: [{id, kind: voice\|effect, label, description, values}], params: {name: {default, min, max}}, spaces, colors, version}` |
 | POST | `/api/characters/{cid}/voice/fx-preview` | `{style, preset?, params?}` | `audio/wav`, first 20 s of that style's reference through the effect; nothing saved. 404 no voice, 400 bad spec |
-| POST | `/api/characters/{cid}/voice/fx-apply` | `{style, preset?, params?, to?, to_style?}` | voice meta (`source: fx`, `made_from`, `fx_applied`). Writes the tweaked reference to `to` (default: this character). 400 for reverb / colour, 409 locked / busy |
+| POST | `/api/characters/{cid}/voice/fx-apply` | `{style, preset?, params?, to?, to_style?, new?}` | voice meta (`source: fx`, `made_from`, `fx_applied`). Writes the tweaked reference to `to` (default: this character). 400 for reverb / colour, 409 locked / busy, 409 with `new: true` when `to` already has that voice (the UI's **Save as new** sends it) |
 | PUT | `/api/characters/{cid}/fx` | `{preset?, params?}` or `null` | voice meta with `fx`, `fx_hash`. 409 locked / busy |
 | GET | `/api/voice-library` | — | `{voices: [...]}` |
 | GET | `/api/voice-library/{id}.wav` | — | WAV |

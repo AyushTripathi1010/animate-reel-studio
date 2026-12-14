@@ -635,7 +635,8 @@ def tweak_tab(cid: str, char: dict, meta: dict):
             if st.button("Save", key=f"vt_to_go_{cid}", type="primary", disabled=not (to or "").strip()):
                 try:
                     api.post(f"/api/characters/{cid}/voice/fx-apply",
-                             json={**spec, "style": style, "to": slugify(to.strip(), "voice")}, timeout=180)
+                             json={**spec, "style": style, "to": slugify(to.strip(), "voice"), "new": True},
+                             timeout=180)
                 except api.ApiDown:
                     raise
                 except api.ApiError as e:

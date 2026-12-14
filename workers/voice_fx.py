@@ -342,6 +342,8 @@ def praat_reshape(y: np.ndarray, pitch_st=0.0, formant=1.0, range_factor=1.0) ->
         run("random_initializeWithSeedUnsafelyButPredictably (20261215)")
         try:
             out = call(snd, "Change gender", 60, 500, formant, new_med, range_factor, 1.0)
+        except parselmouth.PraatError as e:
+            raise FxError(f"voice reshape failed: {str(e).splitlines()[0]}")
         finally:
             run("random_initializeSafelyAndUnpredictably ()")
     o = np.asarray(out.values[0], dtype=np.float32)[: len(y)]
@@ -350,9 +352,12 @@ def praat_reshape(y: np.ndarray, pitch_st=0.0, formant=1.0, range_factor=1.0) ->
     return o
 
 
+MIN_RESHAPE_S = 0.1   # Praat / WORLD need a few pitch periods: shorter clips are passed through unchanged
+
+
 def reshape(y: np.ndarray, r: dict) -> np.ndarray:
     pitch, size, rng, breath = r["pitch"], r["size"], r["range"], r["breath"]
-    if not (pitch or size or rng != 1.0 or breath):
+    if not (pitch or size or rng != 1.0 or breath) or len(y) < int(MIN_RESHAPE_S * SR):
         return y
     formant = 1.0 - size / 100.0   # + size = bigger = formants down
     if breath > 0:
@@ -437,6 +442,8 @@ def process(y: np.ndarray, spec: dict | None) -> np.ndarray:
     y = reshape(y, r)
     n = len(y)
     y = ffmpeg_chain(y, tone_chain(r))[:n]
+    if len(y) < n:  # resampling filters (phone) may drop the last few samples: keep the length exact
+        y = np.pad(y, (0, n - len(y)))
     if r["reverb"] > 0:
         y = reverb(y, r["space"], r["reverb"])
     post = ",".join(x for x in ((COLOR_CHAINS[r["color"]][1] if r.get("color") else None),

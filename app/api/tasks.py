@@ -253,9 +253,10 @@ def plan_convert(ep_id: str, data: dict, lines: list[str] | None, force: bool,
 
 
 def dry_source(ep_id: str, lid: str, exp: dict) -> Path | None:
-    """Seed-VC output (no effect) that matches the line's fingerprint now: the kept .dry copy, or the converted
-    file itself when it was made without an effect."""
-    for p in (store.conv_dry_path(ep_id, lid), store.conv_path(ep_id, lid)):
+    """Seed-VC output (no effect) that matches the line's fingerprint now: the converted file itself when it was
+    made without an effect (it is always the newest Seed-VC take, e.g. after a forced redo with no effect), else
+    the kept .dry copy."""
+    for p in (store.conv_path(ep_id, lid), store.conv_dry_path(ep_id, lid)):
         if p.exists() and pipeline.dry_matches(records.read_record(p), exp):
             return p
     return None
@@ -369,6 +370,8 @@ def convert_job(ep_id: str, items: list[dict], steps: int | None = None, per_cal
                         i = int(m.group(1))
                         if (it := by_id.get(m.group(3))) is not None:
                             pipeline.invalidate(Path(it["dest"]))  # the worker may replace it from now on
+                            # a new Seed-VC take replaces the kept dry one (finish_line writes it again)
+                            pipeline.invalidate(store.conv_dry_path(ep_id, it["id"]))
                         if i < gn:
                             job.progress((base + i + 0.3) / n, f"Converting {m.group(3)} ({base + i + 1}/{n})")
                     elif m := re.match(r"OK (\S+)", line):

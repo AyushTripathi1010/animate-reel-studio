@@ -125,6 +125,22 @@ def test_every_preset_is_deterministic_and_well_formed(tmp_path, preset):
 
 
 @needs_dsp
+@pytest.mark.parametrize("seconds", [0.03, 1 / 48000])
+def test_very_short_clips_pass_every_preset(tmp_path, seconds):
+    """Review fix: Praat cannot analyse clips under ~50 ms (PraatError -> 500 / failed line); they are passed
+    through the reshape step, and resampling colours keep the length."""
+    sr = 48000
+    t = np.arange(max(1, int(seconds * sr))) / sr
+    src = tmp_path / "short.wav"
+    sf.write(str(src), (0.3 * np.sin(2 * np.pi * 150 * t)).astype(np.float32), sr, subtype="PCM_16")
+    for preset in F.PRESETS:
+        info = F.apply(src, tmp_path / "out.wav", {"preset": preset})
+        y, _ = sf.read(str(tmp_path / "out.wav"))
+        assert len(y) >= len(t) and np.isfinite(y).all(), preset
+        assert info["seconds_out"] >= info["seconds_in"]
+
+
+@needs_dsp
 @pytest.mark.parametrize("st", [-3.0, 3.0])
 def test_pitch_shift_moves_f0_and_keeps_duration(tmp_path, st):
     src = voice_wav(tmp_path / "in.wav", f0=150)
@@ -225,6 +241,13 @@ def test_fx_apply_makes_a_new_reference_with_backup_and_respects_locks(client):
     assert r.status_code == 200 and (c.root / "voices" / "chanakya.wav").exists()
     assert c.get("/api/characters/chanakya/voice").json()["source"] == "fx"
     assert c.post("/api/characters/bunty/voice/fx-apply", json={"preset": "deeper", "to": "../x"}).status_code == 400
+    # review fix: "Save as new" never replaces an existing character's voice
+    keep = (c.root / "voices" / "chanakya.wav").read_bytes()
+    r = c.post("/api/characters/bunty/voice/fx-apply", json={"preset": "deeper", "to": "chanakya", "new": True})
+    assert r.status_code == 409 and "already has" in r.json()["detail"]
+    assert (c.root / "voices" / "chanakya.wav").read_bytes() == keep
+    r = c.post("/api/characters/bunty/voice/fx-apply", json={"preset": "deeper", "to": "vikram", "new": True})
+    assert r.status_code == 200 and (c.root / "voices" / "vikram.wav").exists()
     # locked target: refused, untouched
     lock_voices(c, "chanakya", make=False)
     keep = (c.root / "voices" / "chanakya.wav").read_bytes()
@@ -354,6 +377,42 @@ def test_effect_change_reprocesses_only_that_character_without_seedvc(client, fa
     assert _line(c, "01_bunty")["voice"] == "fresh"
     assert records.read_record(conv)["fx_hash"] == store.voice_meta("bunty")["fx_hash"]
     assert not records.read_record(dry).get("invalid")
+
+
+@needs_dsp
+def test_forced_redo_without_effect_is_the_take_a_later_effect_uses(client, fake_workers):
+    """Review fix: a forced redo with no effect writes Seed-VC straight to the line; the older .dry take must not
+    come back when an effect is added later (Seed-VC is not deterministic: a redo is a different take)."""
+    c, fw = client, fake_workers
+    voice_wav(c.root / "voices" / "bunty.wav")
+    voice_wav(c.root / "voices" / "pappu.wav", f0=220)
+    voice_wav(c.root / "raw" / "ep1" / "01_bunty.wav", f0=120, seconds=1.2, seed=5)
+    voice_wav(c.root / "raw" / "ep1" / "02_pappu.wav", f0=200, seconds=1.2, seed=6)
+    lock_voices(c, "bunty", "pappu", make=False)
+    make_fresh("ep1")
+    c.post("/api/characters/bunty/voice/lock", json={"locked": False})
+    conv, dry = c.root / "converted" / "ep1" / "01_bunty.wav", store.conv_dry_path("ep1", "01_bunty")
+    assert c.put("/api/characters/bunty/fx", json={"preset": "room"}).status_code == 200
+    _convert(c)
+    assert c.put("/api/characters/bunty/fx", json=None).status_code == 200
+    _convert(c)
+    assert dry.exists() and not records.read_record(dry).get("invalid")
+    voice_wav(dry, f0=300, seconds=1.2, seed=9)          # stands for the older Seed-VC take kept in .dry
+    old_take = dry.read_bytes()
+    r = c.post("/api/episodes/ep1/convert", json={"lines": ["01_bunty"], "force": True})
+    assert r.status_code == 200, r.text
+    wait_idle()
+    assert len(fw.calls("convert")) == 1
+    new_take = conv.read_bytes()
+    assert new_take != old_take and _line(c, "01_bunty")["voice"] == "fresh"
+    assert records.read_record(dry).get("invalid"), "a new Seed-VC take retires the kept dry one"
+    assert c.put("/api/characters/bunty/fx", json={"preset": "studio"}).status_code == 200
+    plan = tasks.plan_convert("ep1", store.load_episode("ep1"), None, force=False)
+    assert [i.get("dry_src") for i in plan["todo"]] == [str(conv)]
+    _convert(c)
+    assert len(fw.calls("convert")) == 1, "the effect change must not run Seed-VC"
+    assert dry.read_bytes() == new_take, "the effect must be applied to the redo's take, not the older one"
+    assert _line(c, "01_bunty")["voice"] == "fresh"
 
 
 def test_delete_and_renumber_take_the_dry_copy_along(client):

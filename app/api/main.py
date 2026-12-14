@@ -465,6 +465,7 @@ class FxReq(FxSpec):
 class FxApplyReq(FxReq):
     to: str | None = None                                   # another character id (a new voice); default: this one
     to_style: Literal["normal", "whisper", "loud"] | None = None
+    new: bool = False   # "Save as new": refuse (409) when the target already has this voice, never replace it
 
 
 def _fx_spec(req: FxSpec, for_reference: bool = False) -> dict:
@@ -529,6 +530,9 @@ async def voice_fx_apply(cid: str, req: FxApplyReq):
         raise HTTPException(404, f"No {req.style} voice yet")
     to = check_slug(req.to, "character id") if req.to else cid
     to_style = req.to_style or req.style
+    if req.new and store.voice_wav(to, to_style).exists():
+        raise HTTPException(409, f"'{to}' already has a {to_style} voice. Pick another id, or open that "
+                                 "character to change its voice.")
     _check_voice_free(to, "replace it")
     if to != cid:
         voice_busy(cid)
