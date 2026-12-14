@@ -26,3 +26,6 @@ __pycache__/
 *.pyc
 .DS_Store
 .pytest_cache/
+
+# voice lab (bake-off data, models)
+lab/
