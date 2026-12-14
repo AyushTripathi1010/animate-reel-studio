@@ -30,6 +30,15 @@ STUDENTS = [  # x, mode, skin, shirt, hair
     (300, "listen", "9d6a49", "d98a7a", "2c1f1a"),
     (610, "listen", "c48a62", "8c8fc4", "241818"),
     (690, "whisper", "b27c55", "e2a7a1", "1e1414"),
+    # S6: the back row goes on past the frame (a tracking camera or a wide sees them): more background life
+    (1010, "eat", "c18a5f", "9fc7e8", "221a16"),
+    (1135, "listen", "a8714c", "f0d27a", "2a1e18"),
+    (1455, "sleep", "c99268", "b9d79a", "1b1513"),
+    (1575, "whisper", "b07650", "e6b0c8", "231915"),
+    (1695, "whisper", "c48f6a", "a7b5e0", "1f1714"),
+    (-175, "listen", "b98560", "e7c08a", "2b1f19"),
+    (-300, "eat", "a36d48", "c9a0e0", "1f1613"),
+    (-560, "sleep", "c28b63", "9cd3c8", "241a16"),
 ]
 FLOOR_Y = 800
 DESK_Y = 742
@@ -40,7 +49,10 @@ def _chalk_font(c, size):
     c.set_font_size(size)
 
 
-def classroom(c, t, d, p, pal=None):
+def classroom(c, t, d, p, pal=None, offs=None):
+    """offs: S6 track camera parallax, extra design x offsets of the pieces deeper or nearer than the wall: `far`
+    (the view through the window) and `fan` (the ceiling fan, half way into the room)."""
+    offs = offs or {}
     P = dict(CLASSROOM)
     P.update(pal or {})
     shift = val(p.get("shift", 0), t, d) if isinstance(p, dict) else 0.0
@@ -49,17 +61,18 @@ def classroom(c, t, d, p, pal=None):
     c.save(); c.translate(shift * .6, 0)
     lw = 3.2
     # ceiling, wall stripe, dado, skirting
-    c.rectangle(-400, -100, 1600, 170); src(c, P["ceiling"]); c.fill()
-    c.rectangle(-400, 66, 1600, 8); src(c, darker(wall, .8)); c.fill()
-    c.rectangle(-400, 560, 1600, 12); src(c, darker(wall, .93)); c.fill()
-    c.rectangle(-400, 572, 1600, FLOOR_Y - 572); src(c, P["dado"]); c.fill()
+    c.rectangle(-1400, -1100, 3600, 1170); src(c, P["ceiling"]); c.fill()
+    c.rectangle(-1400, 66, 3600, 8); src(c, darker(wall, .8)); c.fill()
+    c.rectangle(-1400, 560, 3600, 12); src(c, darker(wall, .93)); c.fill()
+    c.rectangle(-1400, 572, 3600, FLOOR_Y - 572); src(c, P["dado"]); c.fill()
     # window (the light source: upper left) with sky, sun and a swaying branch
     wx, wy, ww, wh = -40, 190, 150, 270
     rrect_path(c, wx, wy, ww, wh, 6); fill_ink(c, P["frame"], lw)
     c.rectangle(wx + 10, wy + 10, ww - 20, wh - 20); src(c, mix(P["window"], wall, .12)); c.fill()
+    c.save(); c.rectangle(wx + 10, wy + 10, ww - 20, wh - 20); c.clip()
+    c.translate(offs.get("far", 0.0), 0)
     ell_path(c, wx + 100, wy + 60, 20, 20); src(c, "fff1c2"); c.fill()
     sw = math.sin(t * 1.7) * .05
-    c.save(); c.rectangle(wx + 10, wy + 10, ww - 20, wh - 20); c.clip()
     c.translate(wx + ww, wy + 150); c.rotate(sw)
     line(c, [(0, 0), (-60, -8), (-110, 20)], "5c7a3a", 6)
     for i in range(4):
@@ -103,7 +116,8 @@ def classroom(c, t, d, p, pal=None):
     c.rectangle(bx + 60, by + bh - 6, 26, 7); src(c, P["chalk"]); c.fill()
     c.restore()
     # ceiling fan (no parallax shift: hangs from the ceiling above the camera)
-    fan(c, 360 + shift * .4, 58, t, P, lw)
+    for fx_ in FANS_X:
+        fan(c, fx_ + shift * .4 + offs.get("fan", 0.0), 58, t + (fx_ - 360) * .0007, P, lw)
     c.save(); c.translate(shift * .6, 0)
     # wall clock: second hand ticks every second
     clock(c, 668, 132, 38, t, P, lw)
@@ -111,16 +125,94 @@ def classroom(c, t, d, p, pal=None):
     rrect_path(c, 650, 300, 90, 120, 6); fill_ink(c, mix(P["main"], wall, .45), lw)
     ell_path(c, 695, 345, 22, 22); src(c, mix(P["accent"], wall, .35)); c.fill()
     # floor with planks and the window's light patch
-    c.rectangle(-400, FLOOR_Y, 1600, 600); src(c, P["floor"]); c.fill()
-    for y in (830, 875, 940, 1030, 1150):
-        c.rectangle(-400, y, 1600, 3); src(c, darker(P["floor"], .92)); c.fill()
+    c.rectangle(-1400, FLOOR_Y, 3600, 1800); src(c, P["floor"]); c.fill()
+    for y in (830, 875, 940, 1030, 1150, 1300, 1480, 1700, 1960):
+        c.rectangle(-1400, y, 3600, 3); src(c, darker(P["floor"], .92)); c.fill()
     poly_path(c, [(-60, 815), (120, 815), (230, 905), (20, 905)]); src(c, mix(P["floor"], "ffffff", .14)); c.fill()
-    c.rectangle(-400, FLOOR_Y - 8, 1600, 10); src(c, darker(wall, .7)); c.fill()
+    c.rectangle(-1400, FLOOR_Y - 8, 3600, 10); src(c, darker(wall, .7)); c.fill()
+    # S6: the room goes on past the frame for tracking shots and wides (door, notice board, steel almirah, more
+    # windows, a chart, a dustbin); nothing inside the original composition moves
+    classroom_wings(c, t, P, lw, offs)
     # teacher desk (behind the back row, right of centre)
     teacher_desk(c, 470, 640, P, lw)
     if p.get("students", True) if isinstance(p, dict) else True:
         students(c, t, P, lw)
     c.restore()
+
+
+FANS_X = (-390.0, 360.0, 1110.0)
+
+
+def _window2(c, wx, wy, ww, wh, t, P, lw, far):
+    """A second classroom window (sky, a far roof line and a tree), frame drawn like the first one."""
+    wall = P["wall"]
+    rrect_path(c, wx, wy, ww, wh, 6); fill_ink(c, P["frame"], lw)
+    c.rectangle(wx + 10, wy + 10, ww - 20, wh - 20); src(c, mix(P["window"], wall, .12)); c.fill()
+    c.save(); c.rectangle(wx + 10, wy + 10, ww - 20, wh - 20); c.clip()
+    c.translate(far, 0)
+    for j, (dx, hh) in enumerate(((0, 60), (40, 95), (95, 70))):
+        c.rectangle(wx + dx, wy + wh - 10 - hh, 46, hh); src(c, mix("9fb2c4", P["window"], .3)); c.fill()
+    sw = math.sin(t * 1.3 + wx) * 3
+    ell_path(c, wx + 30 + sw, wy + 70, 34, 26); src(c, mix(P["plant"], "ffffff", .1)); c.fill()
+    c.restore()
+    c.rectangle(wx + ww / 2 - 4, wy + 10, 8, wh - 20); src(c, P["frame"]); c.fill()
+    c.rectangle(wx + 10, wy + wh / 2 - 4, ww - 20, 8); src(c, P["frame"]); c.fill()
+
+
+def classroom_wings(c, t, P, lw, offs):
+    """The classroom past the 720-wide composition: right - a half-open door to the corridor, a notice board with
+    pinned chits, a steel almirah, a second window; left - a chart of the planets, a dustbin, a third window."""
+    wall = P["wall"]
+    far = offs.get("far", 0.0)
+    # door (painted green, half open on a dark corridor, a latch, a ventilator above)
+    dx0, dy0, dw, dh = 790, 340, 150, FLOOR_Y - 340
+    rrect_path(c, dx0 - 12, dy0 - 12, dw + 24, dh + 12, 4); fill_ink(c, darker(P["wood"], .95), lw)
+    c.rectangle(dx0, dy0, dw, dh); src(c, "3a3540"); c.fill()
+    c.rectangle(dx0, dy0 + dh - 70, dw, 70); src(c, "4a4452"); c.fill()          # the corridor floor beyond
+    poly_path(c, [(dx0 + dw, dy0), (dx0 + dw + 46, dy0 - 18), (dx0 + dw + 46, dy0 + dh + 8), (dx0 + dw, dy0 + dh)])
+    fill_ink(c, "4f8f6f", lw)
+    for yy in (dy0 + 40, dy0 + dh * .55):
+        poly_path(c, [(dx0 + dw + 8, yy), (dx0 + dw + 38, yy - 10), (dx0 + dw + 38, yy + 110), (dx0 + dw + 8, yy + 118)])
+        src(c, darker("4f8f6f", .88)); c.fill()
+    line(c, [(dx0 + dw + 12, dy0 + dh * .5), (dx0 + dw + 30, dy0 + dh * .49)], "d8c06a", 4)
+    rrect_path(c, dx0 + 20, dy0 - 70, dw - 40, 38, 3); fill_ink(c, P["frame"], lw)
+    for k_ in range(4):
+        c.rectangle(dx0 + 30 + k_ * 24, dy0 - 64, 4, 26); src(c, darker(P["frame"], .8)); c.fill()
+    # notice board with chits (no text: scribble lines, a timetable grid, a doodle)
+    nx, ny, nw, nh = 975, 250, 190, 180
+    rrect_path(c, nx - 8, ny - 8, nw + 16, nh + 16, 6); fill_ink(c, P["wood"], lw)
+    c.rectangle(nx, ny, nw, nh); src(c, "d9b27c"); c.fill()
+    chits = [(nx + 12, ny + 14, 60, 70, "fff4c8", -.05), (nx + 82, ny + 10, 90, 64, "ffffff", .03),
+             (nx + 18, ny + 96, 70, 66, "cfe8ff", .04), (nx + 100, ny + 86, 72, 80, "ffd6d6", -.04)]
+    for cx_, cy_, cw_, ch_, col, rot in chits:
+        c.save(); c.translate(cx_ + cw_ / 2, cy_ + ch_ / 2); c.rotate(rot)
+        c.rectangle(-cw_ / 2, -ch_ / 2, cw_, ch_); fill_ink(c, mix(col, wall, .1), lw * .6)
+        for r_ in range(3):
+            line(c, [(-cw_ / 2 + 8, -ch_ / 2 + 16 + r_ * 14), (cw_ / 2 - 10 - (r_ % 2) * 12, -ch_ / 2 + 16 + r_ * 14)],
+                 mix("6c6a70", col, .3), 2)
+        ell_path(c, 0, -ch_ / 2 + 4, 4, 4); src(c, P["accent"]); c.fill()
+        c.restore()
+    # steel almirah (two doors, a handle, a lock)
+    ax, ay, aw, ah = 1225, 410, 140, FLOOR_Y - 410
+    rrect_path(c, ax, ay, aw, ah, 6); fill_ink(c, mix("9aa3ad", wall, .15), lw)
+    line(c, [(ax + aw / 2, ay + 8), (ax + aw / 2, ay + ah - 8)], darker("9aa3ad", .75), 2.5)
+    for hx_ in (ax + aw / 2 - 12, ax + aw / 2 + 12):
+        rrect_path(c, hx_ - 3, ay + ah * .4, 6, 44, 2); fill_ink(c, "d8dce2", lw * .6)
+    ell_path(c, ax + aw / 2 + 24, ay + ah * .4 + 60, 5, 7); fill_ink(c, "c9a23a", lw * .5)
+    rrect_path(c, ax + 14, ay - 26, 46, 26, 3); fill_ink(c, mix(P["accent"], wall, .3), lw)   # a box on top
+    _window2(c, 1430, 190, 150, 270, t, P, lw, far)
+    _window2(c, -620, 190, 150, 270, t, P, lw, far)
+    # chart of the planets (original art, no text)
+    qx, qy, qw, qh = -330, 250, 160, 190
+    rrect_path(c, qx, qy, qw, qh, 4); fill_ink(c, mix("23305a", wall, .1), lw)
+    ell_path(c, qx + 14, qy + qh / 2, 30, 60); src(c, mix("ffcf4a", wall, .1)); c.fill()
+    for j, (r_, col) in enumerate(((6, "c9c3b8"), (9, "e8b067"), (10, "5aa0e0"), (7, "d0684a"), (16, "e2b98a"),
+                                   (14, "e8d39a"))):
+        px_ = qx + 56 + j * 18 + (j > 3) * 6
+        ell_path(c, px_, qy + qh / 2 + (j % 2) * 14 - 7, r_, r_); src(c, mix(col, wall, .1)); c.fill()
+    # dustbin with a paper ball
+    rrect_path(c, -130, 735, 50, 65, 6); fill_ink(c, mix("3f8f5a", wall, .15), lw)
+    ell_path(c, -105, 732, 14, 11); fill_ink(c, "f4f1e6", lw * .6)
 
 
 def fan(c, x, y, t, P, lw):
@@ -183,6 +275,24 @@ def students(c, t, P, lw):
                 zx, zy, zs = 38 + ph * 30 + k * 3, -60 - ph * 80, 5 + ph * 7
                 line(c, [(zx - zs, zy - zs), (zx + zs, zy - zs), (zx - zs, zy + zs), (zx + zs, zy + zs)],
                      mix("3b3550", wall, .3), 2.6)
+        elif mode == "eat":
+            # secretly eating from a tiffin under the desk lid: the hand goes to the mouth now and then
+            k_ = ((t + i * .9) % 3.2) / 3.2
+            bite = max(0.0, min(1.0, (k_ - .55) / .12)) * max(0.0, min(1.0, (.95 - k_) / .12))
+            rrect_path(c, -28, -76, 56, 92, 20); _fi(c, shirt, ink, lw)
+            c.save(); c.translate(0, -98); c.rotate(-.06 * bite)
+            ell_path(c, 0, 0, 24, 27); _fi(c, skin, ink, lw)
+            c.move_to(-26, -3); c.curve_to(-28, -34, 28, -34, 26, -3); c.curve_to(13, -16, -13, -16, -26, -3)
+            _fi(c, hair, ink, lw)
+            for ex in (-8, 8):
+                ell_path(c, ex - 3, 2, 2.6, 3.4); src(c, ink); c.fill()
+            ell_path(c, 0, 14, 5 if bite > .5 else 4, 4 if bite > .5 else 2); src(c, ink); c.fill()   # chewing
+            c.restore()
+            hx, hy = 18 - 14 * bite, -40 - 50 * bite
+            line(c, [(20, -60), (hx, hy)], shirt, 12)
+            ell_path(c, hx, hy, 8, 8); _fi(c, skin, ink, lw)
+            # the steel tiffin on the desk
+            rrect_path(c, -30, -22, 30, 22, 4); _fi(c, mix("c9ccd2", wall, HAZE), ink, lw * .8)
         else:
             env = whisper_env(t, i * .7)
             lean = (.24 if x < 400 else -.24) * env if mode == "whisper" else 0.0
@@ -217,11 +327,12 @@ HOME = {"wall": "f3d9b1", "wall2": "e9c999", "window": "aee0f5", "curtain": "d65
 HOME_FLOOR_Y = 780
 
 
-def home(c, t, d, p, pal=None):
+def home(c, t, d, p, pal=None, offs=None):
     """Living room, Remotion-style composition: light from the window on the left, a garlanded family photo, wall
     clock and a calendar above the sofa, ceiling fan, tulsi plant on a stool, a rug. Floor line at HOME_FLOOR_Y so
     full-body staging has room (feet on the floor, faces in the safe box). Colours: legacy `home` palette keys
     (genre presets keep working: horror's dark home), plus HOME defaults for the new pieces."""
+    offs = offs or {}
     P = dict(HOME)
     P.update({k: v for k, v in (pal or {}).items() if isinstance(v, str)})
     shift = val(p.get("shift", 0), t, d) if isinstance(p, dict) else 0.0
@@ -230,15 +341,16 @@ def home(c, t, d, p, pal=None):
     src(c, wall); c.paint()
     c.save(); c.translate(shift * .6, 0)
     # wallpaper stripes, ceiling, cornice
-    for k in range(-6, 20):
+    for k in range(-20, 34):
         c.rectangle(k * 70, 60, 30, HOME_FLOOR_Y - 60); src(c, P["wall2"]); c.fill()
-    c.rectangle(-400, -100, 1600, 160); src(c, P["ceiling"]); c.fill()
-    c.rectangle(-400, 56, 1600, 8); src(c, darker(wall, .8)); c.fill()
+    c.rectangle(-1400, -1100, 3600, 1160); src(c, P["ceiling"]); c.fill()
+    c.rectangle(-1400, 56, 3600, 8); src(c, darker(wall, .8)); c.fill()
     # window (light source, upper left) with curtains that sway a little
     wx, wy, ww, wh = -30, 170, 190, 280
     rrect_path(c, wx, wy, ww, wh, 6); fill_ink(c, mix("fff6e6", wall, .1), lw)
     c.rectangle(wx + 10, wy + 10, ww - 20, wh - 20); src(c, mix(P["window"], wall, .1)); c.fill()
     c.save(); c.rectangle(wx + 10, wy + 10, ww - 20, wh - 20); c.clip()
+    c.translate(offs.get("far", 0.0), 0)
     for i, (bx, bh) in enumerate(((wx + 20, 70), (wx + 62, 110), (wx + 108, 85), (wx + 140, 130))):
         c.rectangle(bx, wy + wh - 10 - bh, 34, bh); src(c, mix("8fa3b8", P["window"], .35)); c.fill()   # skyline
     c.restore()
@@ -273,15 +385,16 @@ def home(c, t, d, p, pal=None):
             src(c, mix("e24a2a" if (r_, q) == (2, 3) else "8d8a86", wall, .2)); c.fill()
     clock(c, 650, 140, 34, t, {"wall": wall, "accent": "e24a2a"}, lw)
     c.restore()
-    fan(c, 360 + shift * .4, 52, t, {"wall": wall}, lw)
+    for fx_ in FANS_X:
+        fan(c, fx_ + shift * .4 + offs.get("fan", 0.0), 52, t + (fx_ - 360) * .0007, {"wall": wall}, lw)
     c.save(); c.translate(shift * .6, 0)
     # floor: tiles (flat bands, no ramps), skirting, rug
-    c.rectangle(-400, HOME_FLOOR_Y, 1600, 700); src(c, P["floor"]); c.fill()
-    for i, y in enumerate((812, 862, 935, 1035, 1170)):
-        c.rectangle(-400, y, 1600, 3); src(c, darker(P["floor"], .9)); c.fill()
-    for k in range(-4, 16):
-        line(c, [(360 + (k - 6) * 60, HOME_FLOOR_Y), (360 + (k - 6) * 160, 1300)], darker(P["floor"], .92), 3)
-    c.rectangle(-400, HOME_FLOOR_Y - 10, 1600, 12); src(c, darker(wall, .72)); c.fill()
+    c.rectangle(-1400, HOME_FLOOR_Y, 3600, 1900); src(c, P["floor"]); c.fill()
+    for i, y in enumerate((812, 862, 935, 1035, 1170, 1340, 1560, 1830, 2150)):
+        c.rectangle(-1400, y, 3600, 3); src(c, darker(P["floor"], .9)); c.fill()
+    for k in range(-14, 26):
+        line(c, [(360 + (k - 6) * 60, HOME_FLOOR_Y), (360 + (k - 6) * 410, 2600)], darker(P["floor"], .92), 3)
+    c.rectangle(-1400, HOME_FLOOR_Y - 10, 3600, 12); src(c, darker(wall, .72)); c.fill()
     # sofa against the wall (right), cushions, a folded shawl
     sx, sy, sw_, sh = 330, 600, 420, 182
     rrect_path(c, sx, sy, sw_, 95, 28); fill_ink(c, darker(P["sofa"], .86), lw)
@@ -299,10 +412,72 @@ def home(c, t, d, p, pal=None):
         a = -2.4 + i * .45 + .04 * math.sin(t * 2 + i)
         ell_path(c, 231 + 26 * math.cos(a), 640 + 30 * math.sin(a), 14, 8, a); src(c, P["plant"]); c.fill()
     ell_path(c, 290, 770, 14, 12); fill_ink(c, P["steel"], lw * .8)
+    home_wings(c, t, P, lw, offs)
     # rug in the middle of the room
     rrect_path(c, 120, 960, 480, 120, 20); fill_ink(c, P["rug"], lw)
     rrect_path(c, 140, 976, 440, 88, 14); src(c, P["rug2"]); c.set_line_width(5); c.stroke()
     c.restore()
+
+
+def home_wings(c, t, P, lw, offs):
+    """The living room past the 720-wide composition: right - a TV with its crocheted cover on a showcase of good
+    plates, the kitchen doorway with a curtain and a marigold toran; left - a shoe rack with chappals, a decorative
+    wall plate, a dining chair."""
+    wall = P["wall"]
+    F = HOME_FLOOR_Y
+    # showcase cabinet with glass doors and the guests-only crockery
+    sx, sy, sw_, sh_ = 820, 560, 250, F - 560
+    rrect_path(c, sx, sy, sw_, sh_, 6); fill_ink(c, P["frame"], lw)
+    for j in range(2):
+        gx = sx + 14 + j * (sw_ - 28) / 2
+        c.rectangle(gx, sy + 16, (sw_ - 40) / 2, sh_ - 70); src(c, mix("cfe6ee", P["frame"], .35)); c.fill()
+        for q in range(3):
+            ell_path(c, gx + 22 + q * 34, sy + 60, 14, 14); fill_ink(c, mix("f6efe2", wall, .1), lw * .5)
+        for q in range(2):
+            rrect_path(c, gx + 24 + q * 46, sy + 112, 26, 30, 4); fill_ink(c, mix(("e2a44a", "6fa0d8")[q], wall, .1),
+                                                                          lw * .5)
+    c.rectangle(sx + 10, sy + sh_ - 46, sw_ - 20, 30); src(c, darker(P["frame"], .85)); c.fill()
+    # the TV on top, with its crocheted cover (lace scallops)
+    tx, ty, tw, th = sx + 40, sy - 140, 170, 130
+    rrect_path(c, tx, ty, tw, th, 8); fill_ink(c, "2c2c34", lw)
+    rrect_path(c, tx + 12, ty + 12, tw - 24, th - 34, 4); src(c, mix("3d4b5c", wall, .05)); c.fill()
+    c.move_to(tx - 6, ty - 4); c.line_to(tx + tw + 6, ty - 4); c.line_to(tx + tw + 6, ty + 30)
+    for q in range(8, -1, -1):
+        c.arc(tx - 6 + (q + .5) * (tw + 12) / 9, ty + 30, (tw + 12) / 18, 0, math.pi)
+    c.close_path(); fill_ink(c, "fbf7ee", lw * .6)
+    rrect_path(c, tx + tw / 2 - 24, ty + th, 48, 10, 2); fill_ink(c, "2c2c34", lw * .6)
+    # kitchen doorway: a dark opening, a printed curtain drawn to one side, a marigold toran
+    kx, ky, kw, kh = 1140, 330, 150, F - 330
+    rrect_path(c, kx - 10, ky - 10, kw + 20, kh + 10, 4); fill_ink(c, darker(P["frame"], .9), lw)
+    c.rectangle(kx, ky, kw, kh); src(c, "5a4a3e"); c.fill()
+    c.rectangle(kx, ky + kh * .55, kw, kh * .45); src(c, "6b5a4c"); c.fill()
+    sway = math.sin(t * 1.1) * 4
+    poly_path(c, [(kx, ky), (kx + 58, ky), (kx + 40 + sway, ky + kh), (kx, ky + kh)]); fill_ink(c, P["curtain"], lw)
+    for q in range(5):
+        for r_ in range(2):
+            ell_path(c, kx + 12 + r_ * 20 + q * 2, ky + 40 + q * 85, 4, 4); src(c, mix("fff1d6", P["curtain"], .2))
+            c.fill()
+    for q in range(11):
+        u = q / 10
+        ell_path(c, kx - 6 + (kw + 12) * u, ky - 4 + 16 * math.sin(math.pi * u), 7, 7)
+        src(c, P["marigold"] if q % 2 else mix(P["marigold"], "e24a2a", .35)); c.fill()
+    # left: shoe rack with chappals, a wall plate, a dining chair
+    rx, ry = -290, 690
+    rrect_path(c, rx, ry, 160, F - ry, 4); fill_ink(c, mix(P["frame"], wall, .15), lw)
+    for r_ in range(2):
+        c.rectangle(rx + 8, ry + 14 + r_ * 40, 144, 4); src(c, darker(P["frame"], .8)); c.fill()
+        for q in range(3):
+            ell_path(c, rx + 30 + q * 48, ry + 10 + r_ * 40, 16, 6); fill_ink(c, ("c0483e", "3a3a48", "e0a030")[q], lw * .5)
+    ell_path(c, -210, 300, 46, 46); fill_ink(c, mix("f4efe4", wall, .1), lw)
+    for q in range(8):
+        a = q / 8 * TAU
+        ell_path(c, -210 + 30 * math.cos(a), 300 + 30 * math.sin(a), 6, 6); src(c, mix(P["rug"], wall, .2)); c.fill()
+    ell_path(c, -210, 300, 14, 14); src(c, mix(P["marigold"], wall, .2)); c.fill()
+    cx_ = -520
+    rrect_path(c, cx_, 560, 70, 150, 8); fill_ink(c, mix(P["frame"], wall, .05), lw)
+    rrect_path(c, cx_ - 10, 690, 110, 18, 4); fill_ink(c, darker(P["frame"], .9), lw)
+    for lx in (cx_ - 4, cx_ + 84):
+        c.rectangle(lx, 706, 10, F - 706 + 6); src(c, darker(P["frame"], .8)); c.fill()
 
 
 def _fi(c, fill, ink, lw):
@@ -317,10 +492,10 @@ def has(name):
     return name in FUNCS
 
 
-def draw(c, name, t, d, params, pal=None, legacy_pal=None):
+def draw(c, name, t, d, params, pal=None, legacy_pal=None, offs=None):
     """pal: the preset's direction palette (classroom keys); legacy_pal: the preset's backgrounds.colors.<name>
-    (home keys), so genre colours carry over to the redrawn locations."""
-    FUNCS[name](c, t, d, params or {}, legacy_pal if name == "home" else pal)
+    (home keys), so genre colours carry over to the redrawn locations. offs: S6 parallax offsets (classroom)."""
+    FUNCS[name](c, t, d, params or {}, legacy_pal if name == "home" else pal, offs=offs)
     dark = val((params or {}).get("dark", 0), t, d)
     if dark:
         c.set_source_rgba(.05, 0, .1, dark); c.paint()
@@ -339,3 +514,30 @@ STAND = {"classroom": 845.0, "home": HOME_FLOOR_Y + 20.0, "office": 975.0, "nigh
 
 def stand_line(name):
     return STAND.get(name)
+
+
+# S5 camera framing (engine/framing.py): the drawn set extends far beyond the 720x1280 frame (walls, ceiling and floor
+# bands above), so a camera that pulls back, rolls (dutch) or tilts (low/high angle) never shows an empty edge.
+EXTENT = {"classroom": (-1400.0, -1100.0, 2200.0, 2600.0), "home": (-1400.0, -1100.0, 2200.0, 2680.0)}
+# Eye-level horizon of each drawn set (design y): the eye line of a reference adult standing anywhere on the floor in
+# the reference (staged) view. Wide rows stand with their eyes on it, so camera height and perspective follow it.
+HORIZON = {"classroom": 560.0, "home": 560.0}
+# Details an insert or an extreme close-up can frame (design box on the wall layer)
+DETAILS = {"classroom": {"clock": (626.0, 90.0, 710.0, 174.0), "board": (138.0, 148.0, 632.0, 472.0),
+                         "window": (-40.0, 190.0, 110.0, 460.0), "fan": (250.0, 25.0, 470.0, 75.0),
+                         "poster": (650.0, 300.0, 740.0, 420.0), "chai": (604.0, 610.0, 640.0, 642.0),
+                         "teacher-desk": (470.0, 600.0, 660.0, 766.0)},
+           "home": {"clock": (612.0, 102.0, 688.0, 178.0), "photo": (290.0, 196.0, 460.0, 350.0),
+                    "calendar": (516.0, 216.0, 616.0, 344.0), "window": (-30.0, 170.0, 160.0, 450.0),
+                    "sofa": (312.0, 600.0, 768.0, 782.0), "plant": (190.0, 600.0, 272.0, 780.0)}}
+
+
+def extent(name):
+    """Design-space box the location is drawn over (None: only the 720x1280 frame is safe)."""
+    return EXTENT.get(name)
+
+
+def horizon(name, stand=None):
+    if name in HORIZON:
+        return HORIZON[name]
+    return (stand - 285.0) if stand is not None else 560.0

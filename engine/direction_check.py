@@ -11,6 +11,7 @@ what could not be checked, so every item of §17 is listed, with the stage that 
 Status values: pass | warn | fail | info | manual | not-checked.
 Thresholds come from DEFAULT_DIRECTION (the skill's own numbers) merged with presets/<genre>.yaml `direction:`.
 """
+import math
 import re
 import subprocess
 from pathlib import Path
@@ -28,14 +29,16 @@ DEFAULT_DIRECTION = {
     "still_window_s": 1.0,          # §3: something visible changes at least every second
     "still_diff": 0.25,             # mean abs diff below which two frames count as identical
     "lufs": -14.0, "lufs_tol": 1.0, "true_peak": -1.5,
+    "neighbour_face_ratio": 1.3,    # §3 / S5: same size and angle across a cut needs this face-height change
+    "neighbour_ssim": 0.7,          # S5: SSIM across a cut must stay below this (270x480 grey)
+    "flat_roll_deg": 0.5,           # S5: a non-dutch angle keeps the horizon level (except a shake)
 }
 
 # §17 items that later stages automate (id, question, stage)
 PENDING = [
-    ("neighbour_shots", "Every shot different from the one before (size/angle, SSIM across the cut)", "S5"),
     ("eyelines", "Characters look at each other and keep their sides (180-degree rule)", "S7"),
     ("layers", "Location, background life and foreground present", "S12"),
-    ("contact", "Hands and objects actually touch; feet do not slide", "S6/S8/S9"),
+    ("contact", "Hands and objects actually touch (feet: foot_slide, automated in S6)", "S8/S9"),
     ("emotion", "Emotion shows without dialogue (acting channels change together)", "S10"),
     ("punchline", "Punchline or scare preceded by a pause and followed by a reaction", "S13/S16"),
     ("ending", "Ending makes the viewer want the next part (cliffhanger beat, ends <= 1 s after last event)", "S17"),
@@ -78,6 +81,7 @@ def dry_telemetry(episode, root=ROOT, durs=None, fps=None, resolution=None):
             shots_mod.build_scene(c, R, i, t, d, m, rec)
             data["frames"].append(render._clean_record(rec, i, t, n))
             n += 1
+    data["events"] = [dict(e, f=r["f"]) for r in data["frames"] for e in r.get("events", [])]
     return data
 
 
@@ -90,8 +94,12 @@ def _outside(b, z):
     return b[0] < z[0] - .5 or b[1] < z[1] - .5 or b[2] > z[2] + .5 or b[3] > z[3] + .5
 
 
-def faces_out_of_zone(tel, zone_frac, key="face", max_frames=3, skip_entering=False):
-    """-> {(shot_index, who): frames_out} for faces whose box leaves the zone for more than max_frames frames."""
+def faces_out_of_zone(tel, zone_frac, key="face", max_frames=3, skip_entering=False, skip_walking=False):
+    """-> {(shot_index, who): frames_out} for faces whose box leaves the zone for more than max_frames frames.
+
+    S5 camera framing: a face the camera framed off the frame on purpose (`offscreen`), the back of the
+    over-the-shoulder foreground figure (`back`) and the face of an ECU / insert subject are exempt; for the last,
+    the framed feature (`key`: eyes, mouth, hand or item) must stay in the zone instead."""
     w, h = tel["width"], tel["height"]
     z = _zone_px(zone_frac, w, h)
     counts = {}
@@ -99,17 +107,23 @@ def faces_out_of_zone(tel, zone_frac, key="face", max_frames=3, skip_entering=Fa
         for ch in fr.get("chars", []):
             if skip_entering and ch.get("enter"):
                 continue
+            if skip_walking and ch.get("enter") and (ch.get("walk") or {}).get("moving"):
+                continue
             if ch.get("opacity", 1) <= 0.05:
                 continue
-            if _outside(ch[key], z):
+            if ch.get("offscreen") or ch.get("back"):
+                continue
+            if _outside(ch["key"] if ch.get("key") else ch[key], z):
                 counts.setdefault((fr["s"], ch["id"]), set()).add(fr["f"])
     return {k: len(v) for k, v in counts.items() if len(v) > max_frames}
 
 
 def check_safe_zone_skill(tel, ds):
     """Baseline measure of the gap analysis: skill zone (face top >= 12 % H, bottom <= 75 % H, right <= 88 % W)
-    on layout boxes (camera removed), faces out for more than 3 frames."""
-    bad = faces_out_of_zone(tel, tel_mod.SKILL_ZONE_FRAC, "face_layout", int(ds["safe_zone_frames"]))
+    on layout boxes (camera removed), faces out for more than 3 frames, except while a walker (S6) is on its way
+    in or out (an enter/exit move keeps the G1 baseline: it counts)."""
+    bad = faces_out_of_zone(tel, tel_mod.SKILL_ZONE_FRAC, "face_layout", int(ds["safe_zone_frames"]),
+                            skip_walking=True)
     shots = sorted({s for s, _ in bad})
     items = [{"shot": tel["shots"][s]["id"], "who": who, "frames": n} for (s, who), n in sorted(bad.items())]
     st = "pass" if not bad else "fail"
@@ -166,6 +180,83 @@ def check_feet_on_ground(tel, ds):
                  f"max sole deviation {worst:.2f} px, {len(bad)} bad contact(s)", bad[:20])
 
 
+def check_foot_slide(tel, ds):
+    """S6: a planted foot keeps its world point frame to frame (<= 0.5 px/frame), walkers and standing characters;
+    in a track shot also against the floor drawn under it."""
+    from . import walk_gate
+    title = "Planted feet do not slide (<= 0.5 px per frame)"
+    if not any((ch.get("rig") or {}).get("aw") for fr in tel["frames"] for ch in fr.get("chars", [])):
+        return _item("foot_slide", title, "not-checked", detail="telemetry has no world ankles (format 1)")
+    lim = float(ds.get("foot_slide_px", walk_gate.SLIDE_MAX))
+    r = walk_gate.foot_slide(tel, lim)
+    return _item("foot_slide", title, "pass" if not r["n_over"] else "fail",
+                 {"max_px": r["max_px"], "contacts": r["contacts"], "walkers_max_px": r["walkers_max_px"]},
+                 f"max {r['max_px']:.3f} px/frame over {r['contacts']} planted-foot frame pairs, "
+                 f"{r['n_over']} over {lim}", r["over"][:20])
+
+
+def check_head_turn(tel, ds):
+    """S6: no head snaps: a character's head turn (telemetry chars[].ht) changes <= 0.15 per frame at 30 fps
+    (`head_turn_max` in a preset's direction block for a style that wants whip turns)."""
+    from . import walk_gate
+    title = "Heads turn smoothly (head turn <= 0.15 per frame, no snaps)"
+    if not any("ht" in ch for fr in tel["frames"] for ch in fr.get("chars", [])):
+        return _item("head_turn", title, "not-checked", detail="telemetry has no head turn (format 1)")
+    lim = float(ds.get("head_turn_max", walk_gate.HEAD_TURN_MAX))
+    r = walk_gate.head_turn(tel, lim)
+    return _item("head_turn", title, "pass" if not r["n_over"] else "fail",
+                 {"max_step": r["max"], "body_max_step": r["body_max"], "pairs": r["pairs"]},
+                 f"max head-turn step {r['max']:.3f} per frame (limit {r['limit']}) over {r['pairs']} frame pairs, "
+                 f"{r['n_over']} over; body turn max {r['body_max']:.3f}", r["over"][:20])
+
+
+def check_walk(tel, ds):
+    """S6: walkers bob 1-3 % of their height per step, walkers together are out of step (0.1-0.4 of a step), and
+    every footstep event lands on a planted foot."""
+    from . import walk_gate
+    title = "Walk cycle: body bob 1-3 %, walkers out of step, footsteps on planted feet"
+    if not any(ch.get("walk") for fr in tel["frames"] for ch in fr.get("chars", [])):
+        return _item("walk", title, "info", detail="nobody walks")
+    lo, hi = ds.get("walk_bob", walk_gate.BOB_RANGE)
+    plo, phi = ds.get("walk_phase", walk_gate.PHASE_RANGE)
+    b, ph, ev = walk_gate.bob(tel), walk_gate.phase(tel), walk_gate.footsteps(tel)
+    items = []
+    for w in b["walkers"]:
+        if not lo <= w["bob"] <= hi:
+            items.append({"shot": tel["shots"][w["shot"]]["id"], "who": w["who"], "bob": w["bob"]})
+    for p_ in ph["pairs"]:
+        if not plo <= p_["offset"] <= phi:
+            items.append({"shot": tel["shots"][p_["shot"]]["id"], "pair": [p_["a"], p_["b"]], "offset": p_["offset"]})
+    items += ev["bad"]
+    val = {"bob_min": b["min"], "bob_max": b["max"], "phase_min": ph["min"], "phase_max": ph["max"],
+           "footsteps": ev["events"]}
+    det = (f"bob {b['min']}-{b['max']} of height, pair offsets {ph['min']}-{ph['max']} step, "
+           f"{ev['events']} footsteps ({len(ev['bad'])} off a planted foot)")
+    return _item("walk", title, "pass" if not items else "fail", val, det, items)
+
+
+def check_track(tel, ds):
+    """S6: a track shot holds its walker on screen (<= 2 % of the width) and scrolls each set layer at the walker's
+    speed x the layer's depth factor (far < wall < fan < walker)."""
+    from . import walk_gate
+    title = "Track camera: walker held on screen, layers scroll by depth (parallax)"
+    th = walk_gate.track_hold(tel)
+    if not th["shots"]:
+        return _item("track", title, "info", detail="no track shots")
+    px = walk_gate.parallax(tel)
+    tol = float(ds.get("parallax_tol", .05))
+    items = [{"shot": tel["shots"][r["shot"]]["id"], "who": r["who"], "screen_range": r["screen_range"]}
+             for r in th["shots"] if r["screen_range"] > walk_gate.TRACK_HOLD]
+    items += [{"shot": tel["shots"][r["shot"]]["id"], "layer": r["layer"], "ratio": r["ratio"], "factor": r["factor"]}
+              for r in px["layers"] if r["err"] is not None and abs(r["ratio"] / r["factor"] - 1) > tol]
+    if not px["order_ok"]:
+        items.append({"order": "far < wall < fan < walker broken"})
+    val = {"hold_max": th["max"], "layers": {r["layer"]: [r["ratio"], r["factor"]] for r in px["layers"]}}
+    return _item("track", title, "pass" if not items else "fail", val,
+                 f"walker screen range max {th['max']} of width; layer scroll/walker = depth factor "
+                 + ", ".join(f"{r['layer']} {r['ratio']}/{r['factor']}" for r in px["layers"]), items)
+
+
 def check_limbs_attached(tel, ds):
     """S4: no floating hands or feet: every bone keeps its length (the hand sits at the end of its forearm)."""
     from . import rig_gate
@@ -190,6 +281,457 @@ def check_height_ratio(tel, ds):
         return _item("height_ratio", title, "info", {"pairs": 0}, "no two characters at one depth")
     return _item("height_ratio", title, "pass" if not bad else "fail", {"pairs": n, "max_err": round(worst, 4)},
                  f"{n} pair-frames, max error {worst * 100:.1f} %", bad[:20])
+
+
+# ------------------------------------------------------------------ S5: shot sizes, angles, neighbours
+def _shot_frames(tel, sh):
+    return tel["frames"][sh["start_frame"]:sh["start_frame"] + sh["frames"]]
+
+
+def _median(v):
+    v = sorted(x for x in v if x is not None)
+    return v[len(v) // 2] if v else None
+
+
+def _clip_h(b, top, bot):
+    return max(0.0, min(b[3], bot) - max(b[1], top))
+
+
+def _focus_chars(fr, pane=None):
+    """Focus characters of a frame (of one pane), in the camera's focus order when the telemetry has it (the
+    subject first: the solver sets the camera height and the size on it), else in cast order."""
+    out = [ch for ch in fr.get("chars", []) if ch.get("focus") and (pane is None or ch.get("pane", 0) == pane)]
+    order = (fr.get("cam") or {}).get("focus")
+    if order and isinstance(order[0], list):
+        order = order[pane] if pane is not None and pane < len(order) else [w for o in order for w in o]
+    if order:
+        out.sort(key=lambda ch: order.index(ch["id"]) if ch["id"] in order else len(order))
+    return out
+
+
+def _true_h(b, roll):
+    """Height of an upright box whose rolled copy has the axis-aligned bounds b (a dutch angle grows the bounds).
+    The camera solver uses the same measure (framing.true_h) to keep the size band through the move."""
+    from .framing import true_h
+    return true_h(b, roll)
+
+
+def _is_human(ch):
+    return bool((ch.get("rig") or {}).get("j", {}).get("pelvis"))
+
+
+def size_metrics(tel, sh, fr):
+    """-> (ok, {metric: value}, note) for one frame of a camera-framed shot against framing.BANDS."""
+    from . import framing
+    w, h = tel["width"], tel["height"]
+    cam = fr["cam"]
+    size = cam.get("size")
+    B = framing.BANDS.get(size, {})
+    foc = _focus_chars(fr)
+    vis = [ch for ch in fr.get("chars", []) if not ch.get("offscreen") and ch.get("opacity", 1) > .05]
+    sz = (tel_mod.SAFE_BOX_FRAC[0] * w, tel_mod.SAFE_BOX_FRAC[1] * h, tel_mod.SAFE_BOX_FRAC[2] * w,
+          tel_mod.SAFE_BOX_FRAC[3] * h)
+    if cam.get("view") == "top":
+        heads = [ch["face"][2] - ch["face"][0] for ch in (foc or vis)]
+        val = max(heads) / w if heads else 0.0
+        return True, {"head_w": round(val, 3)}, "top view: plan framing"
+    if size == "wide":
+        fig = max(((ch["body"][3] - ch["body"][1]) / h for ch in vis), default=0.0)
+        return fig <= B["fig_max"] + 1e-3, {"figure_h": round(fig, 3)}, f"tallest figure <= {B['fig_max']:.0%} H"
+    roll = cam.get("roll", 0.0) or 0.0
+    if size in ("full", "medium", "close-up"):
+        if not foc:
+            return False, {}, "no focus character"
+        ch = foc[0]
+        f = _true_h(ch["face"], roll) / h
+        lo, hi = B["face"]
+        ok = lo - 1e-3 <= f <= hi + 1e-3
+        m = {"face_h": round(f, 3)}
+        note = f"face {lo:.0%}-{hi:.0%} H"
+        if not _is_human(ch):
+            # animals and creatures: the head is a bigger share of the figure. Full = the whole figure in frame
+            # at 30-80 % H; medium / close-up = the face band, or the face as wide as the safe box allows
+            fw = (ch["face"][2] - ch["face"][0]) / w
+            m["face_w"] = round(fw, 3)
+            if size == "full":
+                fig = (ch["body"][3] - ch["body"][1]) / h
+                m["figure_h"] = round(fig, 3)
+                ok = (ok or .30 <= fig <= .80) and ch["body"][3] <= h + 1 and ch["face"][1] >= .05 * h - 1
+                return ok, m, note + " or whole figure at 30-80 % H, all in frame (animal / creature)"
+            ok = ok or (f >= lo * .8 and fw >= .7)
+            return ok, m, note + " (or face >= 70 % W: animal / creature)"
+        if size == "close-up" and not ok:
+            fw = (ch["face"][2] - ch["face"][0]) / w
+            m["face_w"] = round(fw, 3)
+            ok = f >= lo * .85 and fw >= .72         # a wide (or rolled) face fills the safe width first
+            note += " (or face >= 72 % W)"
+        if size == "full":
+            feet = max((b[3] for b in ch.get("feet") or []), default=ch["body"][3])
+            head_top = ch["face"][1]
+            m.update(feet_bottom=round(feet / h, 3), head_top=round(head_top / h, 3))
+            ok = ok and feet <= h + 1 and head_top >= .05 * h - 1
+            note += ", ankles in frame, head top >= 5 % H"
+        if size == "medium" and ch.get("rig", {}).get("j", {}).get("pelvis"):
+            j = ch["rig"]["j"]
+            pel = j["pelvis"][0][1]
+            kn = (j["knee"][0][1] + j["knee"][1][1]) / 2 if j.get("knee") else None
+            m.update(pelvis=round(pel / h, 3), knee=round(kn / h, 3) if kn is not None else None)
+            ok = ok and pel <= h + 1 and (kn is None or kn >= h - 1)
+            note += ", frame bottom between hips and knees"
+        return ok, m, note
+    if size == "ecu":
+        kb = next((ch["key"] for ch in foc if ch.get("key")), None)
+        if kb is None:
+            return False, {}, "no key feature box"
+        f = (kb[2] - kb[0]) / w
+        return f >= B["feature_w"] - 1e-3, {"feature_w": round(f, 3)}, f"feature >= {B['feature_w']:.0%} W"
+    if size == "insert":
+        boxes = [ch["key"] for ch in foc if ch.get("key")] + \
+                [o["box"] for o in fr.get("objs", []) if o.get("focus")]
+        if not boxes:
+            return False, {}, "no insert object box"
+        kb = boxes[0]
+        f = max((kb[2] - kb[0]) / w, (kb[3] - kb[1]) / h)
+        faces = max((_clip_h(ch["face"], 0, h) / h for ch in fr.get("chars", []) if ch.get("opacity", 1) > .05),
+                    default=0.0)
+        ok = f >= B["obj"] - 1e-3 and faces < B["face_max"]
+        return ok, {"object": round(f, 3), "face_visible_h": round(faces, 3)}, \
+            f"object >= {B['obj']:.0%} of the frame, faces < {B['face_max']:.0%} H"
+    if size == "two-shot":
+        fs = [_true_h(ch["face"], roll) / h for ch in foc]
+        lo, hi = B["face"]
+        ok = len(fs) >= 2 and all(lo - 1e-3 <= f <= hi + 1e-3 for f in fs)
+        return ok, {"faces": len(fs), "face_h": [round(f, 3) for f in fs]}, f"two faces, each {lo:.0%}-{hi:.0%} H"
+    if size == "ots":
+        fg = [ch for ch in fr.get("chars", []) if ch.get("fg")]
+        if not fg or not foc:
+            return False, {}, "no foreground shoulder or no subject"
+        vw = fg[0].get("visible_w", 0.0)
+        f = _true_h(foc[0]["face"], roll) / h
+        (a, b), (c, d) = B["fg_w"], B["face"]
+        ok = a - 1e-3 <= vw <= b + 1e-3 and c - 1e-3 <= f <= d + 1e-3
+        return ok, {"fg_w": vw, "face_h": round(f, 3)}, f"foreground {a:.0%}-{b:.0%} W, subject face {c:.0%}-{d:.0%} H"
+    if size == "pov":
+        ok = bool(cam.get("pov"))
+        return ok, {"mask": cam.get("pov")}, "POV mask present"
+    if size == "split":
+        vps = cam.get("viewports") or []
+        if len(vps) != 2:
+            return False, {"viewports": len(vps)}, "two viewports"
+        m, ok = {"viewports": 2, "face_safe": [], "facing": []}, True
+        for j, vp in enumerate(vps):
+            top, bot = max(vp[1], sz[1]), min(vp[3], sz[3])
+            lft, rgt = max(vp[0], sz[0]), min(vp[2], sz[2])
+            fc = _focus_chars(fr, j)
+            if not fc:
+                ok = False
+                continue
+            # the pane's safe area is tall (cols) or wide (rows): the face fills its shorter side
+            f = (fc[0]["face"][3] - fc[0]["face"][1]) / max(1.0, min(bot - top, rgt - lft))
+            m["face_safe"].append(round(f, 3)); m["facing"].append(fc[0].get("facing"))
+            ok = ok and f >= B["face_safe"] - 1e-3
+        fa = m["facing"]
+        if len(fa) == 2:
+            inward = (fa[0] or 0) >= 0 >= (fa[1] or 0)
+            m["inward"] = inward
+            ok = ok and inward
+        return ok, m, f"two viewports, faces >= {B['face_safe']:.0%} of the pane's safe area (shorter side), facing inward"
+    return True, {}, "no band"
+
+
+def check_shot_sizes(tel, ds):
+    """S5: every camera-framed shot meets its size band (framing.BANDS) on the median frame; staged and legacy
+    shots report their alias size (info)."""
+    items, bad, n_cam = [], 0, 0
+    for sh in tel["shots"]:
+        frs = _shot_frames(tel, sh)
+        if not frs:
+            continue
+        if sh.get("framing") != "camera":
+            items.append({"shot": sh["id"], "size": sh.get("size"), "framing": sh.get("framing"), "status": "info"})
+            continue
+        n_cam += 1
+        res = [size_metrics(tel, sh, fr) for fr in frs]
+        share = sum(1 for r in res if r[0]) / len(res)
+        mid = res[len(res) // 2]
+        ok = share >= .9
+        bad += not ok
+        it = {"shot": sh["id"], "size": sh.get("size"), "angle": sh.get("angle"), "ok": ok,
+              "frames_ok": round(share, 3), "metrics": mid[1], "band": mid[2]}
+        fit = (frs[0].get("cam") or {}).get("move_fit")
+        if fit:
+            # the solver shortened the camera move to keep the band (framing.solve)
+            it["move_fit"] = fit
+        items.append(it)
+    if not n_cam:
+        return _item("shot_sizes", "Shot sizes meet their bands (S5)", "info", {"camera_shots": 0},
+                     "no camera-framed shots (size/angle keys); staged shots use the alias table", items)
+    return _item("shot_sizes", "Shot sizes meet their bands (S5)", "pass" if not bad else "fail",
+                 {"camera_shots": n_cam, "failed": bad},
+                 f"{n_cam - bad}/{n_cam} camera-framed shots inside their size band on >= 90 % of frames", items)
+
+
+QUIET_MOODS = ("idle", "neutral", "calm", None)
+
+
+def _shot_cast(shot):
+    """Cast ids a shot asks for (split panes included)."""
+    ids = []
+    for e in shot.get("cast") or []:
+        w = e.get("who") if isinstance(e, dict) else e
+        if w and w not in ids:
+            ids.append(w)
+    split = shot.get("split")
+    for pv in ((split.get("panes") if isinstance(split, dict) else split) or []) if split else []:
+        for e in (pv.get("cast") if isinstance(pv, dict) else None) or []:
+            w = e.get("who") if isinstance(e, dict) else e
+            if w and w not in ids:
+                ids.append(w)
+    return ids
+
+
+def cast_visibility(tel, ep):
+    """-> [{shot, size, who, status, why, frames, note}] for camera-framed shots: every cast member of the episode's
+    shot is drawn, or the telemetry gives a reason (cam.absent: pov-owner, too-near, framed-out, not-on-stage).
+
+    fail: a cast member missing with no reason; anyone left out of a wide (framed-out, too near, or framed off the
+          frame: a wide shows the place and the whole cast); a focus character left out.
+    warn: a tighter size frames out someone who carries the beat (holds an item, or a non-idle mood or gesture).
+    The POV owner (it is the camera), the over-the-shoulder foreground (drawn from behind) and figures before their
+    entrance or after their exit are fine."""
+    by_id = {s.get("id"): s for s in ep.get("shots", [])}
+    out = []
+    for sh in tel["shots"]:
+        if sh.get("framing") != "camera":
+            continue
+        shot = by_id.get(sh["id"])
+        if shot is None:
+            continue
+        want = _shot_cast(shot)
+        foc = sh.get("focus")
+        foc = set([foc] if isinstance(foc, str) else (foc or []))
+        size = sh.get("size")
+        res = {}
+        for fr in _shot_frames(tel, sh):
+            drawn = {ch["id"]: ch for ch in fr.get("chars", [])}
+            absent = {a["id"]: a for a in (fr.get("cam") or {}).get("absent", [])}
+            for who in want:
+                ch = drawn.get(who)
+                if ch is not None and (not ch.get("offscreen") or ch.get("enter") or
+                                       (ch.get("walk") or {}).get("mode") == "to"):
+                    continue                            # drawn; or off the frame while moving in or out, or before
+                                                        # a walk in from off the frame starts (S6)
+                if ch is not None:                      # drawn, but framed off the frame on purpose
+                    why, a = "offscreen", {"mood": ch.get("mood"), "gesture": ch.get("gesture")}
+                elif who in absent:
+                    a = absent[who]
+                    why = a["why"]
+                else:
+                    why, a = "missing", {}
+                if why in ("pov-owner", "not-on-stage"):
+                    continue
+                if why == "missing":
+                    st, note = "fail", "not drawn and no reason in the telemetry"
+                elif size == "wide":
+                    st, note = "fail", "a wide shows the whole cast"
+                elif who in foc or ch is not None and ch.get("focus"):
+                    st, note = "fail", "the shot's focus is not in the frame"
+                elif a.get("held") or a.get("mood") not in QUIET_MOODS or \
+                        (a.get("gesture") not in (None, "none", "idle")):
+                    st, note = "warn", ("holds " + str(a["held"]) if a.get("held") else
+                                        f"mood {a.get('mood')}, gesture {a.get('gesture')}") + \
+                        " but the size frames them out (use a wider size or a two-shot)"
+                else:
+                    st, note = "ok", "framed out by the size"
+                r = res.setdefault(who, {"shot": sh["id"], "size": size, "who": who, "status": st, "why": why,
+                                         "frames": 0, "note": note})
+                r["frames"] += 1
+                rank = {"ok": 0, "warn": 1, "fail": 2}
+                if rank[st] > rank[r["status"]]:
+                    r.update(status=st, why=why, note=note)
+        out += list(res.values())
+    return out
+
+
+def check_cast_visibility(tel, ep):
+    """S5: who the camera leaves out, against the episode's cast (cast_visibility)."""
+    if not any(sh.get("framing") == "camera" for sh in tel["shots"]):
+        return _item("cast_visibility", "Every cast member is drawn or left out for a reason (S5)", "info",
+                     {"camera_shots": 0}, "no camera-framed shots")
+    items = cast_visibility(tel, ep)
+    nf = sum(1 for i in items if i["status"] == "fail")
+    nw = sum(1 for i in items if i["status"] == "warn")
+    no = sum(1 for i in items if i["status"] == "ok")
+    st = "fail" if nf else "warn" if nw else "pass"
+    return _item("cast_visibility", "Every cast member is drawn or left out for a reason (S5)", st,
+                 {"fail": nf, "warn": nw, "framed_out_ok": no},
+                 f"{nf} cast member(s) missing without reason or dropped from a wide, {nw} beat(s) framed out, "
+                 f"{no} framed out by a tight size", [i for i in items if i["status"] != "ok"] +
+                 [i for i in items if i["status"] == "ok"])
+
+
+def angle_metrics(tel, fr, ds):
+    """-> (ok, metrics, note) for one frame: horizon per angle, roll."""
+    from . import framing
+    h = tel["height"]
+    cam = fr["cam"]
+    ang = cam.get("angle", "eye")
+    roll = abs(math.degrees(cam.get("roll", 0.0)))
+    m = {"roll_deg": round(roll, 2)}
+    if cam.get("view") == "top" or ang == "top":
+        ok = cam.get("view") == "top"
+        return ok, m, "top view (plan)"
+    hz_list = cam.get("horizons") or [cam.get("horizon")]
+    m["horizon"] = [None if v is None else round(v / h, 3) for v in hz_list]
+    ok = True
+    if ang == "dutch":
+        lo, hi = framing.DUTCH_RANGE
+        ok = lo - .05 <= roll <= hi + .05
+        note = f"roll {lo:g}-{hi:g} degrees"
+    else:
+        ok = roll <= ds["flat_roll_deg"] or cam.get("move") == "shake"
+        note = f"roll <= {ds['flat_roll_deg']} degrees"
+    size = cam.get("size")
+    slope = cam.get("horizon_slope") or 0.0
+    vps = cam.get("viewports") or [[0, 0, tel["width"], h]]
+    by_height = size in ("wide", "ecu", "insert")
+    for j, hz in enumerate(hz_list):
+        if hz is None:
+            return False, m, note + ", horizon missing"
+        if ang in ("eye", "dutch") and by_height:
+            # a wide frames the room from adult eye height; an ECU / insert frames a feature, often with the eyes
+            # and the horizon out of the frame: the camera height itself is the measure (1.0 = the eye line)
+            hgt = cam.get("height")
+            m["height"] = hgt
+            ok = ok and hgt is not None and (abs(hgt - 1.0) <= .05 if size == "wide" else .3 <= hgt <= 2.0)
+        elif ang in ("eye", "dutch"):
+            fc = _focus_chars(fr, j if len(hz_list) > 1 else None)
+            if fc and fc[0].get("eyes"):
+                e = fc[0]["eyes"]
+                ey = (e[1] + e[3]) / 2
+                vp = vps[j] if j < len(vps) else vps[0]
+                hz_e = hz + slope * ((e[0] + e[2]) / 2 - (vp[0] + vp[2]) / 2)   # the rolled horizon at the eyes
+                off = (hz_e - ey) / h
+                m.setdefault("eye_offset", []).append(round(off, 3))
+                ok = ok and abs(off) <= framing.HORIZON_EYE_TOL + 1e-3
+        elif ang == "low":
+            ok = ok and hz >= framing.HORIZON_LOW_MIN * h - 1
+        elif ang == "high":
+            ok = ok and hz <= framing.HORIZON_HIGH_MAX * h + 1
+    if ang in ("eye", "dutch") and by_height:
+        note += ", camera at eye height (" + ("adult eye line, the room" if size == "wide" else
+                                              "the feature's eye line") + ")"
+    elif ang == "eye":
+        note += f", horizon within {framing.HORIZON_EYE_TOL:.0%} H of the eye line"
+    elif ang == "dutch":
+        note += ", horizon through the eye line"
+    elif ang == "low":
+        note += f", horizon below {framing.HORIZON_LOW_MIN:.0%} H (< 35 % from the bottom)"
+    elif ang == "high":
+        note += f", horizon above {framing.HORIZON_HIGH_MAX:.0%} H (> 65 % from the bottom)"
+    if ang in ("low", "high"):
+        m["keystone"] = cam.get("keystone")
+    return ok, m, note
+
+
+def check_angles(tel, ds):
+    """S5: horizon and roll per angle (eye / low / high / dutch / top) on camera-framed shots."""
+    items, bad, n = [], 0, 0
+    for sh in tel["shots"]:
+        frs = _shot_frames(tel, sh)
+        if not frs or sh.get("framing") != "camera":
+            continue
+        n += 1
+        res = [angle_metrics(tel, fr, ds) for fr in frs]
+        share = sum(1 for r in res if r[0]) / len(res)
+        ok = share >= .9
+        bad += not ok
+        mid = res[len(res) // 2]
+        items.append({"shot": sh["id"], "angle": sh.get("angle"), "ok": ok, "frames_ok": round(share, 3),
+                      "metrics": mid[1], "rule": mid[2]})
+    if not n:
+        return _item("angles", "Camera angles: horizon and roll (S5)", "info", {"camera_shots": 0},
+                     "no camera-framed shots", items)
+    return _item("angles", "Camera angles: horizon and roll (S5)", "pass" if not bad else "fail",
+                 {"camera_shots": n, "failed": bad}, f"{n - bad}/{n} camera-framed shots meet their angle", items)
+
+
+def _focus_face_h(tel, sh):
+    frs = _shot_frames(tel, sh)
+    v = []
+    for fr in frs:
+        fc = _focus_chars(fr) or [ch for ch in fr.get("chars", []) if not ch.get("offscreen") and not ch.get("back")]
+        if fc:
+            v.append(max(ch["face"][3] - ch["face"][1] for ch in fc))
+    return _median(v)
+
+
+def cut_ssim(video, tel, size=(270, 480)):
+    """-> {shot_index: SSIM between the last frame of the shot before and the first frame of this shot}."""
+    want = {}
+    for sh in tel["shots"][1:]:
+        f0 = sh["start_frame"]
+        want[f0 - 1] = None
+        want[f0] = None
+    for k, f in enumerate(metrics.iter_video_gray(video, size=size)):
+        if k in want:
+            want[k] = f.astype(np.float32)
+    out = {}
+    for sh in tel["shots"][1:]:
+        a, b = want.get(sh["start_frame"] - 1), want.get(sh["start_frame"])
+        if a is not None and b is not None:
+            out[sh["index"]] = float(metrics.ssim(a, b))
+    return out
+
+
+def neighbour_pairs(tel, ds, ssims=None):
+    """-> list of {pair, verdict, reason, ...}. Verdict pass: size or angle differs (or the face height changes by
+    >= neighbour_face_ratio); warn: same size and angle on a different subject (reverse shot); fail: the same
+    framing twice, or SSIM across the cut >= neighbour_ssim."""
+    out = []
+    shots = tel["shots"]
+    for a, b in zip(shots, shots[1:]):
+        if not a["frames"] or not b["frames"]:
+            continue
+        it = {"from": a["id"], "to": b["id"], "size": [a.get("size"), b.get("size")],
+              "angle": [a.get("angle"), b.get("angle")]}
+        fa, fb = _focus_face_h(tel, a), _focus_face_h(tel, b)
+        ratio = (max(fa, fb) / max(1.0, min(fa, fb))) if fa and fb else None
+        it["face_ratio"] = round(ratio, 3) if ratio else None
+        if a.get("size") != b.get("size") or a.get("angle") != b.get("angle"):
+            v, why = "pass", "size or angle changes"
+        elif ratio is not None and ratio >= ds["neighbour_face_ratio"]:
+            v, why = "pass", f"face height changes x{ratio:.2f}"
+        elif sorted(a.get("focus") or []) != sorted(b.get("focus") or []) and (a.get("focus") or b.get("focus")):
+            v, why = "warn", "same size and angle, different subject (reverse shot)"
+        else:
+            v, why = "fail", "same size, angle and subject"
+        if ssims is not None and b["index"] in ssims:
+            it["ssim"] = round(ssims[b["index"]], 3)
+            if ssims[b["index"]] >= ds["neighbour_ssim"]:
+                v, why = "fail", why + f"; SSIM across the cut {ssims[b['index']]:.2f} >= {ds['neighbour_ssim']}"
+        it["verdict"], it["reason"] = v, why
+        out.append(it)
+    return out
+
+
+def check_neighbour_shots(tel, ds, video=None):
+    """Skill §3 / S5: every shot differs from the one before in size or angle (or face size by >= 1.3x), and the
+    picture changes across the cut (SSIM < 0.7, when a video is given)."""
+    ssims = cut_ssim(video, tel) if video else None
+    pairs = neighbour_pairs(tel, ds, ssims)
+    nf = sum(1 for p in pairs if p["verdict"] == "fail")
+    nw = sum(1 for p in pairs if p["verdict"] == "warn")
+    st = "fail" if nf else ("warn" if nw else "pass")
+    mx = max((p["ssim"] for p in pairs if "ssim" in p), default=None)
+    det = f"{len(pairs) - nf - nw}/{len(pairs)} cuts change size or angle; {nw} reverse shot(s), {nf} repeat(s)"
+    if ssims is not None:
+        det += f"; max SSIM across a cut {mx:.2f}" if mx is not None else "; no cut frames"
+    else:
+        det += "; SSIM not checked (no video)"
+    return _item("neighbour_shots", "Every shot different from the one before (size/angle, SSIM across the cut)",
+                 st, {"cuts": len(pairs), "fail": nf, "warn": nw, "max_ssim": round(mx, 3) if mx is not None else None},
+                 det, [p for p in pairs if p["verdict"] != "pass"] or pairs[:0])
 
 
 def punch_shots(tel):
@@ -350,8 +892,16 @@ def check(episode, video=None, telemetry=None, root=ROOT, audio_dir=None):
         check_safe_zone_platform(tel, ds),
         check_feet_on_floor(tel, ds),
         check_feet_on_ground(tel, ds),
+        check_foot_slide(tel, ds),
+        check_walk(tel, ds),
+        check_head_turn(tel, ds),
+        check_track(tel, ds),
         check_limbs_attached(tel, ds),
         check_height_ratio(tel, ds),
+        check_shot_sizes(tel, ds),
+        check_cast_visibility(tel, ep),
+        check_angles(tel, ds),
+        check_neighbour_shots(tel, ds, video),
         check_zoom_punch(tel, ds),
         check_captions(tel, ep),
         check_frame1_motion(video, ds),

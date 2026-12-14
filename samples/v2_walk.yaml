@@ -1,0 +1,83 @@
+# Engine v2 (G4 / S6) proof: walking. A walk-in to a mark with a settle step and a turn on the spot, a
+# walk-and-talk under a track camera (the set scrolls by depth: far window view, wall, ceiling fans; the two
+# walkers out of step), a walk-in at home, and still reactions between. Original story and art.
+format: 2
+id: v2_walk
+title: "Late Latif"
+series: "Engine v2 proofs"
+part: 1
+genre: comedy
+language: hinglish
+target_seconds: 22
+captions: false
+characters: [sir, bunty, pappu, mummy]
+shots:
+  - id: 01_sir
+    speaker: sir
+    dialogue: "Attendance! Bunty? Bunty! Aaj bhi gayab hai kya?"
+    direction: "Bored, then loud"
+    background: classroom
+    size: wide
+    camera: {move: push-in, amount: 0.08}
+    zoom_punch: false
+    cast:
+      - {who: sir, mood: angry, gesture: point}
+      - {who: bunty, mood: scared, position: right, walk: {from: off-right, start: 0.3s, pace: 0.8}}
+    min_seconds: 3.6
+
+  - id: 02_bunty
+    speaker: bunty
+    dialogue: "Present sir! Main toh kab se yahin tha."
+    direction: "Too innocent"
+    background: classroom
+    size: medium
+    cast:
+      - {who: bunty, mood: smug, gesture: hands-up}
+    min_seconds: 2.0
+
+  - id: 03_pappu
+    speaker: pappu
+    dialogue: "Bhai, roz late? Aaj ka bahana kya tha?"
+    direction: "Teasing, walking"
+    background: classroom
+    size: two-shot
+    camera: {move: track, who: bunty}
+    cast:
+      - {who: bunty, mood: idle, walk: {dir: right}}
+      - {who: pappu, mood: smug, walk: {dir: right}}
+    min_seconds: 3.0
+
+  - id: 04_bunty
+    speaker: bunty
+    dialogue: "Dadi ki dawai, Tommy ki walk, aur poore shehar ka traffic!"
+    direction: "Fast, proud"
+    background: classroom
+    size: two-shot
+    angle: low
+    camera: {move: track, who: bunty}
+    cast:
+      - {who: bunty, mood: happy, gesture: open-arms, walk: {dir: right}}
+      - {who: pappu, mood: idle, walk: {dir: right}}
+    min_seconds: 3.2
+
+  - id: 05_mummy
+    speaker: mummy
+    dialogue: "Bunty! School se phone aaya tha. Idhar aa zara!"
+    direction: "Sweet but dangerous"
+    background: home
+    size: wide
+    zoom_punch: false
+    cast:
+      - {who: bunty, mood: scared}
+      - {who: mummy, mood: angry, walk: {from: off-right, start: 0.2s}}
+    min_seconds: 3.4
+
+  - id: 06_bunty
+    speaker: bunty
+    dialogue: "Phone? Kaun sa phone, Mummy?"
+    direction: "Tiny voice"
+    background: home
+    size: close-up
+    cast:
+      - {who: bunty, mood: scared}
+    min_seconds: 1.8

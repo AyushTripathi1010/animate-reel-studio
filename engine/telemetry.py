@@ -8,7 +8,7 @@ File layout (version 1):
      "width": 1080, "height": 1920, "fps": 30, "design": [720, 1280], "scale": 1.5, "frames_total": N,
      "duration": s, "safe_box": [x0, y0, x1, y1] (output px, docs/PLATFORM_SPECS.md),
      "shots": [{"id", "index", "start_frame", "frames", "type", "camera", "transition", "speaker",
-                "zoom_punch"}],
+                "zoom_punch", "size", "angle", "framing": camera|staged|legacy, "focus"}],
      "frames": [ per-frame record ],
      "matte": {"file", "scale", "every", "legend": {"1": "char:bunty#0", ...}}  (only with the matte pass)}
 
@@ -19,15 +19,27 @@ Per-frame record (boxes are [x0, y0, x1, y1] in output pixels, rounded to 0.1 px
      "chars": [{"id", "i" (cast index), "face", "face_layout", "body", "hands": [...], "feet": [...],
                 "mood", "gesture", "look": [dx, dy], "mouth", "talk", "enter": bool (enter/exit running),
                 format 2 also: "ground": y of the feet line, "floor": y of the location's stand line under the
-                character or null (no floor / opted out), "facing", "height" (YAML), and "rig" (S4, see rig_out):
+                character or null (no floor / opted out), "facing" (body turn f, -1..1), "ht" (head turn,
+                -1..1: the head leads or looks away from the body; walk_gate.head_turn checks its rate),
+                "height" (YAML), and "rig" (S4, see rig_out):
                 {"k": output px per rig unit, "ground": y, "sole": [y right foot, y left foot] (the sole's lowest
                 ink edge; [] for a hovering ghost), "air": both feet off the ground, "crouch": knee bend 0..1,
                 "head": [x, y] head centre,
                 "crown": y top of the skull, "j": {joint: [[x, y] right, [x, y] left] or [[x, y]]} for pelvis,
-                chest, neck, shoulder, elbow, hand, hip, knee, ankle, "bones": {upper, fore, thigh, shin: px}}}],
+                chest, neck, shoulder, elbow, hand, hip, knee, ankle, "bones": {upper, fore, thigh, shin: px},
+                "aw": [[x, y] right ankle, [x, y] left] in the character's world (design units, before the camera),
+                "wpx": output px per design unit},
+                S6 walkers also "walk": {x, dx, speed (design units/s), phase, moving, walking, mode, T (s per step),
+                L (design units per step), planted: [R, L], foot_x: [R, L] design x of the ankles, wpx, and in a
+                track shot floor_gap: [R, L] screen x of each ankle's ground point through the character's layer
+                minus through the floor layer (constant while the foot is planted: it keeps its place on the floor)}}],
      "objs": [{"id", "kind": "prop"|"held", "box", "holder": who|null}],
      "layers": ["bg", "props-back", "mg", "props-front"], "fx": [effect names], "caption": bool,
-     "tr": [transition in or null, transition out or null]}
+     "tr": [transition in or null, transition out or null],
+     "events": [{"type": "footstep", "who", "i", "foot": "R"|"L", "t" (exact shot time), "settle", "x", "y"}]
+               (S6: footfalls of walkers in this frame; the file header repeats all of them with their frame "f"),
+     format-2 track shots: cam.track = {"who", "i", "dx" (walker's design offset from its mark), "lam",
+               "px_per_unit", "layers": {far|wall|fan: {"shift": px since the mark, "factor": depth factor}}}}
 
 `face_layout` is the face box at the character's place in the layout: head ellipse x scale at the cast position,
 without the camera (zoom punch, moves, shake) and without acting jitter/bob. The skill-gap baseline numbers
@@ -64,7 +76,17 @@ def rig_out(m, r):
     jn = r["joints"]
     gx = jn["pelvis"][0][0] if "pelvis" in jn else r["head"][0]
     sx = [a[0] for a in jn["ankle"]] if "ankle" in jn else [gx] * len(r["sole"])
-    return {"k": round(r["k"] * sc, 4), "ground": r1(m.transform_point(gx, r["ground"])[1]),
+    extra = {}
+    if abs(m.yx) > 1e-6:
+        # a rolled camera (dutch angle): the ground line is tilted on screen, so each sole is compared with the
+        # ground line at its own x
+        extra["sole_ground"] = [r1(m.transform_point(x, r["ground"])[1]) for x in sx]
+    if "ankle" in jn:
+        # S6: the ankles in the character's own world (design units, before any camera), and the output px per
+        # design unit: a planted foot keeps its world point, so |change| x wpx is its slide in px per frame
+        extra["aw"] = [[round(float(a[0]), 2), round(float(a[1]), 2)] for a in jn["ankle"]]
+        extra["wpx"] = round(sc, 5)
+    return {**extra, "k": round(r["k"] * sc, 4), "ground": r1(m.transform_point(gx, r["ground"])[1]),
             "sole": [r1(m.transform_point(x, v)[1]) for x, v in zip(sx, r["sole"])], "air": bool(r["air"]),
             "crouch": round(float(r.get("crouch", 0.0)), 3),
             "head": p(r["head"]), "crown": r1(m.transform_point(gx, r["crown"])[1]),
@@ -110,6 +132,16 @@ def header(R, spec, durs, starts=None):
                       "camera": cam if isinstance(cam, str) else (cam or {}).get("move", "static"),
                       "transition": s.get("transition"), "speaker": s.get("speaker"),
                       "zoom_punch": bool(s.get("zoom_punch", True))})
+        # S5 shot grammar: size and angle (format 1 and staged format-2 shots: the old type's alias)
+        from . import framing
+        fs = framing.spec(s)
+        v2 = bool(R.get("v2"))
+        shots[-1].update(size=fs["size"], angle=fs["angle"],
+                         framing=(fs["framing"] if v2 else "legacy"),
+                         focus=s.get("focus") if isinstance(s.get("focus"), (str, list)) else
+                         (s.get("focus") or {}).get("who") if isinstance(s.get("focus"), dict) else None)
+        if v2 and fs["framing"] == "camera":
+            shots[-1]["zoom_punch"] = s.get("zoom_punch") is True
         f0 += n
     sx0, sy0, sx1, sy1 = SAFE_BOX_FRAC
     return {"version": VERSION, "renderer": "reel_studio.engine", "renderer_version": None,

@@ -96,6 +96,7 @@ Only these folders and file types are used. Paths inside the YAML are **relative
 | `bg` | background options: `colors` (mapping, or `[c1, c2]` for `burst`), `shift` (px, anim; parallax pan), `dark` (0..1), `speed` (animation speed), `flicker` (dark-corridor) |
 | `cast` | who is on screen (default: just the speaker). List of cast entries (below), drawn in order |
 | `camera` | camera move, or `{move: shake, amount: 14, follow_voice: true}` |
+| `camera: {move: track, who: <id>}` | format 2: the camera trucks with a walker (cast `walk:`): the walker stays put on screen, the room scrolls past by depth (far window view slowest, wall, ceiling fans faster, floor sheared under the feet) |
 | `transition` | how this shot starts. Default from the preset |
 | `min_seconds` | minimum shot length (seconds) |
 | `lead_in` | seconds of picture before the voice starts (reaction time) |
@@ -110,6 +111,12 @@ Only these folders and file types are used. Paths inside the YAML are **relative
 | `pass` | format 2: hand an object from one cast member to another: `{item: phone, from: pappu, to: bunty, at: "0.5s", dur: 1.0}`. Both near hands meet at one point between them, the item changes hands there, both look at it |
 | `light` | format 2: key light direction for the cel shadows: `upper-left` (default), `left`, `right`, `upper-right`, `top`. Genre default in `presets/<genre>.yaml` under `direction: {light: ...}` |
 | `rim` | format 2: rim light colour (hex), `auto` (default: on for dark backgrounds) or `false` |
+| `size` | format 2: shot size, framed by the camera (see Shot sizes and angles): `wide`, `full`, `medium`, `close-up`, `ecu`, `insert`, `two-shot`, `ots`, `pov`, `split` |
+| `angle` | format 2: camera angle: `eye` (default), `low`, `high`, `dutch`, `top`; or `{type: dutch, roll: 12}` |
+| `focus` | format 2: what the camera frames: a cast id, a list of ids, `{who: bunty, part: mouth}` (`face`, `eyes`, `mouth`, `hand`, `item`), or a location detail (`clock`, `board`, `window`, `fan`, `poster`, `chai`, `teacher-desk`; home: `clock`, `photo`, `calendar`, `window`, `sofa`, `plant`). Default: the speaker |
+| `over` | format 2, `size: ots`: whose shoulder the camera looks over (a cast id; drawn from behind, cut by the frame edge) |
+| `pov` | format 2, `size: pov`: `{mask: phone, of: bunty}`; masks `phone`, `peephole`, `doorway`, `binoculars`, `keyhole`, `none` |
+| `split` | format 2, `size: split`: `{layout: rows, panes: [pane, pane]}` (`rows` or `cols`); each pane has its own `cast`, `background`, `size`, `focus`, `angle` |
 
 Canvas coordinates: 720 wide x 1280 tall, origin top-left. A character's `x, y` is the **centre of its head**;
 at `scale: 1` the head is ~170 px tall and the body reaches 640 px below the head centre.
@@ -139,10 +146,56 @@ at `scale: 1` the head is ~170 px tall and the body reaches 640 px below the hea
 | `crouch` | format 2: knee bend 0..1 (feet stay planted, the hips drop); default from the pose (`cower` 0.25) |
 | `weight` | format 2: hips shifted over one foot, -1 (screen left) .. 1 (screen right) |
 | `shadow` | format 2: `false` turns off this figure's ground shadow (default: on wherever the figure stands on a floor) |
+| `walk` | format 2: the figure walks (no foot sliding: every footfall stays planted until that foot lifts). To a mark: `{from: off-left, to: 300, start: "0.2s", end: "2.4s", pace: 1.0}` (`from`/`to`: design x, `off-left`, `off-right`, or omitted = the figure's own place; without `end` it arrives 0.45 s before the shot ends), with a settle step and a turn on the spot when it faces someone. Through the shot (walk-and-talk): `{dir: right, pace: 1.0}`; several walkers walk together at one speed, a third of a step out of sync. Optional `facing` 0.2..1, `phase` 0..1, `lead` R/L, `steps` |
 
 Format 2 (`format: 2`) draws the full-body v2 rigs and accepts more moods (`happy`, `shocked`, `confused`,
 `suspicious`, `embarrassed`, ...) and gestures (`cower`, `belly`, `arms-crossed`, `scratch-head`,
 `hand-on-neck`, `open-arms`, `hold`). Format-1 episodes keep the list in Allowed values.
+
+## Shot sizes and angles (format 2)
+
+A format-2 shot with `size:` or `angle:` is framed by a camera instead of the shot type's slots: the cast stands
+in one row on the location's floor, and the camera moves (dolly) and turns to frame the subject. Layers keep
+their depth, so the room behind grows less than the subject when the camera moves in.
+
+| size | what the frame shows (measured at 1080x1920) |
+|---|---|
+| `wide` | the whole set; the tallest figure at most 45 % of the height |
+| `full` | head to feet; face 10-25 % of the height, ankles in frame |
+| `medium` | head to between hips and knees; face 24-38 % |
+| `close-up` | head and shoulders; face 38-58 % |
+| `ecu` | one feature (`focus: {who, part: eyes}` or `mouth`) at least 40 % of the width |
+| `insert` | an object (a held item: `part: item`, a hand, or a location detail) at least 30 % of the frame, faces under 10 % |
+| `two-shot` | two people, each face 8-30 % |
+| `ots` | over the shoulder of `over:` (seen from behind, 18-42 % of the width) onto the subject (face 18-40 %) |
+| `pov` | through a mask (`pov: {mask, of}`): what that character sees |
+| `split` | two panes (`rows` or `cols`), each its own scene; faces fill at least 40 % of the pane's safe height and look inward |
+
+| angle | camera |
+|---|---|
+| `eye` | at the subject's eye height; the horizon goes through the eyes |
+| `low` | low, looking up: the horizon below 65 % of the height, the walls lean in at the top |
+| `high` | high, looking down: the horizon above 35 % of the height, walls lean in at the bottom |
+| `dutch` | tilted 8-15 degrees (default 11; `{type: dutch, roll: -12}`): something is wrong |
+| `top` | straight down on a plan of the room (desks, heads, the fan's shadow) |
+
+Neighbouring shots must differ in size or angle (or the face size by at least 1.3x); the direction check
+reports a repeat as a fail and a same-size reverse shot as a warning. Faces stay in the platform safe box; an
+ECU or insert keeps its feature in the box instead, a face the camera framed off the frame on purpose is exempt.
+A camera-framed shot turns the genre's automatic zoom punch off (`zoom_punch: true` turns it back on).
+
+Old shot types map onto sizes (a shot with only `type:` keeps its slot layout and reports this size):
+
+| type | size |
+|---|---|
+| `close-up`, `reaction` | `close-up` |
+| `two-shot`, `face-off` | `two-shot` |
+| `phone-screen` | `pov` (mask `phone`) |
+| `doorway` | `full` |
+| `group`, `wide` | `wide` |
+
+A shot with `size:` and no `type:` takes the type of its size (`full` -> `wide`, `medium`/`ots` -> `two-shot`,
+others -> `close-up`) for type-based defaults such as the background.
 
 ## Time specs and animations
 

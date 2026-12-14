@@ -30,10 +30,16 @@ EPISODE_KEYS = {"format", "id", "title", "series", "part", "genre", "language", 
                 "updated", "tags", "cliffhanger", "next", "fps", "resolution", "renderer"}
 SHOT_KEYS = {"id", "speaker", "dialogue", "direction", "type", "background", "bg", "cast", "camera", "transition",
              "min_seconds", "lead_in", "tail", "sfx", "beep", "props", "effects", "music", "phases", "captions",
-             "zoom_punch", "notes", "caption", "style", "pass", "light", "rim"}
+             "zoom_punch", "notes", "caption", "style", "pass", "light", "rim",
+             "size", "angle", "focus", "pov", "split", "over"}
+# S5 (format 2): shot grammar keys framed by the camera (engine/framing.py)
+V2_SHOT_KEYS = {"size", "angle", "focus", "pov", "split", "over"}
+PANE_KEYS = {"cast", "background", "bg", "props", "focus", "angle", "size", "over"}
 CAST_KEYS = {"who", "mood", "gesture", "gesture_side", "look", "position", "x", "y", "scale", "tilt", "flip", "move",
              "enter", "exit", "talking", "time_offset", "still", "opacity", "show", "hide", "z", "safe", "facing",
-             "held", "floor", "ground", "crouch", "weight", "shadow"}
+             "held", "floor", "ground", "crouch", "weight", "shadow", "walk"}
+# S6 (format 2): cast `walk:` keys (engine/walk.py)
+WALK_KEYS = {"from", "to", "start", "end", "pace", "dir", "facing", "phase", "lead", "steps", "at"}
 HELD_ITEMS = ["phone", "report-card", "paper", "tiffin"]
 PHASE_KEYS = {"start", "background", "bg", "cast", "props", "effects", "camera", "type"}
 SFX_KEYS = {"name", "at", "file", "repeat", "every", "gain", "vol", "type", "freq", "dur", "decay", "f0", "f1",
@@ -142,6 +148,8 @@ def _clean_shot(s):
     out = {k: v for k, v in s.items() if not str(k).startswith("_")}
     if "_style_auto" in s and s.get("style") == s["_style_auto"]:
         out.pop("style", None)
+    if "_type_auto" in s and s.get("type") == s["_type_auto"]:
+        out.pop("type", None)
     return out
 
 
@@ -290,6 +298,29 @@ def normalize_shots(data, preset=None):
                     bgd = dict(ph["background"]); ph["background"] = bgd.pop("name", None); ph["bg"] = {**bgd, **(ph.get("bg") or {})}
                 phases.append(ph)
         s["phases"] = phases
+        sp = s.get("split")
+        if isinstance(sp, dict) and isinstance(sp.get("panes"), list):
+            panes = []
+            for pn in sp["panes"]:
+                if isinstance(pn, dict):
+                    pn = dict(pn)
+                    pn["cast"] = _norm_cast(pn.get("cast"), None)
+                    if "props" in pn:
+                        pn["props"] = _norm_list(pn["props"])
+                    if isinstance(pn.get("background"), dict):
+                        bgd = dict(pn["background"]); pn["background"] = bgd.pop("name", None)
+                        pn["bg"] = {**bgd, **(pn.get("bg") or {})}
+                    panes.append(pn)
+            s["split"] = dict(sp, panes=panes)
+        tauto = s.pop("_type_auto", None)
+        if tauto is not None and s.get("type") == tauto:
+            s.pop("type", None)
+        if s.get("size") and "type" not in s and _is_v2(data):
+            # S5: a camera-framed shot reports the old type of its size for type-based defaults (background by type);
+            # marked like _style_auto so dump_episode drops it again
+            from . import framing as _framing
+            s["type"] = _framing.SIZE_TYPE.get(s["size"], "close-up")
+            s["_type_auto"] = s["type"]
         if preset is not None:
             sd = preset.get("shot_defaults", {})
             pc = preset.get("pacing", {})
@@ -320,8 +351,10 @@ def normalize_episode(data, root=ROOT):
     d["shots"] = normalize_shots(d, preset)
     chars = list(d.get("characters") or [])
     for s in d["shots"]:
+        panes = (s.get("split") or {}).get("panes") or [] if isinstance(s.get("split"), dict) else []
         for who in [s.get("speaker")] + [c.get("who") for c in s["cast"]] + \
-                   [c.get("who") for ph in s["phases"] for c in ph.get("cast", [])]:
+                   [c.get("who") for ph in s["phases"] for c in ph.get("cast", [])] + \
+                   [c.get("who") for pn in panes for c in pn.get("cast", [])]:
             if who and who not in chars:
                 chars.append(who)
     d["characters"] = chars
@@ -423,6 +456,65 @@ def _check_cast(where, cast, data, root, errs, warns, char_ok):
         for k in ("show", "hide"):
             if k in e and not valid_tspec(e[k]):
                 errs.append(f"{cw}: bad time for '{k}': {e[k]!r} (use 0.5 for half-way or \"0.8s\")")
+        if "walk" in e:
+            _check_walk(cw, e["walk"], data, errs, warns)
+
+
+def _check_walk(cw, w, data, errs, warns):
+    """S6 cast `walk:` (format 2)."""
+    if not _is_v2(data):
+        warns.append(f"{cw}: 'walk' needs format: 2 (ignored)")
+        return
+    if w is True or w is False or w is None:
+        return
+    if isinstance(w, str):
+        if w not in ("left", "right"):
+            errs.append(f"{cw}: walk must be left, right or a mapping {{from, to, start, end, pace, ...}}")
+        return
+    if not isinstance(w, dict):
+        errs.append(f"{cw}: walk must be left, right or a mapping {{from, to, start, end, pace, ...}}")
+        return
+    for k in w:
+        if k not in WALK_KEYS:
+            warns.append(f"{cw}: walk: unknown key '{k}' (ignored). Keys: {', '.join(sorted(WALK_KEYS))}")
+    for k in ("from", "to"):
+        v = w.get(k)
+        if v is None:
+            continue
+        if isinstance(v, bool) or not (isinstance(v, (int, float)) or v in ("off-left", "off-right", "mark")):
+            errs.append(f"{cw}: walk {k} must be a design x (number), off-left, off-right or mark")
+    for k in ("start", "end", "at"):
+        if k in w and not valid_tspec(w[k]):
+            errs.append(f"{cw}: walk {k}: bad time {w[k]!r} (use 0.5 for half-way or \"0.8s\")")
+    if "dir" in w and w["dir"] not in ("left", "right"):
+        errs.append(f"{cw}: walk dir must be left or right")
+    if "dir" in w and ("from" in w or "to" in w):
+        warns.append(f"{cw}: walk dir is for a walk through the shot; with from/to it is ignored")
+    for k, lo, hi in (("pace", .3, 2.5), ("facing", .2, 1.0), ("phase", 0.0, 1.0)):
+        if k in w and (isinstance(w[k], bool) or not isinstance(w[k], (int, float)) or not lo <= w[k] <= hi):
+            errs.append(f"{cw}: walk {k} must be a number {lo:g}..{hi:g}")
+    if "lead" in w and w["lead"] not in ("R", "L"):
+        errs.append(f"{cw}: walk lead must be R or L")
+    if "steps" in w and (isinstance(w["steps"], bool) or not isinstance(w["steps"], int) or not 1 <= w["steps"] <= 40):
+        errs.append(f"{cw}: walk steps must be a whole number 1..40")
+
+
+def _check_track(where, s, data, errs, warns):
+    """S6 `camera: {move: track, who: id}` (format 2): the camera follows a walker."""
+    if not _is_v2(data):
+        errs.append(f"{where}: camera track needs format: 2")
+        return
+    cam = s.get("camera") if isinstance(s.get("camera"), dict) else {}
+    walkers = [c.get("who") for c in s.get("cast") or [] if isinstance(c, dict) and c.get("walk") not in (None, False)]
+    who = cam.get("who")
+    if who is not None and who not in {c.get("who") for c in s.get("cast") or [] if isinstance(c, dict)}:
+        errs.append(f"{where}: camera track who '{who}' is not in the shot's cast")
+    elif not walkers:
+        warns.append(f"{where}: camera track, but nobody in the cast walks (the camera stays still)")
+    elif who is not None and who not in walkers:
+        warns.append(f"{where}: camera track follows '{who}', who does not walk (the camera stays still)")
+    if cam.get("amount") is not None:
+        warns.append(f"{where}: camera track has no amount (ignored)")
 
 
 def _valid_look(lk):
@@ -553,8 +645,10 @@ def check_episode(data, root=ROOT):
             errs.append(f"{where}: unknown background {_allowed(bgn, backgrounds.NAMES)}")
         cam = s.get("camera")
         mv = cam.get("move") if isinstance(cam, dict) else cam
-        if mv not in shots_mod.CAMERAS:
-            errs.append(f"{where}: unknown camera {_allowed(mv, shots_mod.CAMERAS)}")
+        if mv == "track":
+            _check_track(where, s, data, errs, warns)
+        elif mv not in shots_mod.CAMERAS:
+            errs.append(f"{where}: unknown camera {_allowed(mv, shots_mod.CAMERAS + ['track (format 2)'])}")
         if s.get("transition") not in shots_mod.TRANSITIONS:
             errs.append(f"{where}: unknown transition {_allowed(s.get('transition'), shots_mod.TRANSITIONS)}")
         for k in ("min_seconds", "lead_in", "tail"):
@@ -563,6 +657,7 @@ def check_episode(data, root=ROOT):
         if isinstance(s.get("min_seconds"), (int, float)) and s["min_seconds"] > 30:
             errs.append(f"{where}: min_seconds {s['min_seconds']} is too long (max 30)")
         _check_cast(where, s["cast"], data, root, errs, warns, char_ok)
+        _check_framing(where, s, data, root, errs, warns, char_ok)
         _check_props(where, s["props"], errs, warns, "props")
         _check_props(where, s["effects"], errs, warns, "effects")
         for j, ph in enumerate(s["phases"]):
@@ -608,6 +703,104 @@ def check_episode(data, root=ROOT):
         if not isinstance(s.get("music", True), bool):
             errs.append(f"{where}: music must be true or false")
     return errs, warns
+
+
+def _check_framing(where, s, data, root, errs, warns, char_ok):
+    """S5 shot grammar keys (format 2): size, angle, focus, pov, split, over."""
+    from . import framing
+    present = [k for k in V2_SHOT_KEYS if k in s and s[k] is not None]
+    if not present:
+        return
+    if not _is_v2(data):
+        for k in present:
+            warns.append(f"{where}: '{k}' needs format: 2 (ignored)")
+        return
+    size = s.get("size")
+    if size is not None and size not in framing.SIZES:
+        errs.append(f"{where}: unknown size {_allowed(size, framing.SIZES)}")
+    ang = s.get("angle")
+    if ang is not None:
+        a = ang.get("type", "eye") if isinstance(ang, dict) else ang
+        if a not in framing.ANGLES:
+            errs.append(f"{where}: unknown angle {_allowed(a, framing.ANGLES)}")
+        if isinstance(ang, dict):
+            for k in ("roll", "keystone", "height"):
+                if k in ang and (isinstance(ang[k], bool) or not isinstance(ang[k], (int, float))):
+                    errs.append(f"{where}: angle {k} must be a number")
+            if "roll" in ang and a == "dutch" and isinstance(ang["roll"], (int, float)) and \
+                    not framing.DUTCH_RANGE[0] <= abs(ang["roll"]) <= framing.DUTCH_RANGE[1]:
+                warns.append(f"{where}: dutch roll {ang['roll']} is outside {framing.DUTCH_RANGE[0]:g}-"
+                             f"{framing.DUTCH_RANGE[1]:g} degrees (skill: tilted = something is wrong, keep it subtle)")
+            for k in ang:
+                if k not in ("type", "roll", "keystone", "height"):
+                    warns.append(f"{where}: angle: unknown key '{k}' (ignored)")
+        elif not isinstance(ang, str):
+            errs.append(f"{where}: angle must be a name or {{type, roll, keystone, height}}")
+    cam = s.get("camera")
+    if isinstance(cam, dict) and cam.get("lens") is not None and cam["lens"] not in framing.LENSES:
+        errs.append(f"{where}: camera lens {_allowed(cam['lens'], framing.LENSES)}")
+    ids = {c.get("who") for c in s.get("cast") or [] if isinstance(c, dict)}
+    f = s.get("focus")
+    if f is not None:
+        if isinstance(f, str):
+            ok = f in ids or f in framing.PARTS or any(f in v for v in bg2_details().values())
+            if not ok and size != "split":
+                errs.append(f"{where}: focus '{f}' is not in the cast, a part ({', '.join(framing.PARTS)}) or a "
+                            f"location detail ({', '.join(sorted({k for v in bg2_details().values() for k in v}))})")
+        elif isinstance(f, list):
+            for w in f:
+                if w not in ids:
+                    errs.append(f"{where}: focus '{w}' is not in the shot's cast")
+        elif isinstance(f, dict):
+            if f.get("who") is not None and f["who"] not in ids:
+                errs.append(f"{where}: focus who '{f['who']}' is not in the shot's cast")
+            if f.get("part") is not None and f["part"] not in framing.PARTS:
+                errs.append(f"{where}: focus part {_allowed(f['part'], framing.PARTS)}")
+            if f.get("part") == "item" and f.get("who") is not None and not any(
+                    isinstance(c, dict) and c.get("who") == f["who"] and c.get("held") for c in s.get("cast") or []):
+                warns.append(f"{where}: focus part item, but '{f['who']}' holds nothing (give the cast entry "
+                             f"held: phone / tiffin / ...; people only)")
+        else:
+            errs.append(f"{where}: focus must be a character id, a list of ids, a detail name or {{who, part}}")
+    pov = s.get("pov")
+    if pov is not None:
+        mk = pov.get("mask", "none") if isinstance(pov, dict) else pov
+        if mk not in framing.POV_MASKS:
+            errs.append(f"{where}: pov mask {_allowed(mk, framing.POV_MASKS)}")
+        if isinstance(pov, dict) and pov.get("of") is not None and not char_ok(pov["of"]):
+            errs.append(f"{where}: pov of '{pov['of']}' is not a character")
+        if size not in (None, "pov"):
+            warns.append(f"{where}: pov is used only with size: pov (ignored)")
+    if s.get("over") is not None and s["over"] not in ids:
+        errs.append(f"{where}: over '{s['over']}' is not in the shot's cast")
+    sp = s.get("split")
+    if size == "split" or sp is not None:
+        if not isinstance(sp, dict) or not isinstance(sp.get("panes"), list) or len(sp["panes"]) != 2:
+            errs.append(f"{where}: size split needs split: {{layout: rows|cols, panes: [pane, pane]}} (two panes)")
+        else:
+            if sp.get("layout", "rows") not in framing.SPLIT_LAYOUTS:
+                errs.append(f"{where}: split layout {_allowed(sp.get('layout'), framing.SPLIT_LAYOUTS)}")
+            for j, pn in enumerate(sp["panes"]):
+                pw = f"{where}, pane {j + 1}"
+                if not isinstance(pn, dict):
+                    errs.append(f"{pw}: must be a mapping (cast, background, size, focus, angle)")
+                    continue
+                for k in pn:
+                    if k not in PANE_KEYS:
+                        warns.append(f"{pw}: unknown key '{k}' (ignored)")
+                if pn.get("background") is not None and pn["background"] not in backgrounds.NAMES:
+                    errs.append(f"{pw}: unknown background {_allowed(pn['background'], backgrounds.NAMES)}")
+                if pn.get("size") is not None and (pn["size"] not in framing.SIZES or pn["size"] == "split"):
+                    errs.append(f"{pw}: unknown size {_allowed(pn['size'], [x for x in framing.SIZES if x != 'split'])}")
+                if pn.get("angle") is not None and (pn["angle"].get("type") if isinstance(pn["angle"], dict)
+                                                    else pn["angle"]) not in framing.ANGLES:
+                    errs.append(f"{pw}: unknown angle {_allowed(pn['angle'], framing.ANGLES)}")
+                _check_cast(pw, _norm_cast(pn.get("cast"), None), data, root, errs, warns, char_ok)
+
+
+def bg2_details():
+    from . import bg2
+    return bg2.DETAILS
 
 
 def validate_episode(data, root=None):

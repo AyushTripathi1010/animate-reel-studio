@@ -472,6 +472,10 @@ def build_scene(c, R, si, t, d, m, tel=None):
     same layers draw the picture, the matte pass (one mask per layer) and telemetry boxes. tel: a dict to fill
     with this frame's camera and character records (see engine/telemetry.py), or None."""
     shot = R["shots"][si]
+    if R.get("v2"):
+        from . import framing
+        if framing.is_camera(shot):     # S5: format-2 shot sizes and angles are framed by a camera
+            return framing.build_scene(c, R, si, t, d, m, tel)
     preset = R["preset"]
     c.set_source_rgb(0, 0, 0); c.paint()
     zp = preset.get("zoom_punch", {})
@@ -564,6 +568,11 @@ def build_scene(c, R, si, t, d, m, tel=None):
     layers += prop_layers("front")
     if tel is not None:
         _scene_telemetry(c, tel, cam, punch, shown, view, t, d)
+        if v2:
+            M = c.get_matrix()
+            ev = stage2.frame_events(shown, t, R["out"].fps if R.get("out") else 30, lambda st: M)
+            if ev:
+                tel["events"] = ev
     return view, layers, cast
 
 
@@ -589,11 +598,15 @@ def _scene_telemetry(c, tel, cam, punch, shown, view, t, d):
                           "look": [round(float(v), 3) for v in (st["look"] or (0.0, 0.0))],
                           "mouth": round(float(st["mouth"]), 3), "talk": bool(st["talking"]), "enter": moving,
                           "opacity": round(float(st["opacity"]), 3), "facing": round(float(st["f"]), 3),
+                          "ht": round(float(st["ht"]), 3),
                           "height": st["C"]["height"],
                           "rig": tel_mod.rig_out(M, a["rig"]),
                           "ground": tel_mod.r1(M.transform_point(st["root"][0], st["root"][1])[1]),
                           "floor": (None if st.get("floor") is None else
                                     tel_mod.r1(M.transform_point(st["root"][0], st["floor"])[1]))})
+            wr = stage2.walk_record(st, M)
+            if wr is not None:
+                chars[-1]["walk"] = wr
             for name, b in a["held"]:
                 objs.append({"id": name, "kind": "held", "box": tel_mod.box_r(tel_mod.matrix_box(M, b)),
                              "holder": st["who"]})
@@ -653,7 +666,7 @@ def matte_frame(R, si, t, d, m, w, h, legend):
     labels = np.zeros((h, w), np.uint8)
     stride = cairo.ImageSurface.format_stride_for_width(cairo.FORMAT_A8, w)
     for kind, key, fn in layers:
-        if kind in ("bg", "shadow"):
+        if kind in ("bg", "shadow", "overlay"):
             continue
         s2 = cairo.ImageSurface(cairo.FORMAT_A8, w, h)
         c2 = cairo.Context(s2); c2.set_matrix(M); c2.set_antialias(cairo.ANTIALIAS_NONE)
@@ -662,4 +675,7 @@ def matte_frame(R, si, t, d, m, w, h, legend):
         a = np.ndarray((h, stride), np.uint8, s2.get_data())[:, :w]
         lid = legend.setdefault(f"{kind}:{key}", len(legend) + 1)
         labels[a > 127] = min(lid, 255)
+    if R.get("v2"):
+        from . import framing
+        labels = framing.post_labels(labels, R, si)
     return labels

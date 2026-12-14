@@ -20,8 +20,8 @@ characters entering or leaving the frame are not clamped while they move.
 """
 import math
 
-from . import W, H, rig, flat, bg2
-from .anim import val, tsec
+from . import W, H, rig, flat, bg2, walk as walk_mod
+from .anim import val, tsec, is_anim
 from .shots import LOOKS
 
 K0 = 1.3                          # design px per rig unit at slot scale 1.0 (a head is ~210 px tall)
@@ -323,15 +323,19 @@ def _frame_row(members, allowed, floor, tg):
             st["floor_conflict"] = conflict
 
 
-def place_cast(cast, shot, view, R, t, d, bgname=None, bgp=None):
+def place_cast(cast, shot, view, R, t, d, bgname=None, bgp=None, allowed=None, walk_off=None):
     """Turn resolve_cast() entries (legacy face-centre x/y and scale s) into rig placements. Adds to each entry:
     C, k, root (x, ground), f, ht, look (rig units), face_box / face_rest (design), floor (stand line or None), and
-    fixes x/y/s for props."""
+    fixes x/y/s for props. allowed: design box the faces are fitted into (default: the platform safe box shrunk for
+    the shot's camera moves); S5 camera framing stages in the world and passes an unbounded box (the framing camera
+    keeps faces safe instead). walk_off(st) -> (x left, x right): design x just off the frame on the character's
+    layer, for `walk: {from: off-left}` (default: the 720-wide design frame)."""
     rigs = R["rigs"]
     preset = R["preset"]
     href = ref_head_height()
-    zoom, zdx, zdy = max_zoom(shot, preset, d)
-    allowed = allowed_box(zoom, zdx, zdy)
+    if allowed is None:
+        zoom, zdx, zdy = max_zoom(shot, preset, d)
+        allowed = allowed_box(zoom, zdx, zdy)
     floor = stand_line(bgname if bgname is not None else (view.get("background") or shot.get("background")),
                        bgp if bgp is not None else (view.get("bg") or shot.get("bg")))
     out = []
@@ -345,6 +349,10 @@ def place_cast(cast, shot, view, R, t, d, bgname=None, bgp=None):
         for key in ("crouch", "weight"):
             if key in entry:
                 st[key] = float(val(entry[key], t, d))
+        if "crouch" in entry and is_anim(entry["crouch"]) and not isinstance(entry["crouch"], (int, float)):
+            # an animated crouch: the stance is set once from its deepest value, so the planted feet stay put while
+            # the knees bend (G2 known issue: a widening stance slid both feet outwards)
+            st["stance_crouch"] = max(float(val(entry["crouch"], d * j / 24, d)) for j in range(25))
         st["eoff"] = list(st.get("eoff") or (0.0, 0.0))
         st["row"] = False
         if "ground" in entry:
@@ -376,6 +384,9 @@ def place_cast(cast, shot, view, R, t, d, bgname=None, bgp=None):
             f = ht = max(-1.0, min(1.0, float(val(entry["facing"], t, d))))
         st["f"], st["ht"] = f, ht
         st["target"] = target
+        # who that point belongs to (None: a direction or the camera): a walk compares live positions, not this
+        # pre-framing, pre-walk point (G4 check: a stale target flipped a walker's head mid-walk)
+        st["target_st"] = next((o for o in others.values() if target is not None and o["face"] is target), None)
     # safe framing on the resting layout position (enter/exit offsets removed), the same shift moves the actual
     # position, so a character slides in to a safe spot. Characters standing in one row (same slot scale and z, or
     # the same explicit `ground`) are framed together: one scale and one vertical shift for the whole row, so their
@@ -387,6 +398,7 @@ def place_cast(cast, shot, view, R, t, d, bgname=None, bgp=None):
         groups.setdefault(key, []).append(st)
     for members in groups.values():
         _frame_row(members, allowed, floor, tg)
+    _walks(out, shot, R, t, d, walk_off)
     for st in out:
         C, k = st["C"], st["k"]
         hc = rig.head_centre_height(C)
@@ -408,6 +420,203 @@ def place_cast(cast, shot, view, R, t, d, bgname=None, bgp=None):
             tg = st["look_at"]
         rx, ry = st["root"]
         st["look"] = None if tg is None else ((tg[0] - rx) / st["k"], (tg[1] - ry) / st["k"])
+    _reach_clearance(out)
+    return out
+
+
+CLEAR_GAP = 1.0       # hand radii of air left between a held-out hand and the neighbour it points at
+
+
+def _reach_clearance(out):
+    """S8 reach clearance: for every human, the nearest neighbour on each side whose head and torso are at the
+    height of this character's arms on screen (and who is about as big: not someone far behind) sets a clearance
+    line: the neighbour's near edge as posed this frame (face, shoulder or elbow with the arm's thickness) less a
+    gap of CLEAR_GAP hand radii (every such neighbour, nearest first). rig.make_pose(clear=) pulls a pointing or
+    spread hand back to the first line it can clear (one inside its own shoulder is someone overlapping it, staged
+    in front or behind: the arm passes them), so a point at
+    someone stops short of their face instead of poking it (G4 check: Sir's fingertip landed on Bunty's ear after
+    his walk-in) and open arms do not reach across a walking partner's shoulder. The line follows the neighbour
+    every frame (a walker arriving makes the pointer draw the finger back smoothly)."""
+    hum = [st for st in out if st.get("C") is not None and st["C"]["kind"] == "human"]
+    if len(hum) < 2:
+        for st in hum:
+            st.pop("clear", None)
+        return
+    for st in hum:
+        st.pop("clear", None)
+    edges = {}
+    for o in hum:                      # each neighbour's own pose (no clearance of its own: shoulders and face)
+        pose, J = posed(o)
+        a = rig.anchors(o["C"], J, pose)["face"]
+        w = o["C"]["upper_w"] * .6
+        xs = [p_[0] for s_ in "RL" for p_ in (J["sh"][s_], J["elbow"][s_])]
+        x, ko = o["root"][0], o["k"]
+        edges[id(o)] = (x + min(a[0], min(xs) - w) * ko, x + max(a[2], max(xs) + w) * ko)
+    for st in hum:
+        k = st["k"]
+        x0, g0 = st["root"]
+        C = st["C"]
+        arm = (g0 - rig.head_centre_height(C) * k, g0 - C["leg"] * k)          # head centre to hips (design y)
+        clear = {}
+        for o in hum:
+            if o is st:
+                continue
+            Co, ko = o["C"], o["k"]
+            if not .7 <= ko / k <= 1 / .7:
+                continue
+            go = o["root"][1]
+            body = (go - (rig.head_centre_height(Co) + Co["head_ry"]) * ko, go - Co["leg"] * ko)   # crown to hips
+            if body[0] > arm[1] or body[1] < arm[0]:
+                continue
+            dx = o["root"][0] - x0
+            if abs(dx) < 1e-6:
+                continue
+            sg = 1 if dx > 0 else -1
+            near = edges[id(o)][0 if sg > 0 else 1]
+            clear.setdefault(sg, []).append((near - x0) / k - sg * CLEAR_GAP * C["hand_r"])
+        if clear:
+            # nearest first; the rig skips a line it cannot clear (someone overlapping) and stops at the next
+            st["clear"] = {s_: tuple(round(v, 3) for v in sorted(vs, key=lambda v: s_ * v)) for s_, vs in clear.items()}
+
+
+def _walk_off_default(st):
+    half = rig.figure_height(st["C"]) * walk_mod.OFF_HALF * st["k"]
+    return (-walk_mod.OFF_MARGIN - half, W + walk_mod.OFF_MARGIN + half)
+
+
+def _walks(out, shot, R, t, d, walk_off=None):
+    """S6: cast entries with `walk:` (engine/walk.py). Plans each walk from the character's framed place (its
+    mark) and scale, moves the root by the walk's offset (kept in eoff, like an enter move, so layout and camera
+    framing see the mark), turns the body into the walk and sets the walk pose (planted feet, bob, arm swing,
+    lean, settle sway). Walkers walking together are put out of step (walk.GAP of a step apart)."""
+    walkers = [st for st in out if walk_mod.spec_of(st.get("entry")) is not None]
+    if not walkers:
+        return
+    cache = R.setdefault("_walk", {})
+    # walkers walking through the shot in one direction walk together: the leader's speed and cadence (the one a
+    # track camera follows, else the first), each a share walk.GAP of a step out of step with the one before
+    specs = {id(st): walk_mod.spec_of(st["entry"]) for st in walkers}
+    cam = shot.get("camera") if isinstance(shot.get("camera"), dict) else {}
+    groups = {}
+    for st in walkers:
+        sp = specs[id(st)]
+        if not any(k in sp for k in ("from", "to", "end")) and st["C"]["kind"] == "human":
+            groups.setdefault(str(sp.get("dir", "right")), []).append(st)
+    for g in groups.values():
+        if len(g) < 2:
+            continue
+        lead = next((st for st in g if cam.get("move") == "track" and st["who"] == cam.get("who")), g[0])
+        v, T = walk_mod.natural(lead["C"], lead["k"], specs[id(lead)])
+        for st in g:
+            if st is not lead:
+                specs[id(st)] = dict(specs[id(st)], _v=v, _T=T)
+    nth = 0
+    moved = []
+    for st in walkers:
+        spec = specs[id(st)]
+        C, k = st["C"], st["k"]
+        mark = st["root"][0] - st["eoff"][0]
+        off = (walk_off or _walk_off_default)(st)
+        gap = 0.0
+        if "phase" not in spec and "start" not in spec:
+            gap = (walk_mod.GAP * nth) % 1.0
+        nth += 1
+        glide = C["kind"] != "human"
+        key = (shot.get("id"), st["i"], round(float(d), 4), round(mark, 3), round(k, 5),
+               tuple(round(v, 2) for v in off), round(gap, 4), repr(sorted(spec.items())))
+        P = cache.get(key)
+        if P is None:
+            if len(cache) > 512:
+                cache.clear()
+            P = walk_mod.plan(C, k, mark, spec, d, off, gap, glide)
+            if P is not None:
+                P["_d"] = float(d)
+            cache[key] = P if P is not None else False
+        if not P:
+            continue
+        P["f_rest"] = st["f"]
+        S = walk_mod.state(P, t, C)
+        dx = S["x"] - mark
+        st["root"][0] += dx
+        st["x"] += dx
+        st["eoff"][0] += dx
+        st["face"] = (st["face"][0] + dx, st["face"][1])
+        st["walk"] = {"P": P, "S": S, "dx": dx, "mark": mark}
+        if S["moving"]:
+            st["entering"] = True
+        moved.append(st)
+    # facing, once every walker has moved (the head looks at where the others are NOW): the body turns into the
+    # walk, the head leads; a walker talking to someone behind looks back
+    for st in moved:
+        P, S = st["walk"]["P"], st["walk"]["S"]
+        f_rest, ht_rest = st["f"], st["ht"]
+        fw_ = P["f_walk"]
+        hw_ = fw_ + (LOOK_BACK_HT * -P["dir"] - fw_) * _look_back(st, P, S)
+        st["f"] = f_rest + (fw_ - f_rest) * S["fw"]
+        st["ht"] = ht_rest + (hw_ - ht_rest) * walk_mod.head_weight(P, t, abs(hw_ - ht_rest))
+        st["wpose"] = walk_mod.pose_kw(P, S, st["root"][0], st["k"], st["C"])
+
+
+LOOK_BACK_HT = .15     # a walker talking to someone behind: the head turns back to nearly frontal (rig ht)
+LOOK_BACK_GAP = 20.0   # design units: someone this far behind (or less) still counts as alongside
+LOOK_BACK_T = .45      # seconds the head takes to turn back as someone falls behind (at their relative speed)
+LOOK_BACK_MIN = 60.0   # design units: the shortest distance band the turn spreads over
+
+
+def _look_back(st, P, S):
+    """0..1: how far a walker's head turns back towards whom it talks to / looks at. A smooth function of where
+    that character is NOW (after every walk this frame) relative to the walker, along the walk direction: 0 while
+    they are alongside or ahead, 1 once they are a band behind. The band is the distance their relative speed
+    covers in LOOK_BACK_T, so the turn takes about that long whatever the speeds; walkers walking together keep a
+    constant offset, so their heads hold still."""
+    o = st.get("target_st")
+    if o is None:
+        return 0.0
+    rel = (o["root"][0] - st["root"][0]) * P["dir"]          # > 0: ahead of the walker
+    vo = (o.get("walk") or {}).get("S", {}).get("speed", 0.0)
+    band = max(LOOK_BACK_MIN, abs(S["speed"] - vo) * LOOK_BACK_T)
+    return walk_mod._smooth((-rel - LOOK_BACK_GAP) / band)
+
+
+def walk_record(st, M=None, out_scale=1.0):
+    """Telemetry of a walker (sidecar chars[].walk): body design x, speed, phase, planted feet, whether it is
+    moving. M: the character's design -> output px matrix (for px per design unit)."""
+    w = st.get("walk")
+    if not w:
+        return None
+    S, P = w["S"], w["P"]
+    rec = {"x": round(float(S["x"]), 3), "dx": round(float(w["dx"]), 3), "speed": round(float(S["speed"]), 3),
+           "phase": round(float(S["phase"]), 4), "moving": bool(S["moving"]), "walking": bool(S.get("walking")),
+           "mode": P["mode"], "T": round(float(P["T"]), 5), "L": round(float(P["L"]), 3),
+           "planted": [bool(S["planted"].get(s_, True)) for s_ in "RL"],
+           "foot_x": [round(float(S["feet"][s_][0]), 3) for s_ in "RL"] if not P.get("glide") else [],
+           "glide": bool(P.get("glide"))}
+    if M is not None:
+        rec["wpx"] = round(math.hypot(M.xx, M.yx), 5)
+    return rec
+
+
+def frame_events(cast, t, fps, M_of):
+    """Footstep events of this frame (the footfalls whose time rounds to it): [{type: footstep, who, i, foot, t
+    (exact shot time), settle, x, y (output px of the foot's ground point)}]. M_of(st): the character's design ->
+    output px matrix."""
+    out = []
+    fno = int(math.floor(t * fps + .5))
+    for st in cast:
+        w = st.get("walk")
+        if not w or w["P"].get("glide"):
+            continue
+        P = w["P"]
+        evs = P.get("_events")
+        if evs is None:
+            evs = P["_events"] = walk_mod.events(P, P.get("_d", 1e9))
+        for e in evs:
+            if int(math.floor(e["t"] * fps + .5)) == fno:
+                M = M_of(st)
+                x, y = M.transform_point(e["x"] + (st["root"][0] - w["S"]["x"]), st["root"][1])
+                out.append({"type": "footstep", "who": st["who"], "i": st["i"], "foot": e["side"],
+                            "t": round(float(e["t"]), 4), "settle": bool(e["settle"]), "x": round(float(x), 1),
+                            "y": round(float(y), 1)})
     return out
 
 
@@ -540,18 +749,25 @@ def _pose_kw(st):
         gesture = "hold"                     # holding something at the chest, fingers over it (an explicit
                                              # `gesture: none` must not drop the object: it would vanish)
     kw = dict(f=st["f"], ht=st["ht"], mood=st["mood"], gesture=gesture, side=st["side"], t=st["t"],
-              look=st["look"], talk=st["mouth"], tilt=st.get("tilt", 0.0), reach=st.get("reach"), item=item)
-    for k in ("crouch", "weight"):
+              look=st["look"], talk=st["mouth"], tilt=st.get("tilt", 0.0), reach=st.get("reach"), item=item,
+              clear=st.get("clear"))
+    for k in ("crouch", "weight", "stance_crouch"):
         if st.get(k) is not None:
             kw[k] = st[k]
+    wp = st.get("wpose")
+    if wp:
+        kw.update(wp)
     return kw
 
 
 def posed(st):
     """(pose, J) of a placed cast entry, computed once per frame and shared by the shadow layer, the drawing and
     the telemetry (the three always agree)."""
+    wp = st.get("wpose")
     key = (st["t"], st["f"], st["ht"], st["mood"], st.get("mouth"), st.get("reach"), st.get("held_item"),
-           tuple(st["look"]) if st.get("look") is not None else None, st.get("crouch"), st.get("weight"))
+           tuple(st["look"]) if st.get("look") is not None else None, st.get("crouch"), st.get("weight"),
+           st.get("stance_crouch"), repr(sorted(wp.items())) if wp else None,
+           tuple(sorted(st["clear"].items())) if st.get("clear") else None)
     hit = st.get("_posed")
     if hit is not None and hit[0] == key:
         return hit[1], hit[2]
@@ -618,12 +834,13 @@ def draw_shadows(c, cast, light, view, floor_line):
         c.restore()
 
 
-def draw_character(c, st, light, rim_col, shadow=None):
+def draw_character(c, st, light, rim_col, shadow=None, ink_k=None):
     """Draw one placed cast entry (st from place_cast) at design coordinates (ground shadows are a separate layer,
-    draw_shadows)."""
+    draw_shadows). ink_k: the scale the outline width follows (default k; S5 camera framing passes k x the camera
+    magnification so line weight on screen follows the on-screen size, as in staged shots)."""
     C, k = st["C"], st["k"]
     x, ground = st["root"]
     pose, J = posed(st)
     c.save(); c.translate(x, ground); c.scale(k, k)
-    rig.draw(c, C, J, pose, flat.ink_width(k), light, rim_col, shadow=shadow)
+    rig.draw(c, C, J, pose, flat.ink_width(k if ink_k is None else ink_k), light, rim_col, shadow=shadow)
     c.restore()

@@ -271,6 +271,9 @@ def draw_full_frame(surf, R, si, t, d, m, frame_no, tel=None):
         tel["_scale"], tel["_size"] = k, (surf.get_width(), surf.get_height())
     shot = R["shots"][si]
     view = shots_mod.draw_shot(c, R, si, t, d, m, tel)
+    if R.get("v2"):
+        from . import framing
+        framing.post_frame(surf, R, si, t, d)      # S5: keystone of low/high-angle shots
     shots_mod.apply_lighting(surf, cairo.Context(surf), R["preset"]["lighting"], t, frame_no, view.get("effects"), d,
                              flat=bool(R.get("v2")))
     tr_in = shot.get("transition") if si > 0 else None
@@ -503,6 +506,7 @@ def render_episode(episode, audio_dir, out_mp4, *, censor=True, progress=None, r
             raise RuntimeError(f"ffmpeg failed: {err.strip()[:500]}")
     tel_path = matte_path = None
     if tel_data is not None:
+        tel_data["events"] = [dict(e, f=r["f"]) for r in tel_data["frames"] for e in r.get("events", [])]
         if mattes:
             matte_path = tel_mod.sidecar_path(out_mp4).with_name(
                 tel_mod.sidecar_path(out_mp4).name.replace(".direction.json", ".matte.npz"))

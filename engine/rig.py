@@ -334,7 +334,8 @@ def _dims(C):
 # ------------------------------------------------------------------ pose
 def make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0, look=None, talk=0.0, blink=None,
               lean=0.0, tilt=0.0, x=0.0, ground=0.0, held=None, stance=1.0, bob=0.0, reach=None,
-              item=None, crouch=None, lift=None, feet=None, weight=0.0):
+              item=None, crouch=None, lift=None, feet=None, weight=0.0, swing=0.0, stance_crouch=None,
+              walk_hip=None, feet_f=None, clear=None):
     """High-level pose -> pose dict (feet, hands and face parameters filled in; solve() + draw() use it).
 
     Ground contact (S4): both feet are planted on the ground line (the sole's outer ink edge is exactly at
@@ -342,9 +343,19 @@ def make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0,
     pelvis (`sway`), a laugh bounce dips the knees, `crouch` (0..1) bends the knees with the feet planted, `weight`
     (-1..1) shifts the hips over one foot. lift: {"R"|"L": units} raises an ankle off the ground (a step, a tap).
     feet: {"R"|"L": (x, y)} explicit ankle targets (walk cycles, stairs), overriding the stance.
+    swing: arm swing of a walk, -1..1 (+1: the right arm fully forward, the left back; relaxed arms only).
+    stance_crouch: the crouch the stance width is set from (default: crouch). An animated crouch passes its largest
+    value here, so the feet stay planted while the knees bend (the stance does not widen frame by frame).
+    walk_hip: (top, amp, dip) a walk's hip height (engine/walk.py): the hips ride at min(standing height, top) less
+    amp x dip (dip 0..1), so the body bob is exactly amp peak to peak and never asks a planted leg to stretch.
 
     reach: (x, y, w, kind, item) moves the near arm's hand towards world point (x, y) by weight
     w (0..1), with hand shape `kind`; item (or None) is held in that hand (hand-offs: both hands meet at one point)
+
+    clear: {+1: [x, ...], -1: [x, ...]} reach clearance (rig x, this character's frame; nearest first): a gesturing
+    hand held out to that side (a point, open arms, a wave) stops with its fingertips short of the first x it can
+    clear, the elbow bending, so it never pokes the neighbour standing there (engine/stage2.py sets each x from a
+    neighbour's near face, shoulder or elbow, less a gap)
 
     look: world point (x, y) the pupils aim at, or None (straight ahead / along the facing)
     talk: voice level 0..1 (mouth shape), blink: None = automatic blinks from t, gesture None = mood default."""
@@ -369,20 +380,20 @@ def make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0,
                 tilt=tilt + e.get("chin", 0.0) * (1 if f >= 0 else -1), bob=bob - bounce,
                 breathe=math.sin(t * 2.2 + C["seed"] % 7), held=dict(held or {}), hand_kind={"R": "relax", "L": "relax"},
                 hipk=HIPK - .16 * crouch, crouch=crouch, weight=float(weight))
+    if walk_hip is not None and C["kind"] == "human":
+        top, amp, dip = walk_hip
+        h_hi = min(C["leg"] * pose["hipk"], float(top))
+        pose["hipk"] = (h_hi - float(amp) * max(0.0, min(1.0, float(dip)))) / C["leg"]
     if C["kind"] != "human":
         pose["gesture"] = gesture or "none"
         return pose
-    ct = math.cos(pose["f"] * 1.3)
-    stw = (C["hipw"] * .62 + 6) * stance * (1 + .35 * crouch)
-    gx = x
-    if C["bottom"] == "saree" or C["top"] == "saree":
-        stw *= .7
-    ay = ground - C["ankle_h"]
-    pose["feet"] = {"R": (gx - stw * max(.35, ct) - 4 * (1 - ct), ay),
-                    "L": (gx + stw * max(.35, ct) + 4 * (1 - ct), ay)}
+    pose["feet"] = stance_feet(C, pose["f"], stance, crouch if stance_crouch is None else stance_crouch, x, ground)
     for s_, v in (feet or {}).items():
         if s_ in pose["feet"] and v is not None:
             pose["feet"][s_] = (float(v[0]), float(v[1]))
+            pose["feet_fixed"] = True
+    if feet_f:
+        pose["feet_f"] = {s_: float(v) for s_, v in feet_f.items()}
     pose["lift"] = {}
     for s_, v in (lift or {}).items():
         if s_ in pose["feet"] and v:
@@ -395,6 +406,12 @@ def make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0,
     pose["hands"] = {"R": (0.0, 0.0), "L": (0.0, 0.0)}
     J0 = solve(C, pose)
     hands, kinds, held2 = gesture_targets(C, J0, pose, gesture, side, t)
+    if swing:
+        _swing_arms(C, J0, hands, kinds, held2, float(swing))
+    if clear and gesture not in NO_CLEAR:
+        down = _clear_hands(C, J0, hands, kinds, held2, clear)
+        if down:
+            pose["elbow_down"] = sorted(down)
     pose["hands"] = hands
     pose["hand_kind"] = kinds
     for k, v in held2.items():
@@ -428,6 +445,88 @@ def make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0,
             pose["held"][gk] = item
             kinds[gk] = "grip"
     return pose
+
+
+def stance_feet(C, f, stance=1.0, crouch=0.0, x=0.0, ground=0.0):
+    """Ankle targets of the standing stance (rig units): {R: (x, y), L: (x, y)}. The right foot is the screen-left
+    one. f: body facing; crouch widens the stance (knees out)."""
+    ct = math.cos(max(-1.0, min(1.0, f)) * 1.3)
+    stw = (C["hipw"] * .62 + 6) * stance * (1 + .35 * max(0.0, min(1.0, float(crouch))))
+    if C["bottom"] == "saree" or C["top"] == "saree":
+        stw *= .7
+    ay = ground - C["ankle_h"]
+    return {"R": (x - stw * max(.35, ct) - 4 * (1 - ct), ay), "L": (x + stw * max(.35, ct) + 4 * (1 - ct), ay)}
+
+
+SWING_RAD = .42               # walk: the largest arm swing about the shoulder (radians)
+
+
+def _swing_arms(C, J, hands, kinds, held, swing):
+    """Walk arm swing: each relaxed, empty hand turns about its shoulder, forward (the facing direction) or back,
+    opposite to its leg. swing > 0 sends the right arm forward and the left arm back. The elbow bends a little
+    as the arm comes forward (a hanging arm swings, it does not stay rigid)."""
+    for s_, sg in (("R", 1.0), ("L", -1.0)):
+        if kinds.get(s_, "relax") != "relax" or s_ in held:
+            continue
+        sh = J["sh"][s_]
+        h = hands[s_]
+        vx, vy = h[0] - sh[0], h[1] - sh[1]
+        ln = math.hypot(vx, vy) or 1.0
+        a = sg * swing * SWING_RAD * J["dirx"]
+        ang = math.atan2(vx, vy) + a
+        ln *= 1 - .05 * max(0.0, sg * swing)
+        hands[s_] = (sh[0] + ln * math.sin(ang), sh[1] + ln * math.cos(ang))
+
+
+NO_CLEAR = {"snatch"}          # gestures that mean to touch the other character
+HAND_EXT = {"point": 2.4}      # how far the drawn hand reaches past its centre, in hand radii (fingers / finger)
+CLEAR_MIN = .38                # a cleared hand stays at least this share of the arm out from its shoulder
+
+
+def _clear_hands(C, J, hands, kinds, held, clear):
+    """Pull each held-out gesture hand back (same height) so its fingertips stop at the clearance line on its
+    side; the arm IK then bends the elbow. Relaxed or holding hands are left alone. Each side may list several
+    lines, nearest first: a line too close to clear (a neighbour already overlapping this character, staged in
+    front of or behind it) is skipped and the arm passes it (draw order puts a pointing arm in front), stopping
+    short of the next one instead. -> the sides whose elbow must bend down (a cleared point)."""
+    down = set()
+    U = C["upper"] + C["fore"]
+    r = C["hand_r"]
+    up, fo = C["upper"], C["fore"]
+    for s_, h in list(hands.items()):
+        kind = kinds.get(s_, "relax")
+        if kind in ("relax", "grip") or s_ in held:
+            continue
+        sh = J["sh"][s_]
+        sg = 1.0 if h[0] >= sh[0] else -1.0
+        lims = clear.get(1 if sg > 0 else -1)
+        if lims is None:
+            continue
+        if not isinstance(lims, (list, tuple)):
+            lims = [lims]
+        ext = r * HAND_EXT.get(kind, 1.3)
+        reach_min = fo * .96 if kind == "point" else U * CLEAR_MIN       # the shortest arm that still reads
+        # a line closer than the shoulder plus a hand is someone overlapping this body: the arm passes them
+        lim = next((float(v) for v in lims if sg * (float(v) - sh[0]) >= ext + r), None)
+        if lim is None:
+            continue
+        over = sg * (h[0] + sg * ext - lim)
+        if over <= 0:
+            continue
+        dx = max(reach_min, sg * (h[0] - sg * over - sh[0]))
+        if dx >= sg * (h[0] - sh[0]):
+            continue
+        if kind == "point":
+            # a pointing hand keeps its forearm level (the finger still points AT them, not up): the upper arm drops
+            # and the elbow bends down, the forearm stays horizontal: dx = upper cos(a) + fore, the hand upper sin(a)
+            # below the shoulder (as low as the elbow hanging straight down when they stand very close)
+            ca = max(0.0, min(1.0, (dx - fo) / up))
+            hy = max(h[1], sh[1] + up * math.sqrt(1 - ca * ca) * .97)
+            hands[s_] = (sh[0] + sg * dx, hy)
+            down.add(s_)
+            continue
+        hands[s_] = (sh[0] + sg * dx, h[1])
+    return down
 
 
 def auto_blink(C, t):
@@ -590,7 +689,8 @@ def solve(C, pose):
     P = (px, py)
     torso = C["torso"] * (1 + .01 * pose.get("breathe", 0.0))
     Ch = add(P, up, torso)
-    J = dict(P=P, C=Ch, up=up, rt=rt, th=th, ct=ct, st=st, dirx=dirx, ang=ang, err=0.0)
+    J = dict(P=P, C=Ch, up=up, rt=rt, th=th, ct=ct, st=st, dirx=dirx, ang=ang, err=0.0,
+             feet_fixed=bool(pose.get("feet_fixed")), feet_f=pose.get("feet_f"))
     shy = 8 + (6 if pose.get("mood") == "scared" else 0)
     J["sh"] = {"R": add(add(Ch, rt, -C["sw"] * ct + st * 4), up, -shy),
                "L": add(add(Ch, rt, C["sw"] * ct + st * 4), up, -shy)}
@@ -612,8 +712,11 @@ def solve(C, pose):
         tgt = hands.get(s_) or (sh[0], sh[1] + C["upper"] + C["fore"])
         out = -1 if sh[0] <= P[0] else 1           # this arm's outer side on screen
 
-        def elbow_pref(a, b, out=out, sh=sh, tgt=tgt):
-            # elbows bend down and outwards; for hands above the shoulder, outwards wins
+        def elbow_pref(a, b, out=out, sh=sh, tgt=tgt, down=s_ in (pose.get("elbow_down") or ())):
+            # elbows bend down and outwards; for hands above the shoulder, outwards wins. A cleared point
+            # (pose elbow_down) bends straight down, so the forearm stays level and the finger points ahead
+            if down:
+                return a if a[1] > b[1] else b
             sa = a[1] * .6 + out * (a[0] - sh[0]) * .8 - dirx * (a[0] - sh[0]) * .25 * abs(st)
             sb = b[1] * .6 + out * (b[0] - sh[0]) * .8 - dirx * (b[0] - sh[0]) * .25 * abs(st)
             return a if sa > sb else b
@@ -846,13 +949,20 @@ def draw_shoe(c, C, J, s_, lw):
     an = J["ankle"][s_]
     d = J["dirx"]
     k = abs(J["st"])
+    ff = (J.get("feet_f") or {}).get(s_)
+    if ff is not None:                         # walk feet: the shoe keeps the facing it was planted with
+        ff = max(-1.0, min(1.0, ff))
+        d, k = (1 if ff >= 0 else -1), abs(math.sin(ff * 1.3))
     far = J["depth"][s_] > .15
     base = sole_y(C, J, s_) - lw / 2           # path bottom: the outline's outer edge lands on the sole line
     ln = C["foot"] * (.72 + .8 * k)
     hgt = C["foot"] * .42
     col = C["shoes_col"] if not far else flat.darker(C["shoes_col"], .9)
     sole = C["sole_col"] if not far else flat.darker(C["sole_col"], .92)
-    out = (-1 if an[0] < J["P"][0] else 1) * (1 - k)
+    if J.get("feet_fixed"):
+        out = (-1 if s_ == "R" else 1) * (1 - k)   # explicit (walk) feet: a planted shoe never moves on its ankle
+    else:
+        out = (-1 if an[0] < J["P"][0] else 1) * (1 - k)
     fx = an[0] + d * ln * .42 * k + out * C["foot"] * .12
     if C["shoes"] == "none":                   # bare foot: skin, toes towards the facing
         skin = C["skin"] if not far else flat.darker(C["skin"], .92)
@@ -1353,8 +1463,14 @@ def _hair_front(c, C, J, lw):
         line(c, [(px, -ry * .98), (px + rx * .1, -ry * .7)], C["hair_d"], lw)
     elif st in ("bun", "ponytail", "braid", "long"):
         # centre parting: runs down the head's centre line, which moves round the skull as the head turns (it
-        # stays on the hair cap, never above the outline)
+        # stays on the hair cap, never above the outline, and stops short of the hairline: it never reaches the
+        # forehead)
         c.save(); ell_path(c, 0, 0, rx * .98, ry * .98); c.clip()
+        hl = _hairline(C, J, 0.0)
+        c.move_to(hl[0][0], hl[0][1] - lw * 2.2)
+        for x_, y_ in hl[1:]:
+            c.line_to(x_, y_ - lw * 2.2)
+        c.line_to(rx * 1.4, -ry * 1.6); c.line_to(-rx * 1.4, -ry * 1.6); c.close_path(); c.clip()
         line(c, [(sn * rx * .2, -ry * .97), (sn * rx * .62, -ry * .72)], C["hair_d"], lw)
         c.restore()
         if st == "long":
@@ -1855,6 +1971,8 @@ def draw(c, C, J, pose, lw=None, light=None, rim_col=None, parts=("far", "body",
         if shadow:
             draw_shadow(c, C, J, pose, light, shadow)
         return draw_ghost(c, C, pose, lw, light, rim_col, None)
+    if pose.get("back"):
+        return draw_back(c, C, J, pose, lw, light, rim_col, shadow)
     back = [s for s in "RL" if J["depth"][s] > .15]
     front = [s for s in "RL" if J["depth"][s] <= .15]
     if "far" in parts:
@@ -1881,6 +1999,118 @@ def draw(c, C, J, pose, lw=None, light=None, rim_col=None, parts=("far", "body",
     if "near" in parts:
         for s_ in front:
             draw_arm(c, C, J, pose, s_, lw, light)
+
+
+BACK_TAILS = ("long", "bun", "ponytail", "braid", "puff")
+
+
+def draw_back(c, C, J, pose, lw, light, rim_col=None, shadow=None):
+    """The figure seen from behind (S5 over-the-shoulder foreground, `pose["back"]`): legs, both arms at the
+    sides, the plain back of the top (no buttons, tie or print), the nape and the back of the head covered by the
+    hair. No face. Uses the front skeleton (the flat silhouette is symmetric), so contact and bones are unchanged."""
+    if shadow:
+        draw_shadow(c, C, J, pose, light, shadow)
+    if C["bottom"] == "saree":
+        for s_ in "RL":
+            draw_shoe(c, C, J, s_, lw)
+        draw_skirt(c, C, J, lw, light)
+    else:
+        for s_ in "RL":
+            draw_leg(c, C, J, s_, lw, light)
+        draw_pelvis(c, C, J, lw)
+        if C["bottom"] == "skirt":
+            draw_skirt(c, C, J, lw, light)
+    for s_ in "RL":
+        draw_arm(c, C, J, pose, s_, lw, light)
+    limb(c, [add(J["C"], J["up"], -12), add(J["neck_top"], J["up"], 16)], [30 * C["hs"] * C["bs"] ** .3] * 2,
+         C["skin_d"], lw)
+    g = torso_geom(C, J)
+    path = lambda: torso_path(c, C, J, g)
+    cel(c, path, C["top_col"], C["top_d"], lw, light, C["sw"] * .3)
+    if rim_col:
+        rim(c, path, rim_col, light, 5)
+    T = g["T"]
+    if C["top"] in ("shirt-tie", "shirt", "suit", "blazer", "kurta", "uniform", "hoodie"):
+        # back yoke seam (or the hood) so the back reads as cloth, not a blank shape
+        c.save(); path(); c.clip()
+        if C["top"] == "hoodie":
+            ell_path(c, *_T(J, 0, T - 22), g["tw"] * .62, 40); fill_ink(c, C["top_d"], lw)
+        else:
+            line(c, [_T(J, -g["tw"] * .8, T * .8), _T(J, 0, T * .72), _T(J, g["tw"] * .8, T * .8)],
+                 flat.darker(C["top_col"], .8), lw * .8)
+        c.restore()
+    _draw_head_back(c, C, J, lw, light, rim_col)
+
+
+def _draw_head_back(c, C, J, lw, light, rim_col=None):
+    rx, ry = C["head_rx"], C["head_ry"]
+    st = C["hair"]
+    c.save(); c.translate(*J["head"]); c.rotate(-J["head_rot"])
+    for side in (-1, 1):                       # both ears stick out at the sides
+        ell_path(c, side * rx * .98, 8 * C["hs"], 13 * C["hs"], 19 * C["hs"]); fill_ink(c, C["skin"], lw)
+    hp = head_path_fn(c, C)
+    cel(c, hp, C["skin"], C["skin_d"], lw, light, rx * .2)
+    if rim_col:
+        rim(c, hp, rim_col, light, 4.5)
+    if st == "hijab":
+        c.save(); hp(); c.clip()
+        ell_path(c, 0, 0, rx * 1.3, ry * 1.4); src(c, C.get("accent", C["hair_col"])); c.fill()
+        c.restore()
+        hp(); src(c, INK); c.set_line_width(lw); c.stroke()
+    elif st in ("bald", "bald-sides", "none"):
+        if st == "bald-sides":                 # a horseshoe of hair round the back, skin on top
+            c.save(); hp(); c.clip()
+            c.move_to(-rx * 1.2, -ry * .05)
+            c.curve_to(-rx * .6, ry * .25, rx * .6, ry * .25, rx * 1.2, -ry * .05)
+            c.line_to(rx * 1.2, ry * .72); c.curve_to(rx * .5, ry * .95, -rx * .5, ry * .95, -rx * 1.2, ry * .72)
+            c.close_path(); src(c, C["hair_col"]); c.fill()
+            c.restore()
+            hp(); src(c, INK); c.set_line_width(lw); c.stroke()
+        ell_path(c, -rx * .25, -ry * .55, rx * .32, ry * .12, -.3); src(c, C["skin_l"]); c.fill()
+    else:
+        # hair covers the head down to the nape (a soft curve), the neck skin shows below it
+        top = 1.0 + C["hair_top"] * .6
+        c.move_to(-rx * 1.06, ry * .2)
+        c.curve_to(-rx * 1.12, -ry * top * 1.25, rx * 1.12, -ry * top * 1.25, rx * 1.06, ry * .2)
+        c.curve_to(rx * .95, ry * .62, rx * .45, ry * .72, 0, ry * .66)
+        c.curve_to(-rx * .45, ry * .72, -rx * .95, ry * .62, -rx * 1.06, ry * .2)
+        c.close_path(); fill_ink(c, C["hair_col"], lw)
+        # a few strands so the back of the head has a direction
+        dk = flat.darker(C["hair_col"], .78)
+        for u in (-.45, 0.0, .45):
+            curve(c, (rx * u * .4, -ry * .85), (rx * u * .9, -ry * .2), (rx * u * 1.0, ry * .45), dk, lw * .7)
+        if st == "turban":
+            for k in range(3):
+                curve(c, (-rx * 1.0, -ry * (.1 + .28 * k)), (0, -ry * (.45 + .28 * k)), (rx * 1.0, -ry * (.1 + .28 * k)),
+                      flat.darker(C["hair_col"], .75), lw)
+    c.restore()
+    if st in BACK_TAILS:
+        # buns, ponytails, braids and long hair are on top of the head and the back when seen from behind
+        c.save(); c.translate(*J["head"]); c.rotate(-J["head_rot"])
+        if st in ("long", "ponytail", "braid"):
+            c.save()
+            if st == "long":
+                c.move_to(-C["head_rx"] * 1.02, -ry * .2)
+                c.curve_to(-rx * 1.1, ry * .8, -rx * 1.05, ry * 1.5, -rx * .85, ry * 1.8)
+                c.line_to(rx * .85, ry * 1.8)
+                c.curve_to(rx * 1.05, ry * 1.5, rx * 1.1, ry * .8, rx * 1.02, -ry * .2)
+                c.close_path(); fill_ink(c, C["hair_col"], lw)
+            elif st == "ponytail":
+                c.move_to(-rx * .22, ry * .1)
+                c.curve_to(-rx * .4, ry * .9, -rx * .2, ry * 1.4, 0, ry * 1.6)
+                c.curve_to(rx * .2, ry * 1.4, rx * .4, ry * .9, rx * .22, ry * .1); c.close_path()
+                fill_ink(c, C["hair_col"], lw)
+                ell_path(c, 0, ry * .12, 14, 10); fill_ink(c, "e0485a", lw * .8)
+            else:
+                for k in range(6):
+                    ell_path(c, 0, ry * .2 + k * ry * .3, rx * .2, ry * .19, .3 * (-1) ** k)
+                    fill_ink(c, C["hair_col"], lw)
+            c.restore()
+        elif st == "bun":
+            ell_path(c, 0, -ry * .55, rx * .42, ry * .36); fill_ink(c, C["hair_col"], lw)
+        elif st == "puff":
+            ell_path(c, 0, -ry * .42, rx * 1.16, ry * .78); fill_ink(c, C["hair_col"], lw)
+        c.restore()
 
 
 def anchors(C, J, pose):

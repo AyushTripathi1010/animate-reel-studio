@@ -1,0 +1,180 @@
+# Engine v2 (G3 / S5) proof: shot sizes and angles as camera framing. Every size (wide, full, medium,
+# close-up, ecu, insert, two-shot, ots, pov, split) and every angle (eye, low, high, dutch, top) once or more,
+# and no two neighbouring shots share both size and angle. Original story and art.
+format: 2
+id: v2_sizes
+title: "Aloo Paratha Ka Rahasya"
+series: "Engine v2 proofs"
+part: 1
+genre: comedy
+language: hinglish
+target_seconds: 34
+captions: false
+characters: [sir, bunty, pappu, riya, mummy, tommy, dadi]
+shots:
+  - id: 01_sir
+    speaker: sir
+    dialogue: "Lunch khatam! Sab apni jagah pe baitho, abhi!"
+    direction: "Loud, bossy"
+    background: classroom
+    size: wide
+    camera: {move: push-in, amount: 0.06}
+    cast:
+      - {who: sir, mood: angry, gesture: point}
+      - {who: bunty, mood: idle}
+      - {who: pappu, mood: smug}
+      - {who: riya, mood: happy, held: tiffin}
+    min_seconds: 2.4
+
+  - id: 02_riya
+    speaker: riya
+    dialogue: "Mera tiffin... khaali? Mera aloo paratha!"
+    direction: "Shocked, rising"
+    background: classroom
+    size: insert
+    focus: {who: riya, part: item}
+    cast:
+      - {who: riya, mood: shocked, held: tiffin}
+    min_seconds: 2.2
+
+  - id: 03_riya
+    speaker: riya
+    dialogue: "Kisne khaya? Sach batao!"
+    direction: "Angry, loud"
+    background: classroom
+    size: close-up
+    angle: low
+    camera: {move: push-in, amount: 0.05}
+    cast:
+      - {who: riya, mood: angry}
+    min_seconds: 1.8
+
+  - id: 04_bunty
+    speaker: bunty
+    dialogue: "Main toh aaj fast pe hoon, Riya."
+    direction: "Too innocent"
+    background: classroom
+    size: medium
+    angle: high
+    cast:
+      - {who: bunty, mood: smug, gesture: hands-up}
+    min_seconds: 2.0
+
+  - id: 05_sir
+    speaker: sir
+    dialogue: "Fast pe ho? Toh muh pe yeh kya laga hai?"
+    direction: "Slow, suspicious"
+    background: classroom
+    size: ecu
+    focus: {who: bunty, part: mouth}
+    cast:
+      - {who: bunty, mood: scared, gesture: none}
+    min_seconds: 2.2
+
+  - id: 06_bunty
+    speaker: bunty
+    dialogue: "Yeh... yeh toh chalk hai, sir!"
+    direction: "Panicked"
+    background: classroom
+    size: ots
+    over: sir
+    focus: bunty
+    cast:
+      - {who: sir, mood: suspicious}
+      - {who: bunty, mood: scared}
+    min_seconds: 1.8
+
+  - id: 07_pappu
+    speaker: pappu
+    dialogue: "Bhai, chalk mein aloo kab se aane laga?"
+    direction: "Whisper, sneaky"
+    background: classroom
+    size: two-shot
+    angle: dutch
+    cast:
+      - {who: pappu, mood: laugh}
+      - {who: bunty, mood: sad}
+    min_seconds: 2.2
+
+  - id: 08_sir
+    speaker: sir
+    dialogue: "Sach batao, warna principal ko bulaata hoon!"
+    direction: "Loud, threatening"
+    background: classroom
+    size: full
+    angle: low
+    cast:
+      - {who: sir, mood: angry, gesture: arms-crossed}
+    min_seconds: 2.4
+
+  - id: 09_mummy
+    speaker: mummy
+    dialogue: "Bunty! Tommy tere school bag mein chhup ke gaya hai!"
+    direction: "Panicked, fast"
+    size: pov
+    pov: {mask: phone, of: bunty}
+    background: home
+    camera: {move: shake, amount: 3}
+    cast:
+      - {who: mummy, mood: shocked, gesture: phone}
+    min_seconds: 2.6
+
+  - id: 10_bunty
+    speaker: bunty
+    dialogue: "Tommy? Matlab paratha Tommy ne...?"
+    direction: "Realising"
+    size: split
+    split:
+      layout: rows
+      panes:
+        - {background: home, size: close-up, cast: [{who: mummy, mood: angry, gesture: phone}]}
+        - {background: classroom, size: close-up, cast: [{who: bunty, mood: confused, gesture: phone}]}
+    min_seconds: 2.2
+
+  - id: 11_tommy
+    speaker: tommy
+    dialogue: "Bhow!"
+    direction: "Happy, proud"
+    background: classroom
+    size: pov
+    pov: {mask: doorway, of: sir}
+    cast:
+      - {who: tommy, mood: happy}
+    min_seconds: 1.4
+
+  - id: 12_sir
+    speaker: sir
+    dialogue: "Pakdo usse! Class mein kutta!"
+    direction: "Shout"
+    background: classroom
+    size: wide
+    angle: top
+    camera: {move: slow-zoom, amount: 0.08}
+    cast:
+      - {who: sir, mood: shocked, gesture: hands-up}
+      - {who: tommy, mood: happy}
+      - {who: bunty, mood: laugh}
+      - {who: riya, mood: angry}
+    min_seconds: 2.0
+
+  - id: 13_riya
+    speaker: riya
+    dialogue: "Chalo, kam se kam paratha ghar ka hi tha."
+    direction: "Giving up, smiling"
+    background: classroom
+    # two-shot, not medium: Pappu's laugh is part of the beat (a medium would frame him out; cast_visibility warns)
+    size: two-shot
+    cast:
+      - {who: riya, mood: happy}
+      - {who: pappu, mood: laugh}
+    min_seconds: 2.2
+
+  - id: 14_bunty
+    speaker: bunty
+    dialogue: "Aur mera lunch? Woh bhi Tommy le gaya!"
+    direction: "Sad, whiny"
+    background: classroom
+    size: close-up
+    cast:
+      - {who: bunty, mood: sad}
+    min_seconds: 2.0

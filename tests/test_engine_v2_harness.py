@@ -108,8 +108,11 @@ def test_direction_check_on_v2_render(v2_render):
     assert by["captions"]["status"] == "pass"
     assert by["frame1_motion"]["status"] in ("pass", "fail") and by["frame1_motion"]["value"] is not None
     assert by["loudness"]["value"]["lufs"] is not None
-    for cid in ("neighbour_shots", "eyelines", "layers", "contact", "emotion", "punchline", "ending"):
+    for cid in ("eyelines", "layers", "contact", "emotion", "punchline", "ending"):
         assert by[cid]["status"] == "not-checked"
+    # S5 (G3) automated the neighbouring-shot check: with a video it also measures SSIM across each cut
+    assert by["neighbour_shots"]["status"] in ("pass", "warn", "fail")
+    assert "SSIM" in by["neighbour_shots"]["detail"]
     assert by["watched"]["status"] == "manual"
     assert "Direction check" in dc.format_report(rep)
 

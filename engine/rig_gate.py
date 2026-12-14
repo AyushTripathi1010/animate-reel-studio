@@ -40,10 +40,14 @@ def feet_on_ground(tel, tol=FEET_TOL):
             if not _standing(ch):
                 continue
             r = ch["rig"]
-            for v in r["sole"]:
-                dv = v - r["ground"]
+            gl = r.get("sole_ground") or [r["ground"]] * len(r["sole"])
+            wk = ch.get("walk") or {}
+            for side, (v, g) in enumerate(zip(r["sole"], gl)):
+                dv = v - g
                 if dv < -tol * 3:          # a deliberately lifted foot (a step): not a contact
                     continue
+                if wk.get("planted") and not wk["planted"][side]:
+                    continue               # S6: a walker's swinging foot coming down (not a contact yet)
                 worst = max(worst, abs(dv))
                 if abs(dv) > tol:
                     bad.append({"f": fr["f"], "who": ch["id"], "dev_px": round(dv, 2)})
@@ -126,20 +130,23 @@ def measure_frame(R, si, t, d, m):
     rec = {"_scale": spec.scale, "_size": (w, h)}
     _, layers, _ = shots_mod.build_scene(c, R, si, t, d, m, rec)
     M = c.get_matrix()
-    by = {(ch["id"], ch["i"]): ch for ch in rec.get("chars", [])}
+    by = {(ch["id"], ch["i"], ch.get("pane", 0)): ch for ch in rec.get("chars", [])}
     out = []
     for kind, key, fn in layers:
         if kind != "char":
             continue
         who, i = key.rsplit("#", 1)
-        ch = by.get((who, int(i)))
+        i, _, pane = i.partition("@")          # split-screen panes: "who#i@pane"
+        i, pane = int(i), int(pane or 0)
+        ch = by.get((who, i, pane))
         if ch is None or not ch.get("rig") or ch.get("opacity", 1) < .99:
             continue
         r = ch["rig"]
         a = _layer_alpha(fn, M, w, h)
         mask = a > 127
-        item = {"who": who, "i": int(i), "ground": r["ground"], "sole_tel": r["sole"], "air": r["air"],
-                "sole_px": [], "dev": [], "hands_attached": []}
+        item = {"who": who, "i": i, "ground": r["ground"], "sole_tel": r["sole"], "air": r["air"],
+                "sole_px": [], "dev": [], "hands_attached": [],
+                "planted": (ch.get("walk") or {}).get("planted")}   # S6: a walker's swinging foot is no contact
         # feet: the lowest drawn row in the columns under each foot (humans: around each ankle; animals and
         # creatures: the whole figure)
         cols = []
@@ -149,8 +156,13 @@ def measure_frame(R, si, t, d, m):
                 cols.append((int(max(0, ax - half)), int(min(w, ax + half))))
         else:
             cols = [(0, w)] * len(r["sole"])
+        rolled = bool(r.get("sole_ground"))     # a dutch angle tilts the sole: the column test needs level ground
+        item["rolled"] = rolled
+        # a split-screen pane clips its characters: measure inside the pane's viewport only
+        vps = (rec.get("cam") or {}).get("viewports")
+        vx0, vy0, vx1, vy1 = vps[ch.get("pane", 0)] if vps and ch.get("pane", 0) < len(vps) else (0, 0, w, h)
         for (x0, x1), sv in zip(cols, r["sole"]):
-            if x1 <= x0 or sv >= h - 2 or sv <= 2:
+            if rolled or x1 <= x0 or sv >= min(h, vy1) - 2 or sv <= max(0, vy0) + 2:
                 item["sole_px"].append(None); item["dev"].append(None)
                 continue
             rows = np.flatnonzero(mask[:, x0:x1].any(axis=1))
@@ -167,7 +179,7 @@ def measure_frame(R, si, t, d, m):
             main = max(sizes, key=sizes.get)
             for hx, hy in r["j"].get("hand", []):
                 xi, yi = int(round(hx)), int(round(hy))
-                if not (3 <= xi < w - 3 and 3 <= yi < h - 3):
+                if not (max(3, vx0 + 3) <= xi < min(w, vx1) - 3 and max(3, vy0 + 3) <= yi < min(h, vy1) - 3):
                     item["hands_attached"].append(None)
                     continue
                 win = lab[yi - 3:yi + 4, xi - 3:xi + 4]
@@ -202,8 +214,10 @@ def measure_episode(episode, root=ROOT, every=3, durs=None, shots=None):
             for it in items:
                 if it["air"]:
                     continue
-                for dv, st in zip(it["dev"], it["sole_tel"]):
+                for side, (dv, st) in enumerate(zip(it["dev"], it["sole_tel"])):
                     if dv is None or st < it["ground"] - 3 * FEET_TOL:
+                        continue
+                    if it.get("planted") and not it["planted"][side]:
                         continue
                     feet_n += 1
                     feet_dev = max(feet_dev, abs(dv))
