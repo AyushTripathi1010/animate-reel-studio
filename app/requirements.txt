@@ -12,3 +12,4 @@ soundfile>=0.12
 pytest>=8
 httpx>=0.27
 uharfbuzz
+pillow>=10        # tools/golden.py and the engine v2 tests (already installed with streamlit)

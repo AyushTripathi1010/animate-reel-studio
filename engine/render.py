@@ -1,6 +1,7 @@
 """Render an episode: audio timing -> shot lengths -> frames piped to ffmpeg.
 
-    render_episode(episode, audio_dir, out_mp4, censor=True, progress=None, root=ROOT, levels=True) -> dict
+    render_episode(episode, audio_dir, out_mp4, censor=True, progress=None, root=ROOT, levels=True,
+                   fps=None, resolution=None, telemetry=None, matte_every=0, workers=None) -> dict
     render_shot_preview(episode, shot_index, out_png, t=None, root=ROOT) -> str
     beep_ranges(episode, line_id, audio_len_s) -> [(start, end)]
     python -m engine.render EPISODE.yaml AUDIO_DIR OUT.mp4 [--no-censor] [--no-levels]
@@ -9,14 +10,27 @@ Audio levels (levels=True, the default): every line is trimmed and peak-normalis
 by its style (preset `styles`: whisper quieter, loud soft-limited) and the finished mix is normalised to the preset
 `mix` loudness (-14 LUFS integrated, true peak <= -1.5 dBTP). levels=False skips both and gives the exact audio of
 the earlier engine (the video frames are the same either way).
+
+Output format (engine/output.py): format-1 episodes render 720x1280 at 24 fps with the earlier encoder settings,
+frame for frame as before. `format: 2` (or `renderer: v2`) renders 1080x1920 at 30 fps (24/30/60 per episode) with
+the docs/PLATFORM_SPECS.md encoder and AAC 48 kHz stereo, draws in parallel worker processes and writes a
+per-frame telemetry sidecar `<video>.direction.json` (engine/telemetry.py) for tools/direction_check.py.
+matte_every=n adds a quarter-size matte pass (one flat id per character/prop) every n frames:
+`<video>.matte.npz`.
 """
 import argparse
 import bisect
 import copy
 import math
+from multiprocessing import context as mp_context, spawn as mp_spawn
+import os
+from collections import deque
+from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -25,6 +39,7 @@ import numpy as np
 
 from . import ROOT, W, H, FPS, SR
 from . import schema, presets as presets_mod, characters as chars_mod, audio, shots as shots_mod
+from . import output as output_mod, telemetry as tel_mod
 from .anim import tsec
 
 # Bump when the same inputs render differently (the app re-renders videos made by an older version).
@@ -49,9 +64,10 @@ def _episode(episode, root):
     return schema.normalize_episode(episode, root)
 
 
-def prepare(episode, root=ROOT):
+def prepare(episode, root=ROOT, fps=None, resolution=None):
     root = Path(root)
     ep = _episode(episode, root)
+    spec = output_mod.output_spec(ep, fps, resolution)
     preset = presets_mod.load_preset(ep["genre"], root)
     m = ep.get("music")
     if m is False:
@@ -71,21 +87,21 @@ def prepare(episode, root=ROOT):
     if ep.get("_dir"):
         bases.append(Path(ep["_dir"]))
     return {"ep": ep, "preset": preset, "figs": figs, "chars": chars, "shots": ep["shots"], "root": root,
-            "bases": bases}
+            "bases": bases, "out": spec}
 
 
-def _frames(d):
-    return round(d * FPS) / FPS
+def _frames(d, fps=FPS):
+    return round(d * fps) / fps
 
 
-def shot_length(shot, preset, voiced=None):
+def shot_length(shot, preset, voiced=None, fps=FPS):
     pc = preset["pacing"]
     mn = float(shot.get("min_seconds", pc["min_seconds"]))
     if shot.get("speaker") and voiced is not None:
         d = max(mn, float(shot.get("lead_in", pc["lead_in"])) + voiced + float(shot.get("tail", pc.get("tail", .25))))
     else:
         d = min(mn, float(pc.get("max_seconds", mn))) if not shot.get("speaker") else mn
-    return _frames(d)
+    return _frames(d, fps)
 
 
 def estimate_voiced(dialogue):
@@ -169,6 +185,7 @@ def mix_settings(preset):
 
 def build_audio(R, audio_dir, censor, tmp, levels=True):
     preset, shots = R["preset"], R["shots"]
+    fps = R["out"].fps if R.get("out") else FPS
     styles = preset.get("styles") if isinstance(preset.get("styles"), dict) else {}
     lines = [s["id"] for s in shots if s.get("speaker")]
     missing = [lid for lid in lines if audio.find_line_audio(audio_dir, lid) is None]
@@ -189,10 +206,10 @@ def build_audio(R, audio_dir, censor, tmp, levels=True):
             if levels:
                 b = audio.style_line(b, styles.get(s.get("style", "normal")))
             clips.append(b); mouth_clips.append(a)
-            durs.append(shot_length(s, preset, len(a) / SR))
+            durs.append(shot_length(s, preset, len(a) / SR, fps))
         else:
             clips.append(np.zeros(1, np.float32)); mouth_clips.append(clips[-1])
-            durs.append(shot_length(s, preset))
+            durs.append(shot_length(s, preset, fps=fps))
     starts, t0 = [], 0.0
     for d in durs:
         starts.append(t0); t0 += d
@@ -230,96 +247,299 @@ def build_audio(R, audio_dir, censor, tmp, levels=True):
 
 
 # ------------------------------------------------------------------ frames
-def mouth_level(a, peak, t, lead):
+def mouth_level(a, peak, t, lead, fps=FPS):
     j = int((t - lead) * SR)
-    n = SR // FPS
+    n = SR // fps
     if 0 <= j < len(a):
         return min(1.0, float(np.sqrt(np.mean(a[j:j + n] ** 2))) / peak * 3)
     return 0.0
 
 
-def draw_full_frame(surf, R, si, t, d, m, frame_no):
+def draw_full_frame(surf, R, si, t, d, m, frame_no, tel=None):
+    """Draw one finished frame on `surf` (any size; the 720x1280 design space is scaled to fit its width).
+    tel: dict to fill with the frame's telemetry record, or None."""
     c = cairo.Context(surf)
+    k = surf.get_width() / W
+    if k != 1.0:
+        c.scale(k, k)
+    if tel is not None:
+        tel["_scale"], tel["_size"] = k, (surf.get_width(), surf.get_height())
     shot = R["shots"][si]
-    view = shots_mod.draw_shot(c, R, si, t, d, m)
+    view = shots_mod.draw_shot(c, R, si, t, d, m, tel)
     shots_mod.apply_lighting(surf, cairo.Context(surf), R["preset"]["lighting"], t, frame_no, view.get("effects"), d)
     tr_in = shot.get("transition") if si > 0 else None
     tr_out = R["shots"][si + 1].get("transition") if si + 1 < len(R["shots"]) else None
     shots_mod.transition_overlay(surf, cairo.Context(surf), tr_in, tr_out, t, d, frame_no)
     cap = shot.get("captions", R["ep"].get("captions", False))
-    if cap and shot.get("speaker") and t >= float(shot.get("lead_in", 0)) - .05:
+    show_cap = bool(cap and shot.get("speaker") and t >= float(shot.get("lead_in", 0)) - .05)
+    if show_cap:
         shots_mod.draw_caption(cairo.Context(surf), shot.get("caption") or shot.get("dialogue"), R["preset"]["captions"])
+    if tel is not None:
+        tel["tr"] = [tr_in, tr_out]
+        tel["caption"] = show_cap
+    return view
 
 
-def render_episode(episode, audio_dir, out_mp4, *, censor=True, progress=None, root=ROOT, levels=True):
+def frame_plan(R, A):
+    """-> [(shot_index, t, d, mouth, frame_no)] for every frame of the episode."""
+    fps = R["out"].fps
+    plan, done = [], 0
+    for i, s in enumerate(R["shots"]):
+        a = A["clips"][i]; peak = np.abs(a).max() + 1e-6
+        lead = float(s.get("lead_in", 0))
+        d = A["durs"][i]
+        for f in range(int(round(d * fps))):
+            t = f / fps
+            m = mouth_level(a, peak, t, lead, fps) if s.get("speaker") else 0.0
+            plan.append((i, t, d, m, done))
+            done += 1
+    return plan
+
+
+def _clean_record(rec, i, t, frame_no):
+    out = {"f": frame_no, "s": i, "t": round(t, 4)}
+    out.update({k: v for k, v in rec.items() if not k.startswith("_")})
+    return out
+
+
+_WORKER = {}
+
+
+def _matte(R, i, t, d, m, spec):
+    """Quarter-size matte for one frame -> (labels uint8 (h, w), names in local id order). Ids are local to the
+    frame (1..n in layer order); the caller maps them onto the episode-wide legend with `_remap_matte`."""
+    local = {}
+    labels = shots_mod.matte_frame(R, i, t, d, m, spec.width // 4, spec.height // 4, local)
+    return labels, list(local)
+
+
+def _remap_matte(labels, names, legend):
+    """Map a frame's local matte ids onto the shared legend ('kind:key' -> id, first appearance order)."""
+    lut = np.zeros(256, np.uint8)
+    for lid, name in enumerate(names, 1):
+        lut[min(lid, 255)] = min(legend.setdefault(name, len(legend) + 1), 255)
+    return lut[labels]
+
+
+def _draw_task(surf, R, task, want_tel, matte_every):
+    """Draw one planned frame -> (bgra bytes, telemetry record or None, (labels, names) or None)."""
+    i, t, d, m, n = task
+    rec = {} if want_tel else None
+    draw_full_frame(surf, R, i, t, d, m, n, rec)
+    surf.flush()
+    mat = _matte(R, i, t, d, m, R["out"]) if matte_every and n % int(matte_every) == 0 else None
+    return bytes(surf.get_data()), (_clean_record(rec, i, t, n) if rec is not None else None), mat
+
+
+def _worker_init(episode, root, fps, resolution, want_tel, matte_every=0):
+    R = prepare(episode, root, fps, resolution)
+    spec = R["out"]
+    _WORKER.update(R=R, surf=cairo.ImageSurface(cairo.FORMAT_ARGB32, spec.width, spec.height), tel=want_tel,
+                   matte_every=matte_every)
+
+
+def _worker_chunk(tasks):
+    W_ = _WORKER
+    return [_draw_task(W_["surf"], W_["R"], task, W_["tel"], W_["matte_every"]) for task in tasks]
+
+
+CHUNK = 2          # frames per task sent to a worker
+
+# Spawned render workers need only the engine modules, never the caller's __main__ script: re-running it in every
+# worker is slow and, for a script without an `if __name__ == "__main__":` guard, would start its work again.
+# _RenderProcess marks its own launch in a thread-local flag and the preparation data of that launch alone drops
+# the main-module keys. __main__ itself is never touched, so other threads (the app server) see it unchanged, and
+# every other process start in the program gets the unmodified stdlib preparation data.
+def _prep_filter_flag():
+    """Install (once per interpreter) the filter around multiprocessing.spawn.get_preparation_data -> its
+    thread-local flag. The flag lives on the filter, so every copy of this module shares it."""
+    cur = mp_spawn.get_preparation_data
+    if getattr(cur, "_reel_tls", None) is not None:
+        return cur._reel_tls
+    tls = threading.local()
+
+    def get_preparation_data(name):
+        d = cur(name)
+        if getattr(tls, "no_main", False):
+            d.pop("init_main_from_name", None)
+            d.pop("init_main_from_path", None)
+        return d
+    get_preparation_data._reel_tls = tls
+    mp_spawn.get_preparation_data = get_preparation_data
+    return tls
+
+
+class _RenderProcess(mp_context.SpawnProcess):
+    @staticmethod
+    def _Popen(process_obj):
+        tls = _prep_filter_flag()
+        tls.no_main = True
+        try:
+            return mp_context.SpawnProcess._Popen(process_obj)
+        finally:
+            tls.no_main = False
+
+
+class _RenderContext(mp_context.SpawnContext):
+    Process = _RenderProcess
+
+
+def _worker_entry_points():
+    """-> (context, initializer, chunk function), all by their importable name: a worker does not load __main__, so
+    when this module runs as `python -m engine.render` (it is then __main__) the engine.render copies are used."""
+    if __name__ != "__main__":
+        return _RenderContext(), _worker_init, _worker_chunk
+    from engine import render as mod
+    return mod._RenderContext(), mod._worker_init, mod._worker_chunk
+
+
+def _parallel_frames(plan, nw, initargs, serial, stats):
+    """Yield (bgra bytes, telemetry record, matte) in plan order from `nw` spawn workers. At most 2 chunks per
+    worker are in flight (bounded memory: ~8 MB per 1080x1920 frame). If the workers cannot start or die, the
+    remaining frames are drawn serially (stats["serial_fallback"] = frames drawn that way)."""
+    chunks = [plan[k:k + CHUNK] for k in range(0, len(plan), CHUNK)]
+    ctx, init, chunk_fn = _worker_entry_points()
+    ex = ProcessPoolExecutor(nw, mp_context=ctx, initializer=init, initargs=initargs)
+    pending, nxt, done = deque(), 0, 0
+    try:
+        while nxt < len(chunks) and len(pending) < 2 * nw:
+            pending.append(ex.submit(chunk_fn, chunks[nxt])); nxt += 1
+        while pending:
+            res = pending.popleft().result()
+            if nxt < len(chunks):
+                pending.append(ex.submit(chunk_fn, chunks[nxt])); nxt += 1
+            for item in res:
+                yield item
+            done += 1
+    except BrokenProcessPool:
+        stats["serial_fallback"] = len(plan) - done * CHUNK
+        for item in serial(plan[done * CHUNK:]):
+            yield item
+    finally:
+        for f in pending:
+            f.cancel()
+        ex.shutdown(wait=True, cancel_futures=True)
+
+
+def default_workers(spec, nframes):
+    """Parallel frame drawing for v2 renders (1080x1920 costs 2.25x the pixels); legacy stays single-process."""
+    if not spec.v2 or nframes < 48:
+        return 1
+    return max(1, min(6, (os.cpu_count() or 4) - 2))
+
+
+def render_episode(episode, audio_dir, out_mp4, *, censor=True, progress=None, root=ROOT, levels=True,
+                   fps=None, resolution=None, telemetry=None, matte_every=0, workers=None):
     t_start = time.time()
     prog = progress or (lambda f, msg: None)
     prog(0.0, "loading episode")
-    R = prepare(episode, root)
+    R = prepare(episode, root, fps, resolution)
+    spec = R["out"]
+    want_tel = spec.v2 if telemetry is None else bool(telemetry)
     out_mp4 = Path(out_mp4)
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
+    tel_data = None
+    legend = {}
+    mattes, matte_frames = [], []
+    mw, mh = spec.width // 4, spec.height // 4
     with tempfile.TemporaryDirectory(prefix="reel_render_") as tmp:
         prog(0.02, "loading audio")
         A = build_audio(R, Path(audio_dir), censor, tmp, levels=levels)
         wav = Path(tmp) / "mix.wav"
         audio.write_wav(wav, A["mix"])
         prog(0.08, "drawing frames")
-        ff = subprocess.Popen([audio.FFMPEG, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", f"{W}x{H}",
-                               "-r", str(FPS), "-i", "-", "-i", str(wav), "-c:v", "libx264", "-preset", "veryfast",
-                               "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-shortest",
+        if want_tel:
+            tel_data = tel_mod.header(R, spec, A["durs"])
+            tel_data["renderer_version"] = RENDERER_VERSION
+        ff = subprocess.Popen([audio.FFMPEG, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgra",
+                               "-s", spec.size, "-r", str(spec.fps), "-i", "-", "-i", str(wav),
+                               *spec.video_args, *spec.audio_args, "-shortest",
                                "-movflags", "+faststart", str(out_mp4)], stdin=subprocess.PIPE, stderr=subprocess.PIPE)
-        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)
-        nframes = sum(int(round(d * FPS)) for d in A["durs"])
+        plan = frame_plan(R, A)
+        nframes = len(plan)
+        nw = default_workers(spec, nframes) if workers is None else max(1, int(workers))
         done = 0
         ok = False
+        stats = {"serial_fallback": 0}
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, spec.width, spec.height)
+
+        def serial(tasks):
+            for task in tasks:
+                yield _draw_task(surf, R, task, want_tel, matte_every)
+        if nw > 1:   # the matte pass runs in the workers too (it is drawn per frame like the picture)
+            frames = _parallel_frames(plan, nw, (copy.deepcopy(episode) if isinstance(episode, dict) else episode,
+                                                 root, fps, resolution, want_tel, matte_every), serial, stats)
+        else:
+            frames = serial(plan)
         try:
-            for i, s in enumerate(R["shots"]):
-                a = A["clips"][i]; peak = np.abs(a).max() + 1e-6
-                lead = float(s.get("lead_in", 0))
-                d = A["durs"][i]
-                for f in range(int(round(d * FPS))):
-                    t = f / FPS
-                    m = mouth_level(a, peak, t, lead) if s.get("speaker") else 0.0
-                    draw_full_frame(surf, R, i, t, d, m, done)
-                    surf.flush(); ff.stdin.write(bytes(surf.get_data()))
-                    done += 1
-                    if done % 24 == 0:
-                        prog(0.08 + 0.9 * done / nframes, f"shot {i + 1}/{len(R['shots'])} ({s['id']})")
+            for (i, t, d, m, n), (data, rec, mat) in zip(plan, frames):
+                ff.stdin.write(data)
+                if rec is not None:
+                    tel_data["frames"].append(rec)
+                if mat is not None:
+                    mattes.append(_remap_matte(mat[0], mat[1], legend))
+                    matte_frames.append(n)
+                done += 1
+                if done % 24 == 0:
+                    prog(0.08 + 0.9 * done / nframes, f"shot {i + 1}/{len(R['shots'])} ({R['shots'][i]['id']})")
             ff.stdin.close()
             ok = True
         except BrokenPipeError:
             pass
         finally:
+            if hasattr(frames, "close"):
+                frames.close()       # stops the worker processes when cancelled or failed
             if not ok:   # cancelled or failed: stop ffmpeg and remove the partial file
                 ff.kill(); ff.wait()
                 out_mp4.unlink(missing_ok=True)
         err = ff.stderr.read().decode(errors="replace")
         if ff.wait() != 0 or not ok:
             raise RuntimeError(f"ffmpeg failed: {err.strip()[:500]}")
+    tel_path = matte_path = None
+    if tel_data is not None:
+        if mattes:
+            matte_path = tel_mod.sidecar_path(out_mp4).with_name(
+                tel_mod.sidecar_path(out_mp4).name.replace(".direction.json", ".matte.npz"))
+            np.savez_compressed(matte_path, labels=np.stack(mattes), frames=np.array(matte_frames, np.int32))
+            tel_data["matte"] = {"file": matte_path.name, "scale": .25, "every": int(matte_every),
+                                 "size": [mw, mh], "legend": {str(v): k for k, v in legend.items()}}
+        tel_path = tel_mod.write(tel_mod.sidecar_path(out_mp4), tel_data)
     prog(1.0, "done")
     return {"duration": round(A["total"], 3), "shots": [round(d, 3) for d in A["durs"]], "out": str(out_mp4),
             "starts": [round(x, 3) for x in A["starts"]], "render_seconds": round(time.time() - t_start, 2),
-            "styles": A["styles"], "loudness": A["loudness"]}
+            "styles": A["styles"], "loudness": A["loudness"], "width": spec.width, "height": spec.height,
+            "fps": spec.fps, "format": 2 if spec.v2 else 1, "frames": nframes, "workers": nw,
+            "serial_fallback": stats["serial_fallback"],
+            "telemetry": tel_path, "matte": str(matte_path) if matte_path else None}
 
 
 def preview_lengths(R):
+    fps = R["out"].fps if R.get("out") else FPS
     out = []
     for s in R["shots"]:
-        out.append(shot_length(s, R["preset"], estimate_voiced(s.get("dialogue", "")) if s.get("speaker") else None))
+        out.append(shot_length(s, R["preset"], estimate_voiced(s.get("dialogue", "")) if s.get("speaker") else None,
+                               fps))
     return out
 
 
-def render_shot_preview(episode, shot_index, out_png, t=None, root=ROOT):
-    """One PNG frame of a shot (middle by default). No audio needed: the mouth uses a fake level."""
-    R = prepare(episode, root)
+def preview_frame(R, shot_index, t=None):
+    """-> (cairo surface at the output size, t) for one frame of a shot. No audio: the mouth uses a fake level."""
     if not 0 <= shot_index < len(R["shots"]):
         raise IndexError(f"shot index {shot_index} out of range (0..{len(R['shots']) - 1})")
     s = R["shots"][shot_index]
     d = preview_lengths(R)[shot_index]
     t = d / 2 if t is None else max(0.0, min(float(t), d))
     m = (.45 + .4 * math.sin(t * 19)) if s.get("speaker") else 0.0
-    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)
-    draw_full_frame(surf, R, shot_index, t, d, m, int(t * FPS))
+    spec = R["out"]
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, spec.width, spec.height)
+    draw_full_frame(surf, R, shot_index, t, d, m, int(t * spec.fps))
+    return surf, t
+
+
+def render_shot_preview(episode, shot_index, out_png, t=None, root=ROOT):
+    """One PNG frame of a shot (middle by default), at the episode's output size."""
+    R = prepare(episode, root)
+    surf, _ = preview_frame(R, shot_index, t)
     out_png = Path(out_png)
     out_png.parent.mkdir(parents=True, exist_ok=True)
     surf.write_to_png(str(out_png))
@@ -333,17 +553,27 @@ def main(argv=None):
     ap.add_argument("--no-levels", action="store_true",
                     help="no per-style line gain and no final loudness normalisation (the earlier engine's audio)")
     ap.add_argument("--root", default=str(ROOT))
+    ap.add_argument("--fps", type=int, choices=list(output_mod.FPS_ALLOWED), help="override the episode frame rate")
+    ap.add_argument("--resolution", choices=list(output_mod.RESOLUTIONS), help="override the output size")
+    ap.add_argument("--telemetry", action="store_true", default=None,
+                    help="write <video>.direction.json (default: on for format 2)")
+    ap.add_argument("--matte-every", type=int, default=0, help="matte pass every n frames (0 = off)")
+    ap.add_argument("--workers", type=int, default=None, help="frame-drawing processes (default: auto)")
     a = ap.parse_args(argv)
 
     def prog(f, msg):
         print(f"\r{f * 100:5.1f}%  {msg:<40}", end="", file=sys.stderr, flush=True)
     try:
         r = render_episode(a.episode, a.audio_dir, a.out, censor=not a.no_censor, progress=prog, root=Path(a.root),
-                           levels=not a.no_levels)
+                           levels=not a.no_levels, fps=a.fps, resolution=a.resolution, telemetry=a.telemetry,
+                           matte_every=a.matte_every, workers=a.workers)
     except (schema.EpisodeError, audio.AudioError, chars_mod.CharacterError, presets_mod.PresetError) as e:
         print(f"\nerror: {e}", file=sys.stderr)
         return 1
-    print(f"\n{r['out']}  {r['duration']} s  shots={r['shots']}  ({r['render_seconds']} s)")
+    print(f"\n{r['out']}  {r['width']}x{r['height']}@{r['fps']}  {r['duration']} s  shots={r['shots']}  "
+          f"({r['render_seconds']} s, {r['workers']} worker(s)"
+          + (f", {r['serial_fallback']} frame(s) drawn serially after the workers failed" if r["serial_fallback"] else "")
+          + ")")
     return 0
 
 

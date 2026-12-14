@@ -13,6 +13,7 @@ from . import ROOT
 from . import presets as presets_mod
 from . import characters as chars_mod
 from . import figures, backgrounds, props as props_mod, shots as shots_mod, audio as audio_mod
+from . import output as output_mod
 from .anim import is_anim, valid_tspec, EASES
 from .draw import valid_color
 
@@ -26,7 +27,7 @@ _LOUD_RE = re.compile(r"\b(shout(s|ed|ing)?|scream(s|ed|ing)?|yell(s|ed|ing)?|lo
 
 EPISODE_KEYS = {"format", "id", "title", "series", "part", "genre", "language", "target_seconds", "captions",
                 "characters", "character_defs", "shots", "music", "description", "notes", "publish", "created",
-                "updated", "tags", "cliffhanger", "next"}
+                "updated", "tags", "cliffhanger", "next", "fps", "resolution", "renderer"}
 SHOT_KEYS = {"id", "speaker", "dialogue", "direction", "type", "background", "bg", "cast", "camera", "transition",
              "min_seconds", "lead_in", "tail", "sfx", "beep", "props", "effects", "music", "phases", "captions",
              "zoom_punch", "notes", "caption", "style"}
@@ -425,6 +426,7 @@ def check_episode(data, root=ROOT):
     for k in data:
         if k not in EPISODE_KEYS and not str(k).startswith("_"):
             warns.append(f"episode: unknown key '{k}' (ignored)")
+    errs += output_mod.validate(data)
     eid = data.get("id")
     if eid is not None and not SLUG_RE.match(str(eid)):
         errs.append(f"episode: id '{eid}' must be a slug (a-z, 0-9, _ or -)")

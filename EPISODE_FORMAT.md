@@ -66,7 +66,10 @@ Only these folders and file types are used. Paths inside the YAML are **relative
 
 | field | required | meaning |
 |---|---|---|
-| `format` | no | always `1` |
+| `format` | no | `1` (default: Part 1 and the samples, 720x1280 at 24 fps, look frozen) or `2` (new renderer path: 1080x1920 at 30 fps, platform encoder settings, per-frame telemetry for the direction checker) |
+| `renderer` | no | `legacy` or `v2`; `renderer: v2` is the same as `format: 2` |
+| `fps` | no | `24`, `30` or `60` (default 30 for format 2, 24 for format 1) |
+| `resolution` | no | `1080x1920` (default for format 2) or `720x1280` (default for format 1) |
 | `id` | yes | slug `[a-z0-9_-]`, e.g. `part2` (also the folder name for recordings) |
 | `title` | yes | display title |
 | `series`, `part` | no | series name and part number |

@@ -310,6 +310,16 @@ FUNCS = {"phone": phone, "phone-recorder": phone_recorder, "voice-note": phone_r
 NAMES = list(FUNCS.keys())
 
 
+def prop_layer(p):
+    return p.get("layer") or DEFAULT_LAYER.get(p.get("name"), "front")
+
+
+def draw_prop(c, p, t, d, ctx):
+    fn = FUNCS.get(p.get("name"))
+    if fn:
+        fn(c, t, d, p, ctx)
+
+
 def draw_props(c, props, layer, t, d, ctx):
     for p in props or []:
         name = p.get("name")

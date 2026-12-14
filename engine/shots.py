@@ -11,6 +11,7 @@ from . import W, H
 from .anim import val, tsec, step, active
 from .draw import rgb, rgba, parse_color, INK
 from . import backgrounds, props as props_mod, figures
+from . import telemetry as tel_mod
 
 SHOT_TYPES = ["close-up", "two-shot", "phone-screen", "reaction", "doorway", "face-off", "group", "wide"]
 CAMERAS = ["static", "push-in", "pull-out", "pan-left", "pan-right", "shake", "zoom-punch", "slow-zoom"]
@@ -39,6 +40,28 @@ LAYOUTS = {
 WIDE = {1: [(360, 790, .8)], 2: [(220, 820, .72), (500, 835, .72)], 3: [(140, 880, .64), (360, 860, .64), (580, 880, .64)],
         4: [(110, 930, .55), (270, 910, .55), (450, 910, .55), (610, 930, .55)]}
 AUTO_PROPS = {"phone-screen": [{"name": "phone-recorder"}], "doorway": [{"name": "doorway-light"}]}
+
+
+def base_scale(c):
+    """Output pixels per design unit for a context drawing on an image surface (1.0 for 720x1280)."""
+    try:
+        return c.get_target().get_width() / W
+    except Exception:   # recording surfaces have no width
+        return 1.0
+
+
+def to_design_space(c):
+    """Like identity_matrix(), but keeps the output scale: device space in 720x1280 design units."""
+    k = base_scale(c)
+    c.identity_matrix()
+    if k != 1.0:
+        c.scale(k, k)
+
+
+def surface_array(surf):
+    """BGRA uint8 view (H, W, 4) of an ARGB32 image surface, any size."""
+    h, w, stride = surf.get_height(), surf.get_width(), surf.get_stride()
+    return np.ndarray((h, stride // 4, 4), np.uint8, surf.get_data())[:, :w]
 
 
 def slot_for(shot_type, i, n):
@@ -163,7 +186,9 @@ def resolve_cast(shot, view, t, d, m, figs, style=None):
         tilt = val(e["tilt"], t, d) if "tilt" in e else (float(stilt) if from_slot else 0.0)
         z = e.get("z", sz if from_slot else 0)
         mouth = (m * st_mouth if styled else m) if talking else 0.0
-        out.append(dict(who=who, F=F, x=x, y=y, s=s, mood=mood, mouth=mouth, t=ft,
+        entering = (enter in ("left", "right", "bottom", "top") and t < .3) or \
+            (ex in ("left", "right", "bottom", "top") and t > d - .3)
+        out.append(dict(who=who, F=F, x=x, y=y, s=s, mood=mood, mouth=mouth, t=ft, entering=entering,
                         look_spec=e.get("look"), gesture=e.get("gesture", "none"), side=e.get("gesture_side", "right"),
                         tilt=tilt, flip=bool(e.get("flip", False)), opacity=val(e.get("opacity", 1.0), t, d, 1.0),
                         z=z, show=(e.get("show"), e.get("hide")), talking=talking, i=i))
@@ -245,7 +270,7 @@ def draw_visual_effects(c, effects, t, d, m):
 def vignette(c, strength):
     if strength <= 0:
         return
-    c.save(); c.identity_matrix()
+    c.save(); to_design_space(c)
     g = cairo.RadialGradient(W / 2, H * .45, H * .22, W / 2, H * .45, H * .78)
     g.add_color_stop_rgba(0, 0, 0, 0, 0); g.add_color_stop_rgba(1, 0, 0, 0, min(1.0, strength))
     c.set_source(g); c.paint(); c.restore()
@@ -278,7 +303,8 @@ def apply_lighting(surf, c, L, t, frame_no, extra_effects=(), d=1.0):
             grain = max(grain, float(e.get("amount", .08)))
     if sat != 1.0 or con != 1.0 or grain > 0:
         surf.flush()
-        buf = np.ndarray((H, W, 4), np.uint8, surf.get_data())
+        buf = surface_array(surf)
+        hh, ww = buf.shape[:2]
         a = buf[..., :3].astype(np.float32)
         if sat != 1.0:
             lum = a @ np.array([.114, .587, .299], np.float32)   # BGRA order
@@ -287,14 +313,14 @@ def apply_lighting(surf, c, L, t, frame_no, extra_effects=(), d=1.0):
             a = (a - 128.0) * con + 128.0
         if grain > 0:
             rng = np.random.default_rng(frame_no // 3)   # grain refreshes every 3 frames (keeps files small)
-            a += rng.standard_normal((H // 2, W // 2), np.float32).repeat(2, 0).repeat(2, 1)[..., None] * (grain * 255)
+            a += rng.standard_normal((hh // 2, ww // 2), np.float32).repeat(2, 0).repeat(2, 1)[..., None] * (grain * 255)
         buf[..., :3] = np.clip(a, 0, 255).astype(np.uint8)
         surf.mark_dirty()
 
 
 def transition_overlay(surf, c, tr_in, tr_out, t, d, frame_no):
     """tr_in = this shot's transition (start), tr_out = next shot's transition (end of this shot)."""
-    c.save(); c.identity_matrix()
+    c.save(); to_design_space(c)
     if tr_in == "flash" and t < .15:
         c.set_source_rgba(1, 1, 1, 1 - t / .15); c.paint()
     if tr_in == "fade-black" and t < .25:
@@ -310,14 +336,16 @@ def transition_overlay(surf, c, tr_in, tr_out, t, d, frame_no):
     c.restore()
     if tr_in == "glitch" and t < .22:
         surf.flush()
-        buf = np.ndarray((H, W, 4), np.uint8, surf.get_data())
+        buf = surface_array(surf)
+        q = buf.shape[1] / W       # output pixels per design unit
         rng = np.random.default_rng(frame_no)
-        k = int(18 * (1 - t / .22)) + 4
+        k = int(round((int(18 * (1 - t / .22)) + 4) * q))
         buf[..., 2] = np.roll(buf[..., 2], k, axis=1)
         buf[..., 0] = np.roll(buf[..., 0], -k, axis=1)
         for _ in range(6):
-            y0 = int(rng.integers(0, H - 60)); hh = int(rng.integers(10, 60))
-            buf[y0:y0 + hh] = np.roll(buf[y0:y0 + hh], int(rng.integers(-60, 60)), axis=1)
+            y0 = int(rng.integers(0, H - 60)); hh = int(rng.integers(10, 60)); dx = int(rng.integers(-60, 60))
+            y0, hh, dx = int(round(y0 * q)), int(round(hh * q)), int(round(dx * q))
+            buf[y0:y0 + hh] = np.roll(buf[y0:y0 + hh], dx, axis=1)
         surf.mark_dirty()
 
 
@@ -382,7 +410,7 @@ def wrap_text(c, text, max_w, fs=52):
 def draw_caption(c, text, style):
     if not text:
         return
-    c.save(); c.identity_matrix()
+    c.save(); to_design_space(c)
     font = style.get("font", "Kohinoor Devanagari")
     ascii_only = all(ord(ch) < 128 for ch in text)
     if ascii_only and style.get("latin_font"):
@@ -418,23 +446,34 @@ def draw_caption(c, text, style):
     c.restore()
 
 
-def draw_shot(c, R, si, t, d, m):
-    """Draw shot `si` at time t (s) of its duration d with voice level m (0..1). Scene only (no post)."""
+FX_PROPS = {"doorway-light", "souls-leaving", "sweat-drops", "question-marks", "speed-lines", "hearts", "rain",
+            "lightning", "fog", "sparkles", "sun-rays", "confetti", "glint", "eyes-in-dark"}
+
+
+def build_scene(c, R, si, t, d, m, tel=None):
+    """Clear the frame, set the camera on `c` and return (view, layers, cast) without drawing the layers.
+
+    layers: ordered [(kind, key, draw(ctx))], kind in bg|prop|char; every draw function uses only its ctx, so the
+    same layers draw the picture, the matte pass (one mask per layer) and telemetry boxes. tel: a dict to fill
+    with this frame's camera and character records (see engine/telemetry.py), or None."""
     shot = R["shots"][si]
     preset = R["preset"]
     c.set_source_rgb(0, 0, 0); c.paint()
     zp = preset.get("zoom_punch", {})
+    punch = 1.0
     if shot.get("zoom_punch", True):
         z = 1 + zp.get("strength", 0) * max(0, 1 - t / max(zp.get("duration", .18), 1e-3)) + zp.get("drift", 0) * t
+        punch = z
         c.translate(W / 2, H * .45); c.scale(z, z); c.translate(-W / 2, -H * .45)
     view = phase_view(shot, t, d)
-    camera_transform(c, view.get("camera", "static"), t, d, m, si)
+    cam = view.get("camera", "static")
+    camera_transform(c, cam, t, d, m, si)
     bgname = view.get("background") or preset["backgrounds"].get("default", "gradient")
     bgp = dict(view.get("bg") or {})
     pal = backgrounds.palette_for(bgname, preset["backgrounds"].get("colors"), bgp.get("colors"), si, preset)
     if view.get("type") == "doorway" and "dark" not in bgp:
         bgp["dark"] = .45
-    backgrounds.draw_background(c, bgname, t, d, bgp, pal)
+    layers = [("bg", bgname, lambda cc: backgrounds.draw_background(cc, bgname, t, d, bgp, pal))]
     styles = R["preset"].get("styles") or {}
     cast, by_id = resolve_cast(shot, view, t, d, m, R["figs"],
                                styles.get(shot.get("style")) if isinstance(styles, dict) else None)
@@ -444,18 +483,111 @@ def draw_shot(c, R, si, t, d, m):
         if ap["name"] not in names and not (ap["name"] == "phone-recorder" and "voice-note" in names):
             plist.append(dict(ap))
     ctx = {"cast": by_id, "figs": R["figs"], "mouth": m, "speaker": shot.get("speaker")}
-    props_mod.draw_props(c, plist, "back", t, d, ctx)
+
+    def prop_layers(layer):
+        out = []
+        for j, p in enumerate(plist):
+            if props_mod.prop_layer(p) != layer or not active(p.get("start"), p.get("end"), t, d):
+                continue
+            out.append(("prop", f"{p.get('name')}#{j}", lambda cc, p=p: props_mod.draw_prop(cc, p, t, d, ctx)))
+        return out
+
+    def fig_layer(st):
+        def draw(cc):
+            op = st["opacity"]
+            if op < 1:
+                cc.save(); cc.push_group()
+            figures.draw_figure(cc, st["F"], st["x"], st["y"], st["s"], st["mood"], st["mouth"], st["t"], st["look"],
+                                st["gesture"], st["tilt"], st["flip"], gesture_side=st["side"])
+            if op < 1:
+                cc.pop_group_to_source(); cc.paint_with_alpha(max(0.0, op)); cc.restore()
+        return draw
+
+    layers += prop_layers("back")
+    shown = []
     for st in sorted(cast, key=lambda s: s["z"]):
         sh, hd = st["show"]
         if not active(sh, hd, t, d):
             continue
-        op = st["opacity"]
-        if op < 1:
-            c.save(); c.push_group()
-        figures.draw_figure(c, st["F"], st["x"], st["y"], st["s"], st["mood"], st["mouth"], st["t"], st["look"],
-                            st["gesture"], st["tilt"], st["flip"], gesture_side=st["side"])
-        if op < 1:
-            c.pop_group_to_source(); c.paint_with_alpha(max(0.0, op)); c.restore()
-    props_mod.draw_props(c, plist, "front", t, d, ctx)
+        shown.append(st)
+        layers.append(("char", f"{st['who']}#{st['i']}", fig_layer(st)))
+    layers += prop_layers("front")
+    if tel is not None:
+        _scene_telemetry(c, tel, cam, punch, shown, view, t, d)
+    return view, layers, cast
+
+
+def _scene_telemetry(c, tel, cam, punch, shown, view, t, d):
+    k = float(tel.get("_scale", 1.0))
+    M = c.get_matrix()
+    L = cairo.Matrix(k, 0, 0, k, 0, 0)
+    tw, th = tel.get("_size", (W * k, H * k))
+    tel["cam"] = tel_mod.camera_record(M, k, tw, th, punch,
+                                       cam if isinstance(cam, str) else (cam or {}).get("move", "static"))
+    chars, objs = [], []
+    for st in shown:
+        F = st["F"]
+        a = figures.figure_anchors(F, st["mood"], st["t"], st["gesture"], st["side"])
+        x, y, s, fl = st["x"], st["y"], st["s"], -1.0 if st["flip"] else 1.0
+
+        def user(b):
+            xs = (x + fl * s * b[0], x + fl * s * b[2])
+            return (min(xs), y + s * b[1], max(xs), y + s * b[3])
+        moving = bool(st.get("entering"))
+        chars.append({"id": st["who"], "i": st["i"], "face": tel_mod.box_r(tel_mod.matrix_box(M, user(a["face"]))),
+                      "face_layout": tel_mod.box_r(tel_mod.matrix_box(L, user(a["face_rest"]))),
+                      "body": tel_mod.box_r(tel_mod.matrix_box(M, user(a["body"]))),
+                      "hands": [tel_mod.box_r(tel_mod.matrix_box(M, user(h))) for h in a["hands"]],
+                      "feet": [], "mood": st["mood"], "gesture": st["gesture"],
+                      "look": [round(float(v), 3) for v in st["look"]], "mouth": round(float(st["mouth"]), 3),
+                      "talk": bool(st["talking"]), "enter": moving, "opacity": round(float(st["opacity"]), 3)})
+        for name, b in a["held"]:
+            objs.append({"id": name, "kind": "held", "box": tel_mod.box_r(tel_mod.matrix_box(M, user(b))),
+                         "holder": st["who"]})
+    tel["chars"] = chars
+    tel["objs"] = objs
+    tel["fx"] = [e.get("name") for e in (view.get("effects") or [])
+                 if e.get("name") in VISUAL_EFFECTS and active(e.get("start"), e.get("end"), t, d)]
+
+
+def draw_shot(c, R, si, t, d, m, tel=None):
+    """Draw shot `si` at time t (s) of its duration d with voice level m (0..1). Scene only (no post)."""
+    view, layers, _ = build_scene(c, R, si, t, d, m, tel)
+    for kind, key, fn in layers:
+        if tel is not None and kind == "prop":
+            rs = cairo.RecordingSurface(cairo.CONTENT_COLOR_ALPHA, None)
+            rc = cairo.Context(rs); rc.set_matrix(c.get_matrix())
+            fn(rc)
+            x, y, w, h = rs.ink_extents()
+            if w > 0 and h > 0:
+                name = key.split("#")[0]
+                tel.setdefault("objs", []).append({"id": key, "kind": "fx" if name in FX_PROPS else "prop",
+                                                   "box": tel_mod.box_r((x, y, x + w, y + h)), "holder": None})
+        fn(c)
+    if tel is not None:
+        tel["layers"] = sorted({k for k, _, _ in layers})
     draw_visual_effects(c, view.get("effects"), t, d, m)
     return view
+
+
+def matte_frame(R, si, t, d, m, w, h, legend):
+    """Matte pass: -> uint8 label image (h, w). Each character and prop layer is a flat id (legend maps
+    'kind:key' -> id, shared across frames; 0 = background). Later layers cover earlier ones, as in the picture."""
+    k = w / W
+    probe = cairo.ImageSurface(cairo.FORMAT_A8, 1, 1)
+    c = cairo.Context(probe); c.scale(k, k)
+    _, layers, _ = build_scene(c, R, si, t, d, m)
+    M = c.get_matrix()
+    labels = np.zeros((h, w), np.uint8)
+    stride = cairo.ImageSurface.format_stride_for_width(cairo.FORMAT_A8, w)
+    for kind, key, fn in layers:
+        if kind == "bg":
+            continue
+        s2 = cairo.ImageSurface(cairo.FORMAT_A8, w, h)
+        c2 = cairo.Context(s2); c2.set_matrix(M); c2.set_antialias(cairo.ANTIALIAS_NONE)
+        fn(c2)
+        s2.flush()
+        a = np.ndarray((h, stride), np.uint8, s2.get_data())[:, :w]
+        lid = legend.setdefault(f"{kind}:{key}", len(legend) + 1)
+        labels[a > 127] = min(lid, 255)
+    return labels

@@ -706,3 +706,36 @@ def draw_figure(c, F, x, y, s=1.0, mood="idle", mouth=0.0, t=0.0, look=(0, 0), g
     for item in held:
         draw_held(c, item, t)
     c.restore()
+
+
+# ---------------------------------------------------------------- telemetry anchors
+def figure_anchors(F, mood="idle", t=0.0, gesture="none", gesture_side="right", hands=None):
+    """Boxes of one legacy figure in character units (head centre = 0, 0), before draw_figure's
+    translate/scale/flip. Mirrors draw_figure's maths; draws nothing.
+
+    -> dict(face=(x0, y0, x1, y1), face_rest=face box without acting jitter/bob, body=(...),
+            hands=[(x0, y0, x1, y1)], held=[(name, (x0, y0, x1, y1))], feet=[])   (legacy busts have no feet)"""
+    if hands is None:
+        hands, held = gesture_hands(gesture, t)
+        if gesture_side == "left":
+            hands, held = mirror_hands(hands, held)
+    else:
+        held = []
+    jitter = 5 * math.sin(t * 55) if mood in JITTER else 0
+    bob = -8 * abs(math.sin(t * 12)) if mood == "laugh" else 0.0
+    if F["head"] == "ghost":
+        bob += 12 * math.sin(t * 2.4)
+    hw, hh = F["hw"], F["hh"]
+    face = (jitter - hw, bob - hh, jitter + hw, bob + hh)
+    bw = 250 * F["build"][0] if F.get("body") == "clothes" else 250
+    body = (min(-bw, face[0]), face[1], max(bw, face[2]), 640.0)
+    hb = []
+    for (hx, hy, kind, ang) in hands:
+        r = 110 if kind in ("point", "thumb", "palm") else 75
+        hb.append((hx + jitter - r, hy + bob - r, hx + jitter + r, hy + bob + r))
+    hl = [(it.get("item", "item"), (it["x"] + jitter, it["y"] + bob, it["x"] + it["w"] + jitter, it["y"] + it["h"] + bob))
+          for it in held]
+    xs = [b[0] for b in hb] + [b[2] for b in hb] + [body[0], body[2]]
+    ys = [b[1] for b in hb] + [b[3] for b in hb] + [body[1], body[3]]
+    return {"face": face, "face_rest": (-hw, -hh, hw, hh), "body": (min(xs), min(ys), max(xs), max(ys)),
+            "hands": hb, "held": hl, "feet": []}

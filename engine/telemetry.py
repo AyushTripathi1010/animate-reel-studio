@@ -1,0 +1,115 @@
+"""Per-frame telemetry: what is where on screen, written next to the MP4 as `<video>.direction.json`.
+
+The format is renderer-independent (pixels of the output frame), so the direction checker can read telemetry
+from this engine or from any other renderer that writes the same file.
+
+File layout (version 1):
+    {"version": 1, "renderer": "...", "renderer_version": "3", "format": 1|2, "episode": id, "genre": ...,
+     "width": 1080, "height": 1920, "fps": 30, "design": [720, 1280], "scale": 1.5, "frames_total": N,
+     "duration": s, "safe_box": [x0, y0, x1, y1] (output px, docs/PLATFORM_SPECS.md),
+     "shots": [{"id", "index", "start_frame", "frames", "type", "camera", "transition", "speaker",
+                "zoom_punch"}],
+     "frames": [ per-frame record ],
+     "matte": {"file", "scale", "every", "legend": {"1": "char:bunty#0", ...}}  (only with the matte pass)}
+
+Per-frame record (boxes are [x0, y0, x1, y1] in output pixels, rounded to 0.1 px):
+    {"f": frame, "s": shot index, "t": seconds into the shot,
+     "cam": {"zoom": z, "punch": z_punch, "cx": x, "cy": y, "roll": rad, "move": name},
+            (cx, cy) = the design-space point at the centre of the frame; zoom includes the punch
+     "chars": [{"id", "i" (cast index), "face", "face_layout", "body", "hands": [...], "feet": [...],
+                "mood", "gesture", "look": [dx, dy], "mouth", "talk", "enter": bool (enter/exit running)}],
+     "objs": [{"id", "kind": "prop"|"held", "box", "holder": who|null}],
+     "layers": ["bg", "props-back", "mg", "props-front"], "fx": [effect names], "caption": bool,
+     "tr": [transition in or null, transition out or null]}
+
+`face_layout` is the face box at the character's place in the layout: head ellipse x scale at the cast position,
+without the camera (zoom punch, moves, shake) and without acting jitter/bob. The skill-gap baseline numbers
+(docs/SKILL_GAP_ANALYSIS.md) were measured this way.
+"""
+import json
+import math
+from pathlib import Path
+
+from . import W, H
+
+VERSION = 1
+# docs/PLATFORM_SPECS.md safe box at 1080x1920 (x 65-950, y 269-1248), as fractions of the frame
+SAFE_BOX_FRAC = (65 / 1080, 269 / 1920, 950 / 1080, 1248 / 1920)
+# skill §1: faces between 12 % and 75 % of the height, away from the right edge (88 %, gap analysis proposal).
+# The skill puts no limit on the left edge.
+SKILL_ZONE_FRAC = (-1e6, 0.12, 0.88, 0.75)
+
+
+def r1(v):
+    return round(float(v), 1)
+
+
+def box_r(b):
+    return [r1(b[0]), r1(b[1]), r1(b[2]), r1(b[3])]
+
+
+def device_box(c, box):
+    """Character/user-space box -> device box through the context's current matrix (4 corners)."""
+    x0, y0, x1, y1 = box
+    pts = [c.user_to_device(x, y) for x, y in ((x0, y0), (x1, y0), (x0, y1), (x1, y1))]
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
+def matrix_box(m, box):
+    x0, y0, x1, y1 = box
+    pts = [m.transform_point(x, y) for x, y in ((x0, y0), (x1, y0), (x0, y1), (x1, y1))]
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
+def camera_record(m, scale, out_w, out_h, punch=1.0, move="static"):
+    """Camera from the user->device matrix m (design space -> output px) at the start of the scene."""
+    xx, yx = m.xx / scale, m.yx / scale
+    zoom = math.hypot(xx, yx)
+    roll = math.atan2(yx, xx)
+    inv = type(m)(*m)          # copy
+    inv.invert()
+    cx, cy = inv.transform_point(out_w / 2, out_h / 2)
+    return {"zoom": round(zoom, 4), "punch": round(float(punch), 4), "cx": r1(cx), "cy": r1(cy),
+            "roll": round(roll, 4), "move": move}
+
+
+def header(R, spec, durs, starts=None):
+    ep = R["ep"]
+    fps = spec.fps
+    shots, f0 = [], 0
+    for i, (s, d) in enumerate(zip(R["shots"], durs)):
+        n = int(round(d * fps))
+        cam = s.get("camera", "static")
+        shots.append({"id": s["id"], "index": i, "start_frame": f0, "frames": n, "type": s.get("type"),
+                      "camera": cam if isinstance(cam, str) else (cam or {}).get("move", "static"),
+                      "transition": s.get("transition"), "speaker": s.get("speaker"),
+                      "zoom_punch": bool(s.get("zoom_punch", True))})
+        f0 += n
+    sx0, sy0, sx1, sy1 = SAFE_BOX_FRAC
+    return {"version": VERSION, "renderer": "reel_studio.engine", "renderer_version": None,
+            "format": int(ep.get("format", 1) or 1), "episode": ep["id"], "genre": ep.get("genre"),
+            "width": spec.width, "height": spec.height, "fps": fps, "design": [W, H], "scale": spec.scale,
+            "frames_total": f0, "duration": round(f0 / fps, 4),
+            "safe_box": [sx0 * spec.width, sy0 * spec.height, sx1 * spec.width, sy1 * spec.height],
+            "shots": shots, "frames": []}
+
+
+def sidecar_path(out_mp4):
+    """videos/x.mp4 -> videos/x.direction.json ; a temporary x.part.mp4 gets the final name x.direction.json."""
+    p = Path(out_mp4)
+    stem = p.stem[:-5] if p.stem.endswith(".part") else p.stem
+    return p.with_name(stem + ".direction.json")
+
+
+def write(path, data):
+    Path(path).write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
+    return str(path)
+
+
+def load(path):
+    p = Path(path)
+    if p.suffix == ".mp4":
+        p = sidecar_path(p)
+    return json.loads(p.read_text(encoding="utf-8"))
