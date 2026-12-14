@@ -110,6 +110,15 @@ has none (the Voices card marks missing styles a line needs with `whisper?`). In
 style with Svara, upload one, or **Make whisper from normal** (`workers/whisperize.py`, LPC whisperisation).
 **Lock** covers all styles of a character.
 
+### Voice library and tweaks
+
+**Change → Library** lists ready reference voices (urban, educated Hindi / Hinglish / English: young, professional,
+anchor, narrator, calm sage) from `voices/library/`; **Use** makes one the character's voice. Fill the library with
+`app-env/bin/python tools/seed_voice_library.py`. **Change → Tweak** reshapes a voice (pitch, voice size, warmth,
+reverb and presets such as Deeper, Younger, Calm sage, Polished urban): **Save as voice** makes a new reference,
+**Apply as effect** colours every converted line of the character (room, hall, temple, phone, radio, ghost, ...).
+Details: docs/VOICE_FX.md.
+
 ### Voice conversion engines
 
 **Change → Engine** picks the converter per character: `seedvc_v1` (default), `seedvc_v1_indic` (only offered when

@@ -25,6 +25,8 @@ def open_dialog(name: str, **kw):
 def _dismiss():
     st.session_state.pop("dialog", None)
     st.session_state.pop("_vjob", None)
+    for k in [k for k in st.session_state if str(k).startswith("vt_")]:  # Tweak tab: start fresh next time
+        st.session_state.pop(k, None)
 
 
 def close(refresh: bool = True):
@@ -431,6 +433,217 @@ def _voice_player(cid: str, style: str, char: dict):
         flow.muted(f"No {style} voice yet")
 
 
+# ------------------------------------------------------------------ voice library + tweak
+TWEAK = {  # slider key: (label, min, max, step, param, scale)  value shown = param value * scale
+    "pitch": ("Pitch", -4.0, 4.0, 0.5, "pitch", 1.0),
+    "size": ("Voice size", -15, 15, 1, "size", 1.0),
+    "warmth": ("Warmth", -6.0, 6.0, 0.5, "warmth", 1.0),
+    "reverb": ("Reverb", 0, 60, 5, "reverb", 100.0),
+}
+
+
+def _library() -> list[dict]:
+    try:
+        d = api.cached("voice_library", 60.0, lambda: api.get("/api/voice-library"))
+    except api.ApiDown:
+        raise
+    except api.ApiError:
+        return []
+    return [v for v in (d or {}).get("voices") or [] if isinstance(v, dict) and v.get("id")]
+
+
+def _fx_presets() -> list[dict]:
+    try:
+        d = api.cached("fx_presets", 600.0, lambda: api.get("/api/voice-fx/presets"))
+    except api.ApiDown:
+        raise
+    except api.ApiError:
+        return []
+    return [p for p in (d or {}).get("presets") or [] if isinstance(p, dict) and p.get("id")]
+
+
+def filter_library(voices: list[dict], gender=None, age=None, style=None) -> list[dict]:
+    return [v for v in voices if (not gender or v.get("gender") == gender) and (not age or v.get("age") == age)
+            and (not style or v.get("style") == style)]
+
+
+def tweak_spec(preset: str | None, values: dict, presets: list[dict] | None = None) -> dict:
+    """The effect the Tweak tab describes: the preset, plus the sliders that differ from it (slider units ->
+    params), so an untouched preset is stored as just its name."""
+    base = next((p.get("values") or {} for p in presets or [] if p["id"] == preset), {})
+    params = {}
+    for k, (_l, _lo, _hi, _st, param, scale) in TWEAK.items():
+        if k in values and values[k] is not None:
+            v = round(float(values[k]) / scale, 4)
+            if abs(v - float(base.get(param) or 0)) > 1e-6:
+                params[param] = v
+    return {"preset": preset or None, "params": params}
+
+
+def line_only(spec: dict, presets: list[dict]) -> bool:
+    """Reverb or a colour (phone, radio, ghost, ...) only makes sense on lines, not on a reference voice."""
+    vals = next((p.get("values") or {} for p in presets if p["id"] == spec.get("preset")), {})
+    reverb = spec["params"].get("reverb", vals.get("reverb", 0)) or 0
+    return bool(vals.get("color")) or float(reverb) > 0
+
+
+def _slider_defaults(values: dict) -> dict:
+    out = {}
+    for k, (_l, lo, hi, _st, param, scale) in TWEAK.items():
+        v = float(values.get(param) or 0) * scale
+        v = min(hi, max(lo, v))
+        out[k] = int(round(v)) if isinstance(lo, int) else round(v * 2) / 2
+    return out
+
+
+def _on_preset(cid: str, presets: list[dict]):
+    pid = st.session_state.get(f"vt_preset_{cid}")
+    vals = next((p.get("values") or {} for p in presets if p["id"] == pid), {})
+    for k, v in _slider_defaults(vals).items():
+        st.session_state[f"vt_{k}_{cid}"] = v
+
+
+def _fx_label(fx: dict | None, presets: list[dict]) -> str | None:
+    if not isinstance(fx, dict):
+        return None
+    p = next((p for p in presets if p["id"] == fx.get("preset")), None)
+    label = p.get("label") if p else None
+    if fx.get("params"):
+        label = f"{label} · custom" if label else "Custom"
+    return label
+
+
+def library_tab(cid: str):
+    voices = _library()
+    if not voices:
+        flow.muted("No library voices")
+        return
+    style = st.segmented_control("Style", STYLES, default="normal", key=f"vl_style_{cid}", required=True)
+    picks = {}
+    with st.container(horizontal=True, gap="small"):
+        for field in ("gender", "age", "style"):
+            opts = sorted({str(v.get(field)) for v in voices if v.get(field)})
+            picks[field] = st.pills(field.title(), opts, key=f"vl_f_{field}_{cid}", label_visibility="collapsed") \
+                if len(opts) > 1 else None
+    shown = filter_library(voices, picks["gender"], picks["age"], picks["style"])
+    with st.container(height=330, key=f"vl_list_{cid}", gap="small"):
+        if not shown:
+            flow.muted("No match")
+        for v in shown:
+            meta = " · ".join(str(x) for x in (v.get("age"), v.get("gender"), v.get("style"), v.get("language")) if x)
+            with st.container(horizontal=True, vertical_alignment="center", gap="small", key=f"vl_row_{v['id']}"):
+                st.html(f'<div class="vl"><div class="nm">{flow.esc(v.get("name") or v["id"])}</div>'
+                        f'<div class="rs-muted">{flow.esc(meta)}</div></div>')
+                st.html(flow.play_button(api.media_url(f"/api/voice-library/{v['id']}.wav", int(v.get("mtime") or 0)),
+                                         f"Play {v.get('name') or v['id']}"), width="content")
+                if st.button("Use", key=f"vl_use_{cid}_{v['id']}", type="secondary"):
+                    try:
+                        api.post(f"/api/characters/{cid}/voice/from-library",
+                                 json={"library_id": v["id"], "style": style})
+                    except api.ApiDown:
+                        raise
+                    except api.ApiError as e:
+                        _fail("vd_err", e)
+                        st.rerun(scope="fragment")
+                    close()
+
+
+def tweak_tab(cid: str, char: dict, meta: dict):
+    presets = _fx_presets()
+    cur_fx = meta.get("fx") if isinstance(meta.get("fx"), dict) else None
+    label = _fx_label(cur_fx, presets)
+    if label:
+        with st.container(horizontal=True, vertical_alignment="center", gap="small"):
+            st.html(f'<div class="rs-okl">&#10003; Effect · {flow.esc(label)}</div>')
+            st.space("stretch")
+            if st.button("Remove", key=f"vt_fxoff_{cid}", type="tertiary", icon=":material/close:"):
+                try:
+                    api.put(f"/api/characters/{cid}/fx", json=None)
+                except api.ApiDown:
+                    raise
+                except api.ApiError as e:
+                    _fail("vd_err", e)
+                    st.rerun(scope="fragment")
+                close()
+    style = st.segmented_control("Style", STYLES, default="normal", key=f"vt_style_{cid}", required=True)
+    by_id = {p["id"]: p for p in presets}
+    voice_ids = [p["id"] for p in presets if p.get("kind") == "voice"]
+    fx_ids = [p["id"] for p in presets if p.get("kind") != "voice"]
+    if f"vt_init_{cid}" not in st.session_state:  # start from the character's current effect
+        st.session_state[f"vt_init_{cid}"] = True
+        start = dict(by_id.get((cur_fx or {}).get("preset"), {}).get("values") or {})
+        start.update((cur_fx or {}).get("params") or {})
+        if (cur_fx or {}).get("preset") in by_id:
+            st.session_state[f"vt_preset_{cid}"] = cur_fx["preset"]
+        for k, v in _slider_defaults(start).items():
+            st.session_state[f"vt_{k}_{cid}"] = v
+    preset = st.pills("Preset", voice_ids + fx_ids, key=f"vt_preset_{cid}", label_visibility="collapsed",
+                      format_func=lambda i: by_id.get(i, {}).get("label") or i,
+                      on_change=_on_preset, args=(cid, presets))
+    values = {}
+    c1, c2 = st.columns(2)
+    for i, (k, (lbl, lo, hi, step, _p, _s)) in enumerate(TWEAK.items()):
+        with (c1 if i % 2 == 0 else c2):
+            values[k] = st.slider(lbl, lo, hi, step=step, key=f"vt_{k}_{cid}")
+    spec = tweak_spec(preset, values, presets)
+    is_line = line_only(spec, presets)
+    has_voice = _style_has(char, style)
+    pkey = f"vt_prev_{cid}"
+    a, b = st.columns(2)
+    with a:
+        st.html('<div class="rs-label">A</div>')
+        _voice_player(cid, style, char)
+    with b:
+        st.html('<div class="rs-label">B</div>')
+        prev = st.session_state.get(pkey)
+        if isinstance(prev, dict) and prev.get("style") == style and prev.get("spec") == spec:
+            st.audio(prev["audio"], format="audio/wav")
+        elif st.button("Preview", key=f"vt_go_{cid}", icon=":material/play_arrow:", disabled=not has_voice):
+            try:
+                audio = api.post(f"/api/characters/{cid}/voice/fx-preview", json={**spec, "style": style}, timeout=120)
+                st.session_state[pkey] = {"style": style, "spec": spec, "audio": audio}
+            except api.ApiDown:
+                raise
+            except api.ApiError as e:
+                _fail("vd_err", e)
+            st.rerun(scope="fragment")
+    with st.container(horizontal=True, vertical_alignment="center", gap="small"):
+        if st.button("Save as voice", type="primary", icon=":material/save:", key=f"vt_save_{cid}",
+                     disabled=not has_voice or is_line, help="Reverb and colours are line effects" if is_line else None):
+            try:
+                api.post(f"/api/characters/{cid}/voice/fx-apply", json={**spec, "style": style}, timeout=180)
+            except api.ApiDown:
+                raise
+            except api.ApiError as e:
+                _fail("vd_err", e)
+                st.rerun(scope="fragment")
+            st.session_state.pop(pkey, None)
+            close()
+        if st.button("Apply as effect", icon=":material/graphic_eq:", key=f"vt_fx_{cid}",
+                     disabled=not spec["preset"] and not any(spec["params"].values())):
+            try:
+                api.put(f"/api/characters/{cid}/fx", json=spec)
+            except api.ApiDown:
+                raise
+            except api.ApiError as e:
+                _fail("vd_err", e)
+                st.rerun(scope="fragment")
+            close()
+        st.space("stretch")
+        with st.popover("Save as new", icon=":material/person_add:", type="tertiary", disabled=not has_voice or is_line):
+            to = st.text_input("Character id", key=f"vt_to_{cid}", placeholder="chanakya")
+            if st.button("Save", key=f"vt_to_go_{cid}", type="primary", disabled=not (to or "").strip()):
+                try:
+                    api.post(f"/api/characters/{cid}/voice/fx-apply",
+                             json={**spec, "style": style, "to": slugify(to.strip(), "voice")}, timeout=180)
+                except api.ApiDown:
+                    raise
+                except api.ApiError as e:
+                    _fail("vd_err", e)
+                    st.rerun(scope="fragment")
+                close()
+
+
 @st.dialog("Voice", width="large", on_dismiss=_dismiss)
 def voice_dialog(ep: str | None, cid: str, char: dict):
     from .sec_voices import avatar_html
@@ -473,7 +686,14 @@ def voice_dialog(ep: str | None, cid: str, char: dict):
         _voice_player(cid, "normal", char)
         flow.muted("Unlock to change")
         return
-    t_gen, t_up, t_wh, t_eng = st.tabs(["Generate", "Upload", "Whisper from normal", "Engine"])
+    t_lib, t_gen, t_up, t_tw, t_wh, t_eng = st.tabs(["Library", "Generate", "Upload", "Tweak", "Whisper from normal",
+                                                     "Engine"])
+    with t_lib:
+        with flow.guard("Library"):
+            library_tab(cid)
+    with t_tw:
+        with flow.guard("Tweak"):
+            tweak_tab(cid, char, meta)
     with t_gen:
         with flow.guard("Generate"):
             style = st.segmented_control("Style", STYLES, default="normal", key=f"vg_style_{cid}", required=True)

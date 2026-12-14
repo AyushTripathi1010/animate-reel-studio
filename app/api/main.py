@@ -15,7 +15,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
-from . import config, director, packs, pipeline, records, runtime, setup_status, store, tasks, vc_engines
+from . import config, director, packs, pipeline, records, runtime, setup_status, store, tasks, vc_engines, voicefx
 from . import engine_bridge as eng
 from .config import settings
 from .jobs import JobManager
@@ -450,6 +450,141 @@ def voice_lock(cid: str, locked: bool = Body(..., embed=True)):
         meta["autopilot_off"] = director.autopilot_off_for_character(cid)
     kick_character(cid)
     return meta
+
+
+# ------------------------------------------------------------------ voice tweak FX + voice library
+class FxSpec(BaseModel):
+    preset: str | None = None
+    params: dict[str, Any] | None = None
+
+
+class FxReq(FxSpec):
+    style: Literal["normal", "whisper", "loud"] = "normal"
+
+
+class FxApplyReq(FxReq):
+    to: str | None = None                                   # another character id (a new voice); default: this one
+    to_style: Literal["normal", "whisper", "loud"] | None = None
+
+
+def _fx_spec(req: FxSpec, for_reference: bool = False) -> dict:
+    spec = voicefx.normalise({"preset": req.preset, "params": req.params})
+    if spec is None:
+        raise HTTPException(400, "Choose a preset or change a setting first.")
+    if for_reference and voicefx.line_only(spec):
+        raise HTTPException(400, "Reverb and phone / radio / ghost colours are line effects: use Apply as effect.")
+    return spec
+
+
+def _check_voice_free(cid: str, what: str = "change it") -> None:
+    if store.voice_meta(cid).get("locked"):
+        raise HTTPException(409, f"This voice is locked. Unlock it first to {what}.")
+    voice_busy(cid)
+
+
+def _install_voice(cid: str, style: str, src: Path, **meta) -> dict:
+    """Put a ready wav in place as a character's reference (backup of the old one), update the meta."""
+    store.backup_voice(cid, style)
+    dest = store.voice_wav(cid, style)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    part = dest.with_name(dest.stem + ".part.wav")
+    shutil.copyfile(src, part)
+    part.replace(dest)
+    store.save_voice_meta(cid, style=style, **meta)
+    remade = tasks.refresh_derived_styles(cid) if style == "normal" else []
+    kick_character(cid)
+    return {**store.voice_meta(cid), "style": style, "remade": remade}
+
+
+@app.get("/api/voice-fx/presets")
+def voice_fx_presets():
+    return voicefx.presets()
+
+
+@app.post("/api/characters/{cid}/voice/fx-preview")
+async def voice_fx_preview(cid: str, req: FxReq):
+    """The character's reference (this style) through the effect: audio/wav, first 20 s. Nothing is saved."""
+    check_slug(cid, "character id")
+    spec = _fx_spec(req)
+    src = store.voice_wav(cid, req.style)
+    if not src.exists():
+        raise HTTPException(404, f"No {req.style} voice yet")
+    work = tmpdir("fxp_")
+    try:
+        out = work / "preview.wav"
+        await run_in_threadpool(voicefx.apply, src, out, spec, 20.0)
+        return Response(out.read_bytes(), media_type="audio/wav", headers={"Cache-Control": "no-store"})
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+@app.post("/api/characters/{cid}/voice/fx-apply")
+async def voice_fx_apply(cid: str, req: FxApplyReq):
+    """'Save as voice': the effect applied to the reference becomes a reference (this character's, or `to`'s).
+    Refused while the target voice is locked or busy; the old file is backed up."""
+    check_slug(cid, "character id")
+    spec = _fx_spec(req, for_reference=True)
+    src = store.voice_wav(cid, req.style)
+    if not src.exists():
+        raise HTTPException(404, f"No {req.style} voice yet")
+    to = check_slug(req.to, "character id") if req.to else cid
+    to_style = req.to_style or req.style
+    _check_voice_free(to, "replace it")
+    if to != cid:
+        voice_busy(cid)
+    work = tmpdir("fxa_")
+    try:
+        out = work / "voice.wav"
+        info = await run_in_threadpool(voicefx.apply, src, out, spec)
+        if store.voice_meta(to).get("locked"):
+            raise HTTPException(409, "Voice was locked while working; not replaced.")
+        base = store.voice_meta(cid)
+        made_from = {"cid": cid, "style": req.style, "source": (base.get("styles") or {}).get(req.style, {}).get(
+            "source") if req.style != "normal" else base.get("source")}
+        return await run_in_threadpool(
+            _install_voice, to, to_style, out, source="fx", speaker=None, text=None, seed=None,
+            permission_confirmed=bool(base.get("permission_confirmed")), made_from=made_from,
+            fx_applied={**spec, "fx_hash": info.get("fx_hash")})
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+@app.put("/api/characters/{cid}/fx")
+def put_character_fx(cid: str, fx: FxSpec | None = Body(None)):
+    """The character's line effect (applied to every converted line), or null for none. Lines of this character
+    go stale; when their Seed-VC output is kept, only the effect is redone."""
+    check_slug(cid, "character id")
+    spec = voicefx.normalise({"preset": fx.preset, "params": fx.params}) if fx else None
+    _check_voice_free(cid, "change its effect")
+    meta = store.save_voice_meta(cid, fx=spec)
+    kick_character(cid)
+    return meta
+
+
+@app.get("/api/voice-library")
+def voice_library():
+    return {"voices": voicefx.library()}
+
+
+@app.get("/api/voice-library/{lid}.wav")
+def voice_library_audio(lid: str):
+    e = voicefx.library_entry(lid)
+    return FileResponse(voicefx.library_wav(e["id"]), media_type="audio/wav")
+
+
+class FromLibraryReq(BaseModel):
+    library_id: str
+    style: Literal["normal", "whisper", "loud"] = "normal"
+
+
+@app.post("/api/characters/{cid}/voice/from-library")
+def voice_from_library(cid: str, req: FromLibraryReq):
+    check_slug(cid, "character id")
+    e = voicefx.library_entry(req.library_id)
+    _check_voice_free(cid, "replace it")
+    return _install_voice(cid, req.style, voicefx.library_wav(e["id"]), source="library", speaker=None, text=None,
+                          seed=None, permission_confirmed=True, library_id=e["id"],
+                          library_name=e["name"], licence=e.get("licence"))
 
 
 # ------------------------------------------------------------------ presets
@@ -1046,6 +1181,7 @@ def pipeline_run(ep: str, req: RunReq):
         if req.force:
             for lid in (lines or store.line_ids(data)):
                 pipeline.invalidate(store.conv_path(ep, lid))
+                pipeline.invalidate(store.conv_dry_path(ep, lid))  # redo means a new Seed-VC take too
         director.resume(ep, ("process",), lines)
     else:
         if req.force:

@@ -108,7 +108,8 @@ def tile(ep: str, c: dict, i: int, jobs: dict, P: dict):
                                               c.get("mtime") or P.get("rev") or ""),
                                 f"Play {c.get('name') or cid}")
     marks = style_marks(c)  # shown beside the name; under it on narrow screens (CSS)
-    eng = c.get("engine_label") if c.get("engine") not in (None, "seedvc_v1") else ""
+    eng = " · ".join(x for x in (c.get("engine_label") if c.get("engine") not in (None, "seedvc_v1") else "",
+                                 "FX" if c.get("fx") else "") if x)
     with st.container(key=f"tile__{cid}__{status}", horizontal=True, vertical_alignment="center", gap="small"):
         st.html(f'<div class="vt">{avatar_html(cid, c.get("name") or cid, str(c.get("look") or ""), i)}'
                 f'<div class="grow"><div class="nm">{flow.esc(c.get("name") or cid)}'
