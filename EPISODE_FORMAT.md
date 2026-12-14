@@ -108,7 +108,8 @@ Only these folders and file types are used. Paths inside the YAML are **relative
 | `music` | `false` mutes the music bed during this shot |
 | `phases` | sub-shots inside one shot (see Phases) |
 | `captions` | per-shot override of the episode `captions` |
-| `pass` | format 2: hand an object from one cast member to another: `{item: phone, from: pappu, to: bunty, at: "0.5s", dur: 1.0}`. Both near hands meet at one point between them, the item changes hands there, both look at it |
+| `pass` | format 2: hand an object from one cast member to another: `{item: phone, from: pappu, to: bunty, at: "0.5s", dur: 1.0}`. An alias of the `give` action (see Contact actions) |
+| `action` | format 2: contact verbs, a list: `give`, `handshake`, `hug`, `sit`, `stand` (see Contact actions) |
 | `light` | format 2: key light direction for the cel shadows: `upper-left` (default), `left`, `right`, `upper-right`, `top`. Genre default in `presets/<genre>.yaml` under `direction: {light: ...}` |
 | `rim` | format 2: rim light colour (hex), `auto` (default: on for dark backgrounds) or `false` |
 | `size` | format 2: shot size, framed by the camera (see Shot sizes and angles): `wide`, `full`, `medium`, `close-up`, `ecu`, `insert`, `two-shot`, `ots`, `pov`, `split` |
@@ -117,6 +118,7 @@ Only these folders and file types are used. Paths inside the YAML are **relative
 | `over` | format 2, `size: ots`: whose shoulder the camera looks over (a cast id; drawn from behind, cut by the frame edge) |
 | `pov` | format 2, `size: pov`: `{mask: phone, of: bunty}`; masks `phone`, `peephole`, `doorway`, `binoculars`, `keyhole`, `none` |
 | `split` | format 2, `size: split`: `{layout: rows, panes: [pane, pane]}` (`rows` or `cols`); each pane has its own `cast`, `background`, `size`, `focus`, `angle` |
+| `cross` | format 2: `true` lets this shot swap who stands left and right in the scene (a deliberate 180-degree cross: someone walks past the other, the camera moves round). Default `false`: the engine keeps each pair on the side the scene first showed them, re-slotting a cast listed in another order, and the check warns about an explicit `x`/`position` that swaps them |
 
 Canvas coordinates: 720 wide x 1280 tall, origin top-left. A character's `x, y` is the **centre of its head**;
 at `scale: 1` the head is ~170 px tall and the body reaches 640 px below the head centre.
@@ -128,7 +130,7 @@ at `scale: 1` the head is ~170 px tall and the body reaches 640 px below the hea
 | `who` | character id (required) |
 | `mood` | a mood, or keyframes `[{t: 0, mood: grin}, {t: 0.4, mood: idle}, {t: 0.8, mood: dead}]` |
 | `gesture` | a gesture; `gesture_side: left` mirrors it |
-| `look` | eye direction: name, `auto` (default: look at the speaker / nearest person), `at:<id>`, `[x, y]` (-1..1, each may be an anim), or keyframes `[{t: 0, look: down}, {t: "1.6s", look: center}]` |
+| `look` | eye direction: name, `auto` (default: look at the speaker / nearest person), `at:<id>`, `[x, y]` (-1..1, each may be an anim), or keyframes `[{t: 0, look: down}, {t: "1.6s", look: center}]`. Format 2: pupils and head aim at the target's eyes on screen (a child looks up at a parent, the parent down; the head pitches too). The listener looks at the speaker; a person framed alone looks off the frame edge on the side the scene put the other person. A new target turns the head first and the body ~0.14 s later (feet step round); after a cut a character starts on the target it had and turns within 0.12 s (preset `direction: {cut_turn: false}` turns that off) |
 | `position` | named position (instead of the shot type's layout slot) or `[x, y]` |
 | `x`, `y`, `scale`, `tilt`, `opacity` | optional number overrides (each may be an anim). Without them the shot type layout decides |
 | `move` | `{from: [x, y], to: [x, y], start: 0, end: 1, ease: inout}` |
@@ -138,7 +140,9 @@ at `scale: 1` the head is ~170 px tall and the body reaches 640 px below the hea
 | `time_offset` | seconds added to this figure's idle animation (so copies don't move in sync) |
 | `still` | freeze idle animation (breathing, blinking) |
 | `z` | draw order (higher = in front). Format 2 then draws the figure whose feet are lower in front, and someone pointing at a neighbour in front of them |
-| `held` | format 2: an object held at the chest: `phone`, `report-card`, `paper`, `tiffin` |
+| `held` | format 2: an object held at the chest: `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup` |
+| `seated` | format 2: `true` seats this character on a chair for the whole shot (a later `stand` action gets up from it) |
+| `chair` | format 2, with `seated`: `plastic` (default, red), `wooden`, `stool` |
 | `safe` | format 2: `false` lets this face leave the platform safe box (default: faces, and the hand of a key-action gesture such as `point`, `thumbs-up`, `wave` or a held object, are kept inside it) |
 | `floor` | format 2: `false` lets this figure stand above the location's floor line (on a bed, a wall, a branch). Default: feet are planted on the floor; a shot can move the line with `bg: {floor: <design y>}` or turn it off with `bg: {floor: false}` |
 | `facing` | format 2: body turn -1 (screen left, profile) .. 0 (front) .. 1 (screen right); default: towards the person looked at |
@@ -183,6 +187,13 @@ Neighbouring shots must differ in size or angle (or the face size by at least 1.
 reports a repeat as a fail and a same-size reverse shot as a warning. Faces stay in the platform safe box; an
 ECU or insert keeps its feature in the box instead, a face the camera framed off the frame on purpose is exempt.
 A camera-framed shot turns the genre's automatic zoom punch off (`zoom_punch: true` turns it back on).
+On the redrawn classroom and home, the camera keeps thin and small set pieces off the cast for the whole shot,
+as a film crew would. A ceiling fan that would meet a face (a low-angle close-up puts the ceiling line behind the
+head) is moved sideways a little, or left out of that shot. The steel lota is moved or left out when a figure
+would cut it to a sliver, and a fan mostly hidden behind a figure is treated the same way. Strong set lines
+(cornice, dado, skirting) are kept off a big face's crown and off its mouth, chin and neck: when no feet are in
+the frame, the camera moves the whole set up or down a little for the shot. Nothing needs to be written in the
+episode; the direction checks `set_clear` and `set_lines` verify it.
 
 Old shot types map onto sizes (a shot with only `type:` keeps its slot layout and reports this size):
 
@@ -196,6 +207,35 @@ Old shot types map onto sizes (a shot with only `type:` keeps its slot layout an
 
 A shot with `size:` and no `type:` takes the type of its size (`full` -> `wide`, `medium`/`ots` -> `two-shot`,
 others -> `close-up`) for type-based defaults such as the background.
+
+## Contact actions (format 2)
+
+A shot's `action:` list makes characters touch each other or an object. Contact is exact: both hands of a
+handshake land on the same pixel, every hand holding an object grips it, and the pair is cheated closer together
+(or apart) for the whole shot when they stand out of reach. Each partner looks at the other from about 0.55 s
+before the action (head first, then the body).
+
+```yaml
+action:
+  - {give: {from: pappu, to: bunty, item: phone}, at: "0.45s", dur: "1.25s"}
+  - {handshake: [sir, bunty], at: "0.35s", hesitate: "0.55s", bounces: 3, hold: "1.6s"}
+  - {hug: [mummy, chintu], at: "0.3s", dur: "2.0s"}
+  - {sit: bunty, at: "0.15s", dur: "0.85s", chair: wooden}
+  - {stand: bunty, at: "1.9s", dur: "0.8s"}
+```
+
+| verb | what happens | options |
+|---|---|---|
+| `give` | the giver pulls the object back a little, reaches to a point between them; the receiver's open hand takes the other side; both hold it (at least 3 frames); the giver lets go and the receiver pulls it to the chest. Items: `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup` | `{from, to, item}`, `at`, `dur` (default 1.2 s) |
+| `handshake` | the first one offers the hand, the other stares at it (`hesitate`), leans back a touch, reaches; two or three shared bounces; an optional still `hold`; the release. Uses the right hand unless it holds something | `[offerer, other]` (or `offer: <id>`), `at`, `hesitate` (default 0.4 s), `bounces` (`2` or `3`), `hold` (default 0) |
+| `hug` | both lean in with planted feet, each near arm wraps over the other's back (drawn over the other body), a small squeeze with two pats, the release. A taller partner bends down to a short one | `[a, b]`, `at`, `dur` (default 2.2 s) |
+| `sit` | lean forward, the pelvis goes back and down onto the chair, the chair squashes on landing | `<id>`, `at`, `dur` (default 0.85 s), `chair` |
+| `stand` | lean forward, slide the hips forward, then rise over the feet. Gets up from the `sit` before it or a `seated` cast entry's chair | `<id>`, `at`, `dur` |
+
+Every verb also takes `since: "1.2s"` instead of `at` (the action started that long before this shot: the insert
+of hands after a two-shot, `size: insert` with `focus: {who: bunty, part: hand}`) and `sfx: false` (no tap, pats,
+plop or creak; a preset can redefine `contact-tap`, `contact-pat`, `contact-plop`, `contact-creak` under `sfx:`).
+Skill §8: show a handshake in a two-shot, then an insert of the hands, then faces.
 
 ## Time specs and animations
 

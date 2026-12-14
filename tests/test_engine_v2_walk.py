@@ -125,7 +125,7 @@ def test_direction_checker_runs_the_walk_checks(tel):
     by = {c["id"]: c for c in rep["checks"]}
     for cid in ("foot_slide", "walk", "track", "feet_on_ground", "cast_visibility", "safe_zone_skill"):
         assert by[cid]["status"] == "pass", (cid, by[cid]["detail"], by[cid]["items"][:3])
-    assert by["contact"]["status"] == "not-checked"
+    assert by["contact"]["status"] == "info"          # S8/S9 (G6): automated; this sample has no contact
 
 
 def test_walker_swing_foot_is_not_a_ground_contact(tel):
@@ -298,7 +298,8 @@ def test_point_stops_short_of_the_face_it_points_at(tel):
 
 def test_rig_clearance_bends_the_point_and_skips_an_overlapping_neighbour():
     """rig.make_pose(clear=): the pointing fingertip stops at the first clearance line it can clear, forearm level
-    (elbow bent down); a line inside the pointer's own shoulder (someone overlapping it) is passed."""
+    (elbow bent down); a line inside the pointer's own shoulder (someone overlapping it) is passed; a line just
+    outside it (someone at touching distance, G6) folds the point into the raised finger at the chest."""
     C = rig.build(load_character("sir"))
     free = rig.make_pose(C, f=.3, gesture="point")
     hx = max(h[0] for h in free["hands"].values())
@@ -309,7 +310,11 @@ def test_rig_clearance_bends_the_point_and_skips_an_overlapping_neighbour():
     assert tip <= lim + 1e-6 and p.get("elbow_down") == [s_]
     J = rig.solve(C, p)
     assert abs(J["elbow"][s_][1] - J["hand"][s_][1]) < C["fore"] * .2          # forearm level
-    inside = rig.make_pose(C, f=.3, gesture="point", clear={1: (J["sh"][s_][0] + 5.0, lim)})
+    inside = rig.make_pose(C, f=.3, gesture="point", clear={1: (J["sh"][s_][0] - 5.0, lim)})
     assert abs(max(h[0] for h in inside["hands"].values()) - p["hands"][s_][0]) < 1e-6
+    close = rig.make_pose(C, f=.3, gesture="point", clear={1: (J["sh"][s_][0] + 5.0, lim)})
+    assert close["hand_kind"][s_] == "point-up"
+    assert close["hands"][s_][0] - J["sh"][s_][0] < C["fore"] * .35                # folded in front of the chest
+    assert close["hands"][s_][1] < p["hands"][s_][1] + 1e-6 and close.get("elbow_down") == [s_]
     snatch = rig.make_pose(C, f=.3, gesture="snatch", clear={1: (lim,)})
     assert snatch["hands"] == rig.make_pose(C, f=.3, gesture="snatch")["hands"]

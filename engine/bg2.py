@@ -116,8 +116,10 @@ def classroom(c, t, d, p, pal=None, offs=None):
     c.rectangle(bx + 60, by + bh - 6, 26, 7); src(c, P["chalk"]); c.fill()
     c.restore()
     # ceiling fan (no parallax shift: hangs from the ceiling above the camera)
-    for fx_ in FANS_X:
-        fan(c, fx_ + shift * .4 + offs.get("fan", 0.0), 58, t + (fx_ - 360) * .0007, P, lw)
+    for k_, fx_ in enumerate(FANS_X):
+        cx_ = piece_dx(offs, f"fan{k_}")
+        if cx_ is not None:     # None: the camera leaves this fan out (engine/framing.py clear_set)
+            fan(c, fx_ + cx_ + shift * .4 + offs.get("fan", 0.0), FAN_Y["classroom"], t + (fx_ - 360) * .0007, P, lw)
     c.save(); c.translate(shift * .6, 0)
     # wall clock: second hand ticks every second
     clock(c, 668, 132, 38, t, P, lw)
@@ -141,6 +143,70 @@ def classroom(c, t, d, p, pal=None, offs=None):
 
 
 FANS_X = (-390.0, 360.0, 1110.0)
+FAN_Y = {"classroom": 58.0, "home": 52.0}
+FAN_R = 121.0                   # blade tip (105) + blade half width (13) + ink
+FAN_CHEAT = 150.0               # how far (wall design units) the camera may cheat a fan sideways for a shot
+LOTA_XY = (290.0, 770.0)        # the steel lota on the floor beside the tulsi stool (home)
+LOTA_CHEAT = 70.0               # ... it may stand up to this far either side for a shot (in front of the stool too)
+
+
+def fan_box(x, y):
+    """Wall-layer design box of a ceiling fan drawn at (x, y): rod, hub and the blades' sweep."""
+    return (x - FAN_R, -10.0, x + FAN_R, y + 26.0)
+
+
+# Set pieces the camera keeps clear of the cast (engine/framing.py clear_set). Thin or small pieces only: a fan blade
+# that meets a face reads as a stick in the mouth or through the head, and a small floor piece cut to a sliver by a
+# figure reads as an unreadable blob. Big pieces (photo, calendar, sofa, board) may sit behind a head as usual.
+#   avoid "face": the piece's box may not meet a visible face (head incl. hair, plus a margin). The camera cheats it
+#                 sideways up to `cheat` design units (as a film crew moves a background piece for a close-up), or
+#                 leaves it out of the shot when that is not enough.
+#   avoid "figure": the piece may not meet any part of a figure (face, body, hands, held items): cheated sideways up
+#                 to `cheat`, else left out of the shot.
+# layer: "wall" (inside the wall layer) or "fan" (the fan's S6 parallax depth). x_shift: share of the `shift`
+# parameter the piece moves with (the wall moves 0.6, the fans 0.4).
+def set_pieces(name, params=None, d=1.0):
+    """-> [{id, kind, box (wall-layer design units, over the shot's `shift` range), avoid, cheat, layer}]."""
+    if name not in FUNCS:
+        return []
+    p = params if isinstance(params, dict) else {}
+    shifts = sorted({float(val(p.get("shift", 0), tt, d)) for tt in (0.0, d * .5, d)}) if d > 0 else [0.0]
+
+    def over(b, share):
+        xs = [v * share for v in shifts]
+        return (b[0] + min(xs), b[1], b[2] + max(xs), b[3])
+    out = [{"id": f"fan{k}", "kind": "fan", "box": over(fan_box(fx, FAN_Y[name]), .4), "avoid": "face",
+            "cheat": FAN_CHEAT, "layer": "fan"} for k, fx in enumerate(FANS_X)]
+    if name == "home":
+        lx, ly = LOTA_XY
+        out.append({"id": "lota", "kind": "lota", "box": over((lx - 18, ly - 26, lx + 18, ly + 14), .6),
+                    "avoid": "figure", "cheat": LOTA_CHEAT, "layer": "wall"})
+    return out
+
+
+# Strong horizontal architectural lines of each redrawn location (wall-layer design y range of the drawn band):
+# engine/framing.py clear_lines keeps them out of the big faces of a close shot (no line through a head or along a
+# chin / neck: a "decapitation" tangent), by cheating the set up or down when no feet are in the frame.
+SET_LINES = {"home": [("cornice", 56.0, 64.0), ("skirting", 770.0, 782.0)],
+             "classroom": [("cornice", 66.0, 74.0), ("dado", 560.0, 572.0), ("skirting", FLOOR_Y - 8.0, FLOOR_Y + 2.0)]}
+
+
+def set_lines(name):
+    """-> [{id, y0, y1}]: the location's strong horizontal lines (wall-layer design units)."""
+    return [{"id": i, "y0": a, "y1": b} for i, a, b in SET_LINES.get(name, [])]
+
+
+def piece_dx(offs, pid):
+    """The camera's sideways cheat (design units) of set piece pid for this shot; None: left out of the shot."""
+    return ((offs or {}).get("set") or {}).get(pid, 0.0)
+
+
+def lota(c, x, y, steel, lw):
+    """A steel lota standing on the floor at (x, y): round belly, a neck and a flared rim, a highlight."""
+    ell_path(c, x, y - 2, 15, 12); fill_ink(c, steel, lw * .8)
+    poly_path(c, [(x - 7, y - 12), (x + 7, y - 12), (x + 10, y - 20), (x - 10, y - 20)]); fill_ink(c, steel, lw * .8)
+    ell_path(c, x, y - 21, 12, 3.5); fill_ink(c, mix(steel, "ffffff", .25), lw * .8)
+    ell_path(c, x - 6, y - 5, 3.5, 5); src(c, mix(steel, "ffffff", .6)); c.fill()
 
 
 def _window2(c, wx, wy, ww, wh, t, P, lw, far):
@@ -385,8 +451,11 @@ def home(c, t, d, p, pal=None, offs=None):
             src(c, mix("e24a2a" if (r_, q) == (2, 3) else "8d8a86", wall, .2)); c.fill()
     clock(c, 650, 140, 34, t, {"wall": wall, "accent": "e24a2a"}, lw)
     c.restore()
-    for fx_ in FANS_X:
-        fan(c, fx_ + shift * .4 + offs.get("fan", 0.0), 52, t + (fx_ - 360) * .0007, {"wall": wall}, lw)
+    for k_, fx_ in enumerate(FANS_X):
+        cx_ = piece_dx(offs, f"fan{k_}")
+        if cx_ is not None:
+            fan(c, fx_ + cx_ + shift * .4 + offs.get("fan", 0.0), FAN_Y["home"], t + (fx_ - 360) * .0007,
+                {"wall": wall}, lw)
     c.save(); c.translate(shift * .6, 0)
     # floor: tiles (flat bands, no ramps), skirting, rug
     c.rectangle(-1400, HOME_FLOOR_Y, 3600, 1900); src(c, P["floor"]); c.fill()
@@ -411,7 +480,8 @@ def home(c, t, d, p, pal=None, offs=None):
     for i in range(5):
         a = -2.4 + i * .45 + .04 * math.sin(t * 2 + i)
         ell_path(c, 231 + 26 * math.cos(a), 640 + 30 * math.sin(a), 14, 8, a); src(c, P["plant"]); c.fill()
-    ell_path(c, 290, 770, 14, 12); fill_ink(c, P["steel"], lw * .8)
+    if piece_dx(offs, "lota") is not None:
+        lota(c, LOTA_XY[0], LOTA_XY[1], P["steel"], lw)
     home_wings(c, t, P, lw, offs)
     # rug in the middle of the room
     rrect_path(c, 120, 960, 480, 120, 20); fill_ink(c, P["rug"], lw)

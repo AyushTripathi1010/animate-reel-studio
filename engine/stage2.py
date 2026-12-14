@@ -20,7 +20,7 @@ characters entering or leaving the frame are not clamped while they move.
 """
 import math
 
-from . import W, H, rig, flat, bg2, walk as walk_mod
+from . import W, H, rig, flat, bg2, walk as walk_mod, eyeline, contact
 from .anim import val, tsec, is_anim
 from .shots import LOOKS
 
@@ -373,20 +373,49 @@ def place_cast(cast, shot, view, R, t, d, bgname=None, bgp=None, allowed=None, w
     for st in out:
         by.setdefault(st["who"], st)
     speaker = shot.get("speaker")
+    inf = eyeline.info(R, shot)
     for st in out:
         others = {k_: v for k_, v in by.items() if v is not st}
-        target = _look_target(st.get("look_spec"), st, others, speaker)
-        f, ht = _facing(st, target)
+        # S7: the look target over time (look keys, a cut turn): the eyes switch on the change frame, the head turns
+        # at once, the body BODY_LEAD later (heads turn before bodies)
+        segs = eyeline.segments(R, shot, st, d)
+        j = max(q for q, (t0, _) in enumerate(segs) if t0 <= t + 1e-9)
+        res = _resolve_look(segs[j][1], st, others, speaker, inf, R, shot)
+        f, ht = _facing(st, res[0])
+        st["turn"] = None
+        st["look_t"] = None
+        if j > 0:
+            r0 = _resolve_look(segs[j - 1][1], st, others, speaker, inf, R, shot)
+            f0, ht0 = _facing(st, r0[0])
+            tc = segs[j][0]
+            f1 = f
+            f, ht, wh, wb = eyeline.blend(t, tc, f0, ht0, f, ht)
+            st["look_t"] = t - tc
+            tau = t - tc - eyeline.BODY_LEAD
+            if tau > 0 and abs(f1 - f0) > 1e-6:
+                st["turn"] = (f0, f1, tau)
         if st.get("flip"):
             f, ht = -f, -ht
+            if st["turn"]:
+                st["turn"] = (-st["turn"][0], -st["turn"][1], st["turn"][2])
         entry = st.get("entry") or {}
         if "facing" in entry:
-            f = ht = max(-1.0, min(1.0, float(val(entry["facing"], t, d))))
+            # an animated facing: the head follows it at once, the body BODY_LEAD later
+            ht = max(-1.0, min(1.0, float(val(entry["facing"], t, d))))
+            f = max(-1.0, min(1.0, float(val(entry["facing"], max(0.0, t - eyeline.BODY_LEAD), d))))
+            st["turn"] = None
         st["f"], st["ht"] = f, ht
-        st["target"] = target
+        if "gesture_side" not in entry and res[1] and st.get("gesture") in AIM_GESTURES:
+            # a gesture aimed at someone (a point, a wave) is made with the arm on the side the body faces: towards
+            # the one looked at, not always the screen-right arm (other one-handed gestures keep the default side,
+            # away from a neighbour in a tight row)
+            st["side"] = "right" if f >= 0 else "left"
+        st["target"] = res[0]
+        st["look_key"] = segs[j][1]
+        st["look_who"], st["look_virtual"] = res[1], res[2]
         # who that point belongs to (None: a direction or the camera): a walk compares live positions, not this
         # pre-framing, pre-walk point (G4 check: a stale target flipped a walker's head mid-walk)
-        st["target_st"] = next((o for o in others.values() if target is not None and o["face"] is target), None)
+        st["target_st"] = others.get(res[1]) if res[1] and not res[2] else None
     # safe framing on the resting layout position (enter/exit offsets removed), the same shift moves the actual
     # position, so a character slides in to a safe spot. Characters standing in one row (same slot scale and z, or
     # the same explicit `ground`) are framed together: one scale and one vertical shift for the whole row, so their
@@ -398,6 +427,7 @@ def place_cast(cast, shot, view, R, t, d, bgname=None, bgp=None, allowed=None, w
         groups.setdefault(key, []).append(st)
     for members in groups.values():
         _frame_row(members, allowed, floor, tg)
+    contact.space(out, shot, d)          # S8/S9: contact pairs stand within reach (cheated for the whole shot)
     _walks(out, shot, R, t, d, walk_off)
     for st in out:
         C, k = st["C"], st["k"]
@@ -409,19 +439,150 @@ def place_cast(cast, shot, view, R, t, d, bgname=None, bgp=None, allowed=None, w
         st["s"] = 80 * k / 175          # legacy-equivalent scale for props anchored to a character (`of:`)
     for st in out:
         st["type_gesture"] = tg
-    _hand_off(out, shot, t, d)
-    # aim the pupils at the (clamped) faces they look at
+    # reach clearance first on the plain poses: the contact verbs build their before / after poses (where a hand
+    # comes from and goes back to) from cleared poses, so an action never starts from a hand on the partner
+    _reach_clearance(out)
+    contact.apply(out, shot, t, d, R)    # S8/S9: give, handshake, hug, sit / stand (and cast `held:` items)
+    _turn_steps(out)
+    # aim the pupils at the (framed) faces they look at; S5 camera framing aims again on screen (aim(M_of))
     for st in out:
-        tg = None
-        if st["target"] is not None:
-            others = {k_: v for k_, v in by.items() if v is not st}
-            tg = _look_target(st.get("look_spec"), st, others, speaker)
-        if st.get("look_at") is not None:
-            tg = st["look_at"]
-        rx, ry = st["root"]
-        st["look"] = None if tg is None else ((tg[0] - rx) / st["k"], (tg[1] - ry) / st["k"])
+        st["_ctx"] = (speaker, inf, R, shot)
+    aim(out)
     _reach_clearance(out)
     return out
+
+
+AIM_GESTURES = ("point", "wave", "thumbs-up")
+
+
+def _resolve_look(spec, st, others, speaker, inf, R, shot):
+    """-> (design point or None, who or None, virtual) for a look spec of a placed character (S7). A character
+    target not in the shot (a listener whose speaker is off screen, a speaker alone in a close-up) becomes a
+    virtual target on the side where that character stands in the scene (eyeline.virtual_face)."""
+    if spec in ("center", "camera"):
+        return None, None, False
+    if isinstance(spec, dict) and "at" in spec:
+        spec = "at:" + str(spec["at"])
+    who = None
+    if isinstance(spec, str) and spec.startswith("at:"):
+        who = spec[3:].strip()
+    elif isinstance(spec, str) and spec in LOOKS:
+        v = LOOKS[spec]
+        return (st["face"][0] + v[0] * 400, st["face"][1] + v[1] * 400), None, False
+    elif isinstance(spec, (list, tuple)) and len(spec) == 2 and not isinstance(spec[0], dict):
+        try:
+            return (st["face"][0] + float(spec[0]) * 400, st["face"][1] + float(spec[1]) * 400), None, False
+        except (TypeError, ValueError):
+            return None, None, False
+    else:
+        # auto: a listener looks at the speaker; the speaker at the one they answer, else the nearest character
+        if speaker and st["who"] != speaker:
+            who = speaker
+        else:
+            a = (inf or {}).get("addressee")
+            if a and a != st["who"] and (a in others or not others):
+                who = a
+            elif others:
+                o = min(others.values(), key=lambda o: abs(o["x"] - st["x"]))
+                return o["face"], o["who"], False
+    if not who or who == st["who"]:
+        return None, None, False
+    if who in others:
+        return others[who]["face"], who, False
+    oc = R.get("rigs", {}).get(who) if R else None
+    side = eyeline.side_of(R, shot, st["who"], who) if oc is not None else 0
+    if side:
+        return eyeline.virtual_face(st, oc, side, st["k"]), who, True
+    if others and spec in (None, "auto"):
+        o = min(others.values(), key=lambda o: abs(o["x"] - st["x"]))
+        return o["face"], o["who"], False
+    return None, None, False
+
+
+def eye_mid(st):
+    """Design point between a placed character's eyes (its head centre when no eye is drawn)."""
+    pose, J = posed(st)
+    C, k = st["C"], st["k"]
+    x, g = st["root"]
+    pts = [e["c"] for e in rig.eye_points(C, J, pose)]
+    if not pts:
+        a = anchors_for(st)
+        return a["rig"]["head"]
+    return (x + k * sum(p[0] for p in pts) / len(pts), g + k * sum(p[1] for p in pts) / len(pts))
+
+
+HP_GAIN = 1.5      # head pitch per sine of the eyeline's elevation, saturating softly (tanh): a steep look nears the
+                   # full pitch, a level one barely tips the head (the features' shift is then fitted: rig.face_fit)
+
+
+def aim(out, M_of=None, passes=3):
+    """S7: aim every placed character's pupils and head pitch at its look target (see _aim_once). A target's eyes
+    move a little with its own head pitch, so the aim is repeated until it settles (3 passes: < 0.1 deg)."""
+    for _ in range(max(1, passes)):
+        _aim_once(out, M_of)
+
+
+def _aim_once(out, M_of=None):
+    """S7: aim every placed character's pupils (and head pitch) at its look target. M_of(st) -> the character's
+    design -> screen matrix (S5 camera framing: characters at different depths have different matrices, so the
+    target's eyes are taken to the screen through the target's matrix and back into the looker's design space);
+    None = one shared design space (staged shots)."""
+    import cairo
+    by = {}
+    for st in out:
+        by.setdefault(st["who"], st)
+    for st in out:
+        ctx = st.get("_ctx")
+        tg = None
+        if st.get("look_at") is not None:
+            tg = st["look_at"]
+        elif ctx is not None and st.get("look_key", "x") != "x":
+            speaker, inf, R, shot = ctx
+            others = {k_: v for k_, v in by.items() if v is not st}
+            pt, who, virt = _resolve_look(st["look_key"], st, others, speaker, inf, R, shot)
+            st["look_who"], st["look_virtual"] = who, virt
+            if who and not virt and who in by:
+                o = by[who]
+                tg = eye_mid(o)
+                # an over-the-shoulder foreground (drawn from behind, placed near the lens) is looked at where it
+                # stands in the world: up at a taller mother, not down at the back of her head in the corner
+                if M_of is not None and M_of(o) is not None and M_of(st) is not None and not o.get("back"):
+                    sx, sy = M_of(o).transform_point(*tg)
+                    inv = cairo.Matrix(*M_of(st))
+                    inv.invert()
+                    tg = inv.transform_point(sx, sy)
+            else:
+                tg = pt
+        rx, ry = st["root"]
+        if tg is None:
+            st["look"] = None
+            st["hp"] = 0.0
+            st["look_pt"] = None
+            continue
+        st["look"] = ((tg[0] - rx) / st["k"], (tg[1] - ry) / st["k"])
+        st["look_pt"] = tg
+        # vertical eyeline: the head pitches towards a face above or below (sign and size from the elevation)
+        e = eye_mid(st)
+        dx, dy = tg[0] - e[0], tg[1] - e[1]
+        n = math.hypot(dx, dy)
+        st["hp"] = math.tanh(-dy / n * HP_GAIN) if n > 1e-6 and st["C"]["kind"] == "human" and \
+            not st.get("back") else 0.0
+        if st.get("look_at") is not None:
+            st["look_who"], st["look_virtual"] = "item", False
+
+
+def _turn_steps(out):
+    """S7: a standing character whose body turns to the other side steps each foot in place (eyeline.turn_feet)."""
+    for st in out:
+        st.pop("turn_feet", None)
+        tr = st.get("turn")
+        if not tr or st.get("walk") or st["C"]["kind"] != "human":
+            continue
+        f0, f1, tau = tr
+        if tau > eyeline.turn_window(f0, f1) + eyeline.body_dur(f0, f1):
+            # long after the turn: the stance of the new facing (what stance_feet gives), nothing to override
+            continue
+        st["turn_feet"] = (f0, f1, tau)
 
 
 CLEAR_GAP = 1.0       # hand radii of air left between a held-out hand and the neighbour it points at
@@ -436,7 +597,10 @@ def _reach_clearance(out):
     in front or behind: the arm passes them), so a point at
     someone stops short of their face instead of poking it (G4 check: Sir's fingertip landed on Bunty's ear after
     his walk-in) and open arms do not reach across a walking partner's shoulder. The line follows the neighbour
-    every frame (a walker arriving makes the pointer draw the finger back smoothly)."""
+    every frame (a walker arriving makes the pointer draw the finger back smoothly). G6: the same lines keep every
+    free elbow out of the neighbour (rig._clear_elbows), and a hand with no room for an arm that reads folds down
+    (a point becomes the raised finger). Run before the contact verbs (their before / after poses are cleared)
+    and again after them."""
     hum = [st for st in out if st.get("C") is not None and st["C"]["kind"] == "human"]
     if len(hum) < 2:
         for st in hum:
@@ -444,8 +608,23 @@ def _reach_clearance(out):
         return
     for st in hum:
         st.pop("clear", None)
+    # two passes: the lines of the first come from the plain poses (a partner's arms flung open); the second from
+    # the poses those lines clear (the partner's arms already pulled in or dropped), so two people at touching
+    # distance do not each keep the other's elbow out of reach of a line drawn at an arm that has moved
+    for _pass in range(2):
+        lines = _clearance_lines(hum)
+        for st in hum:
+            if id(st) in lines:
+                st["clear"] = lines[id(st)]
+            else:
+                st.pop("clear", None)
+
+
+def _clearance_lines(hum):
+    """{id(st): clear dict} from each neighbour's near edge as posed now (stage2._reach_clearance)."""
+    res = {}
     edges = {}
-    for o in hum:                      # each neighbour's own pose (no clearance of its own: shoulders and face)
+    for o in hum:                      # each neighbour's own pose: face, shoulders and elbows
         pose, J = posed(o)
         a = rig.anchors(o["C"], J, pose)["face"]
         w = o["C"]["upper_w"] * .6
@@ -476,7 +655,9 @@ def _reach_clearance(out):
             clear.setdefault(sg, []).append((near - x0) / k - sg * CLEAR_GAP * C["hand_r"])
         if clear:
             # nearest first; the rig skips a line it cannot clear (someone overlapping) and stops at the next
-            st["clear"] = {s_: tuple(round(v, 3) for v in sorted(vs, key=lambda v: s_ * v)) for s_, vs in clear.items()}
+            res[id(st)] = {s_: tuple(round(v, 3) for v in sorted(vs, key=lambda v: s_ * v))
+                           for s_, vs in clear.items()}
+    return res
 
 
 def _walk_off_default(st):
@@ -578,6 +759,38 @@ def _look_back(st, P, S):
     return walk_mod._smooth((-rel - LOOK_BACK_GAP) / band)
 
 
+def look_record(st, M, ks=None):
+    """S7 telemetry of a placed character's eyeline: look_who (character id, "item", or None = camera/direction),
+    look_virtual (the target is off the shot, on its side of the scene), look_t (s since the look target last
+    changed in this shot, None if it has not), hp (head pitch), look_pt (screen px the pupils aim at) and eyes:
+    eye_pts [{c, p, r, mode, aimed, lid}] each eye's centre and pupil centre in screen px. M: design -> output px matrix;
+    ks(x, y) -> (x, y) an optional extra pixel mapping (a keystone)."""
+    def P(pt):
+        x, y = M.transform_point(*pt)
+        if ks is not None:
+            x, y = ks(x, y)
+        return [round(float(x), 2), round(float(y), 2)]
+    C, k = st["C"], st["k"]
+    x, g = st["root"]
+    pose, J = posed(st)
+    eyes = []
+    sc = k * math.sqrt(abs(M.xx * M.yy - M.xy * M.yx))
+    for e in rig.eye_points(C, J, pose):
+        eyes.append({"c": P((x + k * e["c"][0], g + k * e["c"][1])), "p": P((x + k * e["p"][0], g + k * e["p"][1])),
+                     "r": [round(float(e["r"][0] * sc), 2), round(float(e["r"][1] * sc), 2)],
+                     "mode": "hidden" if st.get("back") or pose.get("back") else e["mode"], "aimed": e["aimed"],
+                     "lid": e["lid"]})
+    lt = st.get("look_t")
+    extra = {}
+    if pose.get("step_lift"):           # a turning step: the lifted foot is not a ground contact this frame
+        extra["planted"] = [s_ not in pose["step_lift"] for s_ in "RL"]
+    return {**extra, "look_who": st.get("look_who"), "look_virtual": bool(st.get("look_virtual")),
+            "look_t": None if lt is None else round(float(lt), 4), "hp": round(float(st.get("hp") or 0.0), 4),
+            "look_pt": P(st["look_pt"]) if st.get("look_pt") is not None else None, "eye_pts": eyes,
+            "glance": bool(pose["expr"].get("glance")),
+            "look_auto": st.get("look_key") in (None, "auto") and st.get("look_at") is None}
+
+
 def walk_record(st, M=None, out_scale=1.0):
     """Telemetry of a walker (sidecar chars[].walk): body design x, speed, phase, planted feet, whether it is
     moving. M: the character's design -> output px matrix (for px per design unit)."""
@@ -654,49 +867,6 @@ def _ease(u):
     return u * u * (3 - 2 * u)
 
 
-def _hand_off(out, shot, t, d):
-    """Shot `pass: {item: phone, from: a, to: b, at: 1.2s, dur: .8}` (Remotion prototype staging): the giver holds
-    the item, both near hands reach to ONE hand-off point between them, the item changes hands there (attached to
-    the holder's actual hand every frame), both look at it, then the receiver pulls it back to the chest."""
-    for st in out:                         # cast `held: phone` = holds it at the chest (unless a gesture is given)
-        item = (st.get("entry") or {}).get("held")
-        if item:
-            st["held_item"] = str(item)
-    spec = shot.get("pass")
-    if not isinstance(spec, dict):
-        return
-    by = {}
-    for st in out:
-        by.setdefault(st["who"], st)
-    a, b = by.get(spec.get("from")), by.get(spec.get("to"))
-    if a is None or b is None or a["C"]["kind"] != "human" or b["C"]["kind"] != "human":
-        return
-    item = str(spec.get("item", "phone"))
-    at = tsec(spec.get("at", .35), d) or 0.0
-    dur = max(.2, float(spec.get("dur", .9)))
-    u = (t - at) / dur
-    if u < 0:
-        a["held_item"] = item
-        b.pop("held_item", None)
-        return
-    if u >= 1:
-        b["held_item"] = item
-        a.pop("held_item", None)
-        return
-    # one hand-off point: midway between them, at the shorter one's chest height
-    chest = min(st["root"][1] - st["C"]["height"] * rig.STAND_HEIGHT * .6 * st["k"] for st in (a, b))
-    M = ((a["root"][0] + b["root"][0]) / 2, chest)
-    wa = _ease(u / .35) if u < .6 else 1 - _ease((u - .6) / .4)
-    wb = _ease((u - .1) / .35) if u < .7 else 1 - _ease((u - .7) / .3)
-    holder = a if u < .5 else b
-    for st, w in ((a, wa), (b, wb)):
-        lx, ly = (M[0] - st["root"][0]) / st["k"], (M[1] - st["root"][1]) / st["k"]
-        has = st is holder
-        st["reach"] = (lx, ly, w, "grip" if has else "open", item if has else None)
-        st["look_at"] = M
-        st.pop("held_item", None)
-
-
 _BOX_CACHE = {}
 
 
@@ -748,12 +918,27 @@ def _pose_kw(st):
     if item and (not given or gesture in (None, "none")):
         gesture = "hold"                     # holding something at the chest, fingers over it (an explicit
                                              # `gesture: none` must not drop the object: it would vanish)
+    if st.get("act_gesture") is not None:
+        gesture = st["act_gesture"]          # S8/S9 contact: the gesture of the pre / post state of an action
     kw = dict(f=st["f"], ht=st["ht"], mood=st["mood"], gesture=gesture, side=st["side"], t=st["t"],
               look=st["look"], talk=st["mouth"], tilt=st.get("tilt", 0.0), reach=st.get("reach"), item=item,
               clear=st.get("clear"))
+    if st.get("hand_to"):
+        kw["hand_to"] = st["hand_to"]
+    if st.get("ext_grip"):
+        kw["ext_grip"] = st["ext_grip"]
+    if st.get("act_sit"):
+        kw["sit"] = st["act_sit"]
+    if st.get("lean_add"):
+        kw["lean"] = st["lean_add"]
     for k in ("crouch", "weight", "stance_crouch"):
         if st.get(k) is not None:
             kw[k] = st[k]
+    if st.get("hp"):
+        kw["hp"] = st["hp"]
+    tf = st.get("turn_feet")
+    if tf and not st.get("wpose"):
+        kw["turn"] = tf
     wp = st.get("wpose")
     if wp:
         kw.update(wp)
@@ -764,15 +949,21 @@ def posed(st):
     """(pose, J) of a placed cast entry, computed once per frame and shared by the shadow layer, the drawing and
     the telemetry (the three always agree)."""
     wp = st.get("wpose")
+    tf = st.get("turn_feet")
     key = (st["t"], st["f"], st["ht"], st["mood"], st.get("mouth"), st.get("reach"), st.get("held_item"),
-           tuple(st["look"]) if st.get("look") is not None else None, st.get("crouch"), st.get("weight"),
+           tuple(st["look"]) if st.get("look") is not None else None, st.get("hp"),
+           tf, st.get("crouch"), st.get("weight"),
            st.get("stance_crouch"), repr(sorted(wp.items())) if wp else None,
-           tuple(sorted(st["clear"].items())) if st.get("clear") else None)
+           tuple(sorted(st["clear"].items())) if st.get("clear") else None,
+           repr((st.get("hand_to"), st.get("ext_grip"), st.get("act_gesture"),
+                 sorted((st.get("act_sit") or {}).items()), st.get("lean_add"))))
     hit = st.get("_posed")
     if hit is not None and hit[0] == key:
         return hit[1], hit[2]
     C = st["C"]
     pose = rig.make_pose(C, **_pose_kw(st))
+    if st.get("back"):
+        pose["back"] = True             # over-the-shoulder foreground (framing.as_back), kept across re-poses
     J = rig.solve(C, pose) if C["kind"] == "human" else None
     st["_posed"] = (key, pose, J)
     return pose, J
@@ -834,13 +1025,20 @@ def draw_shadows(c, cast, light, view, floor_line):
         c.restore()
 
 
-def draw_character(c, st, light, rim_col, shadow=None, ink_k=None):
+def draw_character(c, st, light, rim_col, shadow=None, ink_k=None, parts=("far", "body", "near")):
     """Draw one placed cast entry (st from place_cast) at design coordinates (ground shadows are a separate layer,
     draw_shadows). ink_k: the scale the outline width follows (default k; S5 camera framing passes k x the camera
-    magnification so line weight on screen follows the on-screen size, as in staged shots)."""
+    magnification so line weight on screen follows the on-screen size, as in staged shots). parts: the figure's
+    far arm / body / near arm (a hug interleaves two characters' parts, engine/contact.py)."""
     C, k = st["C"], st["k"]
     x, ground = st["root"]
     pose, J = posed(st)
     c.save(); c.translate(x, ground); c.scale(k, k)
-    rig.draw(c, C, J, pose, flat.ink_width(k if ink_k is None else ink_k), light, rim_col, shadow=shadow)
+    rig.draw(c, C, J, pose, flat.ink_width(k if ink_k is None else ink_k), light, rim_col, parts=parts,
+             shadow=shadow)
     c.restore()
+
+
+def has_contact_layers(cast):
+    """True when the frame needs contact layers (a hand-off object, a hug's split arms, a chair)."""
+    return any(st.get("contact_layers") or st.get("_hug") or st.get("chair") for st in cast)

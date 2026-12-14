@@ -1136,3 +1136,499 @@ the push-in), f74, f90 and f105 (former poke), and f222, f265, f330 and f372 (fo
   the spot). The head-turn gate reports the body's step as info only: 0.10 per frame max in the proof.
 - **Seen in the track proofs, not changed:** at f222-265 the classroom wing shows two identical blackboards side by
   side (set dressing repeats). This is for a later set-dressing pass.
+
+## G5: eyelines (S7)
+
+### What was built
+
+- **Pupils aim at the other face** (`engine/rig.py`).
+  - `eye_state` works out each eye's own line to the target in world space, then rotates it into head space.
+    Before this, both pupils used one shared offset. Now a child looks up at a parent and the parent looks
+    down, and both pupils converge.
+  - The pupil travels inside the white. On a narrow, foreshortened eye the pupil gets narrower instead of
+    being clipped, so the drawn direction stays true.
+  - The scared tremor runs along the eyeline.
+  - `look: None` (format 1, sheets) keeps the old formula.
+- **Head pitch.** `make_pose(hp=...)` moves the face features up or down (`face_shift`) and rolls the chin
+  with the yaw. `stage2.aim` sets `hp` from the vertical eyeline (gain 1.8, clamped).
+- **Aiming in screen space** (`stage2.aim`, three passes). Camera framing gives each depth its own matrix, so
+  the target's eye midpoint is mapped through the target's matrix and back through the looker's.
+  - The keystone (low and high angles) is applied the same way in telemetry and in the pixel check.
+  - Over-the-shoulder targets (drawn from behind) are aimed in world space, so the subject looks up at the
+    taller person, not at the back of a head cut by the frame.
+- **Scene geography** (`engine/eyeline.py`, new). `annotate(R)` runs in `render.prepare`, so the render
+  workers get the same result.
+  - A scene is a run of consecutive shots with the same background. Split and POV shots each get their own.
+  - Each scene keeps a left-to-right order of its people. A cast listed in the other order is re-slotted
+    (`slot_perm`, through `shots.resolve_cast`), so the 180-degree side is kept without any work in the YAML.
+  - `cross: true` on a shot allows a deliberate swap. An explicit `x` or `position` that swaps a pair is
+    warned about in `schema.check_episode` and fails the gate.
+  - Each shot also gets its addressee: the previous speaker in the scene, else the next one.
+- **Look rules** (`stage2._resolve_look`).
+  - The listener looks at the speaker; the speaker looks at the addressee.
+  - Someone framed alone looks off the frame edge on the side the scene put the other person, at that
+    person's eye height (`virtual_face`).
+  - `at:<id>` works for a person framed out of the shot.
+- **Heads turn before bodies** (`eyeline.segments` / `blend`).
+  - A new look target turns the head first (0.22 s). The body follows 0.14 s later (0.36 s).
+  - After a cut, a character starts on its previous target and turns to the new one within 0.12 s. Preset
+    `direction: {cut_turn: false}` switches this off.
+  - An explicit `facing:` keyframe now lags the head the same way.
+  - The walk's head lead went from 0.10 to 0.15 s: the walk-in turn measured only 2 frames, now 4.
+- **Feet step round in a turn** (`eyeline.turn_feet`). A standing human whose body turns lifts each foot in
+  place in turn, and the shoe re-points mid-lift. The lifted foot is reported in telemetry
+  (`chars[].planted`) and is not counted as a ground contact by the rig gate.
+- **Gesture side.** Only aimed gestures (`point`, `wave`, `thumbs-up`) follow the facing when no
+  `gesture_side` is given. Fists and arms-crossed stay as drawn.
+- **Telemetry.**
+  - `chars[]` gets `look_who`, `look_virtual`, `look_t`, `hp`, `look_pt`, `glance` and `look_auto`.
+  - `chars[].eye_pts` holds per-eye `{c, p, r, mode, aimed, lid}` in output px. The old `eyes` box from S5
+    is kept.
+  - The header `shots[]` gets `scene`, `sides`, `cross` and `addressee`.
+- **Gate** (`engine/eyeline_gate.py`, new; CLI `tools/eyeline_gate.py`, new).
+  - `eyeline`: the angle between each aimed pupil's line and the line to the target's eye centres. It also
+    checks the vertical sign and the head yaw and pitch toward the target. Yaw is exempt while walking and in
+    the first 0.6 s after a retarget.
+  - `head_lead`: the head's turn onset vs the body's.
+  - `sides`: pair order at each cut vs the order the scene established, plus every look on the side of the
+    scene the target is on.
+  - `listener`: auto looks on the speaker.
+  - `pixel_eyeline`: each character layer is rendered alone (with the keystone). The drawn pupil is found by
+    its exact colour inside the white, stray pixels are dropped, and the centre of its extent is used. Eyes
+    with lids (angry slant, squint) or whites under 4 px are skipped.
+- **Direction check.** The `eyelines` item is automated (settings `eyeline_max`, `head_lead_min`).
+- **Fixes along the way.**
+  - **Glasses temple arm on the wrong lens** (it predates this stage). With the head turned, the arm ran
+    from the far lens across the near lens to the ear, through the eye white. It now starts at the lens on
+    the ear's side. S7 turns heads much more often, which made it show; Sir's pixel eyeline in v2_rig went
+    from 14.6 degrees to 5.8.
+  - The segment cache key now includes the pane's look spec. The split-pane facing test caught this.
+  - `as_back` (OTS) now poses the foreground person before the aim, not after.
+- **Proof episode:** `samples/v2_eyeline.yaml`, "Laddoo Chor" (original). Mummy, Chintu and Bunty at home:
+  1. A two-shot with a push-in.
+  2. An OTS over Mummy.
+  3. A low-angle close-up of Mummy, with the cast listed reversed to test re-slotting.
+  4. A lone high-angle close-up of Chintu (off-screen eyeline).
+  5. A wide with Bunty speaking.
+  6. A low-angle wide where Mummy turns from Bunty to Chintu (head first, feet step).
+- **`samples/v2_rig.yaml`**: 06_narrator gets `cross: true`. The photo line-up puts Sir left of the principal,
+  which really is a crossing. Since all v2 samples now re-slot for sides, their v2 renders changed where a
+  cast was listed in the other order.
+
+### Gate numbers (proof render, sidecar telemetry, `tools/eyeline_gate.py --every 3`)
+
+| gate | target | result |
+|---|---|---|
+| Eyeline angle error, telemetry (every aimed open eye, every frame) | ≤ 10° | **max 0.73°**, p95 0.67°, mean 0.12° over 2074 eyes |
+| Eyeline angle error, drawn pupils (pixels, every 3rd frame) | ≤ 10° | **max 5.31°**, mean 0.99° over 308 pupils; drawn vs telemetry pupil max 0.83 px |
+| Vertical eyeline sign (kid up / adult down) | all | 0 wrong of 2074 |
+| Head toward target (yaw / pitch) | all | 0 / 0 wrong of 906 |
+| Head leads body | ≥ 2 frames | **min 4 frames** over 2 turns; 0 body-only turns |
+| 180-degree sides over the dialogue (6 shots, 5 pair-cuts) | 0 flips | **0 flips**; 0 of 1065 looks to the wrong side |
+| Listener on speaker | all | 545/545 |
+| Rig gate (pixels, every 3rd frame) | feet ±1 px | PASS: 512 contacts max 0.5 px, 664 hands attached, bones 0.146 px, heights 2.69 % |
+| Walk gate (planted-foot slide incl. turn steps) | ≤ 0.5 px/frame | 0.000 over 2452 pairs |
+| Direction check on the render | | **18 pass, 0 fail**, 1 warn (Chintu framed out of the 03 close-up, which is the intended reverse) |
+| Other v2 samples (dry run, pixels every 6th frame) | ≤ 10° | rig 0.63° / px 5.82°, showcase 0.09° / 3.35°, sizes 0.09° / 4.23°, walk 0.12° / 6.29°; all heads lead by ≥ 4 frames; 0 side flips |
+| Legacy SSIM vs G0 goldens (part1, horror, motivational) | ≥ 0.99 | **1.0 / 1.0 / 1.0**, same frame counts |
+| Tests | | **658 passed, 1 skipped** (31 new in `tests/test_engine_v2_eyeline.py`) |
+
+### Timings
+
+- Full render of v2_eyeline: 19.2 s of video in 7.74 s with 6 workers = **0.40 s per second of video**
+  (a second take gave 0.47). This includes the matte every 6 frames and the sidecar.
+  - Other tasks loaded the machine (load average up to 16), so wall times vary a lot.
+  - The same-frames CPU comparison vs the G4 engine (HEAD, serial preview draws) is the fairer number:
+    v2_walk 33.8 → 34.6 ms per frame (+2 %), v2_rig 21.4 → 23.4 ms (+9 %).
+  - v2_eyeline costs 58.5 ms per frame: close-ups and two keystoned angles.
+- Warm single-frame preview at 1080x1920: max 0.078 s over all v2 samples (v2_eyeline max 0.070, mean 0.038).
+- `tools/eyeline_gate.py` with pixels every 3rd frame: 2.2-5.6 s.
+
+Proofs are in `videos/v2_proofs/G5/`:
+
+- the mp4, sidecar and matte;
+- `v2_eyeline_shots.png` (overlay), `v2_eyeline_strip_4fps.png` and `keys_v2_eyeline/`;
+- eyeline, direction, rig and walk gate reports (JSON/TXT) and the timing JSON;
+- the eyeline gate on the other v2 samples;
+- `preview_timing.json` and `legacy_ssim_gate.json`.
+
+### Known issues
+
+- **Reach clearance pops when a neighbour's body turns** (S8). A point across a person can jump to their
+  neck as their torso turns. The proof avoids it: Bunty has a fist and Mummy is akimbo.
+- **Aimed gestures switch arm mid-turn.** `point`, `wave` and `thumbs-up` with no `gesture_side` follow the
+  facing, so the arm swaps in one frame when the facing crosses front.
+- **Head yaw is a fixed ±0.5 per side.** A retarget to another person on the same side moves only the pupils
+  and the pitch, not the head yaw.
+- **Dog and ghost pupils are not proven in pixels.** Their eyes are in telemetry (`dog_eye_points`,
+  `_ghost_face`) and pass there. The pixel check only finds pupils drawn in the human pupil colour (1a0f12)
+  and silently skips any eye where it finds none. No proof render has a dog or ghost eyeline that was
+  checked in pixels.
+- **OTS eyelines are aimed in world space** by design: at the person, not at the cut-off back of the head on
+  screen. The gate measures them against `look_pt`.
+- **Eyes with lids (angry slant, squint, half-closed) are left out of the pixel check.** Their pupils are
+  still checked in telemetry.
+- **Character YAMLs reformatted by another task.** bunty, pappu, principal and sir were rewritten at 01:13 by
+  the voice-library work (`voice.locked: true` and a yaml re-dump; the "v2 look ... Permanent" comment line
+  was dropped). The values are unchanged and the sheet tests pass. G5 did not touch them.
+
+### G5 review fixes: set pieces kept clear of faces
+
+The verifier failed the first G5 proof on one visual defect. In shot 03 (a low-angle close-up of Mummy at home),
+the home's ceiling fan sat behind her face for the whole 2.4 s, and one blade ran into the corner of her mouth
+like a stick. The low-angle camera puts the wall/ceiling line, and the fan hanging from it, at face height.
+This is an engine framing problem: any low-angle close-up at home or in the classroom would show it.
+
+- **Set-piece clearance (`engine/framing.py clear_set`, `engine/bg2.py set_pieces`).**
+  - Each redrawn location lists its thin or small set pieces: the three ceiling fans (`avoid: face`) and, at
+    home, the steel lota (`avoid: figure`).
+  - When the camera is solved, every visible character's face box and figure box is put on screen, as is each
+    piece's box on the wall layer. This happens at rest and includes the keystone. The camera move and roll apply
+    to every layer alike, so a single test covers the whole shot.
+  - Fans keep a margin of 6 % of the face height (at least 4 units) from every face. The lota keeps 4 units from
+    every figure.
+  - A piece that is in the way is cheated sideways by the smallest step that clears it (6-unit steps, towards the
+    frame edge on a tie), as a film crew would. Fans can move up to 150 units and the lota up to 70. If that is not
+    enough, the piece is left out of the shot. The decision holds for the whole shot, so nothing pops.
+  - An insert or ECU that frames the fan itself keeps it.
+  - Big pieces (photo, calendar, board, sofa) still sit behind heads as before.
+- **Telemetry** has a new per-frame `set` list: each piece's screen box, its cheat, or `hidden` with a reason.
+- **Direction check `set_clear`** (new, automated) fails when a visible fan box meets a visible face, or a lota
+  box meets a figure, inside the frame on any frame.
+- **The grey blob in the wides** (about (405,1420), between the tulsi stool and Mummy's hem) was the steel lota.
+  Mummy's saree cut it down to a featureless sliver. It is now a recognisable lota (belly, neck, flared rim,
+  highlight). The same clearance rule cheats it clear of figures or leaves it out: it is cheated 6 units in 01
+  and left out of 02, 05 and 06.
+- **Shot-sheet overlay** (`tools/frame_strip.py`): the overlay is clipped to its thumbnail. Framed-out
+  characters (Chintu at x −614 in 03) no longer draw skeleton or box lines into the neighbouring rows. The
+  overlay also shows the set-piece boxes (lilac).
+- **Docs:** EPISODE_FORMAT.md (camera section) and the telemetry docstring.
+
+#### Gate numbers (re-rendered proof, `videos/v2_proofs/G5/`)
+
+| gate | result |
+|---|---|
+| set_clear (new direction item, sidecar) | **pass**: 290 piece-frames on screen, 0 meet a face/figure; 03_mummy:fan1 left out (meets-face); lota cheated in 01, left out in 02/05/06 |
+| Set pieces in pixels (scratch check, every 2nd frame) | 0 visible fan pixels within 4 px of a face outline, 0 lota pixels within 3 px of a figure, over 290 frames. With the clearance switched off, the same check finds 2889 fan px and 6631 lota px, so it does catch the defect. v2_sizes and v2_walk (dry, every 6th frame): 0 / 0. `v2_eyeline.set_pixels.json` |
+| Eyeline (telemetry / pixels every 3rd) | max 0.734° / 5.31°, unchanged; drawn vs telemetry pupil 0.83 px |
+| Head leads body / sides / listener | min 4 frames / 0 flips, 0 of 1065 wrong side / 545 of 545 |
+| Rig gate / walk gate | feet max 0.5 px, 664 hands attached, bones 0.146 px, heights 2.69 % / slide 0.000 |
+| Direction check on the render | 19 pass, 0 fail, 1 warn (Chintu framed out of 03, intended) |
+| Other v2 samples (eyeline gate, pixels every 6th) | rig 0.63°/5.82°, showcase 0.09°/3.35°, sizes 0.09°/4.23°, walk 0.12°/6.29°, unchanged. set_clear: sizes pass (03_riya fan left out), walk pass |
+| Legacy SSIM vs G0 goldens | part1 732/732, horror 434/434, motivational 464/464, SSIM min 1.0 and mean 1.0 |
+| Tests | **713 passed, 1 skipped**. 7 new in `tests/test_engine_v2_eyeline.py`: fan off the face in 03, no cheat when clear, lota never a sliver, set_clear pass/fail, smallest cheat or left out, left-out pieces not drawn, overlay clipped |
+
+#### Timings
+
+- Full render: 19.2 s of video in 6.89 s with 6 workers, which is **0.36 s per second of video**. A take at load
+  average 9 took 22.5 s. The two renders are frame-identical (framemd5).
+- Per-frame CPU (serial preview draws) with and without the clearance: v2_eyeline 42.7 vs 44.4 ms, v2_walk 31.0
+  vs 29.9 ms. That is noise, because the clearance runs once per shot camera.
+- Warm single-frame preview at 1080x1920: max 0.050 s over all v2 samples.
+
+#### Known issues
+
+- **Track cameras are tested at the walker's mark.** During the move, the fans' parallax can carry a fan past a
+  head, as it would in a real room. This is not cheated.
+- **03's ceiling line still crosses the frame at chin height** (fixed in the second review fix below). It is a full-width architectural line and no
+  longer carries the fan. A tangent rule for strong set lines is not implemented.
+- **The lota is often left out** at home, because people usually stand near the stool. Its cheat range is only
+  70 units, so it stays beside the stool.
+
+### G5 second review fixes: the mouth stays on the face, no lines along chins
+
+The verifier failed the second G5 proof on a defect G5 introduced. In 03_mummy (the low-angle close-up), Mummy's
+open mouth hung off her chin over the wall for all 72 frames. The S7 head pitch (`hp`, gain 1.8, hard-clamped)
+sat at ±1 for almost every look and moved all features down by 9 % of the head height, and on a 3/4-turned head
+the mouth then left the jaw. Smaller issues: on turned heads the open mouth touched the jaw outline even with no
+pitch, the far brow's skin-coloured halo poked out of the head as a peach blob, and the full-width ceiling line
+still crossed 03 at mouth height.
+
+- **Face fit** (`engine/rig.py face_fit`, new). The mouth's outline (`mouth_outline`, which follows `_mouth`
+  shape by shape) has to stay `FIT_PAD` (4.5 units, both inks) inside the head outline, measured against the
+  real head path (`head_spans`: per-row left/right of the flattened `head_path_fn`, cached). It is fitted at
+  every talk level of the current expression, so it never jitters with speech. The engine tries these in order:
+  1. Keep the mouth in place at full size.
+  2. On a turned head, foreshorten the outer half: the mouth narrows about its inner corner (`FIT_QMIN` 0.7),
+     then slides in by up to `FIT_SLIDE` (30 %) of its turn offset. It never passes the centre line.
+  3. A mouth too tall for the jaw (a kid's shocked O) squashes (`FIT_VMIN` 0.72).
+  4. Looking down moves the features down only as far as the jaw then allows. The mouth may be at most
+     `FIT_PITCH_*` more distorted than on the level head. The rest of the pitch is carried by the head roll and
+     the aimed pupils.
+  The fit is cached per rounded turn/pitch and applied as shares of the exact values, so it is continuous and
+  the same in every render worker. `eye_state` (telemetry, eyeline aim) uses the same shift as the drawing.
+- **Softer pitch** (`engine/stage2.py`): `hp = tanh(1.5 * sin(elevation))` instead of a hard clamp at gain 1.8.
+  A steep look nears full pitch, and a level look barely tips the head.
+- **Far brow** (`rig._face`): the brow's ends are clamped inside the head outline at their row. Its skin halo
+  is clipped to the head, so it can no longer show outside.
+- **Strong set lines** (`bg2.SET_LINES`/`set_lines`, `framing.clear_lines`, new). Cornice, dado and skirting
+  are listed per location. In a shot with a big face (at least 10 % of the frame height), no line may run along
+  the crown (8 % of the face height above the top to 10 % below it) or along the mouth, jaw, chin and neck (30 %
+  above the chin to 30 % below it). A line behind the eyes is fine.
+  - When no visible figure has its feet within 4 % of the frame bottom, the camera cheats the whole set (the
+    wall layer's shift, and the floor layer by the same screen amount) up or down by the smallest amount that
+    clears every big face. The limit is 25 % of the frame height, and the frame must stay on the drawn set.
+  - With feet in the frame the set never moves, and any tangent is reported as known.
+  - Telemetry: new `set_lines` (each line's drawn band on screen, `cheat_y`, `why`). A character's reported
+    floor is the uncheated world floor, so `feet_on_floor` stays exact.
+  - New direction item `set_lines`. It fails on a tangent the camera claimed to clear, and warns on known ones.
+- **Fan slivers** (`framing.clear_set`): a fan less than half visible past the figures (`visible_share` <
+  `SET_SLIVER`) is cheated or left out (`why: sliver`). The set cheat had put a blade tip beside Mummy's
+  shoulder in 03.
+- **Tests:** `tests/test_engine_v2_facefit.py` (26). The main one is a pixel regression for all 10 human
+  characters. It covers ht in {±0.6, ±0.3, 0}, hp in {±1, ±0.5, 0}, every mood and talk 0/0.5/1, with thick
+  ink (k = 0.6). `_face` is drawn with its `_mouth` call recorded and replayed alone, and no mouth pixel may
+  leave the inside of the head outline's ink. Further tests cover the 03 case, fit monotonicity and continuity,
+  the outline model vs the drawing, far-brow skin pixels outside the head (5 characters x 4 turns x 4 moods),
+  the 03 cornice cheat, no cheat in a wide, set_lines pass/fail, the floor in telemetry, fan sliver,
+  `visible_share`, and the SET_LINES table vs the drawn sets.
+
+#### Gate numbers (re-rendered proof, `videos/v2_proofs/G5/`; the failed take is in `_attempt2/`)
+
+| gate | result |
+|---|---|
+| Mouth inside head (pixel grid, scratch run over 2 ink widths, 36 000 poses) | 0 violations (before: 463 posed faces at k 0.6, worst 322 px) |
+| Eyeline angle, telemetry / pixels (every 2nd frame) | max **0.78°** / **5.78°** (mean 1.07° over 466 pupils); drawn vs telemetry pupil 0.92 px |
+| Vertical sign, head yaw/pitch toward target | 0 wrong of 2074 / 0 of 906 |
+| Head leads body | min **4 frames** over 2 turns |
+| Sides over the 4-shot dialogue | **0 flips** over 5 pair-cuts, 0 of 1065 looks to the wrong side, listeners 545/545 |
+| Direction check on the render | 19 pass, 0 fail, 2 warn: Chintu framed out of 03 (intended), and set_lines' known skirting tangent at Chintu's chin in the 01 two-shot (feet in frame, so the set may not move) |
+| set_clear / set_lines | 290 piece-frames, 0 meet a face or figure; 03 fan1 left out as a sliver. Set cheated in 02 (+89 units: skirting off Chintu's neck) and 03 (−107: the cornice now runs behind Mummy's eyes at y ≈ 885, clear of the mouth that starts at y ≈ 1000) |
+| Rig / walk gate | feet max 0.5 px, 664 hands attached, bones 0.135 px, heights 2.66 % / slide 0.000 |
+| Other v2 samples (eyeline gate, pixels every 6th) | rig 0.12°/4.27°, showcase 0.09°/2.55°, sizes 0.10°/3.45°, walk 0.13°/5.06°. set_lines dry run: 0 bad; sizes cheats 03/04/05/09, walk 06 |
+| Legacy SSIM vs G0 goldens | part1 732/732, horror 434/434, motivational 464/464, SSIM min 1.0 |
+
+#### Timings
+
+- Full render: 19.2 s of video in 7.05 s with 6 workers, **0.37 s per second of video**. The final take ran
+  next to the test suite and took 8.17 s (0.43 s/s).
+- Warm single-frame preview at 1080x1920 (measured while the suite ran): max 0.10 s, mean 0.04 s for
+  v2_eyeline. Other samples max 0.06 s. A face fit that is not cached (a frame mid-turn) costs a few ms.
+
+#### Known issues
+
+- **Small slivers of big set pieces** (a photo-frame corner behind Mummy's shoulder in 03 after the set cheat)
+  are not policed. Only fans and the lota are.
+- **A known tangent in 01:** the skirting runs along Chintu's chin in the push-in two-shot. Feet are in the
+  frame, so only staging (depth) or camera height could fix it. It is reported as a warn.
+- **A turned open mouth is drawn in towards the centre line** (up to 30 % of its offset), so on a strong 3/4
+  turn it sits a little inside the nose line. That is what the fit trades for keeping it on the jaw.
+
+## G6: contact and give (S8 + S9)
+
+### What was built
+
+- **Contact verbs** (`engine/contact.py`, new). A format-2 shot gets an `action:` list: `give`, `handshake`,
+  `hug`, `sit`, `stand`. The G1 `pass:` key is now an alias of `give`. Each verb also takes `since:` (the action
+  began before this shot, for the insert of hands after a two-shot) and `sfx: false`.
+  - **Exact contact.** Every touch is one point on the screen: the clasp of a handshake, the two grips of an
+    object being handed over, a hand on a back. The point is taken back through each character's own design ->
+    screen matrix into its rig units, so with S5 camera framing (a matrix per depth) both hands still land on
+    the same pixel. The arm IK puts the hand centre exactly there.
+  - **Cheating the distance** (`contact.space`). A pair too far apart to reach (or so close their bodies
+    overlap) is moved for the whole shot, before walks, as a film crew would. The reach limit also counts the
+    shoulder height difference and the far shoulder, so a kid and a grandma can hand over a cup.
+- **give** (the Remotion phone-pass staging, `lab/renderer_proto/remotion/src/TestScene.tsx`). The giver pulls
+  the object back a little, then reaches to a point between them. The receiver's open hand reaches to the other
+  side of the object. Both grip it (6-7 frames at 30 fps). The giver's hand opens and drops, and the receiver
+  pulls the object to the chest.
+  - The object follows the giver's hand, sits between both hands, then follows the receiver's. It is drawn by
+    a contact layer above both figures, with a thumb over its edge for every hand gripping it (forearms and
+    fingers holding it, as in Remotion).
+  - New items, all drawn in `rig.draw_item`: a folded `note` with a heart, a brass `key` with a red tag, a
+    kulhad `cup` with steam. The existing phone, report card, paper and tiffin draw exactly as before.
+  - A change of knee bend between the pre and post gestures (a cowering giver) is blended over the hand-off
+    rather than popping the stance.
+- **handshake.** The offer. The other one stares at the offered hand (`hesitate`, the comedy beat). A small lean
+  back, then the reach. Two or three bounces shared by both hands, so they stay on one pixel. An optional still
+  `hold`, then the release.
+  - The right hand is used unless it is holding something.
+  - The back character's fingers are drawn over the front hand, so the clasp reads.
+  - The clasp sits about one upper-arm length below the shoulder, with elbows bent.
+  - A busy two-handed gesture (Sir's happy open arms) drops its free hand to the side for the action.
+- **hug.** Both lean in, with the pelvis forward and the feet planted. Each near arm wraps over the other's upper
+  back: hands open and flat at the torso edge, under the shoulders and away from the face. Then a squeeze with
+  two pats, and the release.
+  - Draw order runs per limb across the two figures: [B far], [A far], [A body], [B body], [A near], [B near].
+    With a short partner (Mummy and Chintu), the kid's head is drawn after the tall one's near arm, so her arm
+    never crosses his face.
+  - The taller one bends knees and back down to a short partner.
+  - While embraced, each looks past the other's shoulder.
+- **sit / stand.** For a sit, the character leans forward, the pelvis goes back and down onto the chair, and the
+  chair squashes on landing. For a stand, the character leans forward and slides the hips forward first, then
+  rises over the feet.
+  - The body turns side-on to sit: the head first, then the body. The feet step round in place
+    (`eyeline.turn_feet`), so nothing slides.
+  - A seated saree is drawn as a lap (`rig._draw_skirt_seated`).
+  - Hands relax on the thighs.
+  - There are three chairs: `plastic` (red), `wooden` and `stool`.
+  - A cast entry with `seated: true` (and an optional `chair`) sits for the whole shot. A `stand` gets up from
+    it, or from the previous `sit`.
+- **Facing and eyelines** (`eyeline.segments` + `contact.look_windows`). Contact partners look at each other
+  from 0.55 s before the action until 0.6 s after it, through the S7 machinery: the head turns first, the body
+  0.14 s later, and the feet step. A hug or a sit then adds its extra turn (to 0.72 or 0.8) after that look has
+  settled, so two turns never run at the same time.
+- **Framing.**
+  - The insert of a handshake frames the live clasp. Telemetry `contact_hands` and the subject box prefer it.
+  - The other half of a handshake or hand-off stays in the frame, cut by the frame edge (`_cull`).
+  - Hug and sit layers go through the S5 layer pipeline and the matte legend.
+- **Telemetry.** Each frame has a `contacts` list, one record per action:
+  - phase, `u`
+  - handshake: `pt`, `hands`, `dist`, `contact`, `bounce`, `look_b`
+  - give: `item`, `holders`, `grips` (each `{who, hand, grip, d}`), `centre`, `box`, looks
+  - hug: `w`, `wrap`, `hold`, `hands`
+  - sit / stand: `pelvis`, `sit_w`, `squash`
+  - `held` records for every object carried at the chest
+- **Sound.** Contact sfx in the v2 mix (`render.build_audio`): a tap when the receiver takes the object, pats on
+  the bounces (the first loudest), two back pats in the squeeze, a plop and a creak at the chair. These are
+  synthesised recipes, and a preset can override them by name.
+- **Gate** (`engine/contact_gate.py`, new; CLI `tools/contact_gate.py`, new; direction check item `contact`, now
+  automated).
+  - Telemetry checks:
+    - handshake hands <= 1 px on every contact frame, 2-3 bounces when the offer is in the shot, and the
+      receiver looks at the hand;
+    - every grip <= 2 px on every frame (hand-offs and chest-held objects);
+    - ownership runs A -> both -> B (a contiguous part of it when the action is cut), with both holding for
+      >= 3 frames;
+    - hug near hands inside the partner's body box while the embrace is closed;
+    - stand: hips forward before the rise; sit: the chair squashes.
+  - Pixel checks (each figure rendered alone):
+    - both figures' ink at the clasp and their hand masks touching;
+    - the object mask touching every holder's hand mask;
+    - the hug near arm drawn over the other body and touching it.
+  - No contact actions counts as a pass.
+- **Schema.** `action` (verbs, characters in the cast, items, chairs, 2-3 bounces, offer), cast `seated` and
+  `chair`, and the new held items. An `action` in a format-1 episode is warned about. EPISODE_FORMAT.md has a
+  new "Contact actions" section.
+- **Fix found by the suite.** The contact-hand filter I added to `rig.make_pose` passed a copy of the hands to
+  the reach clearance, so a point's clearance was lost (v2_walk: Sir's finger back on Bunty's face). The
+  clearance now writes back. The other gates did not catch this; `test_point_stops_short_of_the_face_it_points_at`
+  did.
+- **Proof episode:** `samples/v2_contact.yaml`, "Topper Ka Phone" (original). It has 7 shots:
+  1. Pappu passes Bunty the phone under Sir's nose (two-shot, push-in).
+  2. Sir's handshake that Bunty cannot refuse (low two-shot: offer, stare, three bounces, hold).
+  3. The insert of the clasped hands (`since`).
+  4. Bunty sits on a wooden chair and stands in panic (wide).
+  5. Chintu hands Mummy a folded note (high two-shot).
+  6. The hug.
+  7. Dadi rises from her plastic chair and hands Chintu a kulhad of chai (wide).
+
+### Gate numbers (proof render, sidecar telemetry; `videos/v2_proofs/G6/`)
+
+| gate | target | result |
+|---|---|---|
+| Handshake hands apart during contact (telemetry, every frame) | <= 1 px | **0.0 px** max over 93 contact frames (two shots) |
+| Handshake bounces / looks at the hand | 2-3 / yes | 3 bounces; receiver on the offered hand for 32 frames |
+| Grip distance, every gripping hand, every frame | <= 2 px | **0.0 px** max over 505 grip checks (128 in hand-offs, 377 chest-held) |
+| Ownership A -> both -> B | both >= 3 frames | phone pappu 16 -> both **7** -> bunty 14; note chintu 16 -> both **6** -> mummy 14; cup dadi 16 -> both **6** -> chintu 14. At 24 fps (test): both >= 3 |
+| Hug hands on the other body (embrace closed) | <= 2 px | 0.0 px over 82 checks |
+| Stand: hips forward before rising | yes | Bunty f299 < f305; Dadi f496 < f503. Sit: chair squash 0.62 |
+| Pixels, every contact frame | all | give 109 frames, handshake 93, hug 41: **all pass** |
+| Rig gate (pixels, every 3rd frame) | | feet max 0.5 px (603 contacts), 666 hands attached, bones 0.163 px, heights 2.95 % |
+| Walk gate | <= 0.5 px/frame; head <= 0.15/frame | foot slide 0.459 px/frame; head turn 0.119 |
+| Eyeline gate | | telemetry 0.34°, pixels 4.06°, head leads by >= 4 frames, 0 side flips |
+| Direction check on the render | | **20 pass, 0 fail**, 2 warn: set_lines (known tangents), and Sir framed out of the hands insert (intended) |
+| Other v2 samples (contact gate dry run) | | rig (tiffin) and showcase (phone, via `pass:`) pass; eyeline and walk gates unchanged |
+| Legacy SSIM vs G0 goldens | >= 0.99 | part1 732/732, horror 434/434, motivational 464/464, SSIM min 1.0 (re-run after the clearance fix) |
+| Tests | green | **762 passed, 1 skipped** (23 new in `tests/test_engine_v2_contact.py`; updated `test_engine_v2_look` hand-off gap, harness and walk `contact` item) |
+
+### Timings
+
+- Full render of v2_contact: 19.0 s of video in 4.8-6.2 s with 6 workers, which is **0.25-0.33 s per second of
+  video**. This includes the matte every 6 frames and the sidecar. Other jobs were loading the machine.
+- Warm single-frame preview at 1080x1920: v2_contact max 0.095 s, mean 0.028 s. Other v2 samples max 0.11 s
+  (`preview_timing.json`).
+- `tools/contact_gate.py` with pixels on every contact frame: 3.5-4.9 s.
+
+### Known issues
+
+- **The hand-off in a wide is small.** In 07 the cup is about 30 px on screen. The give reads, but a two-shot
+  or an insert would read better (the wide was needed for the seated angle rule).
+- **The giver's arm can pass behind the receiver** during the release when the receiver stands in front (05:
+  Chintu's arm drops behind Mummy's saree). This is correct depth, but it reads as the hand vanishing for a few
+  frames.
+- **The stand's forward lean is 0.32 rad.** A deeper lean pushed a seated face in a wide below the platform safe
+  box for 4-5 frames.
+- **An insert repeats action from the shot before it** if `since:` overlaps it. The proof cuts into the hold, so
+  nothing repeats.
+- **Hug draw order is per limb, for two people.** A three-person hug, or a hug with a held object, is not
+  supported.
+- **Contact verbs are human-only.** The dog and ghost rigs are skipped.
+
+### G6 fix: free limbs off the partner (after the checker's fail)
+
+The checker found free limbs entering the contact partner outside the contact itself: Mummy's near elbow in
+Chintu's cheek after she takes the note (05, 37 frames); Dadi's elbow and then her free fist at Chintu's face
+during the stand and the cup (07, 17 + 35 frames); Sir's open-arms hand on Bunty's belly at the start of the
+handshake shot (02, 14 frames). Neither gate looked for it.
+
+**Root causes and fixes**
+- **Nothing kept elbows clear** (`engine/rig.py`, new `_clear_elbows`). Every free arm's elbow (a hand at the chest,
+  a supporting hand, a relaxed or gesturing arm) stays behind the neighbour's clearance line on its side. An elbow
+  that would cross swings down round its shoulder onto the line, and the forearm points from there at the hand's
+  place. The form is closed and continuous in the line: the first 0.75 hand radius of crossing blends from the free
+  elbow to the tucked one, so the elbow never pops. A hand raised well above the shoulder (a scratch, a salute)
+  keeps its elbow up instead. `pose["elbow_at"]` picks the IK bend (`arm_ik`, factored out of `solve`).
+- **Spread hands kept their reach even when there was no room** (`_clear_hands`). The old minimum arm length,
+  together with the rule "skip a line closer than shoulder + hand", let open arms and points pass through someone
+  at touching distance. Now only a line inside the shoulder (a real staged overlap) is passed. A hand with no room
+  for an arm that reads folds in continuously: a spread hand drops to the relaxed hang, and a point becomes a raised
+  finger at the chest (Sir's "tu!" at Bunty in v2_showcase / v2_sizes, where the finger used to land on Bunty's
+  arm). Hands kept by the body (at the head or chest) are left alone, as before.
+- **Contact before / after poses were built without clearance** (`engine/stage2.py`). `_reach_clearance` now runs
+  before `contact.apply` as well, so the handshake offer starts from Sir's cleared (hanging) hand and the give's
+  supporting hand goes to a cleared post pose. The lines are computed in two passes: the second uses the poses the
+  first one cleared, so two kids with open arms do not each block the other with an arm that has already moved.
+- **Supporting hands were "exact" contact points** (`engine/contact.py`). The give's other hands and the
+  handshake's dropped busy hand are now free moves (a 5th `hand_to` item), which the rig clears like a gesture.
+- **The profile hold put a wing forward** (`arm_ik`). For a body turned well side-on (cos of the turn below 0.85)
+  with the hand below the shoulder, the outward elbow pull fades out, so Dadi holds the kulhad with her elbows
+  hanging, not poking at Chintu. 3/4 looks (f = ±0.3) are unchanged. The fades are continuous, which avoids the
+  fist-shake flicker that a first version caused.
+
+**Gate** (`engine/contact_gate.py` `limbs`, shown in the contact gate report and the direction check `contact`
+item). For every frame and every pair of people side by side at one depth, no elbow or hand joint may sit inside
+the other's face box or torso box (shoulder span, top shoulder to lower hip). A pair counts as side by side when it
+shares a pane, has scales within 0.7, has grounds within 5 % of the height, and the face + shoulder spans do not
+overlap. The hands giving or shaking with that partner (telemetry: give records now carry both `hands`) and both
+huggers are left out. Telemetry only.
+
+**New tests** (`tests/test_engine_v2_contact.py`, 7):
+- the limb gate passes on the proof;
+- the gate catches an elbow planted in a face;
+- the gate leaves out the hug and the contact hands;
+- a held hand's elbow is cleared and the far arm is untouched;
+- the elbow tuck is continuous;
+- a spread hand folds down continuously (at most 10 units per 1-unit step of the line);
+- a profile hold's elbows hang.
+
+`test_rig_clearance_bends_the_point...` was updated for the new overlap rule: a line inside the shoulder is
+passed, and a line just outside it gives the raised finger.
+
+| gate | result |
+|---|---|
+| Limbs: elbows / hands in a partner's face or torso (proof render sidecar) | **0** over 3030 joint checks (was 3 runs, 68 frames). The checker's own scan only reports the hug wrap (intended) |
+| Limbs on the other v2 samples (dry) | rig 11384 checks, walk 2552, eyeline 6112, showcase 4636, sizes 5536: **0** each |
+| Handshake hands | 0.0 px over 93 contact frames, 3 bounces, looked at the hand 32 frames |
+| Grips / ownership | 0.0 px over 505; phone 16 -> both 7 -> 14, note 16 -> 6 -> 14, cup 16 -> 6 -> 14 |
+| Hug / sit / stand | hug 0.0 px over 82 checks; squash 0.62; hips before rise f299 < f305, f496 < f503 |
+| Contact gate pixels (every contact frame) | give 109, handshake 93, hug 41: all pass (3.4 s) |
+| Rig gate (every 3rd frame) | feet 0.5 px, 666 hands attached, bones 0.163 px, heights 2.95 %; other samples pass |
+| Walk / eyeline | head turn 0.119/frame; eyeline 0.34° telemetry, 4.06° pixels, head leads >= 4 frames, 0 flips |
+| Direction check on the MP4 | 20 pass, 2 warn (set_lines, cast_visibility: the same as before), 0 fail |
+| Legacy SSIM vs G0 | part1 732/732, horror 434/434, motivational 464/464, SSIM min 1.0 |
+| Tests | **860 passed, 2 skipped** (the suite also includes other tasks' tests) |
+
+**Timings.** Full render of v2_contact: 19.0 s of video in 6.3 s with 6 workers (0.33 s per second of video, matte
+every 6 frames). Warm single-frame preview at 1080x1920: v2_contact max 0.101 s, mean 0.030 s; all v2 samples max
+0.113 s (`preview_timing.json`). The extra clearance passes cost about 2-5 ms a frame.
+
+**Known issues**
+- **Elbow branch flips are a class of their own** (an elbow jumping to the other IK bend while the hand barely
+  moves). They mostly come from walk arm swing and body turns, and they were there before: counts over the samples
+  went 32 -> 29 (contact), 143 -> 147 (walk), and are unchanged elsewhere. They need a continuous bend choice, and
+  no gate covers them yet.
+- **A folded arm is still a strong pose.** In 07 Chintu's open-arms near elbow, folding as Dadi stands, stays out
+  at shoulder height for a few frames before it drops. It is clear of her, but it reads busy.
+- **The limb gate is telemetry only.** It checks joints, not the drawn sleeve. A forearm can still cross a face
+  while both of its joints are outside it.

@@ -6,7 +6,8 @@
 --fps      frames per second of video in the strip (default 4, the skill's minimum for studying reels)
 --overlay  draw telemetry on the thumbnails (needs <video>.direction.json): safe box (cyan), face boxes (green
            inside the platform safe box, red outside), hand boxes (yellow), objects (magenta); format 2 also the
-           rig: skeleton (white), ground line (orange), sole contacts (red), head centre (white dot)
+           rig: skeleton (white), ground line (orange), sole contacts (red), head centre (white dot), set pieces
+           kept clear of faces (lilac). Everything is clipped to the thumbnail.
 --shots    one row per shot: first, middle and last frame, labelled with the shot id (needs telemetry)
 --keys     write full-size PNGs of key frames (the middle frame of every shot, or --key-times seconds)
 """
@@ -58,9 +59,19 @@ def _surface(rgb):
 
 
 def _overlay(c, tel, fno, k):
-    """Draw telemetry boxes for frame fno; k = thumbnail px per output px."""
+    """Draw telemetry boxes for frame fno; k = thumbnail px per output px. Clipped to the thumbnail: a framed-out
+    character (a reverse close-up's partner) keeps its place in the world, far outside the frame."""
     if not tel or fno >= len(tel["frames"]):
         return
+    c.save()
+    c.rectangle(0, 0, tel["width"] * k, tel["height"] * k); c.clip()
+    try:
+        _overlay_boxes(c, tel, fno, k)
+    finally:
+        c.restore()
+
+
+def _overlay_boxes(c, tel, fno, k):
     fr = tel["frames"][fno]
     sb = tel["safe_box"]
     c.set_line_width(1.2)
@@ -82,6 +93,9 @@ def _overlay(c, tel, fno, k):
     for o in fr.get("objs", []):
         if o.get("kind") != "fx":
             box(o["box"], (1, .2, 1, .8))
+    for pc in fr.get("set", []):
+        if not pc.get("hidden"):
+            box(pc["box"], (.6, .6, 1, .7))            # S7 set pieces kept clear of faces (fans, lota)
 
 
 BONES = (("pelvis", "chest"), ("chest", "neck"), ("shoulder", "elbow"), ("elbow", "hand"), ("hip", "knee"),

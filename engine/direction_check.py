@@ -36,9 +36,7 @@ DEFAULT_DIRECTION = {
 
 # §17 items that later stages automate (id, question, stage)
 PENDING = [
-    ("eyelines", "Characters look at each other and keep their sides (180-degree rule)", "S7"),
     ("layers", "Location, background life and foreground present", "S12"),
-    ("contact", "Hands and objects actually touch (feet: foot_slide, automated in S6)", "S8/S9"),
     ("emotion", "Emotion shows without dialogue (acting channels change together)", "S10"),
     ("punchline", "Punchline or scare preceded by a pause and followed by a reaction", "S13/S16"),
     ("ending", "Ending makes the viewer want the next part (cliffhanger beat, ends <= 1 s after last event)", "S17"),
@@ -193,6 +191,165 @@ def check_foot_slide(tel, ds):
                  {"max_px": r["max_px"], "contacts": r["contacts"], "walkers_max_px": r["walkers_max_px"]},
                  f"max {r['max_px']:.3f} px/frame over {r['contacts']} planted-foot frame pairs, "
                  f"{r['n_over']} over {lim}", r["over"][:20])
+
+
+def check_contact(tel, ds):
+    """S8/S9 (skill §8): hands and objects actually touch: a handshake's two hands on one pixel (<= 1 px), every
+    gripped object on its hands (<= 2 px), a hand-off owned A -> both (>= 3 frames) -> B, hug hands on the other
+    body, hips forward before rising, and no free elbow or hand inside someone else's face or torso
+    (engine/contact_gate.py, telemetry; its CLI adds the pixel check)."""
+    from . import contact_gate as cg
+    title = "Hands and objects actually touch (handshake, hand-off, hug, sit / stand)"
+    if not _has_rig(tel):
+        return _item("contact", title, "not-checked", detail="telemetry has no rig records (format 1)")
+    rep = cg.check(tel)
+    n = len(rep["handshake"]) + len(rep["give"]) + len(rep["hug"]) + len(rep["sit_stand"])
+    sm = rep["summary"]
+    lm = rep["limbs"]
+    lmd = f"limbs: {lm['checks']} elbow / hand checks, {len(lm['hits'])} intrusion run(s) into a face or torso"
+    if not n and not rep["held"]["grips"]:
+        if not lm["pass"]:
+            return _item("contact", title, "fail", {"actions": 0, "limb_hits": len(lm["hits"])}, lmd,
+                         lm["fail"][:10])
+        return _item("contact", title, "info", {"actions": 0, "limb_checks": lm["checks"]},
+                     "no contact actions; " + lmd)
+    items = [x for k in ("handshake", "give", "hug", "sit_stand") for x in rep[k] if not x["pass"]][:10]
+    items += rep["held"]["fail"][:5]
+    items += lm["fail"][:10]
+    det = (f"{n} action(s): handshake max {sm['handshake_max_dist']} px over {sm['handshake_contact_frames']} "
+           f"contact frames; grips max {sm['grip_max_d']} px over {sm['grip_checks']}; both-hold frames "
+           f"{sm['both_frames']}; " + lmd)
+    return _item("contact", title, "pass" if rep["pass"] else "fail",
+                 value={"actions": n, "handshake_max_px": sm["handshake_max_dist"], "grip_max_px": sm["grip_max_d"],
+                        "both_frames": sm["both_frames"], "limb_checks": lm["checks"],
+                        "limb_hits": len(lm["hits"])}, detail=det, items=items)
+
+
+def check_eyelines(tel, ds):
+    """S7 (skill §8): pupils on the other face (angle <= eyeline_max deg), vertical eyeline and head towards the
+    target, heads turning >= head_lead_min frames before bodies, 180-degree sides kept across the cuts of a scene
+    (and every look pointing at its target's side), listeners looking at the speaker (engine/eyeline_gate.py)."""
+    from . import eyeline_gate as eg
+    title = "Characters look at each other and keep their sides (180-degree rule)"
+    if not any("look_who" in ch for fr in tel["frames"] for ch in fr.get("chars", [])):
+        return _item("eyelines", title, "not-checked", detail="telemetry has no eyelines (format 1)")
+    lim = float(ds.get("eyeline_max", eg.EYELINE_MAX))
+    el = eg.eyeline(tel, lim)
+    hl = eg.head_lead(tel, int(ds.get("head_lead_min", eg.HEAD_LEAD_MIN)))
+    sd = eg.sides(tel)
+    ls = eg.listener(tel)
+    items = []
+    items += [f"eyeline {o['err']} deg > {lim}: f{o['f']} {o['who']} -> {o['target']}" for o in el["over"][:5]]
+    items += [f"pupil up/down wrong: f{o['f']} {o['who']} (target {o['elev']} deg)" for o in el["vertical"]["bad"][:3]]
+    items += [f"head turned away: f{o['f']} {o['who']}" for o in el["head"]["bad_yaw"][:3]]
+    items += [f"head pitch wrong: f{o['f']} {o['who']}" for o in el["head"]["bad_pitch"][:3]]
+    items += [f"body before head: shot {o['shot']} {o['who']} f{o['body_f']} lead {o['lead']}" for o in hl["bad"][:5]]
+    items += [f"sides swapped: shot {o['id']} {o['pair']}" for o in sd["flips"][:5]]
+    items += [f"looks to the wrong side: f{o['f']} {o['who']} at {o['at']}" for o in sd["look_side"]["bad"][:3]]
+    items += [f"listener not on speaker: f{o['f']} {o['who']} looks at {o['looks_at']}" for o in ls["bad"][:3]]
+    bad = el["n_over"] + el["vertical"]["n_bad"] + el["head"]["n_bad_yaw"] + el["head"]["n_bad_pitch"] + \
+        hl["n_bad"] + sd["n_flips"] + sd["look_side"]["n_bad"] + ls["n_bad"]
+    det = (f"eyeline max {el['max']} deg over {el['n']} eyes (limit {lim}); head lead min {hl['min_lead']} frames "
+           f"over {hl['n']} turns; {sd['pairs_checked']} pair-cuts, {sd['n_flips']} side flips; "
+           f"{sd['look_side']['n']} looks on side; listeners on speaker {ls['share']}")
+    return _item("eyelines", title, "fail" if bad else "pass",
+                 value={"eyeline_max": el["max"], "eyeline_p95": el["p95"], "head_lead_min": hl["min_lead"],
+                        "side_flips": sd["n_flips"], "listener_share": ls["share"]}, detail=det, items=items)
+
+
+def check_set_clear(tel, ds):
+    """S7: thin set pieces (ceiling fans) never meet a visible face (head incl. hair) and small floor pieces (the
+    lota) never meet a figure, inside the frame, on any frame (telemetry `set`, engine/framing.py clear_set). A fan
+    blade at a face reads as a stick in the mouth; a small piece cut to a sliver by a leg reads as a blob."""
+    title = "Set pieces keep clear of faces and figures (no fan through a head, no sliver props)"
+    frs = [fr for fr in tel["frames"] if fr.get("set")]
+    if not frs:
+        return _item("set_clear", title, "not-checked", detail="telemetry has no set pieces (format 1, or no redrawn "
+                                                               "location)")
+    Wp, Hp = float(tel["width"]), float(tel["height"])
+    bad, n, cheats, hidden = {}, 0, {}, {}
+
+    def meet(a, b):
+        x0, y0, x1, y1 = max(a[0], b[0], 0.0), max(a[1], b[1], 0.0), min(a[2], b[2], Wp), min(a[3], b[3], Hp)
+        return x1 > x0 and y1 > y0
+    for fr in frs:
+        chars = [ch for ch in fr.get("chars", []) if not ch.get("offscreen") and ch.get("opacity", 1.0) > .05]
+        for pc in fr["set"]:
+            key = (fr["s"], pc["id"])
+            if pc.get("hidden"):
+                hidden[key] = pc.get("why")
+                continue
+            if pc.get("cheat"):
+                cheats[key] = pc["cheat"]
+            if meet(pc["box"], (0.0, 0.0, Wp, Hp)):
+                n += 1
+            for ch in chars:
+                if ch.get("pane", 0) != pc.get("pane", 0):
+                    continue
+                if pc["avoid"] == "face":
+                    hits = meet(pc["box"], ch["face"])
+                else:
+                    hits = any(meet(pc["box"], b) for b in [ch["face"], ch.get("body") or ch["face"]] +
+                               list(ch.get("hands") or []))
+                if hits:
+                    bad.setdefault((fr["s"], pc["id"], ch["id"]), []).append(fr["f"])
+    items = [{"shot": tel["shots"][s_]["id"], "piece": pid, "who": who, "frames": len(v), "first": v[0]}
+             for (s_, pid, who), v in sorted(bad.items())]
+    det = (f"{n} piece-frames on screen, {sum(len(v) for v in bad.values())} meet a face/figure; cheated "
+           f"{len(cheats)} (shot, piece), left out {len(hidden)}")
+    return _item("set_clear", title, "fail" if bad else "pass",
+                 {"meets": len(items), "cheated": {f"{tel['shots'][s_]['id']}:{pid}": v for (s_, pid), v in cheats.items()},
+                  "left_out": {f"{tel['shots'][s_]['id']}:{pid}": w for (s_, pid), w in hidden.items()}}, det, items)
+
+
+def check_set_lines(tel, ds):
+    """S7: in a close shot no strong set line (cornice, dado, skirting: telemetry `set_lines`, engine/framing.py
+    clear_lines) runs along a big face's crown or along its chin and neck (framing.line_bands; faces >=
+    LINE_FACE_MIN of the frame height). A tangent the camera could not cheat away (feet in
+    the frame, no room) is a warning; any other is a failure."""
+    from . import framing
+    title = "No strong set line along a big face's crown, chin or neck (close shots)"
+    frs = [fr for fr in tel["frames"] if fr.get("set_lines")]
+    if not frs:
+        return _item("set_lines", title, "not-checked", detail="telemetry has no set lines (format 1, or no redrawn "
+                                                               "location)")
+    Hp = float(tel["height"])
+    bad, known, n = {}, {}, 0
+
+    def y_at(e, x):
+        x0, y0, x1, y1 = e
+        return y0 if abs(x1 - x0) < 1e-9 else y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+    for fr in frs:
+        vps = (fr.get("cam") or {}).get("viewports")
+        chars = [ch for ch in fr.get("chars", []) if not ch.get("offscreen") and not ch.get("fg")
+                 and ch.get("opacity", 1.0) > .05]
+        for ln in fr["set_lines"]:
+            vh = (vps[ln["pane"]][3] - vps[ln["pane"]][1]) if vps and ln["pane"] < len(vps) else Hp
+            for ch in chars:
+                if ch.get("pane", 0) != ln["pane"]:
+                    continue
+                for b0, b1, fb in framing.line_bands([ch["face"]], vh):
+                    xc = (fb[0] + fb[2]) / 2
+                    ya, yb = sorted((y_at(ln["e0"], xc), y_at(ln["e1"], xc)))
+                    if yb < 0 or ya > Hp:
+                        continue
+                    n += 1
+                    if yb > b0 and ya < b1:
+                        key = (fr["s"], ln["id"], ch["id"])
+                        (known if ln.get("why") in ("feet-visible", "no-room") else bad).setdefault(key, []).append(
+                            fr["f"])
+    items = [{"shot": tel["shots"][s_]["id"], "line": lid, "who": who, "frames": len(v), "first": v[0]}
+             for (s_, lid, who), v in sorted(bad.items())]
+    warn = [{"shot": tel["shots"][s_]["id"], "line": lid, "who": who, "frames": len(v), "first": v[0]}
+            for (s_, lid, who), v in sorted(known.items())]
+    cheats = sorted({(fr["s"], ln.get("cheat_y")) for fr in frs for ln in fr["set_lines"] if ln.get("cheat_y")})
+    det = (f"{n} line-face pairs near big faces, {sum(len(v) for v in bad.values())} in a face band; "
+           f"{sum(len(v) for v in known.values())} known tangents (feet in frame / no room); set cheated in "
+           f"{len(cheats)} shot(s)")
+    st = "fail" if bad else ("warn" if known else "pass")
+    return _item("set_lines", title, st, {"bad": len(items), "known": len(warn),
+                                          "cheats": {tel["shots"][s_]["id"]: v for s_, v in cheats}}, det,
+                 items + warn)
 
 
 def check_head_turn(tel, ds):
@@ -521,6 +678,10 @@ def cast_visibility(tel, ep):
                                        (ch.get("walk") or {}).get("mode") == "to"):
                     continue                            # drawn; or off the frame while moving in or out, or before
                                                         # a walk in from off the frame starts (S6)
+                if ch is not None and ch.get("focus") and size in ("ecu", "insert") and ch.get("key") and \
+                        not _outside(ch["key"], (0, 0, tel["width"], tel["height"])):
+                    continue                            # an ECU / insert of a feature (a hand in a handshake):
+                                                        # the framed feature is in, the face is out on purpose
                 if ch is not None:                      # drawn, but framed off the frame on purpose
                     why, a = "offscreen", {"mood": ch.get("mood"), "gesture": ch.get("gesture")}
                 elif who in absent:
@@ -895,6 +1056,10 @@ def check(episode, video=None, telemetry=None, root=ROOT, audio_dir=None):
         check_foot_slide(tel, ds),
         check_walk(tel, ds),
         check_head_turn(tel, ds),
+        check_eyelines(tel, ds),
+        check_contact(tel, ds),
+        check_set_clear(tel, ds),
+        check_set_lines(tel, ds),
         check_track(tel, ds),
         check_limbs_attached(tel, ds),
         check_height_ratio(tel, ds),

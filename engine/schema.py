@@ -31,16 +31,16 @@ EPISODE_KEYS = {"format", "id", "title", "series", "part", "genre", "language", 
 SHOT_KEYS = {"id", "speaker", "dialogue", "direction", "type", "background", "bg", "cast", "camera", "transition",
              "min_seconds", "lead_in", "tail", "sfx", "beep", "props", "effects", "music", "phases", "captions",
              "zoom_punch", "notes", "caption", "style", "pass", "light", "rim",
-             "size", "angle", "focus", "pov", "split", "over"}
+             "size", "angle", "focus", "pov", "split", "over", "cross", "action"}
 # S5 (format 2): shot grammar keys framed by the camera (engine/framing.py)
 V2_SHOT_KEYS = {"size", "angle", "focus", "pov", "split", "over"}
 PANE_KEYS = {"cast", "background", "bg", "props", "focus", "angle", "size", "over"}
 CAST_KEYS = {"who", "mood", "gesture", "gesture_side", "look", "position", "x", "y", "scale", "tilt", "flip", "move",
              "enter", "exit", "talking", "time_offset", "still", "opacity", "show", "hide", "z", "safe", "facing",
-             "held", "floor", "ground", "crouch", "weight", "shadow", "walk"}
+             "held", "floor", "ground", "crouch", "weight", "shadow", "walk", "seated", "chair"}
 # S6 (format 2): cast `walk:` keys (engine/walk.py)
 WALK_KEYS = {"from", "to", "start", "end", "pace", "dir", "facing", "phase", "lead", "steps", "at"}
-HELD_ITEMS = ["phone", "report-card", "paper", "tiffin"]
+HELD_ITEMS = ["phone", "report-card", "paper", "tiffin", "note", "key", "cup"]
 PHASE_KEYS = {"start", "background", "bg", "cast", "props", "effects", "camera", "type"}
 SFX_KEYS = {"name", "at", "file", "repeat", "every", "gain", "vol", "type", "freq", "dur", "decay", "f0", "f1",
             "freqs", "parts", "seed", "smooth"}
@@ -604,6 +604,14 @@ def check_episode(data, root=ROOT):
                         errs.append(f"{sw}: pass item {_allowed(ps.get('item'), HELD_ITEMS)}")
                     if not valid_tspec(ps.get("at", .35)):
                         errs.append(f"{sw}: bad pass time {ps.get('at')!r}")
+            if s.get("action") is not None:
+                # S8/S9 contact verbs (engine/contact.py): give, handshake, hug, sit, stand
+                from . import contact
+                sw = f"shot {i + 1} ({s.get('id', '?')})"
+                ids = {c.get("who") for c in (s.get("cast") or []) if isinstance(c, dict)}
+                errs += contact.check_shot(s, ids, sw)
+                if int(data.get("format", 1) or 1) < 2 and data.get("renderer") != "v2":
+                    warns.append(f"{sw}: action needs format: 2 (ignored by the legacy renderer)")
     sfx_names = set((preset or {}).get("sfx", {}).keys())
     cache = {}
 
@@ -702,6 +710,20 @@ def check_episode(data, root=ROOT):
                 errs.append(f"{where}: beep entries need {{word: ...}} or {{start: s, end: s}}")
         if not isinstance(s.get("music", True), bool):
             errs.append(f"{where}: music must be true or false")
+        if "cross" in s:
+            if not isinstance(s["cross"], bool):
+                errs.append(f"{where}: cross must be true or false")
+            elif not _is_v2(data):
+                warns.append(f"{where}: 'cross' needs format: 2 (ignored)")
+    if not errs and _is_v2(data):
+        # S7 180-degree rule: explicit positions that swap two characters' sides inside a scene
+        try:
+            from . import eyeline
+            ey = eyeline.annotate({"shots": [s_ for s_ in raw if isinstance(s_, dict)]})
+            for inf in ey["shots"]:
+                warns.extend(inf["warn"])
+        except Exception:       # pragma: no cover - a check must never break loading
+            pass
     return errs, warns
 
 

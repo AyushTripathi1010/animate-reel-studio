@@ -80,6 +80,7 @@ shots:
     direction: "Deadpan"
     type: wide
     background: classroom
+    cross: true                   # the photo line-up puts Sir left of the principal (a deliberate crossing)
     cast:
       - {who: sir, x: 125, ground: 960, scale: 0.55, mood: shocked, gesture: none}
       - {who: principal, x: 265, ground: 960, scale: 0.55, mood: angry, gesture: arms-crossed}

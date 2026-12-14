@@ -113,11 +113,13 @@ def _resolve_look(spec, me, others, t, d):
     return (0.0, 0.0)
 
 
-def resolve_cast(shot, view, t, d, m, figs, style=None, slot_fn=None):
+def resolve_cast(shot, view, t, d, m, figs, style=None, slot_fn=None, slot_perm=None):
     """-> list of dict(who, x, y, s, mood, mouth, t, look, gesture, side, tilt, flip, opacity, z), and by-id map.
 
     style: the preset's settings for the line's style (preset styles[shot.style]). Its `mood` and `mouth` apply to
-    the speaker's cast entries that have no explicit mood (whispered lines: softer mood, smaller mouth)."""
+    the speaker's cast entries that have no explicit mood (whispered lines: softer mood, smaller mouth).
+    slot_perm: {cast index: slot index} (format 2, S7 180-degree rule: engine/eyeline.py re-slots a shot so the
+    scene's left-to-right order holds)."""
     cast = view.get("cast") or []
     style = style if isinstance(style, dict) else {}
     st_mood = style.get("mood") if style.get("mood") in figures.MOODS else None
@@ -132,7 +134,7 @@ def resolve_cast(shot, view, t, d, m, figs, style=None, slot_fn=None):
         F = figs.get(who)
         if F is None:
             continue
-        sx, sy, ss, stilt, sz = (slot_fn or slot_for)(stype, i, n)
+        sx, sy, ss, stilt, sz = (slot_fn or slot_for)(stype, (slot_perm or {}).get(i, i), n)
         pos = e.get("position")
         if isinstance(pos, str) and pos in POSITIONS:
             sx, sy = POSITIONS[pos]
@@ -505,9 +507,13 @@ def build_scene(c, R, si, t, d, m, tel=None):
     else:
         layers = [("bg", bgname, lambda cc: backgrounds.draw_background(cc, bgname, t, d, bgp, pal))]
     styles = R["preset"].get("styles") or {}
+    perm = None
+    if v2:
+        from . import eyeline
+        perm = eyeline.slot_perm(R, shot, view)
     cast, by_id = resolve_cast(shot, view, t, d, m, R["rigs"] if v2 else R["figs"],
                                styles.get(shot.get("style")) if isinstance(styles, dict) else None,
-                               slot_fn=stage2.slot_v2 if v2 else None)
+                               slot_fn=stage2.slot_v2 if v2 else None, slot_perm=perm)
     if v2:
         cast = stage2.place_cast(cast, shot, view, R, t, d, bgname, bgp)
         by_id = {}
@@ -563,8 +569,23 @@ def build_scene(c, R, si, t, d, m, tel=None):
     if v2 and shown:            # S4: ground shadows lie on the floor, under every character of the shot
         fl = stage2.stand_line(bgname, bgp)
         layers.append(("shadow", "floor", lambda cc, sh_=tuple(shown): stage2.draw_shadows(cc, sh_, light, view, fl)))
-    for st in shown:
-        layers.append(("char", f"{st['who']}#{st['i']}", fig_layer(st)))
+    if v2 and stage2.has_contact_layers(shown):
+        # S8/S9: hand-off objects over both hands, hug arms over the other body, chairs under sitters
+        from . import contact, flat as flat_mod
+
+        def char_fn(st, parts):
+            def draw2(cc, st=st, parts=parts):
+                op = st["opacity"]
+                if op < 1:
+                    cc.save(); cc.push_group()
+                stage2.draw_character(cc, st, light, rim_col, parts=parts)
+                if op < 1:
+                    cc.pop_group_to_source(); cc.paint_with_alpha(max(0.0, op)); cc.restore()
+            return draw2
+        layers += contact.layers_for(shown, lambda st: flat_mod.ink_width(st["k"]), char_fn)
+    else:
+        for st in shown:
+            layers.append(("char", f"{st['who']}#{st['i']}", fig_layer(st)))
     layers += prop_layers("front")
     if tel is not None:
         _scene_telemetry(c, tel, cam, punch, shown, view, t, d)
@@ -607,6 +628,7 @@ def _scene_telemetry(c, tel, cam, punch, shown, view, t, d):
             wr = stage2.walk_record(st, M)
             if wr is not None:
                 chars[-1]["walk"] = wr
+            chars[-1].update(stage2.look_record(st, M))
             for name, b in a["held"]:
                 objs.append({"id": name, "kind": "held", "box": tel_mod.box_r(tel_mod.matrix_box(M, b)),
                              "holder": st["who"]})
@@ -631,6 +653,11 @@ def _scene_telemetry(c, tel, cam, punch, shown, view, t, d):
                          "holder": st["who"]})
     tel["chars"] = chars
     tel["objs"] = objs
+    if any("C" in st for st in shown):
+        from . import contact
+        cts = contact.telemetry(shown, M)
+        if cts:
+            tel["contacts"] = cts
     tel["fx"] = [e.get("name") for e in (view.get("effects") or [])
                  if e.get("name") in VISUAL_EFFECTS and active(e.get("start"), e.get("end"), t, d)]
 

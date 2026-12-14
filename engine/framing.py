@@ -121,6 +121,18 @@ WORLD = (-1e5, -1e5, 1e5, 1e5)
 FAR_DEPTH = .3                    # S6: the view through a window is this share of the wall's depth (scrolls slower)
 SAFE = stage2.SAFE
 MARGIN = 6.0
+SET_FACE_PAD = .06                # a thin set piece (fan) stays this share of the face's height clear of it
+SET_PAD_MIN = 4.0                 # ... and at least this many design units (a figure piece: this gap)
+SET_CHEAT_STEP = 6.0              # cheat search step (wall design units)
+SET_SLIVER = .5                   # a fan less than this share visible past the figures is a sliver: cheated / left out
+LINE_FACE_MIN = .1                # a face at least this share of the frame height keeps strong set lines off its
+LINE_PAD = .08                    # ... crown (from this share of the face's height above it
+LINE_CROWN = .1                   # ... to this share below the top: a shelf the head sits on) and off its
+LINE_CHIN = .3                    # ... mouth, jaw, chin and neck (from this share above the chin
+LINE_NECK = .3                    # ... to this share below it: a cut through the neck); through the eyes is fine
+LINE_SOLVE_PAD = .03              # the solver clears the band by this much more (the check's tolerance: acting)
+LINE_CHEAT = .25                  # the set may be cheated up / down by at most this share of the frame height
+LINE_FEET_MARGIN = .04            # ... only while every figure's feet are this share of the height below the frame
 FRAME = (0.0, 0.0, float(W), float(H))
 SPLIT_GAP = 8.0
 SPLIT_ROW_Y = 516.0               # rows layout: the divider sits between the two halves of the safe box
@@ -242,6 +254,11 @@ def _isect(a, b):
     return (max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3]))
 
 
+def _meets(a, b):
+    """Do boxes a and b overlap (more than touch)?"""
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
 # ------------------------------------------------------------------ keystone (low / high angle)
 def keystone_x(x, y, a, mode, w=W, h=H):
     """Forward keystone map of a point (design or output units, w x h frame): rows are scaled about the frame's
@@ -336,7 +353,7 @@ class Cam:
         else:
             y2 = self.O[1] + ms * (g - yh) * Rh
             al = (y2 - y1) / (g - s)
-        be = y1 - al * s
+        be = y1 - al * s + mw * getattr(self, "set_dy", 0.0)     # the set's vertical cheat (clear_lines)
         return M_(ms, 0, 0, al, self.O[0] - ms * self.A[0], be)
 
     def char_static(self, st):
@@ -441,7 +458,9 @@ def _world_slot(stype, i, n):
 
 def _stage(R, shot, view, t, d, m, bgname, bgp, style=None, cam=None):
     from . import shots as shots_mod
-    cast, _ = shots_mod.resolve_cast(shot, view, t, d, m, R["rigs"], style, slot_fn=_world_slot)
+    from . import eyeline
+    cast, _ = shots_mod.resolve_cast(shot, view, t, d, m, R["rigs"], style, slot_fn=_world_slot,
+                                     slot_perm=eyeline.slot_perm(R, shot, view))
     return stage2.place_cast(cast, shot, view, R, t, d, bgname, bgp, allowed=WORLD,
                              walk_off=(lambda st: walk_off(cam, st)) if cam is not None else None)
 
@@ -511,6 +530,16 @@ def measure(st):
     # gesture hands a medium keeps in the frame: key hands except a point (it may aim off screen at someone)
     gk = [i for i in key if kinds.get("RL"[i], "relax") != "point"]
     out["gesture_hands"] = [out["hands"][i] for i in gk] if gk and out["hands"] else []
+    # S8/S9: a hand in contact (a handshake's clasp, a hand-off grip) is THE hand an insert / ECU of the hands frames
+    live = set()
+    for s_ in st.get("_contact") or ():
+        if st["who"] in s_["who"] and ((s_["kind"] == "handshake" and s_.get("clasp")) or
+                                       (s_["kind"] == "give" and len(s_.get("holders", ())) == 2)):
+            live.add(s_["hands"][st["who"]])
+    ct = [i for i, s_ in enumerate("RL") if s_ in live]
+    out["contact_hands"] = [out["hands"][i] for i in ct] if ct and out["hands"] else []
+    out["contact_with"] = sorted({w for s_ in st.get("_contact") or () if s_["kind"] in ("give", "handshake", "hug")
+                                  and st["who"] in s_["who"] for w in s_["who"]} - {st["who"]})
     # hands holding something: the prop is key action (a two-shot keeps them in the safe box, gestures in the frame)
     hk = [i for i, s_ in enumerate("RL") if s_ in (pose.get("held") or {})]
     out["held_hands"] = [out["hands"][i] for i in hk] if hk and out["hands"] else []
@@ -552,6 +581,11 @@ def _merge(a, b):
     for h in kh:
         u = _union(u, h)
     out["key_hands"] = [u] if u else []
+    u = None
+    for h in a.get("contact_hands", []) + b.get("contact_hands", []):
+        u = _union(u, h)
+    out["contact_hands"] = [u] if u else []
+    out["contact_with"] = sorted(set(a.get("contact_with", [])) | set(b.get("contact_with", [])))
     u = None
     for h in a.get("held_hands", []) + b.get("held_hands", []):
         u = _union(u, h)
@@ -683,7 +717,7 @@ def _subject_box(sz, meas, part, detail_box):
         if p == "item" and f["held"]:
             return f["held"][0], "item"
         if p in ("hand", "item"):
-            return (f["key_hands"] or f["hands"] or [f["face"]])[0], "hand"
+            return (f.get("contact_hands") or f["key_hands"] or f["hands"] or [f["face"]])[0], "hand"
         return f["face"], "face"
     if sz == "insert":
         p = part or ("item" if f["held"] else "hand")
@@ -691,7 +725,7 @@ def _subject_box(sz, meas, part, detail_box):
             return f["held"][0], "item"
         if p in ("eyes", "mouth"):
             return f[p], p
-        return (f["key_hands"] or f["hands"] or [f["face"]])[0], "hand"
+        return (f.get("contact_hands") or f["key_hands"] or f["hands"] or [f["face"]])[0], "hand"
     return f["face"], "face"
 
 
@@ -1127,6 +1161,8 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
         if shot.get("zoom_punch") is True:
             cam.move_fit["zoom_punch_share"] = round(reach, 4)
     cam.band_ok, cam.band_worst = band_eval(cam, SH, foc, zr, pdx, pdy)
+    clear_lines(cam, SH, owner)
+    clear_set(cam, SH, owner, bgp, d)
     cam.track = None
     if is_track(shot):
         tw = track_who(shot, view)
@@ -1237,6 +1273,8 @@ def _cull(cam, SH, focus_ids, owner, zr, pdx, pdy):
                 continue
             if ms["who"] in focus_ids:
                 continue
+            if any(w in focus_ids for w in ms.get("contact_with", ())) and not _too_near(cam, ms["lam"]):
+                continue            # S8/S9: the other half of a handshake / hand-off stays in, cut by the frame
             if _too_near(cam, ms["lam"]):
                 bad[i] = "too-near"
                 continue
@@ -1285,6 +1323,208 @@ def _cull(cam, SH, focus_ids, owner, zr, pdx, pdy):
     cam.Q = (cam.Q[0] + best_off, cam.Q[1])
     cam.cull_why = dict(best[1]) if best else {}
     cam.cull = set(cam.cull_why)
+
+
+def _set_figures(cam, SH, owner):
+    """-> [(face box, figure box)] on screen (design units of the frame, camera at rest, keystone applied) of every
+    character the camera shows: the subject layer for the cast, the placed foreground for an over-the-shoulder."""
+    rolled = rest_dyn(cam)
+    out = []
+    for i, ms in SH.items():
+        if ms["who"] == owner or i in cam.cull:
+            continue
+        dy = ms["dy"]
+        fg = cam.fg.get(i) if cam.fg else None
+        if fg is not None:
+            sx, sy, sg = fg
+            m = M_(sg, 0, 0, sg, sx - sg * ms["root_x"], sy - sg * (ms["ground"] - dy))
+        else:
+            m = cam.layer(ms["lam"], dy)
+        full = then(m, rolled)
+
+        def through(b):
+            sb_ = box_through(full, (b[0], b[1] - dy, b[2], b[3] - dy))
+            return keystone_box(sb_, *cam.keystone) if cam.keystone else sb_
+        fig = None
+        for b in [ms["face"], ms["body"], ms.get("back_box") if fg is not None else None] + list(ms["hands"]) + \
+                list(ms["held"]):
+            if b is not None:
+                fig = _union(fig, b)
+        out.append((through(ms["face"]), through(fig)))
+    return out
+
+
+def line_bands(faces, vh, pad=0.0):
+    """Screen y bands (design units) a strong set line keeps out of, for each big face box (height >= LINE_FACE_MIN
+    of the frame height vh): the crown tangent (LINE_PAD above the top to LINE_CROWN below it) and the chin / neck
+    (LINE_CHIN above the chin to LINE_NECK below it), each grown by pad (shares of the face's height). A line across
+    the middle of the head (behind the eyes) is left alone: it reads as the wall behind, not as a tangent."""
+    out = []
+    for fb in faces:
+        fh = fb[3] - fb[1]
+        if fh < LINE_FACE_MIN * vh:
+            continue
+        out.append((fb[1] - (LINE_PAD + pad) * fh, fb[1] + (LINE_CROWN + pad) * fh, fb))
+        out.append((fb[3] - (LINE_CHIN + pad) * fh, fb[3] + (LINE_NECK + pad) * fh, fb))
+    return out
+
+
+def _line_y(full, y, x):
+    """Screen y at screen x of the wall-layer horizontal line y (through the camera matrix `full`)."""
+    a = full.transform_point(-1000.0, y)
+    b = full.transform_point(2000.0, y)
+    if abs(b[0] - a[0]) < 1e-9:
+        return a[1]
+    return a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])
+
+
+def clear_lines(cam, SH, owner):
+    """S7 strong-line tangents (bg2.set_lines): in a close shot a full-width architectural line (the cornice under the
+    ceiling, the dado, the skirting) never runs along a big face's crown or along its chin / neck (line_bands): it
+    reads as a shelf the head sits on, or a cut through the neck. When no visible figure has its feet in the frame,
+    the camera cheats the whole set (wall and floor together) up or down by the smallest amount that clears every
+    big face (up to LINE_CHEAT of the frame height, while the frame stays on the drawn set), as a crew re-sets the
+    camera height for a close-up. cam.set_dy: the cheat (wall design units, added to the wall layer's shift);
+    cam.line_why: None, 'cheated', 'feet-visible' or 'no-room' (a tangent left in)."""
+    cam.set_dy, cam.line_why, cam.lines = 0.0, None, []
+    lines = bg2.set_lines(cam.bg) if bg2.has(cam.bg) else []
+    if not lines or cam.view != "front":
+        return
+    figs = [(fb, fig) for (fb, fig), i in zip(_set_figures(cam, SH, owner), _set_figure_ids(cam, SH, owner))
+            if not (cam.fg and i in cam.fg)]
+    vx, vy, vw, vh = cam.vp
+    faces = [fb for fb, _ in figs if vx <= (fb[0] + fb[2]) / 2 <= vx + vw and vy <= (fb[1] + fb[3]) / 2 <= vy + vh]
+    bands = line_bands(faces, vh, LINE_SOLVE_PAD)
+    cam.lines = lines
+    if not bands:
+        return
+    rolled = rest_dyn(cam)
+
+    def screen(dy_s):
+        """[(y0, y1, band)] of every line in the frame near a big face, with the set moved dy_s (screen units)."""
+        full = then(cam.layer(cam.lam_w, cam.shift_w), rolled)
+        out = []
+        for b0, b1, fb in bands:
+            xc = (fb[0] + fb[2]) / 2
+            for ln in lines:
+                ya = _line_y(full, ln["y0"], xc) + dy_s
+                yb = _line_y(full, ln["y1"], xc) + dy_s
+                ya, yb = min(ya, yb), max(ya, yb)
+                if yb < vy or ya > vy + vh:
+                    continue
+                out.append((ya, yb, b0, b1))
+        return out
+    # a figure with its feet in the frame stands on the floor: the set cannot move under it (the shot's tangents,
+    # at rest or from the acting, are then known and reported, not cheated)
+    if any(fig[3] < vy + vh * (1 + LINE_FEET_MARGIN) and fig[2] > vx and fig[0] < vx + vw for _, fig in figs):
+        cam.line_why = "feet-visible"
+        return
+    hits = [h for h in screen(0.0) if h[1] > h[2] and h[0] < h[3]]
+    if not hits:
+        return
+    cands = sorted({0.0} | {c_ for ya, yb, b0, b1 in screen(0.0) for c_ in (b0 - yb - .5, b1 - ya + .5)},
+                   key=lambda v: (abs(v), v))
+    mw = cam.m(cam.lam_w) * math.hypot(rolled.xx, rolled.yx)
+    sw0 = cam.shift_w
+    for dy_s in cands:
+        if abs(dy_s) > LINE_CHEAT * vh:
+            break
+        if any(yb > b0 and ya < b1 for ya, yb, b0, b1 in screen(dy_s)):
+            continue
+        dyw = dy_s / max(mw, 1e-6)
+        cam.shift_w, cam.set_dy = sw0 + dyw, dyw
+        if _set_violation(cam, rolled) is None:
+            cam.line_why = "cheated"
+            return
+        cam.shift_w, cam.set_dy = sw0, 0.0
+    cam.line_why = "no-room"
+
+
+def visible_share(b, frame, covers, n=24):
+    """Share of the part of box b inside the frame that no box of `covers` hides (1.0 when b is outside the frame:
+    nothing of it shows, so nothing is cut to a sliver). Sampled on an n x n/2 grid."""
+    x0, y0, x1, y1 = max(b[0], frame[0]), max(b[1], frame[1]), min(b[2], frame[2]), min(b[3], frame[3])
+    if x1 <= x0 or y1 <= y0:
+        return 1.0
+    cs = [c_ for c_ in covers if _meets((x0, y0, x1, y1), c_)]
+    if not cs:
+        return 1.0
+    m = max(2, n // 2)
+    seen = 0
+    for i in range(n):
+        x = x0 + (i + .5) * (x1 - x0) / n
+        for j in range(m):
+            y = y0 + (j + .5) * (y1 - y0) / m
+            if not any(c_[0] <= x <= c_[2] and c_[1] <= y <= c_[3] for c_ in cs):
+                seen += 1
+    return seen / (n * m)
+
+
+def _set_figure_ids(cam, SH, owner):
+    """The SH keys of _set_figures' entries (same order)."""
+    return [i for i, ms in SH.items() if not (ms["who"] == owner or i in cam.cull)]
+
+
+def clear_set(cam, SH, owner, bgp, d):
+    """S7 set-piece clearance (bg2.set_pieces): thin pieces keep off every visible face, small floor pieces off every
+    figure, for the whole shot. The camera move (zoom, pan, roll) and the keystone apply to every layer alike, so the
+    test is made once at rest on screen. A piece that meets what it avoids (a fan: a face with SET_FACE_PAD of the
+    face's height around it; the lota: any part of a figure) is cheated sideways by the smallest step that clears
+    them all (towards the frame edge on a tie), up to its `cheat`; past that it is left out of the shot. cam.set_offs: {piece: dx or None};
+    cam.set_why: {piece: reason}. An insert or ECU that frames the piece itself keeps it. A track camera is tested
+    at the walker's mark (the fans' parallax then moves them past heads, as in a real room)."""
+    cam.set_offs, cam.set_why = {}, {}
+    pieces = bg2.set_pieces(cam.bg, bgp, d) if bg2.has(cam.bg) else []
+    cam.set_pieces = pieces
+    if not pieces:
+        return
+    figs = _set_figures(cam, SH, owner)
+    if not figs:
+        return
+    full_w = then(cam.layer(cam.lam_w, cam.shift_w), rest_dyn(cam))
+
+    def scr(b, dx):
+        sb_ = box_through(full_w, (b[0] + dx, b[1], b[2] + dx, b[3]))
+        return keystone_box(sb_, *cam.keystone) if cam.keystone else sb_
+    faces = []
+    for fb, _ in figs:
+        pad = max(SET_PAD_MIN, SET_FACE_PAD * (fb[3] - fb[1]))
+        faces.append((fb[0] - pad, fb[1] - pad, fb[2] + pad, fb[3] + pad))
+    bodies = [(f[0] - SET_PAD_MIN, f[1] - SET_PAD_MIN, f[2] + SET_PAD_MIN, f[3] + SET_PAD_MIN) for _, f in figs]
+    vx, vy, vw, vh = cam.vp
+    mid = vx + vw / 2
+    frame = (vx, vy, vx + vw, vy + vh)
+    fig_boxes = [f for _, f in figs]
+
+    def clash(pc, sb):
+        """The piece's screen box meets what it avoids, or (a face-avoiding piece: the fan) it is mostly hidden by
+        the figures: a blade tip poking out beside a shoulder reads as a stray stick (SET_SLIVER)."""
+        keep = bodies if pc["avoid"] == "figure" else faces
+        if any(_meets(sb, f) for f in keep):
+            return True
+        return pc["avoid"] == "face" and visible_share(sb, frame, fig_boxes) < SET_SLIVER
+    for pc in pieces:
+        if cam.detail and cam.detail == pc["kind"]:
+            continue
+        b = pc["box"]
+        if not clash(pc, scr(b, 0.0)):
+            continue
+        sb0 = scr(b, 0.0)
+        away = 1.0 if (sb0[0] + sb0[2]) / 2 >= mid else -1.0
+        n = int(pc["cheat"] // SET_CHEAT_STEP)
+        found = None
+        for k_ in range(1, n + 1):
+            for sgn in (away, -away):
+                dx = sgn * k_ * SET_CHEAT_STEP
+                if not clash(pc, scr(b, dx)):
+                    found = dx
+                    break
+            if found is not None:
+                break
+        cam.set_offs[pc["id"]] = found
+        cam.set_why[pc["id"]] = "cheated" if found is not None else \
+            ("covered" if pc["avoid"] != "face" else
+             "meets-face" if any(_meets(sb0, f) for f in faces) else "sliver")
 
 
 def _place_ots(cam, SH, foc, view, owner):
@@ -1760,6 +2000,8 @@ def _pane_layers(R, si, t, d, m, shot, view, vp, j, cam, bgname, bgp, style):
     if tdx:
         dep = cam.layer_depths()
         offs = {"far": cam.depth_offset(dep["far"], tdx), "fan": cam.depth_offset(dep["fan"], tdx)}
+    if getattr(cam, "set_offs", None):
+        offs = dict(offs or {}, set=dict(cam.set_offs))
     if bg2.has(bgname):
         pal2 = (preset.get("direction") or {}).get("palette") if isinstance(preset.get("direction"), dict) else None
         bgfn = lambda cc: bg2.draw(cc, bgname, t, d, bgp, pal2, pal, offs=offs)
@@ -1776,6 +2018,20 @@ def _pane_layers(R, si, t, d, m, shot, view, vp, j, cam, bgname, bgp, style):
                                                               cam.floor_fill, cam.ext[3])))
     shown, absent = [], []
     for st in cast:
+        lam_c = st["k"] / stage2.K0
+        st["_M"] = then(then(cam.truck(lam_c, tdx), cam.char_static(st)), dyn)
+        if cam.fg and st["i"] in cam.fg and st["i"] not in cam.cull:
+            # over-the-shoulder foreground: seen from behind, arms relaxed, nothing in the hands (posed before the
+            # eyelines are aimed, so the subject looks at the head as drawn)
+            as_back(st)
+    # S8/S9: contact points are exact on screen: every hand target goes back through its own character's matrix
+    from . import contact
+    if any(contact._acts(shot, d)) or any((s_.get("entry") or {}).get("seated") for s_ in cast):
+        contact.apply(cast, shot, t, d, R, framed=True)
+    # S7: pupils and head pitch aimed on screen (each character has its own depth matrix); framed-out characters
+    # keep their place in the world, so a look at them still points where they stand
+    stage2.aim(cast, lambda s_: s_.get("_M"))
+    for st in cast:
         if st["i"] in cam.cull:
             absent.append(_absent_rec(st, cam.cull_why.get(st["i"], "framed-out"), j))
             continue
@@ -1784,16 +2040,12 @@ def _pane_layers(R, si, t, d, m, shot, view, vp, j, cam, bgname, bgp, style):
             absent.append(_absent_rec(st, "not-on-stage", j))
             continue
         lam_c = st["k"] / stage2.K0
-        st["_M"] = then(then(cam.truck(lam_c, tdx), cam.char_static(st)), dyn)
         st["pane"] = j
         if tr and st.get("walk"):
             # a walker the camera keeps on screen (the tracked one, a walker beside it) is not "entering"
             rel = float(st["walk"]["dx"]) - tdx * lam_c / tr["lam"]
             if abs(rel) * cam.m(lam_c) < 2.0:
                 st["entering"] = False
-        if cam.fg and st["i"] in cam.fg:
-            # over-the-shoulder foreground: seen from behind, arms relaxed, nothing in the hands
-            as_back(st)
         shown.append(st)
     order = stage2.draw_order([s for s in shown if not s.get("back")]) + [s for s in shown if s.get("back")]
     subj = then(cam.truck(cam.lam_s, tdx), cam.layer(cam.lam_s, (cam.g_s - cam.A[1]) * (cam.Rh - 1)))
@@ -1820,17 +2072,28 @@ def _pane_layers(R, si, t, d, m, shot, view, vp, j, cam, bgname, bgp, style):
                 rig.draw_shadow(cc, C, J, pose, light, shc)
                 cc.restore()
         out.append(("shadow", "floor" if j == 0 else f"floor{j}", _wrap(draw_sh, M_(), clip)))
-    for st in order:
+    def char_fn(st, parts=("far", "body", "near")):
         mag = math.sqrt(abs(st["_M"].xx * st["_M"].yy - st["_M"].xy * st["_M"].yx))
 
-        def draw_ch(cc, st=st, mag=mag):
+        def draw_ch(cc, st=st, mag=mag, parts=parts):
             op = st["opacity"]
             if op < 1:
                 cc.save(); cc.push_group()
-            stage2.draw_character(cc, st, light, rim_col, ink_k=st["k"] * mag)
+            stage2.draw_character(cc, st, light, rim_col, ink_k=st["k"] * mag, parts=parts)
             if op < 1:
                 cc.pop_group_to_source(); cc.paint_with_alpha(max(0.0, op)); cc.restore()
-        out.append(("char", f"{st['who']}#{st['i']}" + (f"@{j}" if j else ""), _wrap(draw_ch, st["_M"], clip)))
+        return _wrap(draw_ch, st["_M"], clip)
+    if stage2.has_contact_layers(order):
+        from . import contact
+
+        def lw_of(st):
+            return flat.ink_width(st["k"] * math.sqrt(abs(st["_M"].xx * st["_M"].yy - st["_M"].xy * st["_M"].yx)))
+        sfx = f"@{j}" if j else ""
+        for kind_, key_, fn_ in contact.layers_for(order, lw_of, char_fn):
+            out.append((kind_, key_ + sfx, fn_ if kind_ == "char" else _wrap(fn_, M_(), clip)))
+    else:
+        for st in order:
+            out.append(("char", f"{st['who']}#{st['i']}" + (f"@{j}" if j else ""), char_fn(st)))
     for k_, p in enumerate(plist):
         if props_mod.prop_layer(p) == "front" and active(p.get("start"), p.get("end"), t, d):
             out.append(("prop", f"{p.get('name')}#{k_}", _wrap(lambda cc, p=p: props_mod.draw_prop(cc, p, t, d, ctx),
@@ -1936,9 +2199,23 @@ def _telemetry(c, tel, R, shot, view, recs, t, d, layout):
             if st.get("floor") is not None and not st.get("back"):
                 fl = then(prec.get("floor_M") or prec.get("wall_M") or
                           then(cam.layer(cam.lam_w, cam.shift_w), prec["dyn"]), base)
-                ch["floor"] = tel_mod.r1(fl.transform_point(st["root"][0], st["floor"])[1])
+                fy_ = fl.transform_point(st["root"][0], st["floor"])[1]
+                if getattr(cam, "set_dy", 0.0):
+                    # a set cheated up / down for a close shot (clear_lines; no feet in the frame): the floor the
+                    # character stands on in the world is the uncheated one
+                    W1 = then(then(cam.layer(cam.lam_w, cam.shift_w), prec["dyn"]), base)
+                    W0 = then(then(cam.layer(cam.lam_w, cam.shift_w - cam.set_dy), prec["dyn"]), base)
+                    fy_ -= W1.transform_point(st["root"][0], st["floor"])[1] - \
+                        W0.transform_point(st["root"][0], st["floor"])[1]
+                ch["floor"] = tel_mod.r1(fy_)
             else:
                 ch["floor"] = None
+            ks = None
+            if cam.keystone:
+                def ks(x_, y_, cam=cam):
+                    b_ = _ks_px((x_, y_, x_, y_), cam, k)
+                    return (b_[0] + b_[2]) / 2, (b_[1] + b_[3]) / 2
+            ch.update(stage2.look_record(st, Mo, ks))
             wr = stage2.walk_record(st, Mo)
             if wr is not None:
                 if prec.get("floor_M") is not None and not wr["glide"]:
@@ -1981,6 +2258,63 @@ def _telemetry(c, tel, R, shot, view, recs, t, d, layout):
                              "holder": None, "focus": True})
     tel["chars"] = chars
     tel["objs"] = objs
+    # S8/S9 contacts (handshake clasp, hand-off grips and holders, hug hands, sit / stand pelvis)
+    from . import contact
+    cts = []
+    for cam, shown, prec in recs:
+        if cam.view == "top":
+            continue
+        ks = None
+        if cam.keystone:
+            def ks(x_, y_, cam=cam):
+                b_ = _ks_px((x_, y_, x_, y_), cam, k)
+                return (b_[0] + b_[2]) / 2, (b_[1] + b_[3]) / 2
+        cts += contact.telemetry(shown, base, ks, M_of=lambda s_: s_.get("_M"))
+    if cts:
+        tel["contacts"] = cts
+    # S7 set-piece clearance: every clearance piece on screen (direction check set_clear)
+    sets = []
+    for j_, (cam, shown, prec) in enumerate(recs):
+        if cam.view == "top" or not getattr(cam, "set_pieces", None) or prec.get("wall_M") is None:
+            continue
+        Mw = then(prec["wall_M"], base)
+        tdx = prec.get("tdx") or 0.0
+        par = cam.depth_offset(cam.layer_depths()["fan"], tdx) if tdx else 0.0
+        offs = cam.set_offs or {}
+        for pc in cam.set_pieces:
+            dx = offs.get(pc["id"], 0.0)
+            r = {"id": pc["id"], "kind": pc["kind"], "avoid": pc["avoid"], "pane": j_}
+            if dx is None:
+                r["hidden"] = True
+                r["why"] = (cam.set_why or {}).get(pc["id"])
+            else:
+                b = pc["box"]
+                dx_ = dx + (par if pc["layer"] == "fan" else 0.0)
+                r["box"] = tel_mod.box_r(_ks_px(tel_mod.matrix_box(Mw, (b[0] + dx_, b[1], b[2] + dx_, b[3])), cam, k))
+                if dx:
+                    r["cheat"] = round(float(dx), 2)
+            sets.append(r)
+    if sets:
+        tel["set"] = sets
+    # S7 strong set lines (clear_lines): each line's drawn band on screen (two points along each edge)
+    lines = []
+    for j_, (cam, shown, prec) in enumerate(recs):
+        if cam.view == "top" or not getattr(cam, "lines", None) or prec.get("wall_M") is None:
+            continue
+        Mw = then(prec["wall_M"], base)
+        for ln in cam.lines:
+            r = {"id": ln["id"], "pane": j_,
+                 "e0": [tel_mod.r1(v) for p_ in (Mw.transform_point(-1400.0, ln["y0"]),
+                                                 Mw.transform_point(2200.0, ln["y0"])) for v in p_],
+                 "e1": [tel_mod.r1(v) for p_ in (Mw.transform_point(-1400.0, ln["y1"]),
+                                                 Mw.transform_point(2200.0, ln["y1"])) for v in p_]}
+            if cam.line_why:
+                r["why"] = cam.line_why
+            if cam.set_dy:
+                r["cheat_y"] = round(float(cam.set_dy), 2)
+            lines.append(r)
+    if lines:
+        tel["set_lines"] = lines
     ev = []
     for cam, shown, prec in recs:
         if cam.view != "top":

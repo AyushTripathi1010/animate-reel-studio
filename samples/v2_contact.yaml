@@ -1,0 +1,110 @@
+# Engine v2 (G6 / S8 + S9) proof: contact. A phone handed under the teacher's nose (the Remotion phone-pass staging),
+# a handshake the hero cannot refuse (offer, he stares at the hand, three bounces, release) with the insert of the
+# hands, a sit and a panicked stand on a classroom chair, then at home a folded chit handed to Mummy, a hug, and
+# Dadi rising from her plastic chair with a kulhad of chai for the topper. Original story and art.
+format: 2
+id: v2_contact
+title: "Topper Ka Phone"
+series: "Engine v2 proofs"
+part: 1
+genre: comedy
+language: hinglish
+target_seconds: 24
+captions: false
+characters: [pappu, bunty, sir, chintu, mummy, dadi]
+shots:
+  - id: 01_pappu
+    speaker: pappu
+    dialogue: "Bunty! Sir aa rahe hain. Phone pakad, jaldi!"
+    direction: "Panicked whisper"
+    background: classroom
+    size: two-shot
+    camera: {move: push-in, amount: 0.1}
+    cast:
+      - {who: pappu, mood: scared, held: phone}
+      - {who: bunty, mood: confused}
+    action:
+      - {give: {from: pappu, to: bunty, item: phone}, at: "0.45s", dur: "1.25s"}
+    min_seconds: 2.6
+
+  - id: 02_sir
+    speaker: sir
+    dialogue: "Shabaash Bunty! Test mein first aaye ho!"
+    direction: "Proud, booming"
+    background: classroom
+    size: two-shot
+    angle: low
+    cast:
+      - {who: bunty, mood: scared, held: phone}
+      - {who: sir, mood: happy}
+    action:
+      - {handshake: [sir, bunty], at: "0.35s", hesitate: "0.55s", bounces: 3, hold: "1.85s"}
+    min_seconds: 2.9
+
+  - id: 03_bunty
+    speaker: bunty
+    dialogue: "Th-thank you, Sir..."
+    direction: "Sweating"
+    background: classroom
+    size: insert
+    focus: {who: bunty, part: hand}
+    cast:
+      - {who: bunty, mood: scared, held: phone}
+      - {who: sir, mood: happy}
+    action:
+      - {handshake: [sir, bunty], since: "2.0s", hesitate: "0.55s", bounces: 3, hold: "1.85s"}
+    min_seconds: 1.4
+
+  - id: 04_bunty
+    speaker: bunty
+    dialogue: "Bach gaya... arre, phone!"
+    direction: "Relief, then panic"
+    background: classroom
+    size: wide
+    cast:
+      - {who: bunty, mood: [{t: 0, mood: happy}, {t: "55%", mood: shocked}], held: phone}
+    action:
+      - {sit: bunty, at: "0.15s", dur: "0.85s", chair: wooden}
+      - {stand: bunty, at: "1.9s", dur: "0.8s"}
+    min_seconds: 3.0
+
+  - id: 05_chintu
+    speaker: chintu
+    dialogue: "Mummy, Sir ne chitthi bheji hai."
+    direction: "Proud little voice"
+    background: home
+    size: two-shot
+    angle: high
+    cast:
+      - {who: chintu, mood: happy, held: note}
+      - {who: mummy, mood: confused}
+    action:
+      - {give: {from: chintu, to: mummy, item: note}, at: "0.35s", dur: "1.2s"}
+    min_seconds: 2.4
+
+  - id: 06_mummy
+    speaker: mummy
+    dialogue: "Sau mein sau?! Mera raja beta!"
+    direction: "Overjoyed"
+    background: home
+    size: two-shot
+    cast:
+      - {who: chintu, mood: happy}
+      - {who: mummy, mood: happy, gesture: none}
+    action:
+      - {hug: [mummy, chintu], at: "0.3s", dur: "2.0s"}
+    min_seconds: 2.8
+
+  - id: 07_dadi
+    speaker: dadi
+    dialogue: "Topper ke liye garam chai!"
+    direction: "Sweet, slow"
+    background: home
+    size: wide
+    cast:
+      - {who: dadi, mood: happy, seated: true, chair: plastic}
+      - {who: chintu, mood: happy}
+    action:
+      - {stand: dadi, at: "0.2s", dur: "0.9s"}
+      - {give: {from: dadi, to: chintu, item: cup}, at: "1.25s", dur: "1.2s"}
+    min_seconds: 2.8

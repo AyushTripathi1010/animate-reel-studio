@@ -201,7 +201,8 @@ def test_hand_off_hands_meet():
         h = J["hand"][nk]
         pts.append((st["root"][0] + h[0] * st["k"], st["root"][1] + h[1] * st["k"]))
     gap = np.hypot(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1])
-    assert gap < 40, pts
+    # G6: the hands hold opposite ends of the phone (its two grips, ~2.5 hand radii apart) at one height
+    assert gap < 60 and abs(pts[0][1] - pts[1][1]) < 2, pts
 
 
 def test_v2_schema_vocabulary():

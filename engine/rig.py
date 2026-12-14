@@ -335,7 +335,7 @@ def _dims(C):
 def make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0, look=None, talk=0.0, blink=None,
               lean=0.0, tilt=0.0, x=0.0, ground=0.0, held=None, stance=1.0, bob=0.0, reach=None,
               item=None, crouch=None, lift=None, feet=None, weight=0.0, swing=0.0, stance_crouch=None,
-              walk_hip=None, feet_f=None, clear=None):
+              walk_hip=None, feet_f=None, clear=None, hp=0.0, turn=None, hand_to=None, ext_grip=None, sit=None):
     """High-level pose -> pose dict (feet, hands and face parameters filled in; solve() + draw() use it).
 
     Ground contact (S4): both feet are planted on the ground line (the sole's outer ink edge is exactly at
@@ -357,8 +357,25 @@ def make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0,
     clear, the elbow bending, so it never pokes the neighbour standing there (engine/stage2.py sets each x from a
     neighbour's near face, shoulder or elbow, less a gap)
 
-    look: world point (x, y) the pupils aim at, or None (straight ahead / along the facing)
-    talk: voice level 0..1 (mouth shape), blink: None = automatic blinks from t, gesture None = mood default."""
+    look: world point (x, y) the pupils aim at, or None (straight ahead / along the facing); each pupil is aimed
+    along its own eye's line to that point (S7 eyelines)
+    turn: (f0, f1, tau) a standing body turn from facing f0 to f1, tau s after the body started (S7,
+    engine/eyeline.turn_feet): each foot steps in place to the new stance, so no planted foot slides
+    hp: head pitch -1..1 (+1 = looking up; S7 vertical eyeline): the features move up and the chin lifts
+    talk: voice level 0..1 (mouth shape), blink: None = automatic blinks from t, gesture None = mood default.
+
+    S8/S9 contact (engine/contact.py):
+    hand_to: {"R"|"L": (x, y, w, kind)} moves that hand from its gesture place towards world point (x, y) by weight
+    w (0..1) and gives it hand shape `kind`; at w == 1 the IK puts the hand centre exactly on the point (a handshake
+    or a hand-off point both hands share), so the caller keeps the point inside the arm's reach. A 5th item True
+    marks a free move (a supporting hand changing place, a busy hand dropping): still cleared like a gesture.
+    clear also keeps every free elbow behind the line (G6, _clear_elbows): only the exact contact hands and a
+    reach are left alone.
+    ext_grip: {"R"|"L": item} the hand grips an object that is drawn OUTSIDE the figure (the contact layer draws the
+    object and then this hand's fingers over it): the figure draws only the palm.
+    sit: {"w": 0..1 (0 standing, 1 seated), "px": pelvis x offset (units), "hip": hip height above the ankle line}
+    the feet stay planted on the standing stance while the pelvis moves back and down onto a seat; relaxed hands
+    rest on the thighs."""
     e = expr(mood)
     if ht is None:
         ht = f
@@ -379,7 +396,8 @@ def make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0,
                 * (1 if f >= 0 else -1) - (.04 if e["name"] == "scared" else 0.0) * (1 if f >= 0 else -1),
                 tilt=tilt + e.get("chin", 0.0) * (1 if f >= 0 else -1), bob=bob - bounce,
                 breathe=math.sin(t * 2.2 + C["seed"] % 7), held=dict(held or {}), hand_kind={"R": "relax", "L": "relax"},
-                hipk=HIPK - .16 * crouch, crouch=crouch, weight=float(weight))
+                hipk=HIPK - .16 * crouch, crouch=crouch, weight=float(weight),
+                hp=max(-1.0, min(1.0, float(hp or 0.0))))
     if walk_hip is not None and C["kind"] == "human":
         top, amp, dip = walk_hip
         h_hi = min(C["leg"] * pose["hipk"], float(top))
@@ -387,7 +405,26 @@ def make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0,
     if C["kind"] != "human":
         pose["gesture"] = gesture or "none"
         return pose
-    pose["feet"] = stance_feet(C, pose["f"], stance, crouch if stance_crouch is None else stance_crouch, x, ground)
+    sc_ = crouch if stance_crouch is None else stance_crouch
+    pose["feet"] = stance_feet(C, pose["f"], stance, sc_, x, ground)
+    if sit:
+        # seated / rising (S8 sit-stand): the feet keep the standing stance, the pelvis moves back onto the seat
+        sw_ = max(0.0, min(1.0, float(sit.get("w", 1.0))))
+        pose["x"] = x + float(sit.get("px", 0.0))
+        if sit.get("hip") is not None:
+            pose["hipk"] = min(pose["hipk"], float(sit["hip"]) / C["leg"])
+        pose["sit_w"] = sw_
+        # how far from a plain standing pose a sit / stand in progress is (the lean before rising included):
+        # telemetry reports it as a deliberate crouch, so the standing-height checks leave it out
+        pose["sit_act"] = max(sw_, max(0.0, min(1.0, float(sit.get("act", 0.0)))))
+        pose["feet_fixed"] = True
+    if turn is not None and not feet:
+        from .eyeline import turn_feet
+        r = turn_feet(C, turn[0], turn[1], turn[2], sc_, stance, x, ground)
+        if r is not None:
+            pose["feet"], feet_f = r[0], r[1]
+            pose["feet_fixed"] = True
+            pose["step_lift"] = sorted(r[2])          # feet in the air this frame (telemetry: not contacts)
     for s_, v in (feet or {}).items():
         if s_ in pose["feet"] and v is not None:
             pose["feet"][s_] = (float(v[0]), float(v[1]))
@@ -406,12 +443,42 @@ def make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0,
     pose["hands"] = {"R": (0.0, 0.0), "L": (0.0, 0.0)}
     J0 = solve(C, pose)
     hands, kinds, held2 = gesture_targets(C, J0, pose, gesture, side, t)
+    if pose.get("sit_w"):
+        _sit_hands(C, J0, hands, kinds, held2, pose["sit_w"])
+    hto = {s_: v for s_, v in (hand_to or {}).items() if s_ in ("R", "L") and v is not None}
+    # a contact point (a grip, a clasp, a hug) is kept exactly; a "free" move (5th item true: a supporting hand
+    # changing place, a busy hand dropping for the action) is still cleared from the neighbours like a gesture
+    exact = {s_: v for s_, v in hto.items() if not (len(v) > 4 and v[4])}
     if swing:
         _swing_arms(C, J0, hands, kinds, held2, float(swing))
+
+    def _hand_to(s_, v):
+        tx, ty, w, kind = v[:4]
+        # S8 contact: this hand goes to a world point (weight w from its gesture place)
+        w = max(0.0, min(1.0, float(w)))
+        h0 = hands[s_]
+        hands[s_] = (h0[0] + (float(tx) - h0[0]) * w, h0[1] + (float(ty) - h0[1]) * w)
+        if w > .05 and kind:
+            kinds[s_] = kind
+        held2.pop(s_, None)
+        # a hand reaching to a contact point bends its elbow down (a forward reach, not a chicken wing)
+        pose["elbow_down"] = sorted(set(pose.get("elbow_down") or ()) | {s_})
+    for s_, v in hto.items():
+        if s_ not in exact:
+            _hand_to(s_, v)
     if clear and gesture not in NO_CLEAR:
-        down = _clear_hands(C, J0, hands, kinds, held2, clear)
+        free_ = {s_: h for s_, h in hands.items() if s_ not in exact}    # a contact hand keeps its exact point
+        down = _clear_hands(C, J0, free_, kinds, held2, clear, t)
+        hands.update(free_)
         if down:
-            pose["elbow_down"] = sorted(down)
+            pose["elbow_down"] = sorted(set(pose.get("elbow_down") or ()) | down)
+    for s_, v in exact.items():
+        _hand_to(s_, v)
+    if ext_grip:
+        pose["ext_grip"] = {s_: v for s_, v in ext_grip.items() if s_ in ("R", "L")}
+        for s_ in pose["ext_grip"]:
+            held2.pop(s_, None)
+            kinds[s_] = "grip"
     pose["hands"] = hands
     pose["hand_kind"] = kinds
     for k, v in held2.items():
@@ -444,6 +511,9 @@ def make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0,
         if item:
             pose["held"][gk] = item
             kinds[gk] = "grip"
+    if clear and gesture not in NO_CLEAR:
+        # no free arm's elbow pokes a neighbour: the contact hands (exact points, a reach) are left alone
+        _clear_elbows(C, J0, pose, set(exact) | ({gk} if reach is not None else set()), clear)
     return pose
 
 
@@ -478,17 +548,34 @@ def _swing_arms(C, J, hands, kinds, held, swing):
         hands[s_] = (sh[0] + ln * math.sin(ang), sh[1] + ln * math.cos(ang))
 
 
+def _sit_hands(C, J, hands, kinds, held, w):
+    """Seated: each relaxed, empty hand rests on its thigh (weight w: 0 standing .. 1 seated)."""
+    for s_ in "RL":
+        if kinds.get(s_, "relax") != "relax" or s_ in held:
+            continue
+        hp, kn = J["hip"][s_], J["knee"][s_]
+        rest = lerp(hp, kn, .62)
+        rest = (rest[0], rest[1] - C["thigh_w"] * .55)
+        h = hands[s_]
+        hands[s_] = (h[0] + (rest[0] - h[0]) * w, h[1] + (rest[1] - h[1]) * w)
+
+
 NO_CLEAR = {"snatch"}          # gestures that mean to touch the other character
 HAND_EXT = {"point": 2.4}      # how far the drawn hand reaches past its centre, in hand radii (fingers / finger)
 CLEAR_MIN = .38                # a cleared hand stays at least this share of the arm out from its shoulder
 
 
-def _clear_hands(C, J, hands, kinds, held, clear):
+def _clear_hands(C, J, hands, kinds, held, clear, t=0.0):
     """Pull each held-out gesture hand back (same height) so its fingertips stop at the clearance line on its
     side; the arm IK then bends the elbow. Relaxed or holding hands are left alone. Each side may list several
-    lines, nearest first: a line too close to clear (a neighbour already overlapping this character, staged in
-    front of or behind it) is skipped and the arm passes it (draw order puts a pointing arm in front), stopping
-    short of the next one instead. -> the sides whose elbow must bend down (a cleared point)."""
+    lines, nearest first; a line inside the shoulder (a neighbour overlapping this character, staged in front of
+    or behind it) is passed (draw order decides) and the next one is used.
+    A point keeps its forearm level, the elbow bending down. A line too close for the shortest arm that still
+    reads (a forearm for a point, CLEAR_MIN of the arm otherwise) folds the arm down towards the relaxed hang as
+    the line comes closer (continuous: a partner stepping in lowers the arm smoothly), so a spread or pointing hand
+    never lands on someone standing at touching distance (G6 check: Sir's open arm on Bunty's belly, Dadi's on
+    Chintu's cheek).
+    -> the sides whose elbow must bend down (a cleared point)."""
     down = set()
     U = C["upper"] + C["fore"]
     r = C["hand_r"]
@@ -505,28 +592,104 @@ def _clear_hands(C, J, hands, kinds, held, clear):
         if not isinstance(lims, (list, tuple)):
             lims = [lims]
         ext = r * HAND_EXT.get(kind, 1.3)
-        reach_min = fo * .96 if kind == "point" else U * CLEAR_MIN       # the shortest arm that still reads
-        # a line closer than the shoulder plus a hand is someone overlapping this body: the arm passes them
-        lim = next((float(v) for v in lims if sg * (float(v) - sh[0]) >= ext + r), None)
-        if lim is None:
+        point = kind == "point"
+        # only a line inside the shoulder is passed: that neighbour overlaps this character (staged in front or
+        # behind); anyone else is cleared, however close
+        lim = next((float(v) for v in lims if sg * (float(v) - sh[0]) >= 0), None)
+        if lim is None or sg * (h[0] + sg * ext - lim) <= 0:
             continue
-        over = sg * (h[0] + sg * ext - lim)
-        if over <= 0:
-            continue
-        dx = max(reach_min, sg * (h[0] - sg * over - sh[0]))
-        if dx >= sg * (h[0] - sh[0]):
-            continue
-        if kind == "point":
-            # a pointing hand keeps its forearm level (the finger still points AT them, not up): the upper arm drops
-            # and the elbow bends down, the forearm stays horizontal: dx = upper cos(a) + fore, the hand upper sin(a)
-            # below the shoulder (as low as the elbow hanging straight down when they stand very close)
+        dx_c = sg * (lim - sh[0]) - ext               # the hand centre with the fingertips on the line
+        reach_min = fo * .96 if point else U * CLEAR_MIN               # the shortest arm that still reads
+        if not point and sg * (h[0] - sh[0]) <= reach_min:
+            continue                                   # a hand kept by the body (at the head, the chest): not held out
+        if dx_c >= reach_min:
+            if not point:
+                hands[s_] = (sh[0] + sg * dx_c, h[1])
+                continue
+            # a pointing hand keeps its forearm level (the finger still points AT them, not up): the upper arm
+            # drops and the elbow bends down, the forearm stays horizontal: dx = upper cos(a) + fore, the hand
+            # upper sin(a) below the shoulder (as low as the elbow hanging straight down when they stand close)
+            dx = min(dx_c, sg * (h[0] - sh[0]))
             ca = max(0.0, min(1.0, (dx - fo) / up))
             hy = max(h[1], sh[1] + up * math.sqrt(1 - ca * ca) * .97)
             hands[s_] = (sh[0] + sg * dx, hy)
             down.add(s_)
             continue
-        hands[s_] = (sh[0] + sg * dx, h[1])
+        # too close for the shortest arm that reads: the arm folds in as the line comes closer (continuous), the
+        # fingertips still short of the line. A spread hand drops towards the relaxed hang; a point turns into
+        # the raised finger at the chest (a scolding "tu!" at someone standing right there)
+        if point:
+            h = (h[0], max(h[1], sh[1] + up * .97))          # from the level-forearm point with the elbow hanging
+            rest = (sh[0] + sg * fo * .3, sh[1] + up * .5)
+        else:
+            rest = rest_hand(C, J, s_, t)
+        dx_r = sg * (rest[0] - sh[0])
+        wv = max(0.0, min(1.0, (reach_min - dx_c) / max(1e-6, reach_min - dx_r)))
+        wv = wv * wv * (3 - 2 * wv)
+        dx = dx_c + (dx_r - dx_c) * wv if dx_c > dx_r else dx_r
+        hands[s_] = (sh[0] + sg * dx, h[1] + (rest[1] - h[1]) * wv)
+        if point:
+            down.add(s_)
+            if wv > .5:
+                kinds[s_] = "point-up"
+        elif wv > .5:
+            kinds[s_] = "relax"
     return down
+
+
+ELBOW_W = .6                   # half the drawn upper arm (sleeve included), share of upper_w
+ELBOW_BAND = .75               # hand radii of crossing over which an elbow swings from free to tucked
+
+
+def _clear_elbows(C, J, pose, skip, clear):
+    """Elbow clearance (G6): no free arm's elbow (a hand held at the chest, a supporting hand, a relaxed or a
+    gesturing arm) crosses the clearance line on its side, so an elbow never pokes into the face or the chest of
+    someone standing at touching distance (a kid's face is at a grown-up's elbow height). An elbow that would
+    cross swings down round its shoulder until its outer edge is on the line (below the shoulder: the elbow tucks
+    in to the side), and the forearm points from there at the hand's place (the hand as close to it as the forearm
+    lets it be). Closed form, continuous in the line's place: a partner stepping closer tucks the elbow in a
+    pixel at a time. A line inside the shoulder (someone overlapping, staged in front or behind) is passed.
+    Sets pose["elbow_at"] (solve() takes the bend nearest it) and moves pose["hands"]."""
+    up, fo = C["upper"], C["fore"]
+    w = C["upper_w"] * ELBOW_W
+    hint = {}
+    for s_ in "RL":
+        if s_ in skip:
+            continue
+        sh = J["sh"][s_]
+        H = pose["hands"][s_]
+        el, _, _ = arm_ik(C, J, pose, s_, H)
+        sg = 1.0 if el[0] >= sh[0] else -1.0
+        lims = clear.get(1 if sg > 0 else -1)
+        if lims is None:
+            continue
+        if not isinstance(lims, (list, tuple)):
+            lims = [lims]
+        lim = next((float(v) for v in lims if sg * (float(v) - sh[0]) >= 0), None)
+        over = sg * (el[0] - lim) + w if lim is not None else 0.0
+        if over <= 0:
+            continue
+        dx = max(0.0, min(up, sg * (lim - sh[0]) - w))
+        # the elbow tucks down to the side; a hand raised well above the shoulder (at the head: a scratch, a
+        # salute) keeps its elbow up, raised close in front of the face instead
+        ey = 1.0 if H[1] > sh[1] - up * .25 else -1.0
+        E = (sh[0] + sg * dx, sh[1] + ey * math.sqrt(max(0.0, up * up - dx * dx)))
+        # the first ELBOW_BAND of crossing blends from the free elbow to the tucked one (an elbow held out at
+        # shoulder height swings down over a few frames, not in one), then back onto the upper arm's circle
+        b_ = max(0.0, min(1.0, over / (C["hand_r"] * ELBOW_BAND)))
+        b_ = b_ * b_ * (3 - 2 * b_)
+        if b_ < 1.0:
+            ex, ey = el[0] + (E[0] - el[0]) * b_, el[1] + (E[1] - el[1]) * b_
+            d_ = math.hypot(ex - sh[0], ey - sh[1]) or 1.0
+            E = (sh[0] + (ex - sh[0]) * up / d_, sh[1] + (ey - sh[1]) * up / d_)
+        vx, vy = H[0] - E[0], H[1] - E[1]
+        ln = math.hypot(vx, vy)
+        if ln < 1e-6:
+            vx, vy, ln = 0.0, 1.0, 1.0
+        pose["hands"][s_] = (E[0] + vx * fo / ln, E[1] + vy * fo / ln)
+        hint[s_] = E
+    if hint:
+        pose["elbow_at"] = hint
 
 
 def auto_blink(C, t):
@@ -541,6 +704,15 @@ def auto_blink(C, t):
     return 0.0
 
 
+def rest_hand(C, J, s_, t):
+    """Where a relaxed arm's hand hangs (by the hip, a small sway): rig point."""
+    sh = J["sh"][s_]
+    out = -1 if sh[0] <= J["P"][0] else 1
+    sw = 3.5 * math.sin(t * 1.7 + (s_ == "L") * 1.3)
+    return (sh[0] + out * (C["sw"] * .1 + 10) + sw + J["dirx"] * 6 * abs(J["st"]),
+            sh[1] + (C["upper"] + C["fore"]) * .975)
+
+
 def gesture_targets(C, J, pose, gesture, side, t):
     """-> (hands {R: (x, y), L: (x, y)}, hand kinds, held items) for a gesture. side: 'right'/'left' = which
     screen side's arm makes a one-handed gesture."""
@@ -551,11 +723,7 @@ def gesture_targets(C, J, pose, gesture, side, t):
     rx, ry = C["head_rx"], C["head_ry"]
     s = math.sin
     # rest: hands hang by the hips with a small sway
-    rest = {}
-    for k, sh in (("R", shR), ("L", shL)):
-        out = -1 if sh[0] <= J["P"][0] else 1
-        sw = 3.5 * s(t * 1.7 + (k == "L") * 1.3)
-        rest[k] = (sh[0] + out * (C["sw"] * .1 + 10) + sw + dirx * 6 * abs(J["st"]), sh[1] + U * .975)
+    rest = {k: rest_hand(C, J, k, t) for k in "RL"}
     hands = dict(rest)
     kinds = {"R": "relax", "L": "relax"}
     held = {}
@@ -710,19 +878,12 @@ def solve(C, pose):
     for s_ in "RL":
         sh = J["sh"][s_]
         tgt = hands.get(s_) or (sh[0], sh[1] + C["upper"] + C["fore"])
-        out = -1 if sh[0] <= P[0] else 1           # this arm's outer side on screen
-
-        def elbow_pref(a, b, out=out, sh=sh, tgt=tgt, down=s_ in (pose.get("elbow_down") or ())):
-            # elbows bend down and outwards; for hands above the shoulder, outwards wins. A cleared point
-            # (pose elbow_down) bends straight down, so the forearm stays level and the finger points ahead
-            if down:
-                return a if a[1] > b[1] else b
-            sa = a[1] * .6 + out * (a[0] - sh[0]) * .8 - dirx * (a[0] - sh[0]) * .25 * abs(st)
-            sb = b[1] * .6 + out * (b[0] - sh[0]) * .8 - dirx * (b[0] - sh[0]) * .25 * abs(st)
-            return a if sa > sb else b
-        k, e, err = ik2(sh, tgt, C["upper"], C["fore"], elbow_pref)
+        k, e, err = arm_ik(C, J, pose, s_, tgt)
         J["elbow"][s_], J["hand"][s_], J["hand_err"][s_] = k, e, err
     head_rot = ang * .5 + pose.get("tilt", 0.0)
+    hp = pose.get("hp", 0.0) or 0.0
+    if hp:      # S7: looking up lifts the chin towards the side the head faces (rolls back to level when frontal)
+        head_rot -= hp * PITCH_ROLL * max(-1.0, min(1.0, 2.5 * pose.get("ht", f)))
     J["head_rot"] = head_rot
     neck_top = add(Ch, up, C["neck"])
     hu = (math.sin(head_rot), -math.cos(head_rot))
@@ -730,7 +891,36 @@ def solve(C, pose):
     J["head"] = add(neck_top, hu, C["head_ry"] * .9)
     ht = max(-1.0, min(1.0, pose.get("ht", f)))
     J["ht"] = math.copysign(abs(ht) * 1.1 + max(0.0, abs(ht) - .8) * 1.5, ht)
+    J["sit_w"] = float(pose.get("sit_w", 0.0) or 0.0)
     return J
+
+
+def arm_ik(C, J, pose, s_, tgt):
+    """Two-bone IK of one arm (shoulder from J) to hand target tgt -> (elbow, hand, miss)."""
+    sh = J["sh"][s_]
+    out = -1 if sh[0] <= J["P"][0] else 1           # this arm's outer side on screen
+    dirx, st = J["dirx"], J["st"]
+    hint = (pose.get("elbow_at") or {}).get(s_)
+    down = s_ in (pose.get("elbow_down") or ())
+
+    def elbow_pref(a, b):
+        # elbows bend down and outwards; for hands above the shoulder, outwards wins. A cleared point
+        # (pose elbow_down) bends straight down, so the forearm stays level and the finger points ahead. An elbow
+        # cleared from a neighbour (pose elbow_at, _clear_elbows) takes the bend nearest its cleared place
+        if hint is not None:
+            return a if dist(a, hint) <= dist(b, hint) else b
+        if down:
+            return a if a[1] > b[1] else b
+        # a hand below the shoulder of a body turned well side-on (a profile, not a 3/4 look): "outwards" is
+        # towards the facing, so the outward pull fades out and the elbow hangs down and back (a cup held at the
+        # chest by someone in profile, not a wing poking forward). Both fades are continuous (no flicker)
+        side = max(0.0, min(1.0, (.85 - J["ct"]) / .4))
+        low = max(0.0, min(1.0, (tgt[1] - sh[1]) / (C["upper"] * .2)))
+        wo = .8 * (1.0 - .9 * side * low)
+        sa = a[1] * .6 + out * (a[0] - sh[0]) * wo - dirx * (a[0] - sh[0]) * .25 * abs(st)
+        sb = b[1] * .6 + out * (b[0] - sh[0]) * wo - dirx * (b[0] - sh[0]) * .25 * abs(st)
+        return a if sa > sb else b
+    return ik2(sh, tgt, C["upper"], C["fore"], elbow_pref)
 
 
 # ------------------------------------------------------------------ hands
@@ -826,10 +1016,15 @@ def draw_hand(c, C, J, pose, s_, lw, light, layer="all"):
             capsule_path(c, (-r * .05, -flip * r * .62), (r * .55, -flip * r * .78), r * .27, r * .23)
             fill_ink(c, skin, lw * .8)
     elif kind == "shake":
-        ell_path(c, r * .9, 0, r * 1.3, r * .78); fill_ink(c, skin, lw)
-        line(c, [(r * 1.5, -r * .22), (r * 2.0, -r * .18)], INK, lw * .8)
-        line(c, [(r * 1.5, r * .22), (r * 2.0, r * .26)], INK, lw * .8)
-        ell_path(c, r * .7, -r * .76, r * .6, r * .28, .15); fill_ink(c, skin, lw)
+        # handshake (S8): the hand seen from the side, its centre ON the shared contact point, palm vertical, thumb
+        # on top, the fingers curling round the other hand at the front. Thumb up whichever way the arm points.
+        if math.cos(ang) < 0:
+            c.scale(1, -1)
+        rrect_path(c, -r * .55, -r * .62, r * 1.6, r * 1.24, r * .55); fill_ink(c, skin, lw)
+        for k in range(3):
+            ell_path(c, r * .98, -r * .2 + k * r * .36, r * .3, r * .2, .25); fill_ink(c, skin, lw * .75)
+        line(c, [(r * .5, -r * .38), (r * .62, r * .5)], sd, lw * .8)
+        capsule_path(c, (-r * .15, -r * .58), (r * .92, -r * .86), r * .27, r * .22); fill_ink(c, skin, lw * .85)
     else:   # relax: soft mitten, thumb on the inner side, two finger lines
         ell_path(c, r * .2, 0, r * 1.0, r * .82); fill_ink(c, skin, lw)
         line(c, [(r * .85, -r * .18), (r * 1.12, -r * .16)], INK, lw * .65)
@@ -840,23 +1035,38 @@ def draw_hand(c, C, J, pose, s_, lw, light, layer="all"):
 
 
 # ------------------------------------------------------------------ held objects
+HOLD_OFF = {"phone": (0.0, -.9), "report-card": (0.0, -1.6), "paper": (0.0, -1.6), "tiffin": (0.0, -.2),
+            "note": (0.0, -1.0), "key": (0.0, -1.05), "cup": (0.0, -1.0)}
+
+
 def draw_held(c, C, J, pose, s_, item, lw):
     h = J["hand"][s_]
     r = C["hand_r"]
-    if item in ("phone", "phone-ear"):
-        a = _hand_angle(J, s_) if item == "phone-ear" else 0.0
-        c.save(); c.translate(h[0], h[1] - (r * .9 if item == "phone" else 0)); c.rotate(a * .2)
-        if item == "phone-ear":
-            c.rotate(-a * .2 + (.25 if J["hand"][s_][0] > J["head"][0] else -.25))
-            rrect_path(c, -r * .55, -r * 1.7, r * 1.1, r * 2.3, r * .25); fill_ink(c, "1e1f26", lw)
-        else:
-            rrect_path(c, -r * .95, -r * 1.8, r * 1.9, r * 3.0, r * .3); fill_ink(c, "1e1f26", lw)
-            rrect_path(c, -r * .75, -r * 1.58, r * 1.5, r * 2.5, r * .15); src(c, "79c6f0"); c.fill()
-            rrect_path(c, -r * .75, -r * 1.58, r * 1.5, r * .6, r * .15); src(c, "a9ddf7"); c.fill()
+    if item == "phone-ear":
+        a = _hand_angle(J, s_)
+        c.save(); c.translate(h[0], h[1]); c.rotate(a * .2)
+        c.rotate(-a * .2 + (.25 if J["hand"][s_][0] > J["head"][0] else -.25))
+        rrect_path(c, -r * .55, -r * 1.7, r * 1.1, r * 2.3, r * .25); fill_ink(c, "1e1f26", lw)
         c.restore()
+        return
+    off = HOLD_OFF.get(item)
+    if off is None:
+        return
+    c.save(); c.translate(h[0] + off[0] * r, h[1] + off[1] * r)
+    draw_item(c, item, r, lw)
+    c.restore()
+
+
+def draw_item(c, item, r, lw):
+    """A hand-held object drawn about its local origin (the context already placed there), r = hand radius.
+    The contact layer (engine/contact.py) draws the same objects while they change hands."""
+    if item == "phone":
+        rrect_path(c, -r * .95, -r * 1.8, r * 1.9, r * 3.0, r * .3); fill_ink(c, "1e1f26", lw)
+        rrect_path(c, -r * .75, -r * 1.58, r * 1.5, r * 2.5, r * .15); src(c, "79c6f0"); c.fill()
+        rrect_path(c, -r * .75, -r * 1.58, r * 1.5, r * .6, r * .15); src(c, "a9ddf7"); c.fill()
     elif item in ("report-card", "paper"):
         # exam copy with a big red score: the most feared object in a desi house
-        c.save(); c.translate(h[0], h[1] - r * 1.6); c.rotate(-.08)
+        c.save(); c.rotate(-.08)
         rrect_path(c, -r * 1.7, -r * 2.2, r * 3.4, r * 4.2, r * .15); fill_ink(c, "f7f3e8", lw)
         for i in range(4):
             yy = -r * 1.35 + i * r * .62
@@ -870,7 +1080,6 @@ def draw_held(c, C, J, pose, s_, item, lw):
         c.restore()
     elif item == "tiffin":
         # steel tiffin carrier (dabba): three stacked tins on two side clips, carried by the handle loop
-        c.save(); c.translate(h[0], h[1] - r * .2)
         u = r * 1.25
         c.move_to(-u * .8, 0); c.curve_to(-u * .8, -u * 1.2, u * .8, -u * 1.2, u * .8, 0)
         src(c, INK); c.set_line_width(lw * 3.2); c.stroke()
@@ -882,7 +1091,44 @@ def draw_held(c, C, J, pose, s_, item, lw):
             line(c, [(-u * .95, yy + u * .26), (u * .95, yy + u * .26)], "f7f8fa", lw * .7)
         for sx in (-1, 1):
             line(c, [(sx * u * 1.2, u * .1), (sx * u * 1.2, u * 2.85)], "8d939c", lw * 1.1)
+    elif item == "note":
+        # a folded chit passed under the desk: lined paper, a fold, a pencil heart and two scribbled lines
+        c.save(); c.rotate(.06)
+        rrect_path(c, -r * 1.15, -r * .8, r * 2.3, r * 1.6, r * .1); fill_ink(c, "fbf6df", lw)
+        poly_path(c, [(r * .55, -r * .8), (r * 1.15, -r * .8), (r * 1.15, -r * .2)]); fill_ink(c, "e8dfbd", lw * .8)
+        line(c, [(-r * .02, -r * .78), (-r * .02, r * .78)], "d9cfa8", lw * .6)
+        for i in range(2):
+            yy = -r * .3 + i * r * .42
+            line(c, [(-r * .85, yy), (-r * .3, yy - r * .06), (-r * .2, yy)], "5a6b8c", lw * .55)
+        c.save(); c.translate(r * .5, r * .3); c.scale(r * .26, r * .26)
+        c.move_to(0, .7); c.curve_to(-1.4, -.3, -.6, -1.3, 0, -.4); c.curve_to(.6, -1.3, 1.4, -.3, 0, .7)
         c.restore()
+        c.set_source_rgb(.85, .2, .32); c.set_line_width(lw * .6); c.stroke()
+        c.restore()
+    elif item == "key":
+        # a brass house key on a ring with a little red tag
+        c.arc(0, -r * .85, r * .52, 0, 2 * math.pi); src(c, INK); c.set_line_width(lw * 2.6); c.stroke()
+        c.arc(0, -r * .85, r * .52, 0, 2 * math.pi); src(c, "b9bec7"); c.set_line_width(lw * 1.1); c.stroke()
+        rrect_path(c, -r * .42, -r * .5, r * .84, r * .62, r * .25); fill_ink(c, "e2b34a", lw)
+        rrect_path(c, -r * .13, r * .05, r * .26, r * 1.5, r * .08); fill_ink(c, "e2b34a", lw)
+        poly_path(c, [(r * .13, r * .75), (r * .42, r * .82), (r * .42, r * 1.05), (r * .13, r * 1.1)])
+        fill_ink(c, "e2b34a", lw * .8)
+        ell_path(c, 0, -r * .2, r * .13, r * .13); src(c, "8a6a22"); c.fill()
+        rrect_path(c, r * .25, -r * 1.45, r * .5, r * .34, r * .08); fill_ink(c, "d64541", lw * .8)
+    elif item == "cup":
+        # a kulhad (clay cup) of cutting chai with a curl of steam
+        c.move_to(-r * .85, -r * .7); c.line_to(r * .85, -r * .7)
+        c.curve_to(r * .8, r * .1, r * .6, r * .9, r * .35, r * .95)
+        c.line_to(-r * .35, r * .95)
+        c.curve_to(-r * .6, r * .9, -r * .8, r * .1, -r * .85, -r * .7)
+        c.close_path(); fill_ink(c, "c06a3e", lw)
+        ell_path(c, 0, -r * .7, r * .85, r * .2); fill_ink(c, "a0522d", lw * .8)
+        ell_path(c, 0, -r * .67, r * .68, r * .13); src(c, "c88f5a"); c.fill()
+        line(c, [(-r * .55, -r * .25), (r * .55, -r * .25)], "a65a33", lw * .6)
+        for k in (-1, 1):
+            c.move_to(k * r * .25, -r * .95)
+            c.curve_to(k * r * .25 + r * .25, -r * 1.2, k * r * .25 - r * .2, -r * 1.35, k * r * .25 + r * .05, -r * 1.6)
+            src(c, "ffffff", .7); c.set_line_width(lw * .6); c.stroke()
 
 
 # ------------------------------------------------------------------ arms and legs
@@ -930,7 +1176,10 @@ def draw_arm(c, C, J, pose, s_, lw, light, hand=True):
                      cap=cairo.LINE_CAP_BUTT)
     if hand:
         item = pose.get("held", {}).get(s_)
-        if item:
+        if s_ in (pose.get("ext_grip") or {}):
+            # the object and the fingers over it are drawn by the contact layer (engine/contact.py)
+            draw_hand(c, C, J, pose, s_, lw, light, "back")
+        elif item:
             draw_hand(c, C, J, pose, s_, lw, light, "back")
             draw_held(c, C, J, pose, s_, item, lw)
             draw_hand(c, C, J, pose, s_, lw, light, "front")
@@ -1273,6 +1522,8 @@ def draw_skirt(c, C, J, lw, light):
     col = C["top_col"] if b == "saree" else C["bottom_col"]
     dark = flat.darker(col, .8)
     waist = _T(J, 0, C["torso"] * .36)
+    if J.get("sit_w", 0.0) > .35:
+        return _draw_skirt_seated(c, C, J, lw, light, col, dark, waist, wl, hem_y)
 
     def path():
         c.move_to(waist[0] - wl, waist[1])
@@ -1289,6 +1540,41 @@ def draw_skirt(c, C, J, lw, light):
             xk = waist[0] + J["dirx"] * 10 + (k - 1) * 12
             line(c, [(xk, waist[1] + (hem_y - waist[1]) * .45), (xk + (k - 1) * 8, hem_y)], dark, lw * .8)
         c.rectangle(x0 - 20, hem_y - 16, x1 - x0 + 40, 16); src(c, C["border"]); c.fill()
+        c.restore()
+
+
+def _draw_skirt_seated(c, C, J, lw, light, col, dark, waist, wl, hem_y):
+    """A saree / skirt on a seated figure: it drapes from the waist over the lap and the knees, then falls to the
+    hem in front of the shins (S8 sit)."""
+    d = J["dirx"]
+    kn = max((J["knee"][s_] for s_ in "RL"), key=lambda p: p[0] * d)
+    an = [J["ankle"][s_] for s_ in "RL"]
+    ax_f = max(a[0] * d for a in an) * d
+    ax_b = min(a[0] * d for a in an) * d
+    tw = C["thigh_w"]
+    seat = (J["P"][0] - d * tw * .9, J["P"][1] + tw * .55)
+    b = C["bottom"]
+    hem = hem_y if b == "saree" else kn[1] + (hem_y - kn[1]) * .2
+
+    def path():
+        c.move_to(waist[0] - d * wl, waist[1])
+        c.line_to(waist[0] + d * wl * .7, waist[1])
+        c.curve_to(kn[0] - d * tw * .4, kn[1] - tw * .9, kn[0] + d * tw * .2, kn[1] - tw * .75,
+                   kn[0] + d * tw * .62, kn[1] - tw * .1)
+        c.curve_to(kn[0] + d * tw * .75, kn[1] + tw * .6, ax_f + d * 22, hem - 50, ax_f + d * 26, hem)
+        c.line_to(ax_b - d * 18, hem)
+        c.curve_to(ax_b - d * 14, hem - 40, kn[0] - d * tw * .3, kn[1] + tw * .9, kn[0] - d * tw * .8, kn[1] + tw * .55)
+        c.line_to(seat[0], seat[1])
+        c.curve_to(seat[0] - d * tw * .3, seat[1] - tw * .4, waist[0] - d * wl * 1.1, waist[1] + tw,
+                   waist[0] - d * wl, waist[1])
+        c.close_path()
+    cel(c, path, col, dark, lw, light, C["hipw"] * .4)
+    if b == "saree":
+        c.save(); path(); c.clip()
+        for k in range(3):
+            xk = ax_f - d * (10 + k * 14)
+            line(c, [(kn[0] + d * tw * .3 - d * k * 10, kn[1] + tw * .3), (xk, hem)], dark, lw * .8)
+        c.rectangle(min(ax_b, ax_f) - 40, hem - 16, abs(ax_f - ax_b) + 80, 16); src(c, C["border"]); c.fill()
         c.restore()
 
 
@@ -1570,23 +1856,341 @@ def _eye_target(C, J, pose):
     return (v[0] / n * k, v[1] / n * k)
 
 
-def _face(c, C, J, pose, lw):
-    rx, ry = C["head_rx"], C["head_ry"]
+PITCH_SHIFT = .09      # S7 head pitch hp (+1 = looking up): the features move up by this share of the head's ry
+PITCH_ROLL = .12       # and the head rolls chin-up by this much (radians) towards the side it faces
+PUPIL_MIN_X = .5       # S7: an aimed pupil travels at least this share of the eye white's half width (it may
+PUPIL_MIN_Y = .4       # tuck into the corner, clipped by the white) and of its half height, so the direction holds
+
+
+FIT_PAD = 4.5          # the mouth line keeps this many units inside the head outline (both inks: lw <= 4, k >= .55)
+FIT_QMIN = .7          # a turned mouth may narrow to this share of its width (its outer half foreshortened)
+FIT_SLIDE = .3         # ... and slide in by this share of its offset from the face's centre line
+FIT_VMIN = .72         # a mouth too tall for the jaw (a kid's shocked O) may squash to this share of its height
+FIT_PITCH_Q = .08      # the head pitch's feature shift may narrow the mouth by this much more than the level head
+FIT_PITCH_V = .05      # ... squash it by this much more
+FIT_PITCH_SLIDE = .1   # ... and slide it in by this much more (share of the offset); past that the shift stops
+
+
+def face_shift(C, pose, J=None):
+    """Vertical offset (head space) of the facial features for the head pitch. With J (the head turn) the shift is
+    the largest share of the asked one that keeps the mouth inside the head outline (face_fit)."""
+    if J is not None and C["kind"] == "human":
+        return face_fit(C, J, pose)["sh"]
+    return -float(pose.get("hp", 0.0) or 0.0) * C["head_ry"] * PITCH_SHIFT
+
+
+# ---- S7 face fit: the features ride on the head; the mouth never leaves the jaw
+_SPANS = {}
+_FITS = {}
+
+
+def head_spans(C):
+    """(ys, xl, xr): the head outline's left / right x per row (head space, 0.5-unit rows, numpy; nan outside the
+    head), from the path the head is drawn with (head_path_fn). Cached per shape and size."""
+    import numpy as np
+    key = (C["face_shape"], round(C["head_rx"], 4), round(C["head_ry"], 4))
+    sp = _SPANS.get(key)
+    if sp is not None:
+        return sp
+    surf = cairo.ImageSurface(cairo.FORMAT_A8, 1, 1)
+    c = cairo.Context(surf)
+    c.set_tolerance(.02)
+    head_path_fn(c, C)()
+    segs, cur, start = [], None, None
+    for kind, pts in c.copy_path_flat():
+        if kind == cairo.PATH_MOVE_TO:
+            cur = start = pts
+        elif kind == cairo.PATH_LINE_TO:
+            segs.append((cur, pts))
+            cur = pts
+        elif kind == cairo.PATH_CLOSE_PATH and cur is not None and start is not None:
+            segs.append((cur, start))
+            cur = start
+    S = np.array([(p0[0], p0[1], p1[0], p1[1]) for p0, p1 in segs], float)
+    top = math.ceil(max(abs(S[:, 1]).max(), abs(S[:, 3]).max())) + 2
+    ys = np.arange(-top, top + .25, .5)
+    xl = np.full(len(ys), np.nan)
+    xr = np.full(len(ys), np.nan)
+    ay, by_ = S[:, 1][None, :], S[:, 3][None, :]
+    Y = ys[:, None]
+    hit = ((ay <= Y) & (Y < by_)) | ((by_ <= Y) & (Y < ay))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        X = S[:, 0][None, :] + (Y - ay) * (S[:, 2] - S[:, 0])[None, :] / (by_ - ay)
+    X = np.where(hit, X, np.nan)
+    n = hit.sum(axis=1)
+    ok = n >= 2
+    xl[ok] = np.nanmin(X[ok], axis=1)
+    xr[ok] = np.nanmax(X[ok], axis=1)
+    sp = (ys, xl, xr)
+    _SPANS[key] = sp
+    return sp
+
+
+def head_span_np(C, y, pad=0.0):
+    """Left / right x arrays of the head outline at rows y (numpy array, head space), inset by pad (the rows pad above
+    and below must hold the point too); nan outside the head."""
+    import numpy as np
+    ys, xl, xr = head_spans(C)
+    y = np.asarray(y, float)
+    lo = hi = None
+    for d in ((-pad, 0.0, pad) if pad else (0.0,)):
+        l_ = np.interp(y + d, ys, xl, left=np.nan, right=np.nan)
+        r_ = np.interp(y + d, ys, xr, left=np.nan, right=np.nan)
+        lo = l_ if lo is None else np.maximum(lo, l_)          # nan (outside the head) propagates
+        hi = r_ if hi is None else np.minimum(hi, r_)
+    return lo + pad, hi - pad
+
+
+def head_span(C, y, pad=0.0):
+    """(left, right) x of the head outline at row y (head space), inset by pad; None outside the head."""
+    lo, hi = head_span_np(C, [y], pad)
+    lo, hi = float(lo[0]), float(hi[0])
+    if math.isnan(lo) or math.isnan(hi) or lo > hi:
+        return None
+    return lo, hi
+
+
+def _bez(p0, p1, p2, p3, n=8):
+    out = []
+    for k in range(n + 1):
+        u = k / n
+        a, b, c_, d = (1 - u) ** 3, 3 * u * (1 - u) ** 2, 3 * u * u * (1 - u), u ** 3
+        out.append((a * p0[0] + b * p1[0] + c_ * p2[0] + d * p3[0], a * p0[1] + b * p1[1] + c_ * p2[1] + d * p3[1]))
+    return out
+
+
+def _ell(x, y, a, b, n=20):
+    return [(x + a * math.cos(TAU * k / n), y + b * math.sin(TAU * k / n)) for k in range(n)]
+
+
+def mouth_shape(e, m):
+    """The mouth shape _mouth draws for expression e at talk level m."""
+    shape = e["mouth"]
+    if m > .08:
+        if e["name"] in ("shocked", "scared"):
+            shape = "round"
+        elif e["name"] in ("happy", "laugh", "evil"):
+            shape = "grin"
+        elif e["name"] == "angry":
+            shape = "shout"
+        else:
+            shape = "wide" if m > .5 else "small"
+    return shape
+
+
+def mouth_outline(C, pose, x, y, w, m, v=1.0):
+    """Points on the outline of the mouth _mouth draws at (x, y) with width factor w, height factor v and talk level
+    m (head space, the ink's width not included): the face fit keeps them inside the head."""
+    e = pose["expr"]
+    s = C["hs"] * v
+    shape = mouth_shape(e, m)
+    smile = e["smile"]
+    if shape in ("closed", "flat"):
+        k = smile * 10 * s if shape == "closed" else 0
+        return _bez((x - 17 * w, y - k * .4), (x - 6 * w, y + k), (x + 6 * w, y + k), (x + 17 * w, y - k * .4))
+    if shape == "smirk":
+        sd = 1 if math.sin(pose.get("ht", 0) * 1.1) >= 0 else -1
+        return _bez((x - sd * 16 * w, y + 2 * s), (x - sd * 4 * w, y + 6 * s), (x + sd * 8 * w, y + 4 * s),
+                    (x + sd * 19 * w, y - 8 * s))
+    if shape == "crooked":
+        return [(x - 14 * w, y + 2 * s), (x - 2 * w, y + 4 * s), (x + 14 * w, y - 3 * s)]
+    if shape == "wavy":
+        return [(x - 18 * w, y - 3.2 * s), (x + 18 * w, y - 3.2 * s), (x - 18 * w, y + 4.2 * s),
+                (x + 18 * w, y + 4.2 * s)]
+    if shape == "small-side":
+        return _ell(x + 6 * w, y + 2, 7 * w, 5 * s)
+    if shape == "teeth":
+        return [(x - 16 * w, y - 6 * s), (x + 16 * w, y - 6 * s), (x - 16 * w, y + 7 * s), (x + 16 * w, y + 7 * s)]
+    if shape == "tongue":
+        return _bez((x - 14 * w, y), (x, y + 6 * s), (x, y + 6 * s), (x + 14 * w, y)) + \
+            _ell(x + 4 * w, y + 9 * s, 7 * w, 9 * s)
+    if shape == "grin":
+        op = .6 + .6 * max(m, .3) if m > .08 else .8
+        rx_, ry_ = 21 * w, 15 * s * op
+        return _bez((x - rx_, y - 4 * s), (x - rx_ * .5, y - 7 * s), (x + rx_ * .5, y - 7 * s), (x + rx_, y - 4 * s)) + \
+            _bez((x + rx_, y - 4 * s), (x + rx_ * .9, y + ry_ * 1.3), (x - rx_ * .9, y + ry_ * 1.3), (x - rx_, y - 4 * s))
+    if shape == "shock":
+        rx_, ry_, yy = 13 * w, 22 * s, y + 8 * s
+    elif shape == "small":
+        rx_, ry_, yy = 11 * w, (5 + 6 * m) * s, y + 3 * s
+    elif shape == "round":
+        rx_, ry_, yy = 11 * w, (11 + 8 * m) * s, y + 6 * s
+    elif shape == "shout":
+        rx_, ry_, yy = 22 * w, (10 + 10 * m) * s, y + 5 * s
+    else:
+        rx_, ry_, yy = 21 * w, (9 + 9 * m) * s, y + 4 * s
+    return _ell(x, yy, rx_, ry_)
+
+
+def mouth_place(C, J):
+    """Unfitted mouth centre and width factor (head space): on the face's centre line, turned with the head."""
     ht = J["ht"]
-    sn = math.sin(ht)
+    s = C["hs"]
+    return C["head_rx"] * .9 * math.sin(ht), 44 * s, (.55 + .45 * math.cos(ht)) * s
+
+
+def face_fit(C, J, pose):
+    """S7 face fit -> {sh, mx, my, mw, mv, q}: the head pitch's feature shift, the mouth's place, width factor mw and
+    height factor mv, so that the mouth (at every talk level of the current expression, so it never jitters with
+    the speech) stays FIT_PAD inside the head outline. In order of preference:
+    * the mouth keeps its place (on the face's centre line), its width and its height;
+    * on a turned head, where the jaw narrows, the mouth's outer half is foreshortened: it narrows about its inner
+      corner (q down to FIT_QMIN), then slides in towards the centre line by up to FIT_SLIDE of its turn offset (the
+      face wraps round the head); a mouth too tall for the jaw squashes (down to FIT_VMIN);
+    * looking down moves the features down only as far as the jaw then allows (a little more narrowing / squash /
+      slide than the level head needs: FIT_PITCH_*); the rest of the pitch is carried by the head's roll and the
+      aimed eyes.
+    If the mouth cannot fit at all within those limits, it takes the narrowest, flattest shape and slides in as far
+    as needed (never past the centre line)."""
+    e = pose["expr"]
+    hp = float(pose.get("hp", 0.0) or 0.0)
+    sh_req = round(-hp * C["head_ry"] * PITCH_SHIFT, 2)
+    ht_k = round(J["ht"], 3)
+    sd = math.sin(pose.get("ht", 0) * 1.1) >= 0
+    key = (C["face_shape"], round(C["head_rx"], 3), round(C["head_ry"], 3), C["hs"], e["name"], e["mouth"],
+           e["smile"], ht_k, sh_req, sd)
+    r = _FITS.get(key)
+    if r is None:
+        r = _face_fit(C, dict(pose, ht=(.5 if sd else -.5)), ht_k, sh_req)
+        if len(_FITS) > 20000:
+            _FITS.clear()
+        _FITS[key] = r
+    mx0, my, mw = mouth_place(C, J)
+    a, slide, q, xin, v = r
+    # the fit was made at the rounded turn and pitch; the shift and the slide are applied as shares of the exact ones
+    return {"sh": -hp * C["head_ry"] * PITCH_SHIFT * a, "mx": mx0 * (1 - slide) + (1 - q) * xin, "my": my, "mw": mw * q, "mv": v, "q": q}
+
+
+def _face_fit(C, pose, ht, sh_req):
+    """-> (a, slide, q, xin, v): the fit for head turn ht (see face_fit). a: the share of the asked feature shift
+    sh_req the mouth allows; slide: the inward slide as a share of the
+    mouth's offset from the centre line; xin: the inner corner relative to the mouth centre (the narrowing keeps it:
+    mx = mx0 * (1 - slide) + (1 - q) * xin); v: the height factor."""
+    import numpy as np
+    mx0, my, mw = mouth_place(C, {"ht": ht})
+    side = -1.0 if mx0 < -1e-6 else (1.0 if mx0 > 1e-6 else 0.0)        # the jaw side the mouth is turned to
+    off = abs(mx0)
+    P = {}
+
+    def pts(v):
+        if v not in P:
+            a = np.array(mouth_outline(C, pose, 0.0, 0.0, mw, 0.0, v) + mouth_outline(C, pose, 0.0, 0.0, mw, 1.0, v))
+            xin_ = (a[:, 0].max() if side < 0 else a[:, 0].min()) if side else 0.0
+            P[v] = (a[:, 0], a[:, 1], xin_)
+        return P[v]
+
+    def need(shv, q, v):
+        """The inward slide (head units, >= 0) the mouth (q, v) needs at shift shv; None: no slide fits."""
+        px, py, xin_ = pts(v)
+        lo_, hi_ = head_span_np(C, my + py + shv, FIT_PAD)
+        if np.isnan(lo_).any() or np.isnan(hi_).any():
+            return None
+        x = mx0 + xin_ + (px - xin_) * q
+        lo, hi = float((lo_ - x).max()), float((hi_ - x).min())
+        if lo > hi:
+            return None
+        if lo <= 0.0 <= hi:
+            return 0.0
+        if side == 0:
+            return None
+        d = lo if side < 0 else -hi                 # the inward move that just clears the outline
+        return d if d > 0 else None
+
+    def solve_q(shv, smax, qmin, v):
+        """Widest q (>= qmin) whose needed slide is within smax -> (q, slide) or None."""
+        s0 = need(shv, 1.0, v)
+        if s0 is not None and s0 <= smax:
+            return 1.0, s0
+        sq = need(shv, qmin, v)
+        if sq is None or sq > smax:
+            return None
+        lo, hi = qmin, 1.0
+        for _ in range(6):
+            mid = (lo + hi) / 2
+            t_ = need(shv, mid, v)
+            if t_ is not None and t_ <= smax:
+                lo = mid
+            else:
+                hi = mid
+        return lo, need(shv, lo, v)
+
+    def solve(shv, smax, qmin, vmin):
+        """Tallest v (>= vmin), then widest q -> (v, q, slide) or None."""
+        g = solve_q(shv, smax, qmin, 1.0)
+        if g is not None:
+            return (1.0,) + g
+        if solve_q(shv, smax, qmin, vmin) is None:
+            return None
+        lo, hi = vmin, 1.0
+        for _ in range(6):
+            mid = round((lo + hi) / 2, 4)
+            if solve_q(shv, smax, qmin, mid) is not None:
+                lo = mid
+            else:
+                hi = mid
+        return (lo,) + solve_q(shv, smax, qmin, lo)
+    lim = FIT_SLIDE * off + .5
+    level = solve(0.0, lim, FIT_QMIN, FIT_VMIN)          # the level head's fit (the turn alone)
+    if level is None:
+        sl = need(0.0, FIT_QMIN, FIT_VMIN)
+        sl = off if sl is None else min(sl, off)
+        return (0.0, sl / off if off > 1e-9 else 0.0, FIT_QMIN, pts(FIT_VMIN)[2], FIT_VMIN)
+    v0, q0, s0 = level
+    qmin = max(FIT_QMIN, q0 - FIT_PITCH_Q)
+    vmin = max(FIT_VMIN, v0 - FIT_PITCH_V)
+    smax = min(lim, s0 + FIT_PITCH_SLIDE * off + .5)
+    a, got = 1.0, None
+    if sh_req:
+        got = solve(sh_req, smax, qmin, vmin)
+        if got is None:
+            a, b, got = 0.0, 1.0, level
+            for _ in range(7):
+                mid = (a + b) / 2
+                t_ = solve(sh_req * mid, smax, qmin, vmin)
+                if t_ is not None:
+                    a, got = mid, t_
+                else:
+                    b = mid
+    v, q, slide = got or level
+    return (a, slide / off if off > 1e-9 else 0.0, q, pts(v)[2], v)
+
+
+def _rot(v, a):
+    ca, sa = math.cos(a), math.sin(a)
+    return (v[0] * ca - v[1] * sa, v[0] * sa + v[1] * ca)
+
+
+def aim_pupil(ex, ey, a, b, u):
+    """Pupil centre aimed along unit direction u from the eye centre (ex, ey): the farthest point along u inside the
+    travel ellipse (half axes a, b). The offset keeps u's direction exactly (S7: eyeline angle)."""
+    n = math.hypot(u[0], u[1])
+    if n < 1e-9 or a <= 0 or b <= 0:
+        return ex, ey
+    ux, uy = u[0] / n, u[1] / n
+    r = 1.0 / math.sqrt((ux / a) ** 2 + (uy / b) ** 2)
+    return ex + ux * r, ey + uy * r
+
+
+def eye_state(C, J, pose):
+    """Every visible eye of a face drawn by _face (head space, y down, before the pitch shift `shift`): side, centre
+    (ex, ey), white half axes (erx, ery, ery2: drawn height), pupil radius pr and centre (px, py), how it is drawn
+    (`mode`: open | heart | closed | smile | x), whether the pupil was aimed at a look point (`aimed`) and the
+    centre and pupil in world units (`wc`, `wp`). The drawing and the telemetry (S7 eyeline gate) both use this."""
+    rx = C["head_rx"]
+    ht = J["ht"]
     s = C["hs"]
     e = pose["expr"]
     t = pose.get("t", 0.0)
-    acc = C["acc"]
-    vx, vy = _eye_target(C, J, pose)
     blink = pose.get("blink", 0.0)
     eo = e["open"] * (1 - blink)
     eyes = e.get("eyes")
-    if C["kind"] == "creature":
-        es = 1.15
-    else:
-        es = C["eye_scale"]
-    face_c = rx * math.sin(ht)
+    es = 1.15 if C["kind"] == "creature" else C["eye_scale"]
+    look = pose.get("look")
+    vx, vy = _eye_target(C, J, pose)
+    sh = face_shift(C, pose, J)
+    hx_, hy_ = J["head"]
+    hr_ = J.get("head_rot", 0.0)
+    out = []
     for side in (-1, 1):
         a = ht + side * .42
         dep = math.cos(a)
@@ -1596,6 +2200,79 @@ def _face(c, C, J, pose, lw):
         ey = -1 * s
         wf = .45 + .55 * dep
         erx, ery = 13.5 * s * wf * es, 17 * s * es
+        ery2 = ery * min(1.45, max(eo, .2) if eo > 1 else 1.0)
+        pr = 7.5 * s * e["pupil"] * min(1.0, es)
+        mode = "smile" if eyes == "smile" else "x" if eyes == "x" else "closed" if eo < .15 else \
+            "heart" if eyes == "heart" else "open"
+        aimed = look is not None and not e.get("glance")
+        prx, pry = pr * min(1, wf + .2), pr
+        if aimed:
+            # S7: this eye's own line to the look point, in head space (the face is drawn rotated by head_rot). The
+            # pupil travels at least PUPIL_MIN of the white; on a narrow (far, turned) eye it gets narrower instead of
+            # being cut by the white, so the visible pupil sits exactly on the eyeline
+            wc = _rot((ex, ey + sh), hr_)
+            v = _rot((look[0] - (hx_ + wc[0]), look[1] - (hy_ + wc[1])), -hr_)
+            ta = max(erx - pr * .95, erx * PUPIL_MIN_X)
+            tb = max(ery2 - pr * 1.15, ery2 * PUPIL_MIN_Y)
+            prx = min(prx, (erx - ta) * .97)
+            pry = min(pry, (ery2 - tb) * .97)
+            px, py = aim_pupil(ex, ey, ta, tb, v)
+            if e["name"] == "scared":           # the scared tremor runs along the eyeline (keeps its direction)
+                q = 1.0 - .1 * (.5 + .5 * math.sin(t * 31))
+                px, py = ex + (px - ex) * q, ey + (py - ey) * q
+        else:
+            px = ex + vx * max(0.0, erx - pr * .95)
+            py = ey + vy * max(0.0, ery2 - pr * 1.15)
+            if e["name"] == "scared":
+                px += 1.2 * math.sin(t * 31)
+        wc = _rot((ex, ey + sh), hr_)
+        wp = _rot((px, py + sh), hr_)
+        out.append(dict(side=side, a=a, dep=dep, ex=ex, ey=ey, wf=wf, erx=erx, ery=ery, ery2=ery2, pr=pr, prx=prx,
+                        pry=pry, px=px,
+                        py=py, mode=mode, aimed=aimed, eo=eo, wc=(hx_ + wc[0], hy_ + wc[1]),
+                        wp=(hx_ + wp[0], hy_ + wp[1])))
+    return out
+
+
+def eye_points(C, J, pose):
+    """World (rig units) eye centres and pupil centres of a character for telemetry: [{c, p, mode, aimed, lid}]
+    (lid: share of the eye white a lid covers). Humans and the ghost; the dog via dog_eye_points."""
+    if C["kind"] == "animal":
+        return dog_eye_points(C, pose)
+    if C["kind"] == "creature":
+        C2, J2 = _ghost_face(C, pose)
+        st_ = eye_state(C2, J2, pose)
+    else:
+        st_ = eye_state(C, J, pose)
+    ang = pose["expr"].get("eyes") == "angry"      # the angry slant lid covers the white's top
+    return [{"c": q["wc"], "p": q["wp"], "mode": q["mode"], "aimed": q["aimed"], "r": (q["erx"], q["ery2"]),
+             "lid": max(.45 if ang else 0.0, round((1 - q["eo"] / .8) * .95, 3) if q["eo"] < .8 else 0.0)}
+            for q in st_]
+
+
+def _face(c, C, J, pose, lw):
+    rx, ry = C["head_rx"], C["head_ry"]
+    ht = J["ht"]
+    sn = math.sin(ht)
+    s = C["hs"]
+    e = pose["expr"]
+    t = pose.get("t", 0.0)
+    acc = C["acc"]
+    blink = pose.get("blink", 0.0)
+    eo = e["open"] * (1 - blink)
+    eyes = e.get("eyes")
+    if C["kind"] == "creature":
+        es = 1.15
+    else:
+        es = C["eye_scale"]
+    face_c = rx * math.sin(ht)
+    fit = face_fit(C, J, pose) if C["kind"] == "human" else None
+    sh = fit["sh"] if fit else face_shift(C, pose)
+    if sh:
+        c.save(); c.translate(0, sh)
+    for q in eye_state(C, J, pose):
+        side, a, dep, ex, ey, wf = q["side"], q["a"], q["dep"], q["ex"], q["ey"], q["wf"]
+        erx, ery = q["erx"], q["ery"]
         inner_left = ex > face_c       # this eye's inner corner is on its left (screen)
         if eyes == "smile" or (eyes is None and False):
             curve(c, (ex - erx, ey + 4 * s), (ex, ey - ery * 1.05), (ex + erx, ey + 4 * s), INK, lw * 1.25)
@@ -1605,21 +2282,23 @@ def _face(c, C, J, pose, lw):
         elif eo < .15:
             curve(c, (ex - erx, ey + 2), (ex, ey + 7 * s), (ex + erx, ey + 2), INK, lw * 1.1)
         else:
-            ery2 = ery * min(1.45, max(eo, .2) if eo > 1 else 1.0)
+            ery2 = q["ery2"]
             ell_path(c, ex, ey, erx * (1.06 if eo > 1.2 else 1.0), ery2); fill_ink(c, "ffffff", lw * .9)
-            pr = 7.5 * s * e["pupil"] * min(1.0, es)
-            px = ex + vx * max(0.0, erx - pr * .95)
-            py = ey + vy * max(0.0, ery2 - pr * 1.15)
-            if e["name"] == "scared":
-                px += 1.2 * math.sin(t * 31)
+            pr, px, py = q["pr"], q["px"], q["py"]
+            if q["aimed"]:              # an aimed pupil may tuck into the corner: the white clips it
+                c.save(); ell_path(c, ex, ey, erx * (1.06 if eo > 1.2 else 1.0), ery2); c.clip()
             if eyes == "heart":
                 c.save(); c.translate(px, py); c.scale(pr * .11, pr * .11)
                 c.move_to(0, 12); c.curve_to(-22, -2, -14, -22, 0, -10); c.curve_to(14, -22, 22, -2, 0, 12)
                 c.restore(); src(c, "e53950"); c.fill()
             else:
-                ell_path(c, px, py, pr * min(1, wf + .2), pr); src(c, "1a0f12"); c.fill()
-                ell_path(c, px - 2.4 * s, py - 3 * s, 2.2 * s * max(.6, e["pupil"]), 2.2 * s * max(.6, e["pupil"]))
+                ell_path(c, px, py, q["prx"], q["pry"]); src(c, "1a0f12"); c.fill()
+                hk = min(1.0, q["pry"] / pr) if pr > 0 else 1.0       # a narrowed pupil keeps its highlight inside
+                ell_path(c, px - 2.4 * s * hk, py - 3 * s * hk, 2.2 * s * max(.6, e["pupil"]) * hk,
+                         2.2 * s * max(.6, e["pupil"]) * hk)
                 src(c, "ffffff"); c.fill()
+            if q["aimed"]:
+                c.restore()
             # lids: half-closed (smug, sad, suspicious) and angry slant
             lid = 0.0
             if eo < .8:
@@ -1656,11 +2335,23 @@ def _face(c, C, J, pose, lw):
                 pts = [(bx0, y_in), (bx1, y_out)]
             else:
                 pts = [(bx0, y_out), (bx1, y_in)]
+            human = C["kind"] == "human"
+            if human:
+                # a brow over a turned head's far eye wraps round the head: its ends stay inside the outline
+                bp = C["brow_w"] * s * .5 + lw
+                pts = [(min(max(x_, sp_[0]), sp_[1]) if sp_ else x_, y_)
+                       for (x_, y_), sp_ in ((q_, head_span(C, q_[1] + sh, bp)) for q_ in pts)]
             mxp, myp = (pts[0][0] + pts[1][0]) / 2, min(pts[0][1], pts[1][1]) - 5 * s
             c.set_line_cap(1)
-            # skin-coloured halo: brows stay readable where they cross dark hair (shocked, scared)
+            # skin-coloured halo: brows stay readable where they cross dark hair (shocked, scared); the halo is
+            # skin, so it never shows outside the head (clipped to the head outline)
+            if human:
+                c.save(); c.translate(0, -sh); head_path_fn(c, C)(); c.restore()
+                c.save(); c.clip()
             c.move_to(*pts[0]); c.curve_to(mxp, myp, mxp, myp, *pts[1])
             src(c, C["skin"]); c.set_line_width(C["brow_w"] * s + lw * 1.6); c.stroke()
+            if human:
+                c.restore()
             c.move_to(*pts[0]); c.curve_to(mxp, myp, mxp, myp, *pts[1])
             src(c, C["brow_col"]); c.set_line_width(C["brow_w"] * s); c.stroke()
     # glasses
@@ -1692,7 +2383,7 @@ def _face(c, C, J, pose, lw):
                  col, lw * 1.2)
         # temple arm towards the visible ear
         if abs(sn) > .25 and centres:
-            ex, wf = centres[0] if sn < 0 else centres[-1]
+            ex, wf = centres[0] if sn > 0 else centres[-1]    # the lens on the ear's side (-sn): the arm never crosses a lens
             far = ex - (21 * s * wf if sn > 0 else -21 * s * wf)
             line(c, [(far, -3 * s), (-sn * rx * .7, 1 * s)], col, lw * 1.1)
     # nose
@@ -1709,9 +2400,10 @@ def _face(c, C, J, pose, lw):
             ell_path(c, rx * .95 * math.sin(a), 24 * s, 11 * s * (.5 + .5 * math.cos(a)), 6.5 * s)
             src(c, mix(C["skin"], "ff5a7a", .45)); c.fill()
     # beard (under the mouth)
-    mx = rx * .9 * math.sin(ht)
-    my = 44 * s
-    mw = (.55 + .45 * math.cos(ht)) * s
+    if fit:
+        mx, my, mw = fit["mx"], fit["my"], fit["mw"]
+    else:
+        mx, my, mw = mouth_place(C, J)
     if C.get("beard"):
         c.save(); head_path_fn(c, C)(); c.clip()
         c.move_to(-rx * 1.05, ry * .22)
@@ -1721,7 +2413,7 @@ def _face(c, C, J, pose, lw):
         c.close_path(); src(c, C["beard"]); c.fill()
         c.restore()
         c.save(); ell_path(c, mx, my + 5 * s, 24 * mw, 13 * s); src(c, C["skin"]); c.fill(); c.restore()
-    _mouth(c, C, pose, mx, my, mw, lw)
+    _mouth(c, C, pose, mx, my, mw, lw, fit["mv"] if fit else 1.0)
     if C.get("moustache"):
         col = C["moustache_col"]
         kind = C["moustache"]
@@ -1776,25 +2468,19 @@ def _face(c, C, J, pose, lw):
         src(c, INK); c.set_line_width(5); c.set_line_cap(1); c.stroke()
         ell_path(c, 1, 22, 3.2, 3.2); src(c, INK); c.fill()
         c.restore()
+    if sh:
+        c.restore()
 
 
-def _mouth(c, C, pose, x, y, w, lw):
+def _mouth(c, C, pose, x, y, w, lw, v=1.0):
+    """The mouth at (x, y): w scales its width, v its height (face_fit)."""
     e = pose["expr"]
     m = pose.get("talk", 0.0)
-    shape = e["mouth"]
+    shape = mouth_shape(e, m)
     smile = e["smile"]
-    s = C["hs"]
+    s = C["hs"] * v
     dark, tongue = "4a1420", "e2707c"
     lip = C["lip"]
-    if m > .08:
-        if e["name"] in ("shocked", "scared"):
-            shape = "round"
-        elif e["name"] in ("happy", "laugh", "evil"):
-            shape = "grin"
-        elif e["name"] == "angry":
-            shape = "shout"
-        else:
-            shape = "wide" if m > .5 else "small"
     if shape in ("closed", "flat"):
         k = smile * 10 * s if shape == "closed" else 0
         c.set_line_cap(1)
@@ -1950,7 +2636,8 @@ def rig_record(C, J, pose):
     for name, key in (("shoulder", "sh"), ("elbow", "elbow"), ("hand", "hand"), ("hip", "hip"), ("knee", "knee"),
                       ("ankle", "ankle")):
         jn[name] = [J[key]["R"], J[key]["L"]]
-    return {"ground": g, "sole": soles, "air": max(soles) < g - .5, "head": J["head"], "crouch": pose.get("crouch", 0.0),
+    return {"ground": g, "sole": soles, "air": max(soles) < g - .5, "head": J["head"],
+            "crouch": max(pose.get("crouch", 0.0), pose.get("sit_w", 0.0), pose.get("sit_act", 0.0)),
             "crown": J["head"][1] - C["head_ry"], "joints": jn,
             "bones": {"upper": C["upper"], "fore": C["fore"], "thigh": C["thigh"], "shin": C["shin"]}}
 
@@ -1978,7 +2665,7 @@ def draw(c, C, J, pose, lw=None, light=None, rim_col=None, parts=("far", "body",
     if "far" in parts:
         for s_ in back:
             draw_arm(c, C, J, pose, s_, lw, light)
-    if "body" in parts:
+    if "body" in parts or "torso" in parts:          # "torso": the body without the head (a hug's layering)
         if shadow:
             draw_shadow(c, C, J, pose, light, shadow)
         if C["bottom"] == "saree":
@@ -1995,6 +2682,7 @@ def draw(c, C, J, pose, lw=None, light=None, rim_col=None, parts=("far", "body",
         limb(c, [add(J["C"], J["up"], -12), add(J["neck_top"], J["up"], 16)], [30 * C["hs"] * C["bs"] ** .3] * 2,
              C["skin_d"], lw)
         draw_torso(c, C, J, pose, lw, light, rim_col)
+    if "body" in parts or "head" in parts:
         draw_head(c, C, J, pose, lw, light, rim_col=rim_col)
     if "near" in parts:
         for s_ in front:
@@ -2142,7 +2830,7 @@ def anchors(C, J, pose):
     xs = [p[0] for p in pts]
     ys = [p[1] for p in pts]
     held = []
-    for s_, item in (pose.get("held") or {}).items():
+    for s_, item in list((pose.get("held") or {}).items()) + list((pose.get("ext_grip") or {}).items()):
         h = J["hand"][s_]
         r = C["hand_r"]
         held.append((item, (h[0] - r * 1.2, h[1] - r * 2.8, h[0] + r * 1.2, h[1] + r * 1.4)))
@@ -2290,27 +2978,23 @@ def draw_dog(c, C, pose, lw, light, rim_col=None, shadow=None):
     else:
         curve(c, (mzx - 16 * k, my), (mzx, my + 8 * k), (mzx + 16 * k, my), INK, lw)
     # eyes + brows (pycairo eyes, smaller)
-    vx, vy = _eye_target({"head_rx": hr}, J, pose)
-    for sd in (-1, 1):
-        a = J["ht"] + sd * .45
-        dep = math.cos(a)
-        if dep < .1:
-            continue
-        ex = hr * .82 * math.sin(a)
-        ey = -hr * .2
-        wf = .5 + .5 * dep
-        eo = e["open"] * (1 - pose.get("blink", 0.0))
-        erx, ery = 12 * k * wf, 14 * k * min(1.35, max(eo, .4))
-        if e.get("eyes") == "smile":
+    for q in _dog_eyes(C, pose, J, k):
+        ex, ey, erx, ery, eo = q["ex"], q["ey"], q["erx"], q["ery"], q["eo"]
+        if q["mode"] == "smile":
             curve(c, (ex - erx, ey + 3), (ex, ey - ery), (ex + erx, ey + 3), INK, lw * 1.2)
-        elif eo < .15:
+        elif q["mode"] == "closed":
             curve(c, (ex - erx, ey), (ex, ey + 5 * k), (ex + erx, ey), INK, lw)
         else:
             ell_path(c, ex, ey, erx, ery); fill_ink(c, "ffffff", lw * .8)
-            pr = 7 * k * e["pupil"]
-            ell_path(c, ex + vx * (erx - pr), ey + vy * (ery - pr), pr, pr); src(c, "1a0f12"); c.fill()
-            ell_path(c, ex + vx * (erx - pr) - 2 * k, ey + vy * (ery - pr) - 2.5 * k, 2 * k, 2 * k)
+            pr, px, py = q["pr"], q["px"], q["py"]
+            if q["aimed"]:
+                c.save(); ell_path(c, ex, ey, erx, ery); c.clip()
+            ell_path(c, px, py, pr, pr); src(c, "1a0f12"); c.fill()
+            ell_path(c, px - 2 * k, py - 2.5 * k, 2 * k, 2 * k)
             src(c, "ffffff"); c.fill()
+            if q["aimed"]:
+                c.restore()
+        sd = q["side"]
         by = ey - 22 * k - e["brow"] * 7 * k
         bt = e["tilt"]
         inner_left = ex > hr * math.sin(J["ht"])
@@ -2340,6 +3024,50 @@ def draw_dog(c, C, pose, lw, light, rim_col=None, shadow=None):
         cx_, cy_ = G["hx"] - d * 6 * k * side, G["hy"] + hr * .82
         ell_path(c, cx_, cy_, hr * .62, 9 * k); fill_ink(c, col, lw)
         ell_path(c, cx_ + d * 10 * k * side, cy_ + 12 * k, 8 * k, 8 * k); fill_ink(c, "f5c542", lw * .8)
+
+
+def _dog_eyes(C, pose, J, k):
+    """The dog's visible eyes (head space, like eye_state): centre, white, pupil, mode, aimed, world points."""
+    e = pose["expr"]
+    G = _dog_geom(C, pose)
+    hr = G["head_r"]
+    look = pose.get("look")
+    vx, vy = _eye_target({"head_rx": hr}, J, pose)
+    hx_, hy_ = J["head"]
+    hr_ = J.get("head_rot", 0.0)
+    out = []
+    for sd in (-1, 1):
+        a = J["ht"] + sd * .45
+        dep = math.cos(a)
+        if dep < .1:
+            continue
+        ex = hr * .82 * math.sin(a)
+        ey = -hr * .2
+        wf = .5 + .5 * dep
+        eo = e["open"] * (1 - pose.get("blink", 0.0))
+        erx, ery = 12 * k * wf, 14 * k * min(1.35, max(eo, .4))
+        pr = 7 * k * e["pupil"]
+        mode = "smile" if e.get("eyes") == "smile" else "closed" if eo < .15 else "open"
+        aimed = look is not None and not e.get("glance")
+        if aimed:
+            wc = _rot((ex, ey), hr_)
+            v = _rot((look[0] - (hx_ + wc[0]), look[1] - (hy_ + wc[1])), -hr_)
+            px, py = aim_pupil(ex, ey, max(erx - pr, erx * PUPIL_MIN_X), max(ery - pr, ery * PUPIL_MIN_Y), v)
+        else:
+            px, py = ex + vx * (erx - pr), ey + vy * (ery - pr)
+        wc = _rot((ex, ey), hr_)
+        wp = _rot((px, py), hr_)
+        out.append(dict(side=sd, ex=ex, ey=ey, erx=erx, ery=ery, eo=eo, pr=pr, px=px, py=py, mode=mode, aimed=aimed,
+                        wc=(hx_ + wc[0], hy_ + wc[1]), wp=(hx_ + wp[0], hy_ + wp[1])))
+    return out
+
+
+def dog_eye_points(C, pose):
+    G = _dog_geom(C, pose)
+    J = dict(head=(G["hx"], G["hy"]), ht=pose.get("ht", pose["f"]) * 1.1, head_rot=pose.get("tilt", 0.0))
+    k = C["height"]
+    return [{"c": q["wc"], "p": q["wp"], "mode": q["mode"], "aimed": q["aimed"], "r": (q["erx"], q["ery"]),
+             "lid": round((1 - q["eo"] / .8) * .95, 3) if q["eo"] < .8 else 0.0} for q in _dog_eyes(C, pose, J, k)]
 
 
 def dog_anchors(C, pose):
@@ -2400,9 +3128,7 @@ def draw_ghost(c, C, pose, lw, light, rim_col=None, shadow=None):
     if rim_col:
         rim(c, body, rim_col, light, 5)
     # face
-    J = dict(head=(hx_, hy_ - 10 * h), ht=pose.get("ht", pose["f"]) * 1.1, head_rot=0.0)
-    C2 = dict(C, head_rx=hr * .9, head_ry=hr, hs=h * 1.05, eye_scale=1.25, lashes=False, moustache=None, beard=None,
-              kind="creature", acc={}, lip="2a1f3a")
+    C2, J = _ghost_face(C, pose)
     c.save(); c.translate(*J["head"])
     # hollow eye rings (spooky but cute)
     for sd in (-1, 1):
@@ -2413,6 +3139,16 @@ def draw_ghost(c, C, pose, lw, light, rim_col=None, shadow=None):
         src(c, mix(dark, "6a7090", .35)); c.fill()
     _face(c, C2, J, pose, lw)
     c.restore()
+
+
+def _ghost_face(C, pose):
+    """(C2, J) the ghost's face is drawn with (_face, eye_state)."""
+    G = _ghost_geom(C, pose)
+    h, hr = G["h"], G["hr"]
+    J = dict(head=(G["hx"], G["hy"] - 10 * h), ht=pose.get("ht", pose["f"]) * 1.1, head_rot=0.0)
+    C2 = dict(C, head_rx=hr * .9, head_ry=hr, hs=h * 1.05, eye_scale=1.25, lashes=False, moustache=None, beard=None,
+              kind="creature", acc={}, lip="2a1f3a")
+    return C2, J
 
 
 def ghost_anchors(C, pose):

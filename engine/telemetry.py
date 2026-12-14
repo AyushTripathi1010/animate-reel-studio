@@ -34,6 +34,12 @@ Per-frame record (boxes are [x0, y0, x1, y1] in output pixels, rounded to 0.1 px
                 track shot floor_gap: [R, L] screen x of each ankle's ground point through the character's layer
                 minus through the floor layer (constant while the foot is planted: it keeps its place on the floor)}}],
      "objs": [{"id", "kind": "prop"|"held", "box", "holder": who|null}],
+     "set": [{"id", "kind": "fan"|"lota", "avoid": "face"|"figure", "pane", "box" (screen px), "cheat" (design units
+             the camera moved it sideways for this shot), "hidden": true + "why" (left out of the shot)}]
+             (format-2 camera shots on a redrawn location, S7: set pieces the camera keeps clear of faces / figures),
+     "set_lines": [{"id": "cornice"|"dado"|"skirting", "pane", "e0" / "e1": [x0, y0, x1, y1] screen px along the
+             top / bottom edge of the drawn line, "cheat_y" (design units the set was moved up / down for this
+             close shot), "why": "cheated"|"feet-visible"|"no-room"}] (S7: strong lines kept off big faces),
      "layers": ["bg", "props-back", "mg", "props-front"], "fx": [effect names], "caption": bool,
      "tr": [transition in or null, transition out or null],
      "events": [{"type": "footstep", "who", "i", "foot": "R"|"L", "t" (exact shot time), "settle", "x", "y"}]
@@ -142,6 +148,10 @@ def header(R, spec, durs, starts=None):
                          (s.get("focus") or {}).get("who") if isinstance(s.get("focus"), dict) else None)
         if v2 and fs["framing"] == "camera":
             shots[-1]["zoom_punch"] = s.get("zoom_punch") is True
+        ey = (R.get("eyeline") or {}).get("shots")
+        if v2 and ey and i < len(ey):     # S7 scene geography: scene, left-to-right order, deliberate crossing
+            shots[-1].update(scene=ey[i]["scene"], sides=list(ey[i]["seq"]), cross=bool(ey[i]["cross"]),
+                             addressee=ey[i].get("addressee"))
         f0 += n
     sx0, sy0, sx1, sy1 = SAFE_BOX_FRAC
     return {"version": VERSION, "renderer": "reel_studio.engine", "renderer_version": None,

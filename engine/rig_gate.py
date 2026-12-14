@@ -42,12 +42,13 @@ def feet_on_ground(tel, tol=FEET_TOL):
             r = ch["rig"]
             gl = r.get("sole_ground") or [r["ground"]] * len(r["sole"])
             wk = ch.get("walk") or {}
+            pl = wk.get("planted") or ch.get("planted")
             for side, (v, g) in enumerate(zip(r["sole"], gl)):
                 dv = v - g
                 if dv < -tol * 3:          # a deliberately lifted foot (a step): not a contact
                     continue
-                if wk.get("planted") and not wk["planted"][side]:
-                    continue               # S6: a walker's swinging foot coming down (not a contact yet)
+                if pl and not pl[side]:
+                    continue               # S6: a walker's swinging foot coming down; S7: a turning step
                 worst = max(worst, abs(dv))
                 if abs(dv) > tol:
                     bad.append({"f": fr["f"], "who": ch["id"], "dev_px": round(dv, 2)})
@@ -132,9 +133,20 @@ def measure_frame(R, si, t, d, m):
     M = c.get_matrix()
     by = {(ch["id"], ch["i"], ch.get("pane", 0)): ch for ch in rec.get("chars", [])}
     out = []
+    # a character may be drawn as several layers with one key (a hug interleaves far arm / body / near arm of two
+    # characters, engine/contact.py): measure the union of its layers
+    groups = {}
     for kind, key, fn in layers:
-        if kind != "char":
-            continue
+        if kind == "char":
+            groups.setdefault(key, []).append(fn)
+
+    def union(fns):
+        def draw(cc):
+            for f_ in fns:
+                f_(cc)
+        return draw
+    for key, fns in groups.items():
+        kind, fn = "char", union(fns)
         who, i = key.rsplit("#", 1)
         i, _, pane = i.partition("@")          # split-screen panes: "who#i@pane"
         i, pane = int(i), int(pane or 0)
@@ -146,7 +158,7 @@ def measure_frame(R, si, t, d, m):
         mask = a > 127
         item = {"who": who, "i": i, "ground": r["ground"], "sole_tel": r["sole"], "air": r["air"],
                 "sole_px": [], "dev": [], "hands_attached": [],
-                "planted": (ch.get("walk") or {}).get("planted")}   # S6: a walker's swinging foot is no contact
+                "planted": (ch.get("walk") or {}).get("planted") or ch.get("planted")}   # S6 walk / S7 turning step: a lifted foot is no contact
         # feet: the lowest drawn row in the columns under each foot (humans: around each ankle; animals and
         # creatures: the whole figure)
         cols = []

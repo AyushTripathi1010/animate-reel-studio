@@ -53,7 +53,7 @@ END_SPEED = .32        # share of the walking speed the body still has when the 
 SHUFFLE_T = .2         # turning on the spot after arriving: each foot lifts in place for this long (seconds)
 SHUFFLE_LIFT = .3      # its lift, as a share of a walking step's lift
 TURN_T = .25           # turning into / out of the walk (seconds); the head leads by HEAD_LEAD
-HEAD_LEAD = .1
+HEAD_LEAD = .15         # S7: >= 4 frames at 30 fps (the eyeline gate needs the head to lead by >= 2)
 GAP = .3               # walkers walking together: footfalls this share of a step apart (skill: out of step)
 STAND_F = 0.0          # the stance (feet apart) before and after a walk: the frontal one (reads for any facing)
 ARRIVE_BEFORE_END = .45   # a walk to a mark without `end` speeds up to arrive this long before the shot ends

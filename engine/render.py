@@ -92,6 +92,8 @@ def prepare(episode, root=ROOT, fps=None, resolution=None):
         from . import rig
         R["v2"] = True
         R["rigs"] = {cid: rig.build(d) for cid, d in chars.items()}
+        from . import eyeline
+        eyeline.annotate(R)         # S7: scene geography (180-degree rule, off-screen eyelines, cut turns)
     return R
 
 
@@ -236,6 +238,11 @@ def build_audio(R, audio_dir, censor, tmp, levels=True):
             g = float(e.get("gain", 1.0))
             for k in range(int(e.get("repeat", 1))):
                 mix.put(a, starts[i] + at + k * float(e.get("every", .5)), g)
+    if R.get("v2"):                          # contact actions (engine/contact.py): tap, pats, plop, creak
+        from . import contact
+        for i, s in enumerate(shots):
+            for at, _name, rec, g in contact.sfx_events(s, durs[i], preset):
+                mix.put(audio.synth(rec, R["bases"]), starts[i] + at, g)
 
     def muted(t):
         i = bisect.bisect_right(starts, t) - 1

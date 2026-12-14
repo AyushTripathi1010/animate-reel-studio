@@ -1,0 +1,90 @@
+# Engine v2 (G5 / S7) proof: eyelines. A four-shot dialogue between a short kid and his mother (two-shot, over the
+# shoulder, a reverse close-up whose cast is listed the other way round, a lone close-up looking at someone off
+# screen), then a three-shot where everyone turns to the new speaker (heads first, bodies after, feet stepping
+# round) and a mid-shot turn on a look key. Original story and art.
+format: 2
+id: v2_eyeline
+title: "Laddoo Chor"
+series: "Engine v2 proofs"
+part: 1
+genre: comedy
+language: hinglish
+target_seconds: 20
+captions: false
+characters: [mummy, chintu, bunty]
+shots:
+  - id: 01_mummy
+    speaker: mummy
+    dialogue: "Chintu! Laddoo ka dabba khaali kaise hua?"
+    direction: "Sweet voice, deadly eyes"
+    background: home
+    size: two-shot
+    camera: {move: push-in, amount: 0.06}
+    cast:
+      - {who: chintu, mood: scared}
+      - {who: mummy, mood: angry, gesture: akimbo}
+    min_seconds: 3.0
+
+  - id: 02_chintu
+    speaker: chintu
+    dialogue: "Mummy, main toh chhota hoon. Mera pet bhi chhota hai!"
+    direction: "Big innocent eyes"
+    background: home
+    size: ots
+    over: mummy
+    focus: chintu
+    cast:
+      - {who: chintu, mood: sad}
+      - {who: mummy, mood: angry}
+    min_seconds: 3.0
+
+  - id: 03_mummy
+    speaker: mummy
+    dialogue: "Toh phir kisne khaaye?"
+    direction: "Slow, looking down"
+    background: home
+    size: close-up
+    angle: low
+    cast:                         # listed the other way round: the 180-degree rule keeps Chintu on the left
+      - {who: mummy, mood: determined}
+      - {who: chintu, mood: scared}
+    min_seconds: 2.4
+
+  - id: 04_chintu
+    speaker: chintu
+    dialogue: "Bunty bhaiya ne! Main ne bas... chaar khaaye."
+    direction: "Snitch, then realises"
+    background: home
+    size: close-up
+    angle: high
+    cast:
+      - {who: chintu, mood: [{t: 0, mood: idle}, {t: "60%", mood: shocked}]}
+    min_seconds: 2.8
+
+  - id: 05_bunty
+    speaker: bunty
+    dialogue: "Chaar?! Tu ne poore baara khaaye, chhotu!"
+    direction: "Betrayed big brother"
+    background: home
+    size: wide
+    zoom_punch: false
+    cast:
+      - {who: chintu, mood: scared}
+      - {who: mummy, mood: angry, gesture: akimbo}
+      - {who: bunty, mood: angry, gesture: fist}
+    min_seconds: 3.0
+
+  - id: 06_mummy
+    speaker: mummy
+    dialogue: "Achha? Toh aaj dinner mein dono ko... karela!"
+    direction: "Turns from one to the other, then the verdict"
+    background: home
+    size: wide
+    angle: low          # the verdict: Mummy looms (and the cut from 05 changes angle)
+    zoom_punch: false
+    cast:
+      - {who: chintu, mood: scared}
+      - {who: mummy, mood: [{t: 0, mood: angry}, {t: "55%", mood: evil}], gesture: akimbo,
+         look: [{t: 0, look: "at:bunty"}, {t: "45%", look: "at:chintu"}]}
+      - {who: bunty, mood: [{t: 0, mood: idle}, {t: "70%", mood: shocked}]}
+    min_seconds: 3.6
