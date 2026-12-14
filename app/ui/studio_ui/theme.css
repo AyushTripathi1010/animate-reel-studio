@@ -210,6 +210,12 @@ header[data-testid="stHeader"]{background:transparent;height:2.4rem}
 .vstats{display:grid;grid-template-columns:auto 1fr;gap:.35rem .9rem;font-size:.86rem;margin-top:.2rem}
 .vstats span{color:var(--rs-muted)}.vstats b{font-weight:600;color:#C9CCD6}
 [class*="st-key-tile__"] button{min-height:32px;padding:.1rem .6rem;white-space:nowrap}
+[class*="st-key-vl_row_"]{background:var(--rs-surface2);border:1px solid var(--rs-line);border-radius:12px;
+  padding:.35rem .5rem .35rem .7rem;flex-wrap:nowrap!important}
+[class*="st-key-vl_row_"] > div:first-child{flex:1 1 auto;min-width:0}
+[class*="st-key-vl_row_"] button{min-height:30px;padding:.1rem .7rem;white-space:nowrap}
+.vl .nm{font-weight:800;font-size:.92rem;line-height:1.15}
+.vl .rs-muted{font-size:.76rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* ---------------------------------------------------------------- video + post */
 .st-key-rs_phone{border:9px solid #050506;border-radius:34px;overflow:hidden;max-width:300px;margin:0 auto;

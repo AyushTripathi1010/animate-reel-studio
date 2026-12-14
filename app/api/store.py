@@ -166,6 +166,11 @@ def clean_path(ep_id: str, line_id: str) -> Path:
     return safe_join(settings.clean, check_slug(ep_id), check_line_id(line_id) + ".wav")
 
 
+def conv_dry_path(ep_id: str, line_id: str) -> Path:
+    """Seed-VC output before the character's line effect (kept so an effect change skips Seed-VC)."""
+    return safe_join(settings.converted, check_slug(ep_id), ".dry", check_line_id(line_id) + ".wav")
+
+
 def prev_raw_path(ep_id: str, line_id: str) -> Path:
     return safe_join(settings.raw, check_slug(ep_id), ".prev", check_line_id(line_id) + ".wav")
 
@@ -242,7 +247,11 @@ def delete_line_audio(ep_id: str, line_id: str, raw: bool = True) -> list[str]:
     removed = []
     bases = ([settings.raw] if raw else []) + [settings.clean, settings.converted]
     for base in bases:
-        for p in _line_files(base, ep_id, line_id):
+        files = _line_files(base, ep_id, line_id)
+        if base == settings.converted:
+            dry = conv_dry_path(ep_id, line_id)
+            files += [dry, dry.with_suffix(".json")]
+        for p in files:
             if p.exists():
                 p.unlink()
                 removed.append(str(p.relative_to(settings.root)))
@@ -274,8 +283,9 @@ def renumber(data: dict, ep_id: str) -> dict:
     # two-phase rename so 01->02, 02->01 swaps work
     valid = {o: n for o, n in mapping.items() if o and LINE_ID_RE.match(o) and LINE_ID_RE.match(n)}
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    for base in (settings.raw, settings.clean, settings.converted, settings.raw / ep_id / ".prev"):
-        d = safe_join(base, ep_id) if base != settings.raw / ep_id / ".prev" else base
+    nested = (settings.raw / ep_id / ".prev", settings.converted / ep_id / ".dry")
+    for base in (settings.raw, settings.clean, settings.converted, *nested):
+        d = safe_join(base, ep_id) if base not in nested else base
         if not d.exists():
             continue
         for ext in (".wav", ".json"):
@@ -389,6 +399,8 @@ def voice_meta(cid: str) -> dict:
     from . import vc_engines
     meta["engine"] = meta.get("engine") if meta.get("engine") in vc_engines.ENGINES else vc_engines.DEFAULT
     meta["engine_opts"] = vc_engines.clean_opts(meta.get("engine_opts"))
+    from . import voicefx
+    meta["fx"], meta["fx_hash"] = voicefx.stored(meta.get("fx"))
     styles = meta.get("styles") if isinstance(meta.get("styles"), dict) else {}
     out = {}
     for st in VOICE_STYLES:
@@ -401,10 +413,16 @@ def voice_meta(cid: str) -> dict:
     return meta
 
 
+VOICE_PROVENANCE = ("library_id", "library_name", "licence", "made_from", "fx_applied", "original_name")
+
+
 def save_voice_meta(cid: str, style: str = "normal", **kw) -> dict:
     """Update voices/<cid>.json. style != normal: kw describes that style's reference (source, speaker, ...)."""
     meta = voice_meta(cid)
     style = check_style(style)
+    if "source" in kw:  # a new reference: forget where the previous one came from
+        for k in VOICE_PROVENANCE:
+            kw.setdefault(k, None)
     styles = {st: {k: v for k, v in (info or {}).items() if k not in ("exists", "mtime")}
               for st, info in (meta.get("styles") or {}).items() if st != "normal"}
     if style == "normal":
@@ -413,8 +431,8 @@ def save_voice_meta(cid: str, style: str = "normal", **kw) -> dict:
         styles[style] = {**styles.get(style, {}), **kw, "updated": time.time()}
     meta["styles"] = styles
     meta["updated"] = time.time()
-    meta.pop("exists", None)
-    meta.pop("mtime", None)
+    for k in ("exists", "mtime", "fx_hash"):
+        meta.pop(k, None)
     settings.voices.mkdir(parents=True, exist_ok=True)
     voice_meta_path(cid).write_text(json.dumps(meta, indent=1))
     _sync_character_voice(cid, meta)

@@ -29,10 +29,12 @@ reel_studio/
   assets/                user uploaded music / sfx / images (gitignored: assets/user/)
   voices/<char>.wav      reference voice, normal style          (gitignored)
   voices/<char>__whisper.wav, voices/<char>__loud.wav   optional per-style references
-  voices/<char>.json     voice meta: lock, engine + opts, per-style source
+  voices/<char>.json     voice meta: lock, engine + opts, per-style source, line effect fx (docs/VOICE_FX.md)
+  voices/library/        read-only voice library: library.json + <id>.wav (tools/seed_voice_library.py)
   raw/<episode>/<line_id>.wav        my recordings (raw/<episode>/.prev/ = previous take, for Undo)
   clean/<episode>/<line_id>.wav+.json   cleaned takes + their fingerprint     (gitignored)
-  converted/<episode>/<line_id>.wav+.json  Seed-VC output + its fingerprint    (gitignored)
+  converted/<episode>/<line_id>.wav+.json  Seed-VC output (+ line effect) + its fingerprint  (gitignored)
+  converted/<episode>/.dry/<line_id>.wav+.json  Seed-VC output before the line effect (effect-only redo)
   videos/<episode>/uncensored.mp4, clean.mp4, render.json   renders          (gitignored)
   state/studio.json      last episode, Autopilot per episode, pauses, failure memo (gitignored)
   jobs/                  job logs + status json                 (gitignored)

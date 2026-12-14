@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from . import engine_bridge as eng
-from . import pipeline, records, store, vc_engines
+from . import pipeline, records, store, vc_engines, voicefx
 from .config import settings
 from .jobs import Cancelled, Job, JobError
 from .safety import tmpdir
@@ -240,20 +240,68 @@ def plan_convert(ep_id: str, data: dict, lines: list[str] | None, force: bool,
         exp = ls["conv_exp"]
         src = store.clean_path(ep_id, lid) if exp["src_kind"] == "clean" else store.raw_path(ep_id, lid)
         vm = ctx.voice(shot["speaker"])
-        todo.append({"id": lid, "source": str(src), "target": ls["voice_path"], "dest": str(store.conv_path(ep_id, lid)),
-                     "engine": exp["engine"], "opts": vm.get("engine_opts") or {}, "speaker": shot["speaker"],
-                     "fp": exp, "fp_hash": ls["conv_fp"]})
+        item = {"id": lid, "source": str(src), "target": ls["voice_path"], "dest": str(store.conv_path(ep_id, lid)),
+                "engine": exp["engine"], "opts": vm.get("engine_opts") or {}, "speaker": shot["speaker"],
+                "fp": exp, "fp_hash": ls["conv_fp"], "fx": vm.get("fx") if exp.get("fx_hash") else None}
+        if not force:  # only the line effect changed: re-apply it to the Seed-VC output, no Seed-VC run
+            dry = dry_source(ep_id, lid, exp)
+            if dry:
+                item["dry_src"], item["dry_sha"] = str(dry), records.sha1_cached(dry)
+        todo.append(item)
     return {"todo": todo, "skipped": skipped, "missing_raw": missing_raw, "missing_voice": missing_voice,
             "waiting": waiting}
 
 
+def dry_source(ep_id: str, lid: str, exp: dict) -> Path | None:
+    """Seed-VC output (no effect) that matches the line's fingerprint now: the converted file itself when it was
+    made without an effect (it is always the newest Seed-VC take, e.g. after a forced redo with no effect), else
+    the kept .dry copy."""
+    for p in (store.conv_path(ep_id, lid), store.conv_dry_path(ep_id, lid)):
+        if p.exists() and pipeline.dry_matches(records.read_record(p), exp):
+            return p
+    return None
+
+
+def base_fp(fp: dict) -> dict:
+    return {k: v for k, v in fp.items() if k != "fx_hash"}
+
+
+def finish_line(ep_id: str, it: dict, dry: Path, keep_dry: bool = True) -> None:
+    """Seed-VC output `dry` -> the converted line: keep a .dry copy (so an effect change skips Seed-VC), apply the
+    character's effect (or copy), then write the line's record."""
+    dest = Path(it["dest"])
+    if keep_dry and it.get("fx"):
+        dp = store.conv_dry_path(ep_id, it["id"])
+        dp.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dp.with_name(dp.stem + ".part.wav")
+        shutil.copyfile(dry, tmp)
+        os.replace(tmp, dp)
+        records.write_record(dp, {**base_fp(it["fp"]), "time": time.time()})
+    pipeline.invalidate(dest)
+    part = dest.with_name(dest.stem + ".part.wav")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        if it.get("fx"):
+            voicefx.apply(dry, part, it["fx"])
+        else:
+            shutil.copyfile(dry, part)
+        os.replace(part, dest)
+    finally:
+        part.unlink(missing_ok=True)
+    records.write_record(dest, {**it["fp"], "time": time.time()})
+
+
 def convert_job(ep_id: str, items: list[dict], steps: int | None = None, per_call: bool = False):
-    """One job for the episode; items are grouped by engine + options (models loaded once per group)."""
+    """One job for the episode; items are grouped by engine + options (models loaded once per group).
+    Items with `dry_src` only need their line effect re-applied (no Seed-VC); items with `fx` get Seed-VC output
+    in the job folder, then finish_line()."""
     def run(job: Job):
         if not items:
             return {"message": "Nothing to convert: every line is up to date", "converted": []}
+        fx_only = [it for it in items if it.get("dry_src")]
+        vc_items = [it for it in items if not it.get("dry_src")]
         groups: dict[tuple, list[dict]] = {}
-        for it in items:
+        for it in vc_items:
             opts = dict(it.get("opts") or {})
             if steps is not None:
                 opts["steps"] = steps
@@ -272,7 +320,21 @@ def convert_job(ep_id: str, items: list[dict], steps: int | None = None, per_cal
             # snapshot every source + reference: the worker converts exactly what the record will name
             refs: dict[str, Path | None] = {}
             snapped: dict[str, dict] = {}
-            for it in items:
+            for i, it in enumerate(fx_only):  # effect only: fast, on the CPU
+                job.check_cancel()
+                job.progress(i / len(items), f"Voice effect {it['id']} ({i + 1}/{len(fx_only)})")
+                dry = snapshot(work, it["dry_src"], f"dry_{it['id']}.wav", it.get("dry_sha"))
+                if dry is None:
+                    changed.append(it["id"])
+                    continue
+                try:
+                    finish_line(ep_id, it, dry, keep_dry=Path(it["dry_src"]) != store.conv_dry_path(ep_id, it["id"]))
+                    state["ok"].append(it["id"])
+                    job.set_result(converted=state["ok"])
+                except Exception as e:  # noqa: BLE001
+                    state["failed"][it["id"]] = f"voice effect: {e}"
+            state["done"] = sum(1 for it in fx_only if it["id"] not in changed)
+            for it in vc_items:
                 src = snapshot(work, it["source"], f"src_{it['id']}.wav", it["fp"].get("src_sha1"))
                 tkey = str(it["target"])
                 if tkey not in refs:
@@ -281,19 +343,21 @@ def convert_job(ep_id: str, items: list[dict], steps: int | None = None, per_cal
                 if src is None or ref is None or records.sha1_cached(ref) != it["fp"].get("voice_sha1"):
                     changed.append(it["id"])
                 else:
-                    snapped[it["id"]] = {**it, "source": str(src), "target": str(ref)}
+                    snapped[it["id"]] = {**it, "source": str(src), "target": str(ref),
+                                         # with an effect, Seed-VC writes into the job folder first
+                                         "out": str(work / f"vc_{it['id']}.wav") if it.get("fx") else it["dest"]}
             if changed:
                 job.log("changed since planned (next pass):", ", ".join(changed))
                 job.set_result(changed=changed)
             groups = {k: [snapped[i["id"]] for i in g if i["id"] in snapped] for k, g in groups.items()}
             groups = {k: g for k, g in groups.items() if g}
-            n = sum(len(g) for g in groups.values())
+            n = sum(len(g) for g in groups.values()) + state["done"]
             by_id = snapped
             for gi, ((engine, okey), group) in enumerate(groups.items()):
                 opts = json.loads(okey)
                 items_file = work / f"items_{gi}.json"
-                items_file.write_text(json.dumps([{k: i[k] for k in ("id", "source", "target", "dest")}
-                                                  for i in group]))
+                items_file.write_text(json.dumps([{"id": i["id"], "source": i["source"], "target": i["target"],
+                                                   "dest": i["out"]} for i in group]))
                 base = state["done"]
                 gn = len(group)
 
@@ -306,16 +370,25 @@ def convert_job(ep_id: str, items: list[dict], steps: int | None = None, per_cal
                         i = int(m.group(1))
                         if (it := by_id.get(m.group(3))) is not None:
                             pipeline.invalidate(Path(it["dest"]))  # the worker may replace it from now on
+                            # a new Seed-VC take replaces the kept dry one (finish_line writes it again)
+                            pipeline.invalidate(store.conv_dry_path(ep_id, it["id"]))
                         if i < gn:
                             job.progress((base + i + 0.3) / n, f"Converting {m.group(3)} ({base + i + 1}/{n})")
                     elif m := re.match(r"OK (\S+)", line):
                         lid = m.group(1)
                         it = by_id.get(lid)
-                        if it and Path(it["dest"]).exists() and not job.cancel_event.is_set():
+                        if it and Path(it["out"]).exists() and not job.cancel_event.is_set():
                             fp = dict(it["fp"])
                             if steps is not None:
                                 fp["opts_hash"] = vc_engines.opts_hash(engine, opts)
-                            records.write_record(Path(it["dest"]), {**fp, "time": time.time()})
+                            try:
+                                if it["out"] != it["dest"]:
+                                    finish_line(ep_id, {**it, "fp": fp}, Path(it["out"]))
+                                else:
+                                    records.write_record(Path(it["dest"]), {**fp, "time": time.time()})
+                            except Exception as e:  # noqa: BLE001
+                                state["failed"][lid] = f"voice effect: {e}"
+                                return
                             state["ok"].append(lid)
                             job.set_result(converted=state["ok"])
                     elif m := re.match(r"ITEM_ERROR (\S+) (.*)", line):
@@ -331,12 +404,12 @@ def convert_job(ep_id: str, items: list[dict], steps: int | None = None, per_cal
             job.set_result(converted=state["ok"], failed=state["failed"])
         if not n:
             return {"message": "Takes or voices changed: converting again", "converted": [], "changed": changed}
-        if all(c == 2 for c in codes) and not state["ok"]:
+        if codes and all(c == 2 for c in codes) and not state["ok"]:
             raise JobError("Seed-VC could not start. See the log below.")
         if state["failed"]:
             raise JobError(f"{len(state['failed'])} of {n} lines failed: "
                            + "; ".join(f"{k}: {v}" for k, v in state["failed"].items())[:400])
-        missing = [i for i in snapped if i not in state["ok"]]
+        missing = [i for i in snapped if i not in state["ok"] and i not in state["failed"]]
         if missing:  # the worker died part way (crash, out of memory, killed)
             code = next((c for c in codes if c != 0), codes[-1] if codes else None)
             raise JobError(f"The converter stopped (exit {code}) before converting: {', '.join(missing)}")

@@ -140,7 +140,7 @@ Confirm with the user: dropping the look editor, the new-character form and the 
 | Record | Fields |
 |---|---|
 | `clean/<ep>/<lid>.json` | `{src_sha1 (raw), cfg_hash (clean engine+params), v}` |
-| `converted/<ep>/<lid>.json` | `{src_kind: clean\|raw, src_sha1, voice_sha1, speaker, engine, opts_hash, legacy?}` |
+| `converted/<ep>/<lid>.json` | `{src_kind: clean\|raw, src_sha1, voice_sha1, speaker, engine, opts_hash, fx_hash? (only when the character has a line effect, docs/VOICE_FX.md), legacy?}` |
 | `videos/<ep>/render.json` | per variant: `{episode_sha (beeps count only for the clean variant), chars_sha, preset_sha, audio:{lid:sha1}, renderer_v, finished}` |
 
 - **Hash cache:** `sha1_cached(path)` is an in-memory dict keyed by `(path, st_mtime_ns, size)`. `audio_quality` gets the same cache.
@@ -431,6 +431,7 @@ Prototype references:
 | GET | `/api/episodes/{ep}/audio/clean/{lid}` | via `get_audio` kind |
 | GET / PUT | `/api/studio/state` | last episode |
 | PUT | `/api/characters/{cid}/voice/engine {engine, opts}` | 409 while locked |
+| PUT | `/api/characters/{cid}/fx {preset, params} \| null` | line effect; 409 while locked (docs/VOICE_FX.md) |
 
 ---
 

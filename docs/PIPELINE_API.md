@@ -117,6 +117,7 @@ Next strip, e.g. `Make a voice for Bunty`, `Lock the voices`, `Record line 3 of 
 | DELETE `/api/characters/{cid}/voice?style=whisper\|loud` | — | removes that style (lines fall back to normal) |
 | POST `/api/characters/{cid}/voice/lock` | `{locked}` | meta; unlocking adds `autopilot_off: [ep]` (Autopilot switched off there). The lock covers every style. |
 | PUT `/api/characters/{cid}/voice/engine` | `{engine, opts: {steps?, cfg?}}` | meta; 409 while locked, 400 unknown / not installed |
+| GET `/api/voice-fx/presets`, POST `/api/characters/{cid}/voice/fx-preview` / `fx-apply`, PUT `/api/characters/{cid}/fx`, GET `/api/voice-library`, GET `/api/voice-library/{id}.wav`, POST `/api/characters/{cid}/voice/from-library` | see docs/VOICE_FX.md | voice tweaks, line effect, voice library. The voice meta has `fx` (`{preset, params}` or null) and `fx_hash`; `cast.chars[]` has `fx` |
 | GET `/api/vc/engines` (alias `/api/vc-engines`) | — | `[{id, label, quality, installed, default}]` ids: `seedvc_v1`, `seedvc_v1_indic`, `seedvc_v2` |
 
 Job JSON (`GET /api/jobs/{id}`): `message` is plain language for known failures (out of memory, disk full, killed,

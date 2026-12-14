@@ -106,17 +106,27 @@ def conv_expect(ep: str, shot: dict, style: str, clean_fresh: bool, raw_sha: str
         src_kind, src_sha = "clean", sha1_cached(store.clean_path(ep, shot["id"]))
     else:
         src_kind, src_sha = "raw", raw_sha
-    return ({"src_kind": src_kind, "src_sha1": src_sha, "voice_sha1": vsha, "voice_style": vstyle,
-             "speaker": spk, "engine": engine, "opts_hash": vc_engines.opts_hash(engine, opts)}, vpath, vstyle)
+    exp = {"src_kind": src_kind, "src_sha1": src_sha, "voice_sha1": vsha, "voice_style": vstyle,
+           "speaker": spk, "engine": engine, "opts_hash": vc_engines.opts_hash(engine, opts)}
+    if vm.get("fx_hash"):  # the character's line effect (absent when none: older records stay fresh)
+        exp["fx_hash"] = vm["fx_hash"]
+    return exp, vpath, vstyle
 
 
-CONV_KEYS = ("src_kind", "src_sha1", "voice_sha1", "speaker", "engine", "opts_hash")
+CONV_KEYS = ("src_kind", "src_sha1", "voice_sha1", "speaker", "engine", "opts_hash", "fx_hash")
+BASE_KEYS = tuple(k for k in CONV_KEYS if k != "fx_hash")   # the Seed-VC part (before the line effect)
+
+
+def dry_matches(rec: dict | None, exp: dict | None) -> bool:
+    """A record (converted line without effect, or its .dry copy) is the Seed-VC output this line needs now."""
+    return bool(rec and exp) and not rec.get("invalid") and not rec.get("legacy") and not rec.get("fx_hash") \
+        and all(rec.get(k) == exp.get(k) for k in BASE_KEYS)
 
 
 def conv_matches(rec: dict | None, exp: dict | None, raw_sha: str | None) -> bool:
     if not rec or not exp or rec.get("invalid"):
         return False
-    same = all(rec.get(k) == exp.get(k) for k in ("voice_sha1", "speaker", "engine", "opts_hash"))
+    same = all(rec.get(k) == exp.get(k) for k in ("voice_sha1", "speaker", "engine", "opts_hash", "fx_hash"))
     if rec.get("legacy"):  # converted before records existed: accepted while its take and voice are unchanged
         return same and rec.get("src_sha1") == raw_sha
     return same and all(rec.get(k) == exp.get(k) for k in CONV_KEYS)
@@ -192,7 +202,9 @@ def _legacy_accept(raw: Path, conv: Path, voice: Path | None, exp: dict, raw_sha
             return None
     except OSError:
         return None
-    rec = {**exp, "src_kind": "raw", "src_sha1": raw_sha, "legacy": True, "time": time.time()}
+    # never claims a line effect: a file from before records was not made with one
+    rec = {**{k: v for k, v in exp.items() if k != "fx_hash"}, "src_kind": "raw", "src_sha1": raw_sha,
+           "legacy": True, "time": time.time()}
     try:
         write_record(conv, rec)
     except OSError:
@@ -385,6 +397,7 @@ def analyse(ep: str | None, now: float | None = None, ctx: Ctx | None = None) ->
                      "locked": bool(vm.get("locked")), "engine": engine,
                      "engine_label": vc_engines.ENGINES.get(engine, {}).get("label", engine),
                      "engine_installed": vc_engines.installed(engine),
+                     "fx": vm.get("fx"),
                      "styles": styles,
                      "needs": sorted({l["style"] for l in lines if l["speaker"] == cid},
                                      key=store.VOICE_STYLES.index),

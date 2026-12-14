@@ -524,3 +524,97 @@ def test_setup_card_ignores_optional_items(monkeypatch):
              {"key": "voices", "ok": False, "group": "voices"}]
     monkeypatch.setattr(api, "cached", lambda key, ttl, fn: {"items": items})
     assert [i["key"] for i in sec_setup._failing({})] == ["seedvc"]
+
+
+# ---------------------------------------------------------------- voice library + tweak tabs (real API)
+def _voice_dialog(client, monkeypatch, cid="bunty"):
+    at = _real(client, monkeypatch)
+    button(at, f"vchange_{cid}").click().run()
+    assert at.session_state["dialog"]["name"] == "voice"
+    no_errors(at)
+    return at
+
+
+def test_voice_dialog_library_tab_filters_and_uses_a_voice(client, monkeypatch):
+    import json as _json
+    root = client.root
+    lib = root / "voices" / "library"
+    write_wav(lib / "urban_guy.wav", freq=210)
+    write_wav(lib / "calm_sage.wav", freq=110)
+    (lib / "library.json").write_text(_json.dumps({"voices": [
+        {"id": "urban_guy", "name": "Urban guy", "gender": "male", "age": "young", "style": "casual",
+         "language": "hinglish"},
+        {"id": "calm_sage", "name": "Calm sage", "gender": "male", "age": "mature", "style": "sage",
+         "language": "hindi"}]}))
+    write_wav(root / "voices" / "bunty.wav", freq=300)
+    at = _voice_dialog(client, monkeypatch)
+    ks = keys(at._tree)   # dialogs are not under at.main
+    assert {"vl_row_urban_guy", "vl_row_calm_sage"} <= set(ks)
+    assert "Urban guy" in html(at) and "/api/voice-library/urban_guy.wav" in html(at)
+    pill = next(w for w in at.get("button_group") if w.key == "vl_f_age_bunty")
+    pill.set_value("mature").run()
+    no_errors(at)
+    assert "vl_row_urban_guy" not in keys(at._tree) and "vl_row_calm_sage" in keys(at._tree)
+    button(at, "vl_use_bunty_calm_sage").click().run()
+    no_errors(at)
+    assert (root / "voices" / "bunty.wav").read_bytes() == (lib / "calm_sage.wav").read_bytes()
+    assert "dialog" not in at.session_state
+
+
+def test_tweak_spec_keeps_only_moved_sliders():
+    presets = [{"id": "deeper", "values": {"pitch": -2.5, "size": 7.0, "warmth": 0.0, "reverb": 0.0}}]
+    vals = {"pitch": -2.5, "size": 7, "warmth": 0.0, "reverb": 0}
+    assert dialogs.tweak_spec("deeper", vals, presets) == {"preset": "deeper", "params": {}}
+    assert dialogs.tweak_spec("deeper", {**vals, "reverb": 20}, presets)["params"] == {"reverb": 0.2}
+    assert dialogs.tweak_spec(None, {"pitch": 1.5, "size": 0, "warmth": 0, "reverb": 0}) == \
+        {"preset": None, "params": {"pitch": 1.5}}
+    assert dialogs.line_only({"preset": None, "params": {"reverb": 0.2}}, presets)
+    assert not dialogs.line_only({"preset": "deeper", "params": {}}, presets)
+
+
+def test_voice_dialog_tweak_tab_applies_an_effect(client, monkeypatch):
+    root = client.root
+    write_wav(root / "voices" / "bunty.wav", freq=300)
+    at = _voice_dialog(client, monkeypatch)
+    assert {s.key for s in at.slider} >= {"vt_pitch_bunty", "vt_size_bunty", "vt_warmth_bunty", "vt_reverb_bunty"}
+    assert button(at, "vt_fx_bunty").disabled                       # nothing chosen yet
+    pill = next(w for w in at.get("button_group") if w.key == "vt_preset_bunty")
+    pill.set_value("hall").run()
+    no_errors(at)
+    assert next(s for s in at.slider if s.key == "vt_reverb_bunty").value == 25   # the preset moved the slider
+    assert button(at, "vt_save_bunty").disabled                     # reverb: a line effect, not a reference
+    button(at, "vt_fx_bunty").click().run()
+    no_errors(at)
+    meta = client.get("/api/characters/bunty/voice").json()
+    assert meta["fx"] == {"preset": "hall", "params": {}} and meta["fx_hash"]     # untouched preset: just its name
+    at = _voice_dialog(client, monkeypatch)
+    assert "Effect · Hall<" in html(at)
+    next(s for s in at.slider if s.key == "vt_reverb_bunty").set_value(40).run()
+    button(at, "vt_fx_bunty").click().run()
+    assert client.get("/api/characters/bunty/voice").json()["fx"] == {"preset": "hall", "params": {"reverb": 0.4}}
+    at = _voice_dialog(client, monkeypatch)
+    assert "Effect · Hall · custom" in html(at)
+    assert next(w for w in at.get("button_group") if w.key == "vt_preset_bunty").value == "hall"   # preloaded
+    assert next(s for s in at.slider if s.key == "vt_reverb_bunty").value == 40
+    button(at, "vt_fxoff_bunty").click().run()
+    assert client.get("/api/characters/bunty/voice").json()["fx"] is None
+
+
+def test_voice_dialog_tweak_preview_and_save_as_voice(client, monkeypatch):
+    pytest.importorskip("parselmouth")
+    root = client.root
+    write_wav(root / "voices" / "bunty.wav", freq=180, seconds=1.0)
+    old = (root / "voices" / "bunty.wav").read_bytes()
+    at = _voice_dialog(client, monkeypatch)
+    next(w for w in at.get("button_group") if w.key == "vt_preset_bunty").set_value("deeper").run()
+    assert next(s for s in at.slider if s.key == "vt_pitch_bunty").value == -2.5
+    n_audio = len(at.get("audio"))
+    button(at, "vt_go_bunty").click().run()
+    no_errors(at)
+    assert len(at.get("audio")) == n_audio + 1                       # B player next to A
+    assert (root / "voices" / "bunty.wav").read_bytes() == old         # preview saves nothing
+    assert not button(at, "vt_save_bunty").disabled
+    button(at, "vt_save_bunty").click().run()
+    no_errors(at)
+    assert (root / "voices" / "bunty.wav").read_bytes() != old
+    assert client.get("/api/characters/bunty/voice").json()["source"] == "fx"
