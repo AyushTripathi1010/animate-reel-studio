@@ -247,7 +247,7 @@ def test_a_pack_written_by_the_new_prompt_rules_imports_without_warnings(real_ro
     assert ghost["v2"]["top"]["style"] == "saree"
     metro = next(r for r in p.reels if r.key == "metro")
     assert metro.background_people and metro.background_people[0]["kind"] == "commuters"
-    assert "chairs" in {u["section"] for u in metro.upgrades["hinglish"]}      # chair: seat waits for G9
+    assert "chairs" not in {u["section"] for u in metro.upgrades["hinglish"]}  # chair: seat is drawn since G9
     out = pack_apply.apply(rep["pending_id"])
     from app.api import store
     for ep in out["episodes"]:

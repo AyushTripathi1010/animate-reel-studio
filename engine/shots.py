@@ -485,6 +485,7 @@ def build_scene(c, R, si, t, d, m, tel=None):
             return framing.build_scene(c, R, si, t, d, m, tel)
     preset = R["preset"]
     c.set_source_rgb(0, 0, 0); c.paint()
+    base_M = c.get_matrix()          # G9: the fg layer is anchored to the frame (device scale only)
     zp = preset.get("zoom_punch", {})
     punch = 1.0
     if shot.get("zoom_punch", True):
@@ -502,7 +503,7 @@ def build_scene(c, R, si, t, d, m, tel=None):
     v2 = bool(R.get("v2"))
     if v2:
         from . import stage2, bg2
-        light = stage2.scene_light(shot, view, preset)
+        light = stage2.scene_light(shot, view, preset, bgname)
         rim_col = stage2.scene_rim(shot, view, preset, bgname, bg2.DARK)
         if bg2.has(bgname):
             pal2 = (preset.get("direction") or {}).get("palette") if isinstance(preset.get("direction"), dict) else None
@@ -592,6 +593,19 @@ def build_scene(c, R, si, t, d, m, tel=None):
         for st in shown:
             layers.append(("char", f"{st['who']}#{st['i']}", fig_layer(st)))
     layers += prop_layers("front")
+    if v2:
+        from . import locations as locs
+        if locs.has(bgname) and locs.has_fg(bgname, None, bgp):
+            # G9: the location's blurred foreground, frame anchored; it follows the zoom punch with its depth
+            fgd = (locs.get(bgname)["layers"].get("fg") or {}).get("depth", 1.35)
+            fgM = locs.fg_matrix(base_M, punch, 0.0, 0.0, 0.0, (W / 2, H / 2), fgd)
+            layers.append(("fg", f"{bgname}:fg", lambda cc, M=fgM: locs.draw_fg(cc, bgname, t, d, bgp, M)))
+        if tel is not None and locs.has(bgname):
+            L_ = locs.get(bgname)
+            boxes = {nm: tel_mod.box_r(tel_mod.matrix_box(c.get_matrix(), b))
+                     for nm, b in (locs.details(bgname) or {}).items() if nm in L_["must_show"] or nm in L_["details"]}
+            tel["loc"] = {"id": L_["id"], "life": locs.life_state(bgname, t), "boxes": boxes,
+                          "must_show": list(L_["must_show"])}
     if tel is not None:
         _scene_telemetry(c, tel, cam, punch, shown, view, t, d)
         if v2:

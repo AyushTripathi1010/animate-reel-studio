@@ -1,0 +1,39 @@
+# Facts (skill section 12): one verified fact per beat, shown with an object, a scale comparison or a map.
+name: facts
+description: Clear and curious. Deep navy and teal with a bright yellow accent, quick pops and dings, steady pace.
+palette:
+  accent: "ffd23f"
+  burst: [["10243e", "163052"], ["1fa3a3", "26b5b5"], ["2a3a6a", "324478"]]
+lighting: {tint: null, tint_alpha: 0.0, vignette: 0.15, contrast: 1.04, saturation: 1.05, darkness: 0.0, grain: 0.0}
+backgrounds:
+  default: classroom
+  by_type: {reaction: burst, face-off: burst, phone-screen: phone-bg, wide: mountains}
+  colors:
+    burst: {c1: "10243e", c2: "1fa3a3"}
+    gradient: {top: "10243e", bottom: "1fa3a3"}
+    phone-bg: {top: "163052", bottom: "1fa3a3"}
+music: {instrument: pulse, step: 0.5, notes: [262, 330, 392, 330, 294, 349, 440, 349], note_seconds: 0.25, decay: 7,
+        volume: 0.06}
+sfx:
+  whoosh: {type: whoosh, dur: 0.22, vol: 0.16}
+  pop: {type: tone, freq: 900, dur: 0.06, decay: 10, vol: 0.4}
+  ding: {type: tone, freq: 1568, dur: 0.3, decay: 5, vol: 0.2}
+  click: {type: tone, freq: 880, dur: 0.1}
+  thud: {type: thud, vol: 0.7}
+  riser: {type: riser, f0: 220, f1: 1200, dur: 1.2, vol: 0.15}
+  swoosh-up: {type: slide, f0: 300, f1: 900, dur: 0.25, vol: 0.2}
+pacing: {min_seconds: 2.2, max_seconds: 3.0, lead_in: 0.15, tail: 0.3}
+shot_defaults: {type: close-up, camera: static}
+transitions: {default: whoosh-cut, sfx: {whoosh-cut: whoosh, flash: ding}, sfx_offset: -0.1}
+zoom_punch: {strength: 0.06, duration: 0.2, drift: 0.01}
+voice_hints: ["Curious and clear: the surprising number gets the stress", "One idea per line, then a short pause",
+              "End on a question that makes people comment"]
+captions: {font: "Kohinoor Devanagari", latin_font: "Arial Rounded MT Bold", font_size: 54, color: "ffffff",
+           outline: "10243e", outline_width: 8, position: bottom, box: null, uppercase: false}
+publish:
+  hashtags: ["#facts", "#didyouknow", "#science", "#animation", "#reels", "#hindifacts"]
+  caption_template: "{title} 🤯 Part {part}. Did you know? {hashtags}"
+master: {drive: 1.08}
+# skill section 10 mood palette: the location library derives its default palette roles from it (G9)
+direction: {light: upper-left, rim_color: "e8f6ff",
+            mood_palette: {background: "10243e", main: "1fa3a3", accent: "ffd23f"}}

@@ -1,0 +1,40 @@
+# Mythology and itihasa stories: warm temple light, saffron and gold, slow reverent pacing.
+name: mythology
+description: Warm and reverent. Sandstone, saffron and gold, bells and drones, slow pushes and held shots.
+palette:
+  accent: "e8b83a"
+  burst: [["b5542a", "c4653a"], ["7a2e14", "8a3a1c"], ["e8b83a", "f0c855"]]
+lighting: {tint: "ffb347", tint_alpha: 0.18, tint_mode: soft-light, vignette: 0.3, contrast: 1.04, saturation: 1.05,
+           darkness: 0.0, grain: 0.0}
+backgrounds:
+  default: temple_courtyard
+  by_type: {reaction: burst, face-off: burst, phone-screen: phone-bg, wide: mountains}
+  colors:
+    burst: {c1: "b5542a", c2: "e8b83a"}
+    gradient: {top: "b5542a", bottom: "f3d9a4"}
+    phone-bg: {top: "7a2e14", bottom: "e8b83a"}
+music: {instrument: drone, step: 0.75, notes: [147, 220, 294, 220, 196, 262, 294, 262], note_seconds: 1.4, decay: 3,
+        volume: 0.07}
+sfx:
+  whoosh: {type: whoosh, dur: 0.35, vol: 0.12}
+  bell: {type: bell, freq: 523, dur: 2.0, vol: 0.2}
+  conch: {type: slide, f0: 220, f1: 330, dur: 1.4, vol: 0.18}
+  thud: {type: thud, vol: 0.7}
+  boom: {type: sub-drop, vol: 0.7}
+  sting: {type: chord, freqs: [147, 220, 294], dur: 2.0, decay: 2, vol: 0.28}
+  ding: {type: tone, freq: 1046, dur: 0.5, decay: 4, vol: 0.2}
+pacing: {min_seconds: 2.6, max_seconds: 3.6, lead_in: 0.3, tail: 0.5}
+shot_defaults: {type: close-up, camera: slow-zoom}
+transitions: {default: cut, sfx: {whoosh-cut: whoosh, flash: bell}, sfx_offset: -0.1}
+zoom_punch: {strength: 0.03, duration: 0.3, drift: 0.01}
+voice_hints: ["Calm authority: every word weighed", "Sanskrit lines slow and clear, with a breath before them",
+              "Let the last line of each beat ring out"]
+captions: {font: "Kohinoor Devanagari", latin_font: "Georgia", font_size: 52, color: "fff4dc", outline: "3a1a08",
+           outline_width: 8, position: bottom, box: null, uppercase: false}
+publish:
+  hashtags: ["#mythology", "#itihasa", "#chanakya", "#wisdom", "#animation", "#reels", "#hindistory"]
+  caption_template: "{title} 🪔 Part {part}. {hashtags}"
+master: {drive: 1.05}
+# skill section 10 mood palette (mythology extension): the location library derives its palette roles from it (G9)
+direction: {light: upper-right, rim_color: "ffe2a8",
+            mood_palette: {background: "f3d9a4", main: "b5542a", accent: "e8b83a"}}

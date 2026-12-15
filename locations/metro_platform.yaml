@@ -1,0 +1,38 @@
+# Metro platform: the yellow safety edge, pillars, a route map, an LED display, waiting seats, commuters.
+location: 1
+id: metro_platform
+name: Metro platform
+tags: [indoor, transport, metro, city, day]
+fallback: office
+light: {time: indoor-day, dir: top}
+palette: {wall: "d9dee3", ceiling: "c9d0d6", floor: "a7adb3", trim: "f2c14e", metal: "9aa3ad", accent: "f2c14e",
+          main: "2f6fae", sky: "bfe3f2", dark: "2b3340", light: "f4f7f8", wood: "8a6a4a", foliage: "5f9a45"}
+set: {extent: [-1400, 2200], stand_y: 930, horizon_y: 560}
+layers:
+  bg:
+    haze: 0.4
+    pieces:
+      - {piece: wall, name: wall, x: 360, y: 820, w: 720, h: 760, color: wall, color2: "c4cbd2", params: {pattern: panels, dado: 640, skirting: true}}
+      - {piece: ceiling, name: ceiling, x: 360, y: 60, w: 720, h: 1160, color: ceiling, color2: wall, params: {lights: tube, cornice: true}}
+      - {piece: map, name: route_map, x: 210, y: 560, w: 260, h: 160, detail: true, params: {kind: route}}
+      # the LED board sits between the first two pillars, wide enough for its whole text (it blinks, no marquee)
+      - {piece: display, name: led_display, x: 350, y: 300, w: 440, h: 64, detail: true, params: {text: "NEXT TRAIN 2 MIN", scroll: true}}
+      - {piece: pillar, name: pillar, x: 0, y: 820, w: 80, h: 760, repeat: {n: 4, dx: 700}, color: "e8ebee", params: {style: round}}
+      - {piece: crowd, name: commuters, x: 360, y: 840, w: 2400, h: 230, detail: true, params: {kind: commuters, pose: standing, count: 12}}
+  mg:
+    pieces:
+      - {piece: floor, name: platform, x: 360, y: 2700, w: 720, h: 1840, color: floor, params: {surface: tiles, lines: true}}
+      - {piece: ground, name: safety_edge, x: 360, y: 900, w: 720, h: 18, color: trim, params: {surface: stone}}
+      - {piece: seat_row, name: seats, x: 600, y: 930, w: 280, h: 140, color: main, color2: metal, seat: true, params: {style: waiting, count: 3}}
+      - {piece: bin, name: bin, x: 760, y: 930, w: 50, h: 70, color: metal}
+  fg:
+    depth: 1.4
+    blur: 10
+    pieces:
+      - {piece: pillar, name: front_pillar, x: -45, y: 1500, w: 150, h: 1600, color: "e8ebee", params: {style: round}}
+      - {piece: seat_row, name: front_seats, x: 680, y: 1390, w: 460, h: 300, color: main, color2: metal, params: {style: waiting, count: 3}}
+life:
+  - {type: crowd_bob, target: commuters}
+  - {type: blink, target: led_display}
+must_show: [route_map, led_display, commuters]
+ambience: metro-station

@@ -37,3 +37,5 @@ publish:
   hashtags: ["#motivation", "#motivational", "#nevergiveup", "#success", "#animation", "#reels", "#hindimotivation"]
   caption_template: "{title} 🔥 Part {part}. Save this for when you need it. {hashtags}"
 master: {drive: 1.1}
+# skill section 10 mood palette: the location library derives its default palette roles from it (G9)
+direction: {mood_palette: {background: "1b1f3b", main: "f26b38", accent: "ffe08a"}}

@@ -1,0 +1,43 @@
+# Horror: an abandoned house at night. Moonlight through a broken barred window, a crooked portrait, an old chair,
+# cobwebs and dust; a lantern that flickers.
+location: 1
+id: abandoned_house
+name: Abandoned house
+tags: [indoor, horror, night, home]
+fallback: abandoned-house
+light: {time: indoor-night, dir: upper-left, rim: "c9d6e8"}
+palette: {wall: "2e3440", ceiling: "1e232d", floor: "231d1c", trim: "4a5568", metal: "5a6470", accent: "b3202a",
+          main: "3a4a5e", sky: "0e1424", dark: "0b0e16", light: "c9d6e8", wood: "3e302a", foliage: "2f3a2e"}
+set: {extent: [-1400, 2200], stand_y: 905, horizon_y: 560}
+layers:
+  bg:
+    haze: 0.4
+    pieces:
+      - {piece: wall, name: wall, x: 360, y: 820, w: 720, h: 760, color: wall, color2: "262b35", params: {pattern: cracked, skirting: true}}
+      - {piece: ceiling, name: ceiling, x: 360, y: 60, w: 720, h: 1160, color: ceiling, color2: wall, params: {lights: none, cornice: true}}
+      - {piece: window, name: window, x: 150, y: 520, w: 200, h: 290, color: "4a5568", color2: "2a2a30", detail: true,
+         params: {view: night, panes: 4, bars: true, broken: true}}
+      - {piece: frame, name: portrait, x: 470, y: 420, w: 130, h: 160, color: wood, detail: true, flip: true, params: {kind: painting}}
+      - {piece: clock, name: dead_clock, x: 640, y: 300, w: 64, h: 64, color: "8a94a6", params: {dead: true}}
+      - {piece: cobweb, name: cobweb, x: 50, y: 210, w: 180, h: 150}
+      - {piece: cobweb, name: cobweb2, x: 690, y: 210, w: 150, h: 130, flip: true}
+      - {piece: cupboard, name: cupboard, x: 900, y: 820, w: 180, h: 360, color: wood}
+      - {piece: door, name: door, x: -260, y: 820, w: 160, h: 440, color: "3a3540", params: {style: wood, open: 0.3}}
+  mg:
+    pieces:
+      - {piece: floor, name: floor, x: 360, y: 2700, w: 720, h: 1880, color: floor, params: {surface: wood}}
+      - {piece: chair, name: old_chair, x: 600, y: 900, w: 110, h: 220, color: wood, detail: true, params: {style: wooden}}
+      - {piece: lamp, name: lantern, x: 560, y: 690, w: 50, h: 80, params: {kind: lantern, on: true}}
+      - {piece: debris, name: debris, x: 200, y: 905, w: 240, h: 40}
+  fg:
+    depth: 1.4
+    blur: 10
+    pieces:
+      - {piece: cobweb, name: front_cobweb, x: 110, y: 175, w: 300, h: 220}
+      - {piece: chair, name: broken_chair, x: 640, y: 1400, w: 320, h: 460, color: wood, params: {style: wooden}}
+life:
+  - {type: flicker, target: lantern}
+  - {type: dust, count: 14}
+  - {type: sway, target: lantern}
+must_show: [window, portrait, old_chair]
+ambience: horror-wind

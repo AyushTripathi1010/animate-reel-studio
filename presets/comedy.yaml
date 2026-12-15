@@ -48,4 +48,5 @@ publish:
   caption_template: "{title} 😂 Part {part}. Follow for the next part! {hashtags}"
 master: {drive: 1.1}
 # Engine v2 (format 2) look: cel-shadow light direction and the rim light on dark scenes
-direction: {light: upper-left, rim_color: "fff1d0"}
+direction: {light: upper-left, rim_color: "fff1d0",
+            mood_palette: {background: "f9c86b", main: "2f7fd6", accent: "e8483a"}}

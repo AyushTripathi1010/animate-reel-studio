@@ -20,9 +20,14 @@ for p in (str(ROOT / "app" / "ui"), str(ROOT), os.path.dirname(__file__), str(RO
 def _tracked_root(tmp: Path) -> Path:
     """A data root with only the files git tracks (runtime characters a user imported are not part of the kit)."""
     try:
-        out = subprocess.run(["git", "ls-files", "characters", "presets", "directions", "roster"], cwd=ROOT,
-                             capture_output=True, text=True, timeout=30)
+        out = subprocess.run(["git", "ls-files", "characters", "presets", "directions", "roster", "locations"],
+                             cwd=ROOT, capture_output=True, text=True, timeout=30)
         files = [f for f in out.stdout.splitlines() if f.endswith((".yaml", ".md"))] if out.returncode == 0 else []
+        # engine data not committed yet (presets, engine locations); user pack data is gitignored (locations/_user)
+        new = subprocess.run(["git", "ls-files", "--others", "--exclude-standard", "presets", "locations"],
+                             cwd=ROOT, capture_output=True, text=True, timeout=30)
+        if files and new.returncode == 0:
+            files += [f for f in new.stdout.splitlines() if f.endswith(".yaml") and f not in files]
     except (OSError, subprocess.TimeoutExpired):
         files = []
     if not files:

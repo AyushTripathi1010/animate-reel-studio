@@ -1,0 +1,38 @@
+# Indian street: shop fronts and houses, a footpath, a lamp post, wires, a neem tree; scooters and people pass.
+location: 1
+id: street
+name: Street
+tags: [outdoor, street, city, day]
+fallback: street
+light: {time: day, dir: upper-right}
+palette: {sky: "bfe3f2", wall: "f2d49b", floor: "8f8a84", trim: "e0483a", accent: "e8483a", main: "3f7fd6",
+          wood: "8a5a2e", foliage: "6f9e48", dark: "33313a", light: "fff6e2", metal: "8a919a", road: "5d5a5a"}
+set: {extent: [-1400, 2200], stand_y: 900, horizon_y: 560}
+layers:
+  bg:
+    haze: 0.32
+    pieces:
+      - {piece: sky, name: sky, x: 360, y: 640, w: 720, h: 1740, color: sky, color2: light, params: {time: day, clouds: 4}}
+      - {piece: building, name: houses, x: -900, y: 760, w: 300, h: 900, repeat: {n: 10, dx: 330}, color: "e9c48a",
+         params: {style: house, floors: 7, lit: 0.1}}
+      - {piece: building, name: shop, x: 210, y: 790, w: 300, h: 330, color: "f0a868", detail: true, params: {style: shop, floors: 2}}
+      - {piece: building, name: shop2, x: 560, y: 790, w: 280, h: 300, color: "e6b8d0", params: {style: shop, floors: 2}}
+      - {piece: sign, name: shop_sign, x: 210, y: 500, w: 260, h: 60, color: light, color2: trim, detail: true,
+         params: {text: "SHARMA GENERAL STORE"}}
+      - {piece: wires, name: wires, x: 360, y: 300, w: 2400, h: 120}
+  mg:
+    pieces:
+      - {piece: ground, name: footpath, x: 360, y: 940, w: 720, h: 150, color: "b9b2a8", params: {surface: stone}}
+      - {piece: ground, name: road, x: 360, y: 2700, w: 720, h: 1760, color: road, params: {surface: road}}
+      - {piece: lamp, name: lamp_post, x: 690, y: 880, w: 60, h: 430, color: metal, detail: true, params: {kind: street, on: false}}
+      - {piece: tree, name: neem, x: -60, y: 880, w: 300, h: 520, color: foliage, params: {kind: neem}}
+  fg:
+    depth: 1.4
+    blur: 10
+    pieces:
+      - {piece: vehicle, name: parked_scooter, x: 640, y: 1330, w: 480, h: 330, color: accent, params: {kind: scooter}}
+life:
+  - {type: passerby, layer: bg, kind: scooter, every: 3.2, dir: left, y: 785}
+  - {type: sway, target: neem}
+must_show: [shop, shop_sign, lamp_post]
+ambience: street-traffic

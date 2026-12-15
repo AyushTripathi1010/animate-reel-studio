@@ -332,6 +332,10 @@ def draw_prop(c, p, t, d, ctx):
     fn = FUNCS.get(p.get("name"))
     if fn:
         fn(c, t, d, p, ctx)
+    elif (ctx or {}).get("flat"):
+        # G9: a pack prop (props/<id>.yaml) in a format-2 shot; an unknown name draws nothing (schema warned)
+        from . import locations
+        locations.draw_prop(c, p, t, d, ctx)
 
 
 def draw_props(c, props, layer, t, d, ctx):

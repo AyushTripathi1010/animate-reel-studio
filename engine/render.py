@@ -66,9 +66,13 @@ def _episode(episode, root):
 
 def prepare(episode, root=ROOT, fps=None, resolution=None):
     root = Path(root)
+    from . import locations
+    locations.use(root, Path(episode).parent if isinstance(episode, (str, Path)) else
+                  (episode.get("_dir") if isinstance(episode, dict) else None))
     ep = _episode(episode, root)
     spec = output_mod.output_spec(ep, fps, resolution)
     preset = presets_mod.load_preset(ep["genre"], root)
+    locations.use(root, ep.get("_dir"), preset)
     m = ep.get("music")
     if m is False:
         preset["music"] = {"instrument": "none"}
@@ -91,10 +95,65 @@ def prepare(episode, root=ROOT, fps=None, resolution=None):
     if spec.v2:
         from . import rig
         R["v2"] = True
+        R["loc_warnings"] = resolve_locations(ep, preset)
         R["rigs"] = {cid: rig.build(d) for cid, d in chars.items()}
         from . import eyeline
         eyeline.annotate(R)         # S7: scene geography (180-degree rule, off-screen eyelines, cut turns)
     return R
+
+
+def resolve_locations(ep, preset):
+    """G9 (format 2): every shot / phase / pane background is a legacy background or a YAML location; an unknown
+    id is replaced by the preset's default location (else `plain`) and a pack prop held item by its `held_like`
+    catalog item. -> warnings (telemetry header `locations.warnings`, direction check `locations`)."""
+    from . import backgrounds, locations
+    warns = []
+    dflt = (preset.get("backgrounds") or {}).get("default") or "plain"
+    if dflt not in backgrounds.NAMES and not locations.has(dflt):
+        dflt = "plain"
+
+    def fix(where, holder):
+        bg = holder.get("background")
+        if bg is None or bg in backgrounds.NAMES or locations.has(bg):
+            return
+        warns.append(f"{where}: unknown location '{bg}' -> '{dflt}' (fallback)")
+        holder["background"] = dflt
+
+    def fix_cast(where, cast):
+        for e in cast or []:
+            h = e.get("held") if isinstance(e, dict) else None
+            if isinstance(h, str) and h not in schema.HELD_ITEMS:
+                pd = locations.prop_def(h)
+                if pd is not None and pd.get("held_like") in schema.HELD_ITEMS:
+                    e["held"] = pd["held_like"]
+                else:
+                    warns.append(f"{where}: unknown held item '{h}' (dropped)")
+                    e.pop("held", None)
+    for s in ep["shots"]:
+        w = f"shot {s.get('id')}"
+        fix(w, s)
+        fix_cast(w, s.get("cast"))
+        bp = s.get("background_people", ep.get("background_people"))
+        if bp not in (None, False):
+            if locations.people_spec(bp) is None:
+                warns.append(f"{w}: background_people '{bp}' not understood (none drawn)")
+            elif not isinstance(s.get("bg"), dict) or "people" not in s["bg"]:
+                s["bg"] = dict(s.get("bg") or {}, people=bp)       # drawn by locations.draw_set (bg layer)
+        if s.get("grade") is not None and not locations.grade_known(s.get("grade")):
+            warns.append(f"{w}: grade '{s.get('grade')}' unknown (no grade)")
+            s.pop("grade", None)
+        for ph in s.get("phases") or []:
+            fix(w + " phase", ph)
+            fix_cast(w + " phase", ph.get("cast"))
+        sp = s.get("split")
+        for pn in (sp.get("panes") or []) if isinstance(sp, dict) else []:
+            fix(w + " pane", pn)
+            fix_cast(w + " pane", pn.get("cast"))
+    used = sorted({s.get("background") for s in ep["shots"] if s.get("background")})
+    for lid in used:
+        if locations.has(lid):
+            warns += [f"location {lid}: {x}" for x in locations.warnings_for(lid)]
+    return warns
 
 
 def _frames(d, fps=FPS):
@@ -289,6 +348,11 @@ def draw_full_frame(surf, R, si, t, d, m, frame_no, tel=None):
         framing.post_frame(surf, R, si, t, d)      # S5: keystone of low/high-angle shots
     shots_mod.apply_lighting(surf, cairo.Context(surf), R["preset"]["lighting"], t, frame_no, view.get("effects"), d,
                              flat=bool(R.get("v2")))
+    if R.get("v2") and shot.get("grade"):
+        from . import locations
+        g = locations.apply_grade(surf, shot.get("grade"))       # S15: the beat's colour grade (mood change)
+        if tel is not None:
+            tel["grade"] = g
     tr_in = shot.get("transition") if si > 0 else None
     tr_out = R["shots"][si + 1].get("transition") if si + 1 < len(R["shots"]) else None
     shots_mod.transition_overlay(surf, cairo.Context(surf), tr_in, tr_out, t, d, frame_no)

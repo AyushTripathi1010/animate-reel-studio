@@ -918,10 +918,13 @@ def rest_face_box(C, x, ground, k, f, ht):
     return (x + a[0] * k, ground + a[1] * k, x + a[2] * k, ground + a[3] * k)
 
 
-def scene_light(shot, view, preset):
+def scene_light(shot, view, preset, bgname=None):
     dr = preset.get("direction") if isinstance(preset.get("direction"), dict) else {}
-    spec = view.get("light") or shot.get("light") or dr.get("light")
-    return flat.light_vec(spec)
+    spec = view.get("light") or shot.get("light")
+    if not spec and bgname:
+        from . import locations                  # G9: a location's light.dir (window side) beats the preset's
+        spec = locations.light_dir(bgname)
+    return flat.light_vec(spec or dr.get("light"))
 
 
 def scene_rim(shot, view, preset, bgname, dark_bgs):
@@ -931,6 +934,12 @@ def scene_rim(shot, view, preset, bgname, dark_bgs):
     if r is True or r == "on":
         return col
     if r == "auto":
+        from . import locations
+        lr = locations.rim_colour(bgname) if bgname else None
+        if lr is False:
+            return None                          # G9: the location turns the rim off (flat noon light)
+        if lr:
+            return lr                            # G9: the location's own rim colour (sunset gold, tube-light blue)
         L = preset.get("lighting") or {}
         if bgname in dark_bgs or float(L.get("darkness", 0) or 0) >= .2 or (view.get("bg") or {}).get("dark", 0):
             return col
@@ -961,6 +970,8 @@ def _pose_kw(st):
         kw["ext_grip"] = st["ext_grip"]
     if st.get("act_sit"):
         kw["sit"] = st["act_sit"]
+    if st.get("grips") is not None:
+        kw["grips"] = st["grips"]            # G9 hold-rail: the location's fixtures in rig units (engine/framing)
     if st.get("lean_add"):
         kw["lean"] = st["lean_add"]
     # S10 acting (engine/acting.py): emotion body + idle + listener beats, face adds, listener mouth, gesture clock
@@ -1008,7 +1019,8 @@ def posed(st):
            st.get("stance_crouch"), repr(sorted(wp.items())) if wp else None,
            tuple(sorted(st["clear"].items())) if st.get("clear") else None,
            repr((st.get("hand_to"), st.get("ext_grip"), st.get("act_gesture"),
-                 sorted((st.get("act_sit") or {}).items()), st.get("lean_add"))), st.get("_acting_key"))
+                 sorted((st.get("act_sit") or {}).items()), st.get("lean_add"), st.get("grips"))),
+           st.get("_acting_key"))
     hit = st.get("_posed")
     if hit is not None and hit[0] == key:
         return hit[1], hit[2]

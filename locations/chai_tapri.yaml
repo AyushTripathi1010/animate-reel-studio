@@ -1,0 +1,42 @@
+# Chai tapri at a street corner: the stall with a steaming kettle, a bench, a hand-painted sign, a peepal tree.
+location: 1
+id: chai_tapri
+name: Chai tapri
+tags: [outdoor, street, food, day]
+fallback: street
+light: {time: day, dir: upper-left}
+palette: {sky: "bfe3f2", wall: "e9cf9f", floor: "a08a6a", trim: "c0483e", accent: "e8483a", main: "3f7fd6",
+          wood: "8a5a2e", foliage: "6f9e48", dark: "33313a", light: "fff4dc", metal: "9aa3ad"}
+set: {extent: [-1400, 2200], stand_y: 905, horizon_y: 560}
+layers:
+  bg:
+    haze: 0.25
+    pieces:
+      - {piece: sky, name: sky, x: 360, y: 700, w: 720, h: 1800, color: sky, color2: light, params: {time: day, clouds: 3}}
+      - {piece: building, name: backdrop, x: -800, y: 760, w: 320, h: 820, repeat: {n: 9, dx: 340}, color: "d9b98a",
+         params: {style: house, floors: 6, lit: 0.1}}
+      - {piece: wall, name: compound_wall, x: 360, y: 820, w: 720, h: 200, color: "e0c08e", color2: trim, params: {pattern: bricks, skirting: false}}
+      - {piece: wires, name: wires, x: 360, y: 260, w: 2400, h: 100}
+  mg:
+    pieces:
+      - {piece: ground, name: ground, x: 360, y: 2700, w: 720, h: 1880, color: floor, params: {surface: dirt}}
+      - {piece: tree, name: peepal, x: 70, y: 860, w: 360, h: 640, color: foliage, params: {kind: peepal}}
+      - {piece: stall, name: stall, x: 470, y: 860, w: 330, h: 380, color: wood, color2: trim, detail: true, params: {kind: chai, steam: true}}
+      - {piece: sign, name: chai_sign, x: 470, y: 470, w: 230, h: 56, color: "f2c14e", color2: trim, detail: true,
+         params: {text: "RAMU CHAI CORNER"}}
+      - {piece: bench, name: bench, x: 160, y: 905, w: 220, h: 90, color: wood, seat: true, detail: true, params: {back: false}}
+      - {piece: pot, name: matka, x: 690, y: 870, w: 60, h: 70, params: {kind: matka}}
+  fg:
+    depth: 1.4
+    blur: 10
+    pieces:
+      # bottom corners only, below the knees of a full-body wide shot (the table top at y 1090, the kettle on its
+      # outer end): nothing of the fg crosses the cast's legs
+      - {piece: table, name: front_table, x: -40, y: 1460, w: 480, h: 380, color: wood, params: {kind: tea}}
+      - {piece: pot, name: front_kettle, x: 45, y: 1100, w: 84, h: 104, params: {kind: kalash}}
+      - {piece: pot, name: front_matka, x: 705, y: 1410, w: 270, h: 320, params: {kind: matka}}
+life:
+  - {type: steam, target: stall}
+  - {type: passerby, layer: bg, kind: cycle, every: 4.0, dir: right, y: 815}
+must_show: [stall, chai_sign, bench]
+ambience: chai-stall

@@ -1,0 +1,41 @@
+# Inside a metro coach (built ONLY from catalog pieces): seats along the wall, windows with the tunnel rushing
+# past, grab poles and straps, the route map over the windows, the coach shakes a little.
+location: 1
+id: metro_coach
+name: Metro coach
+tags: [indoor, transport, metro, city]
+fallback: office
+light: {time: indoor-day, dir: top}
+palette: {wall: "e3e7ea", ceiling: "f1f3f4", floor: "8e959c", trim: "f2c14e", metal: "b9c2c7", accent: "e8483a",
+          main: "2f6fae", sky: "1b2028", dark: "2b3340", light: "f7f8f9", wood: "8a6a4a", foliage: "5f9a45"}
+set: {extent: [-1400, 2200], stand_y: 940, horizon_y: 560}
+layers:
+  bg:
+    haze: 0.4
+    pieces:
+      - {piece: wall, name: coach_wall, x: 360, y: 830, w: 720, h: 760, color: wall, color2: "cfd5da", params: {pattern: panels, dado: 640, skirting: true}}
+      - {piece: ceiling, name: ceiling, x: 360, y: 70, w: 720, h: 1170, color: ceiling, color2: wall, params: {lights: panel, cornice: true}}
+      - {piece: window, name: window, x: 30, y: 560, w: 300, h: 220, repeat: {n: 6, dx: 420}, color: light, color2: metal,
+         detail: true, params: {view: tunnel, panes: 1}}
+      - {piece: window, name: window_left, x: -390, y: 560, w: 300, h: 220, color: light, params: {view: tunnel, panes: 1}}
+      - {piece: map, name: route_map, x: 450, y: 300, w: 420, h: 80, detail: true, params: {kind: route}}
+      - {piece: door, name: coach_door, x: 900, y: 830, w: 240, h: 520, color: metal, color2: "8a939b", params: {style: sliding, open: 0.0}}
+      - {piece: display, name: display, x: 900, y: 270, w: 220, h: 50, params: {text: "NEXT: RAJIV CHOWK", scroll: true}}
+  mg:
+    pieces:
+      - {piece: floor, name: floor, x: 360, y: 2700, w: 720, h: 1860, color: floor, params: {surface: metal}}
+      - {piece: seat_row, name: seats, x: 340, y: 860, w: 560, h: 170, color: main, color2: metal, seat: true, detail: true,
+         params: {style: metro, count: 5}}
+      - {piece: seat_row, name: seats_far, x: 1500, y: 860, w: 560, h: 170, color: main, color2: metal, seat: true, params: {style: metro, count: 5}}
+      - {piece: handrail, name: handrail, x: 360, y: 526, w: 2400, h: 230, color: metal, detail: true, params: {straps: 10}}
+      - {piece: pole, name: pole, x: 690, y: 940, w: 26, h: 900, color: metal}
+  fg:
+    depth: 1.45
+    blur: 10
+    pieces:
+      - {piece: pole, name: front_pole, x: 16, y: 1500, w: 46, h: 1600, color: metal}
+life:
+  - {type: window_scroll, target: window, speed: 2.2, dir: left}
+  - {type: shake, amount: 0.4}
+must_show: [window, seats, handrail, route_map]
+ambience: metro-coach

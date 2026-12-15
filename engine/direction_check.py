@@ -36,7 +36,6 @@ DEFAULT_DIRECTION = {
 
 # §17 items that later stages automate (id, question, stage)
 PENDING = [
-    ("layers", "Location, background life and foreground present", "S12"),
     ("punchline", "Punchline or scare preceded by a pause and followed by a reaction", "S13/S16"),
     ("ending", "Ending makes the viewer want the next part (cliffhanger beat, ends <= 1 s after last event)", "S17"),
     ("voice_loudest", "Voice at least 6 LU above music and effects", "S16"),
@@ -374,6 +373,76 @@ def check_set_clear(tel, ds):
     return _item("set_clear", title, "fail" if bad else "pass",
                  {"meets": len(items), "cheated": {f"{tel['shots'][s_]['id']}:{pid}": v for (s_, pid), v in cheats.items()},
                   "left_out": {f"{tel['shots'][s_]['id']}:{pid}": w for (s_, pid), w in hidden.items()}}, det, items)
+
+
+LAYER_WIDE = {"wide", "extreme-wide", "full", "ews", "ws", "fs", "medium-wide", "mws"}
+
+
+def check_layers(tel, ds):
+    """S12/S15 (G9): every shot on a library location has a drawn bg layer, its background life visibly changes at
+    least once in every second of the shot, and its must_show pieces are in the frame in wide / full shots. Unknown
+    location / piece / life / prop ids and fg pieces over the face safe box are warnings (fallbacks were drawn)."""
+    title = "Location, background life and foreground present"
+    info = (tel.get("locations") or {})
+    used = info.get("used") or {}
+    if not used:
+        return _item("layers", title, "not-checked", detail="no location data in the telemetry (format 1)")
+    items, bad, warn = [], 0, 0
+    W_, H_ = float(tel["width"]), float(tel["height"])
+    fps = float(tel.get("fps") or 30)
+    by_shot = {}
+    for fr in tel["frames"]:
+        by_shot.setdefault(fr.get("s"), []).append(fr)
+    for sh in tel.get("shots", []):
+        lid = sh.get("location")
+        d = used.get(lid) or {}
+        if d.get("kind") == "legacy" or not d:
+            items.append({"shot": sh["id"], "location": lid, "status": "info", "note": "legacy flat background"})
+            continue
+        frs = [fr for fr in by_shot.get(sh["index"], []) if fr.get("loc")]
+        st, notes = "ok", []
+        bgd = d.get("layers", {}).get("bg") or {}
+        if not (bgd.get("pieces") or bgd.get("image")):
+            st = "fail"; notes.append("no bg layer (fallback drawn)")
+        if not d.get("life"):
+            st = "fail"; notes.append("no background life")
+        elif frs:
+            win = max(1, int(round(fps)))
+            seq = [tuple(a["v"] for a in fr["loc"].get("life", [])) for fr in frs]
+            still = 0
+            for k in range(0, max(1, len(seq) - win), max(1, win // 2)):
+                part = seq[k:k + win + 1]           # one full second, both ends included
+                if len(part) > win and len(set(part)) == 1:
+                    still += 1
+            if still:
+                st = "fail"; notes.append(f"background life still for a whole second ({still}x)")
+        if frs and str(sh.get("size")) in LAYER_WIDE:
+            fr = frs[len(frs) // 2]
+            miss = []
+            for nm in fr["loc"].get("must_show", []):
+                b = fr["loc"].get("boxes", {}).get(nm)
+                if not b:
+                    miss.append(nm); continue
+                ix = max(0.0, min(b[2], W_) - max(b[0], 0.0)) * max(0.0, min(b[3], H_) - max(b[1], 0.0))
+                area = max(1e-6, (b[2] - b[0]) * (b[3] - b[1]))
+                if ix / area < .3 and ix < .02 * W_ * H_:
+                    miss.append(nm)
+            if miss:
+                st = "fail"; notes.append("must_show out of frame: " + ", ".join(miss))
+        if d.get("warnings") and st == "ok":
+            st = "warn"
+        notes += [f"warning: {w}" for w in (d.get("warnings") or [])[:3]]
+        bad += st == "fail"
+        warn += st == "warn"
+        items.append({"shot": sh["id"], "location": lid, "status": st, "note": "; ".join(notes)})
+    glob = info.get("warnings") or []
+    for w in glob:
+        items.append({"status": "warn", "note": w})
+    status = "fail" if bad else ("warn" if (warn or glob) else "pass")
+    det = (f"{len(used)} location(s); {bad} shot(s) fail, {warn + len(glob)} warning(s)" if (bad or warn or glob)
+           else f"{len(used)} location(s): layers, background life and must-show details present")
+    return _item("layers", title, status, value={"locations": sorted(used), "fail": bad, "warn": warn + len(glob)},
+                 detail=det, items=items)
 
 
 def check_set_lines(tel, ds):
@@ -1137,6 +1206,7 @@ def check(episode, video=None, telemetry=None, root=ROOT, audio_dir=None):
         check_lipsync(tel, ds),
         check_set_clear(tel, ds),
         check_set_lines(tel, ds),
+        check_layers(tel, ds),
         check_track(tel, ds),
         check_limbs_attached(tel, ds),
         check_height_ratio(tel, ds),

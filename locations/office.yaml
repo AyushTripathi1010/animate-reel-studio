@@ -1,0 +1,45 @@
+# Indian corporate office: open-plan desks with monitors, glass partition, city windows, tube lights.
+location: 1
+id: office
+name: Office
+tags: [indoor, office, work, day]
+fallback: office
+light: {time: indoor-day, dir: upper-left}
+palette: {wall: "dfe6ea", ceiling: "eef2f4", floor: "8e979c", trim: "f4f7f8", metal: "b9c2c7", accent: "e8483a",
+          main: "2f6fae", sky: "a9d8f2", wood: "b58a5e", dark: "2b3340", light: "f4f7f8", foliage: "5f9a45"}
+set: {extent: [-1400, 2200], stand_y: 900, horizon_y: 560}
+layers:
+  bg:
+    haze: 0.18
+    pieces:
+      - {piece: wall, name: wall, x: 360, y: 820, w: 720, h: 760, color: wall, color2: "c9d3d9", params: {pattern: panels, dado: 640, skirting: true}}
+      - {piece: ceiling, name: ceiling, x: 360, y: 60, w: 720, h: 1160, color: ceiling, color2: wall, params: {lights: panel, cornice: true}}
+      - {piece: window, name: window, x: 150, y: 520, w: 260, h: 330, color: light, color2: metal, detail: true, params: {view: city, panes: 4}}
+      - {piece: window, name: window_far, x: -330, y: 520, w: 260, h: 330, color: light, params: {view: city, panes: 4}}
+      - {piece: window, name: window_far2, x: 1300, y: 520, w: 260, h: 330, color: light, params: {view: city, panes: 4}}
+      - {piece: clock, name: clock, x: 470, y: 260, w: 70, h: 70, detail: true}
+      - {piece: board, name: whiteboard, x: 600, y: 560, w: 220, h: 170, color2: metal, detail: true,
+         params: {kind: white, text: "Q3 TARGET | DEADLINE: FRIDAY", scribbles: true}}
+      - {piece: cabinet, name: filing, x: 860, y: 820, w: 120, h: 230, color: metal, params: {style: filing}}
+      - {piece: printer, name: printer, x: 990, y: 820, w: 110, h: 130}
+      - {piece: cooler, name: water_cooler, x: -90, y: 820, w: 70, h: 190}
+      - {piece: door, name: cabin_door, x: 1130, y: 820, w: 140, h: 430, color: "8fb3c7", params: {style: glass}}
+      - {piece: crowd, name: colleagues, x: 360, y: 790, w: 2400, h: 150, params: {kind: office, pose: seated, count: 9, desks: false}}
+      - {piece: desk, name: far_desks, x: 360, y: 820, w: 260, h: 120, repeat: {n: 6, dx: 420}, color: wood, params: {kind: office, monitor: true}}
+  mg:
+    pieces:
+      - {piece: floor, name: floor, x: 360, y: 2700, w: 720, h: 1880, color: floor, params: {surface: carpet}}
+      - {piece: desk, name: desk, x: 560, y: 900, w: 300, h: 200, color: wood, detail: true, params: {kind: office, monitor: true}}
+      - {piece: chair, name: office_chair, x: 600, y: 905, w: 90, h: 170, params: {style: office}, seat: true}
+      - {piece: plant, name: plant, x: -40, y: 900, w: 90, h: 200, color: foliage}
+  fg:
+    depth: 1.4
+    blur: 10
+    pieces:
+      - {piece: monitor, name: front_monitor, x: 40, y: 1420, w: 420, h: 340, params: {on: true}}
+life:
+  - {type: blink, target: printer}
+  - {type: crowd_bob, target: colleagues}
+  - {type: passerby, layer: bg, kind: person, every: 4.5, dir: left, y: 818}
+must_show: [window, desk, whiteboard, clock]
+ambience: office-hum

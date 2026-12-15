@@ -27,14 +27,15 @@ _LOUD_RE = re.compile(r"\b(shout(s|ed|ing)?|scream(s|ed|ing)?|yell(s|ed|ing)?|lo
 
 EPISODE_KEYS = {"format", "id", "title", "series", "part", "genre", "language", "target_seconds", "captions",
                 "characters", "character_defs", "shots", "music", "description", "notes", "publish", "created",
-                "updated", "tags", "cliffhanger", "next", "fps", "resolution", "renderer"}
+                "updated", "tags", "cliffhanger", "next", "fps", "resolution", "renderer", "background_people"}
 SHOT_KEYS = {"id", "speaker", "dialogue", "direction", "type", "background", "bg", "cast", "camera", "transition",
              "min_seconds", "lead_in", "tail", "sfx", "beep", "props", "effects", "music", "phases", "captions",
              "zoom_punch", "notes", "caption", "style", "pass", "light", "rim",
-             "size", "angle", "focus", "pov", "split", "over", "cross", "action", "react"}
+             "size", "angle", "focus", "pov", "split", "over", "cross", "action", "react",
+             "location", "grade", "background_people"}
 # S5 (format 2): shot grammar keys framed by the camera (engine/framing.py)
 V2_SHOT_KEYS = {"size", "angle", "focus", "pov", "split", "over"}
-PANE_KEYS = {"cast", "background", "bg", "props", "focus", "angle", "size", "over"}
+PANE_KEYS = {"cast", "background", "bg", "props", "focus", "angle", "size", "over", "location"}
 CAST_KEYS = {"who", "mood", "gesture", "gesture_side", "look", "position", "x", "y", "scale", "tilt", "flip", "move",
              "enter", "exit", "talking", "time_offset", "still", "opacity", "show", "hide", "z", "safe", "facing",
              "held", "floor", "ground", "crouch", "weight", "shadow", "walk", "seated", "chair", "listen"}
@@ -43,7 +44,7 @@ REACT_KEYS = {"at", "mood", "gesture", "who", "except", "leader", "gap"}
 # S6 (format 2): cast `walk:` keys (engine/walk.py)
 WALK_KEYS = {"from", "to", "start", "end", "pace", "dir", "facing", "phase", "lead", "steps", "at"}
 HELD_ITEMS = ["phone", "report-card", "paper", "tiffin", "note", "key", "cup"]
-PHASE_KEYS = {"start", "background", "bg", "cast", "props", "effects", "camera", "type"}
+PHASE_KEYS = {"start", "background", "bg", "cast", "props", "effects", "camera", "type", "location"}
 SFX_KEYS = {"name", "at", "file", "repeat", "every", "gain", "vol", "type", "freq", "dur", "decay", "f0", "f1",
             "freqs", "parts", "seed", "smooth"}
 BEEP_KEYS = {"word", "start", "end", "occurrence"}
@@ -271,6 +272,12 @@ def normalize_shots(data, preset=None):
         if spk and "style" not in s:
             s["style"] = infer_style({"direction": s["direction"]})
             s["_style_auto"] = s["style"]          # inferred, not explicit: dump_episode drops it again
+        if s.get("location") is not None and _is_v2(data):
+            # G9: `location:` (a locations/<id>.yaml id or a legacy background) is the format-2 name of `background:`
+            lv = s.pop("location")
+            s["background"] = lv.get("name") if isinstance(lv, dict) else lv
+            if isinstance(lv, dict):
+                s["bg"] = {**{k: v for k, v in lv.items() if k != "name"}, **(s.get("bg") or {})}
         bgv = s.get("background")
         if isinstance(bgv, dict):
             bgd = dict(bgv)
@@ -291,6 +298,8 @@ def normalize_shots(data, preset=None):
         for ph in s.get("phases") or []:
             if isinstance(ph, dict):
                 ph = dict(ph)
+                if ph.get("location") is not None:
+                    ph["background"] = ph.pop("location")
                 if "cast" in ph:
                     ph["cast"] = _norm_cast(ph["cast"], None)
                 for k in ("props", "effects"):
@@ -306,6 +315,8 @@ def normalize_shots(data, preset=None):
             for pn in sp["panes"]:
                 if isinstance(pn, dict):
                     pn = dict(pn)
+                    if pn.get("location") is not None:
+                        pn["background"] = pn.pop("location")
                     pn["cast"] = _norm_cast(pn.get("cast"), None)
                     if "props" in pn:
                         pn["props"] = _norm_list(pn["props"])
@@ -439,7 +450,14 @@ def _check_cast(where, cast, data, root, errs, warns, char_ok):
                 errs.append(f"{cw}: '{k}' must be true or false")
         held = e.get("held")
         if held is not None and held not in HELD_ITEMS:
-            errs.append(f"{cw}: unknown held item {_allowed(held, HELD_ITEMS)}")
+            if _is_v2(data):
+                from . import locations
+                pd = locations.prop_def(held) if isinstance(held, str) else None
+                if pd is None or pd.get("held_like") not in HELD_ITEMS:
+                    warns.append(f"{cw}: unknown held item '{held}' (not drawn; held items: {', '.join(HELD_ITEMS)} "
+                                 f"or a props/<id>.yaml with held_like)")
+            else:
+                errs.append(f"{cw}: unknown held item {_allowed(held, HELD_ITEMS)}")
         if e.get("gesture_side", "right") not in shots_mod.GESTURE_SIDES:
             errs.append(f"{cw}: gesture_side must be left or right")
         lk = e.get("look")
@@ -578,11 +596,32 @@ def _valid_look(lk):
     return False
 
 
-def _check_props(where, plist, errs, warns, key="props"):
+def _check_location(where, name, data, errs, warns):
+    """G9: format 2 draws locations/<id>.yaml sets; an unknown id is a warning (the fallback is drawn), never an
+    error. Format 1 keeps the strict legacy list."""
+    if _is_v2(data):
+        from . import locations
+        locations.episode_dir(data.get("_dir"))
+        if locations.has(name):
+            return
+        warns.append(f"{where}: unknown location '{name}': drawn as the preset's default location "
+                     f"(add locations/{locations.canon(name)}.yaml or pick one of: "
+                     f"{', '.join(locations.list_locations())})")
+        return
+    errs.append(f"{where}: unknown background {_allowed(name, backgrounds.NAMES)}")
+
+
+def _check_props(where, plist, errs, warns, key="props", v2=False):
     allowed = props_mod.NAMES if key == "props" else shots_mod.EFFECTS
     for p in plist:
         n = p.get("name")
         if n not in allowed:
+            if v2 and key == "props":
+                from . import locations
+                if locations.prop_def(n) is None:
+                    warns.append(f"{where}: unknown prop '{n}' (not drawn; add props/{n}.yaml or pick one of: "
+                                 f"{', '.join(allowed)})")
+                continue
             errs.append(f"{where}: unknown {key[:-1]} {_allowed(n, allowed)}")
         for k in ("start", "end"):
             if k in p and not valid_tspec(p[k]):
@@ -701,7 +740,7 @@ def check_episode(data, root=ROOT):
             errs.append(f"{where}: unknown type {_allowed(st, shots_mod.SHOT_TYPES)}")
         bgn = s.get("background")
         if bgn not in backgrounds.NAMES:
-            errs.append(f"{where}: unknown background {_allowed(bgn, backgrounds.NAMES)}")
+            _check_location(where, bgn, data, errs, warns)
         cam = s.get("camera")
         mv = cam.get("move") if isinstance(cam, dict) else cam
         if mv == "track":
@@ -717,7 +756,7 @@ def check_episode(data, root=ROOT):
             errs.append(f"{where}: min_seconds {s['min_seconds']} is too long (max 30)")
         _check_cast(where, s["cast"], data, root, errs, warns, char_ok)
         _check_framing(where, s, data, root, errs, warns, char_ok)
-        _check_props(where, s["props"], errs, warns, "props")
+        _check_props(where, s["props"], errs, warns, "props", v2=_is_v2(data))
         _check_props(where, s["effects"], errs, warns, "effects")
         for j, ph in enumerate(s["phases"]):
             pw = f"{where}, phase {j + 1}"
@@ -727,11 +766,11 @@ def check_episode(data, root=ROOT):
             if "start" in ph and not valid_tspec(ph["start"]):
                 errs.append(f"{pw}: bad start {ph['start']!r}")
             if "background" in ph and ph["background"] not in backgrounds.NAMES:
-                errs.append(f"{pw}: unknown background {_allowed(ph['background'], backgrounds.NAMES)}")
+                _check_location(pw, ph["background"], data, errs, warns)
             if "cast" in ph:
                 _check_cast(pw, ph["cast"], data, root, errs, warns, char_ok)
             if "props" in ph:
-                _check_props(pw, ph["props"], errs, warns, "props")
+                _check_props(pw, ph["props"], errs, warns, "props", v2=_is_v2(data))
             if "effects" in ph:
                 _check_props(pw, ph["effects"], errs, warns, "effects")
         for x in s["sfx"]:
@@ -862,7 +901,7 @@ def _check_framing(where, s, data, root, errs, warns, char_ok):
                     if k not in PANE_KEYS:
                         warns.append(f"{pw}: unknown key '{k}' (ignored)")
                 if pn.get("background") is not None and pn["background"] not in backgrounds.NAMES:
-                    errs.append(f"{pw}: unknown background {_allowed(pn['background'], backgrounds.NAMES)}")
+                    _check_location(pw, pn["background"], data, errs, warns)
                 if pn.get("size") is not None and (pn["size"] not in framing.SIZES or pn["size"] == "split"):
                     errs.append(f"{pw}: unknown size {_allowed(pn['size'], [x for x in framing.SIZES if x != 'split'])}")
                 if pn.get("angle") is not None and (pn["angle"].get("type") if isinstance(pn["angle"], dict)
@@ -872,8 +911,13 @@ def _check_framing(where, s, data, root, errs, warns, char_ok):
 
 
 def bg2_details():
-    from . import bg2
-    return bg2.DETAILS
+    """Focus targets of every location: the legacy redrawn sets plus every YAML location (both spellings)."""
+    from . import bg2, locations
+    out = {k: dict(v) for k, v in bg2.DETAILS.items()}
+    for lid in locations.list_locations():
+        dd = locations.details(lid)
+        out[lid] = {**dd, **{k.replace("_", "-"): v for k, v in dd.items()}}
+    return out
 
 
 def validate_episode(data, root=None):

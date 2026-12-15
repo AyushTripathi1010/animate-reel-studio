@@ -1,6 +1,6 @@
 {
  "catalog": 1,
- "version": "e58d99",
+ "version": "c98b18",
  "reelpack": 3,
  "limits": {
   "reels": 12,
@@ -64,6 +64,27 @@
     "trim": "6b4a3a",
     "accent": "d6457a",
     "dark": "2a2027"
+   }
+  },
+  "facts": {
+   "default_location": "classroom",
+   "sfx": [
+    "click",
+    "ding",
+    "pop",
+    "riser",
+    "swoosh-up",
+    "thud",
+    "whoosh"
+   ],
+   "seconds": 35,
+   "palette": {
+    "sky": "1fa3a3",
+    "wall": "10243e",
+    "floor": "0a1a2e",
+    "trim": "1fa3a3",
+    "accent": "ffd23f",
+    "dark": "081422"
    }
   },
   "horror": {
@@ -138,6 +159,27 @@
     "trim": "e3731e",
     "accent": "ffb300",
     "dark": "4a2a1a"
+   }
+  },
+  "mythology": {
+   "default_location": "temple_courtyard",
+   "sfx": [
+    "bell",
+    "boom",
+    "conch",
+    "ding",
+    "sting",
+    "thud",
+    "whoosh"
+   ],
+   "seconds": 45,
+   "palette": {
+    "sky": "f6c77a",
+    "wall": "f3d9a4",
+    "floor": "c99a5a",
+    "trim": "b5542a",
+    "accent": "e8b83a",
+    "dark": "4a2410"
    }
   },
   "romance": {
@@ -820,7 +862,8 @@
    "hand-on-neck",
    "open-arms",
    "hold",
-   "hands-low"
+   "hands-low",
+   "hold-rail"
   ],
   "sizes": [
    "wide",
@@ -872,7 +915,8 @@
   "chairs": [
    "plastic",
    "stool",
-   "wooden"
+   "wooden",
+   "seat"
   ],
   "actions": [
    "give",
@@ -1113,9 +1157,36 @@
    "details": []
   },
   {
+   "id": "abandoned_house",
+   "status": "ready",
+   "details": [
+    "window",
+    "portrait",
+    "old_chair"
+   ]
+  },
+  {
+   "id": "building_entrance",
+   "status": "ready",
+   "details": [
+    "tower",
+    "glass_doors",
+    "name_board"
+   ]
+  },
+  {
    "id": "burst",
    "status": "ready",
    "details": []
+  },
+  {
+   "id": "chai_tapri",
+   "status": "ready",
+   "details": [
+    "stall",
+    "chai_sign",
+    "bench"
+   ]
   },
   {
    "id": "classroom",
@@ -1134,6 +1205,15 @@
    "id": "dark-corridor",
    "status": "ready",
    "details": []
+  },
+  {
+   "id": "dark_corridor",
+   "status": "ready",
+   "details": [
+    "tube_light",
+    "door",
+    "dead_clock"
+   ]
   },
   {
    "id": "forest",
@@ -1163,6 +1243,44 @@
    ]
   },
   {
+   "id": "hospital",
+   "status": "ready",
+   "details": [
+    "ward_door",
+    "opd_sign",
+    "waiting_seats"
+   ]
+  },
+  {
+   "id": "kids_room",
+   "status": "ready",
+   "details": [
+    "window",
+    "star_poster",
+    "bookshelf",
+    "bed"
+   ]
+  },
+  {
+   "id": "metro_coach",
+   "status": "ready",
+   "details": [
+    "window",
+    "route_map",
+    "seats",
+    "handrail"
+   ]
+  },
+  {
+   "id": "metro_platform",
+   "status": "ready",
+   "details": [
+    "route_map",
+    "led_display",
+    "commuters"
+   ]
+  },
+  {
    "id": "mountains",
    "status": "ready",
    "details": []
@@ -1178,6 +1296,15 @@
    "details": []
   },
   {
+   "id": "park",
+   "status": "ready",
+   "details": [
+    "bench",
+    "lamp",
+    "flower_bed"
+   ]
+  },
+  {
    "id": "phone-bg",
    "status": "ready",
    "details": []
@@ -1191,6 +1318,14 @@
    "id": "rooftop-sunrise",
    "status": "ready",
    "details": []
+  },
+  {
+   "id": "rooftop_sunrise",
+   "status": "ready",
+   "details": [
+    "sun",
+    "water_tank"
+   ]
   },
   {
    "id": "sky",
@@ -1213,6 +1348,15 @@
    "details": []
   },
   {
+   "id": "temple_courtyard",
+   "status": "ready",
+   "details": [
+    "shrine",
+    "peepal",
+    "yajna_kund"
+   ]
+  },
+  {
    "id": "track",
    "status": "ready",
    "details": []
@@ -1224,56 +1368,14 @@
    "reserved": true
   },
   {
-   "id": "building_entrance",
-   "status": "planned:G9",
-   "fallback": "street",
-   "reserved": true
-  },
-  {
-   "id": "chai_tapri",
-   "status": "planned:G9",
-   "fallback": "street",
-   "reserved": true
-  },
-  {
-   "id": "hospital",
-   "status": "planned:G9",
-   "fallback": "office",
-   "reserved": true
-  },
-  {
    "id": "jungle_clearing",
    "status": "planned:G15",
    "fallback": "forest",
    "reserved": true
   },
   {
-   "id": "kids_room",
-   "status": "planned:G9",
-   "fallback": "home",
-   "reserved": true
-  },
-  {
-   "id": "metro_platform",
-   "status": "planned:G9",
-   "fallback": "street",
-   "reserved": true
-  },
-  {
-   "id": "park",
-   "status": "planned:G9",
-   "fallback": "mountains",
-   "reserved": true
-  },
-  {
    "id": "riverside_ghat",
    "status": "planned:G15",
-   "fallback": "temple",
-   "reserved": true
-  },
-  {
-   "id": "temple_courtyard",
-   "status": "planned:G9",
    "fallback": "temple",
    "reserved": true
   }
@@ -2102,13 +2204,6 @@
  },
  "planned": [
   {
-   "section": "shot_key",
-   "value": "location",
-   "stage": "G9",
-   "fallback": "background",
-   "note": "shot `location:`; until then `background:` = the fallback"
-  },
-  {
    "section": "emotions",
    "value": "calm",
    "stage": "G15",
@@ -2194,24 +2289,10 @@
   },
   {
    "section": "chairs",
-   "value": "seat",
-   "stage": "G9",
-   "fallback": "stool",
-   "note": "sit on a seat piece of the location"
-  },
-  {
-   "section": "chairs",
    "value": "stone",
    "stage": "G15",
    "fallback": "stool",
    "note": "sit on a flat rock"
-  },
-  {
-   "section": "gestures",
-   "value": "hold-rail",
-   "stage": "G9",
-   "fallback": "none",
-   "note": "one hand up gripping a rail or strap"
   },
   {
    "section": "cameras",
@@ -2354,27 +2435,6 @@
    "note": "drawn as a ghost for now"
   },
   {
-   "section": "focus",
-   "value": "<piece name>",
-   "stage": "G9",
-   "fallback": "size wide",
-   "note": "focus on a named piece of a pack location"
-  },
-  {
-   "section": "prop_text",
-   "value": "text on held items, props and pieces",
-   "stage": "G9/G15",
-   "fallback": "shown as that shot's caption",
-   "note": ""
-  },
-  {
-   "section": "background_people",
-   "value": "crowd / passerby",
-   "stage": "G9",
-   "fallback": null,
-   "note": "faceless background people (dropped until then)"
-  },
-  {
    "section": "ambience",
    "value": "*",
    "stage": "G11",
@@ -2382,67 +2442,11 @@
    "note": "location ambience"
   },
   {
-   "section": "locations",
-   "value": "pack locations (pieces / images)",
-   "stage": "G9",
-   "fallback": "the location's fallback",
-   "note": ""
-  },
-  {
    "section": "characters",
    "value": "chanakya",
    "stage": "G15",
    "fallback": "inline stand-in look (kurta, pyjama, sandals, bald, tilak)",
    "note": ""
-  },
-  {
-   "section": "reserved_locations",
-   "value": "metro_platform",
-   "stage": "G9",
-   "fallback": "street",
-   "note": "reserved: reference it, never define it"
-  },
-  {
-   "section": "reserved_locations",
-   "value": "hospital",
-   "stage": "G9",
-   "fallback": "office",
-   "note": "reserved: reference it, never define it"
-  },
-  {
-   "section": "reserved_locations",
-   "value": "building_entrance",
-   "stage": "G9",
-   "fallback": "street",
-   "note": "reserved: reference it, never define it"
-  },
-  {
-   "section": "reserved_locations",
-   "value": "chai_tapri",
-   "stage": "G9",
-   "fallback": "street",
-   "note": "reserved: reference it, never define it"
-  },
-  {
-   "section": "reserved_locations",
-   "value": "park",
-   "stage": "G9",
-   "fallback": "mountains",
-   "note": "reserved: reference it, never define it"
-  },
-  {
-   "section": "reserved_locations",
-   "value": "kids_room",
-   "stage": "G9",
-   "fallback": "home",
-   "note": "reserved: reference it, never define it"
-  },
-  {
-   "section": "reserved_locations",
-   "value": "temple_courtyard",
-   "stage": "G9",
-   "fallback": "temple",
-   "note": "reserved: reference it, never define it"
   },
   {
    "section": "reserved_locations",

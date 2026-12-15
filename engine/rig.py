@@ -92,7 +92,7 @@ BLEND_POSE = ("sway", "lean", "tilt", "bob", "hipk", "crouch", "hp", "weight")
 CROUCH = {"cower": .25, "belly": .12}
 GESTURES = ["none", "point", "point-up", "hands-up", "wave", "facepalm", "fist", "shrug", "thumbs-up", "phone",
             "texting", "namaste", "pray", "clap", "snatch", "chin", "akimbo", "salute", "cower", "belly",
-            "arms-crossed", "scratch-head", "hand-on-neck", "open-arms", "hold", "hands-low"]
+            "arms-crossed", "scratch-head", "hand-on-neck", "open-arms", "hold", "hands-low", "hold-rail"]
 
 
 def expr(mood):
@@ -378,6 +378,8 @@ def make_pose(C, act=None, **kw):
         if clear and p.get("gesture") not in NO_CLEAR:
             # the arcing arms keep clear of the neighbours on the way too (each end pose was already cleared)
             skip = set((kw.get("hand_to") or {}).keys()) | set((p.get("ext_grip") or {}).keys())
+            if pB.get("grip_at") and abs(w - 1.0) < 1e-6:
+                skip |= set(pB["grip_at"])          # settled on the strap: the fist stays on it
             if kw.get("reach") is not None:
                 skip |= {"R", "L"}
             J0 = solve(C, p)
@@ -490,7 +492,7 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
                lean=0.0, tilt=0.0, x=0.0, ground=0.0, held=None, stance=1.0, bob=0.0, reach=None,
                item=None, crouch=None, lift=None, feet=None, weight=0.0, swing=0.0, stance_crouch=None,
                walk_hip=None, feet_f=None, clear=None, hp=0.0, turn=None, hand_to=None, ext_grip=None, sit=None,
-               emo=None, face_add=None, listen=False, gt=None, vis=None):
+               emo=None, face_add=None, listen=False, gt=None, vis=None, grips=None):
     """High-level pose -> pose dict (feet, hands and face parameters filled in; solve() + draw() use it).
 
     Ground contact (S4): both feet are planted on the ground line (the sole's outer ink edge is exactly at
@@ -635,6 +637,8 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
             pose["lift"][s_] = max(0.0, float(v))
     pose["gesture"] = gesture
     pose["side"] = side
+    if grips is not None:
+        pose["grips"] = grips
     # hands need the shoulders: solve once with resting hands, then place the gesture
     pose["hands"] = {"R": (0.0, 0.0), "L": (0.0, 0.0)}
     J0 = solve(C, pose)
@@ -662,8 +666,9 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
     for s_, v in hto.items():
         if s_ not in exact:
             _hand_to(s_, v)
+    gripped = set(pose.get("grip_at") or {}) - set(hto)          # G9 hold-rail: the fist stays on its strap
     if clear and gesture not in NO_CLEAR:
-        free_ = {s_: h for s_, h in hands.items() if s_ not in exact}    # a contact hand keeps its exact point
+        free_ = {s_: h for s_, h in hands.items() if s_ not in exact and s_ not in gripped}    # contact hands kept
         down = _clear_hands(C, J0, free_, kinds, held2, clear, t)
         hands.update(free_)
         if down:
@@ -709,7 +714,7 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
             kinds[gk] = "grip"
     if clear and gesture not in NO_CLEAR:
         # no free arm's elbow pokes a neighbour: the contact hands (exact points, a reach) are left alone
-        _clear_elbows(C, J0, pose, set(exact) | ({gk} if reach is not None else set()), clear)
+        _clear_elbows(C, J0, pose, set(exact) | gripped | ({gk} if reach is not None else set()), clear)
     return pose
 
 
@@ -934,6 +939,107 @@ def rest_hand(C, J, s_, t):
             sh[1] + (C["upper"] + C["fore"]) * .975)
 
 
+GRIP_REACH = .96           # a grip point within this share of the arm (shoulder to hand centre) is in reach
+GRIP_PREF = {"strap": 0.0, "bar": .18, "pole": .3}    # extra cost (x arm length): a strap ring is the natural grip
+STRAP_PULL = .5           # a hand may pull a hanging strap this far (radians) from its sway towards itself
+STRAP_GAP = 2.6           # an own strap (nothing in reach) hangs at least this many hand radii from the set's straps
+
+
+def _seg_point(f, q):
+    """Nearest point to q on a grip segment (bar / pole)."""
+    x0, y0, x1, y1 = f[1:5]
+    vx, vy = x1 - x0, y1 - y0
+    L2 = vx * vx + vy * vy
+    u = 0.0 if L2 < 1e-9 else max(0.0, min(1.0, ((q[0] - x0) * vx + (q[1] - y0) * vy) / L2))
+    return (x0 + vx * u, y0 + vy * u)
+
+
+def _strap_ring(f, q):
+    """(ring centre, angle) of a hanging strap ("strap", px, py, L, a0, id, ...) pulled towards q, at most
+    STRAP_PULL from its sway angle a0 (angle 0 = hanging straight down; positive swings the ring to -x)."""
+    px, py, L, a0 = f[1], f[2], f[3], f[4]
+    aq = math.atan2(-(q[0] - px), max(1e-6, q[1] - py))
+    a = max(a0 - STRAP_PULL, min(a0 + STRAP_PULL, aq))
+    return (px - L * math.sin(a), py + L * math.cos(a)), a
+
+
+def hold_rail_grip(C, J, grips, gk, ok, gs, t):
+    """G9 hold-rail: -> (arm side, hand centre (rig units), own strap or None, grabbed strap or None).
+    grips = {"feats": [...], "top": y, "strap_col": hex} in this character's rig units (engine/framing.grip_points
+    converts the location's fixtures), or None (no camera / location: the plain raised fist).
+
+    Every feature is tried with both arms: a hanging strap's ring, pulled at most STRAP_PULL towards the arm's
+    natural overhead reach; the point of a rail or pole nearest that reach. In reach (<= GRIP_REACH of the arm
+    from the shoulder, not below the chest, not on the head or hair) the cheapest wins: the distance from the
+    natural reach plus GRIP_PREF (straps first) plus the pull. The grabbed strap -> (id, angle): the set draws it
+    pulled to the fist. With nothing in reach the gesture arm keeps its natural place and holds an own, longer
+    strap hanging from the rail straight above (or from above the frame): it replaces the set's strap nearest the
+    hand (grabbed -> (id, None): the set leaves that one out), so no strap is doubled and no fist floats."""
+    U = C["upper"] + C["fore"]
+    sw_ = 2 * math.sin(t * 1.7)
+
+    def natural(k):
+        sh = J["sh"][k]
+        sg = 1 if J["sh"][k][0] >= J["sh"]["L" if k == "R" else "R"][0] else -1
+        return (sh[0] + sg * U * .12 + sw_, sh[1] - U * .95)
+    feats = (grips or {}).get("feats") or []
+    hr = C["hand_r"]
+    hx_, hy_ = J["head"]
+    hrx = C["head_rx"] * 1.1 + hr
+    hry = C["head_ry"] * (1.0 + C.get("hair_top", .2)) + hr * .5
+
+    def on_head(pt):
+        # a fist there would sit on the head or the hair (reads as scratching it, not holding a strap)
+        return ((pt[0] - hx_) / hrx) ** 2 + ((pt[1] - hy_) / hry) ** 2 < 1.0
+    best = None
+    for k in (gk, ok):
+        sh = J["sh"][k]
+        q = natural(k)
+        for f in feats:
+            grab, pull = None, 0.0
+            if f[0] == "strap":
+                pt, a = _strap_ring(f, q)
+                grab, pull = (f[5], a - (f[6] if len(f) > 6 else 0.0)), abs(a - f[4])
+            else:
+                pt = _seg_point(f, q)
+            dl = math.hypot(pt[0] - sh[0], pt[1] - sh[1])
+            if dl > U * GRIP_REACH or pt[1] > sh[1] + C["upper"] * .1 or on_head(pt):
+                continue
+            cost = (math.hypot(pt[0] - q[0], pt[1] - q[1]) + U * GRIP_PREF.get(f[0], .5) + U * .4 * pull
+                    + (0.0 if k == gk else U * .05))
+            if best is None or cost < best[0]:
+                best = (cost, k, pt, grab)
+    if best is not None:
+        return best[1], best[2], None, best[3]
+    pt = natural(gk)
+    if grips is None:
+        return gk, pt, None, None
+    # nothing in reach: an own strap at the fist, replacing the set's strap nearest it (if one hangs near)
+    straps = [f for f in feats if f[0] == "strap"]
+    grab = None
+    near = min(straps, key=lambda f: abs(f[1] - pt[0])) if straps else None
+    if near is not None and abs(near[1] - pt[0]) <= U * .8:
+        grab = (near[5], None)
+        straps = [f for f in straps if f is not near]
+    if straps:
+        # keep clear of the other set straps hanging next to it (two straps side by side read as one doubled)
+        rx_ = min((f[1] for f in straps), key=lambda x: abs(x - pt[0]))
+        gap = hr * STRAP_GAP
+        if abs(pt[0] - rx_) < gap:
+            pt = (rx_ + (1.0 if pt[0] >= rx_ else -1.0) * gap, pt[1])
+    top = None
+    for f in feats:
+        if f[0] == "bar" and min(f[1], f[3]) <= pt[0] <= max(f[1], f[3]):
+            y = _seg_point(f, (pt[0], pt[1] - U))[1]
+            if y < pt[1] and (top is None or y > top):
+                top = y
+    if top is None:
+        top = grips.get("top")
+    if top is None or top >= pt[1]:
+        return gk, pt, None, None
+    return gk, pt, {"top": float(top), "col": grips.get("strap_col") or "f2f2ee"}, grab
+
+
 def gesture_targets(C, J, pose, gesture, side, t):
     """-> (hands {R: (x, y), L: (x, y)}, hand kinds, held items) for a gesture. side: 'right'/'left' = which
     screen side's arm makes a one-handed gesture."""
@@ -964,6 +1070,23 @@ def gesture_targets(C, J, pose, gesture, side, t):
     elif gesture == "point-up":
         hands[gk] = (sh[0] + gs * U * .32, sh[1] - U * .78)
         kinds[gk] = "point-up"
+    elif gesture == "hold-rail":
+        # G9: a commuter holding the overhead rail / strap: the arm up, the hand gripping. With the location's
+        # fixtures (pose["grips"], rig units, engine/framing) the fist closes on the nearest strap ring it can reach
+        # (else on the rail, else on a pole) and follows its sway; with nothing in reach the hand holds a strap of
+        # its own hanging from the rail (or from above the frame), so a gripping hand never floats in the air
+        k_, pt, strap, grab = hold_rail_grip(C, J, pose.get("grips"), gk, ok, gs, t)
+        hands[k_] = pt
+        kinds[k_] = "grip"
+        pose["grip_at"] = {k_: pt}
+        if grab is not None:
+            pose["grip_strap"] = grab
+            if grab[1] is not None:
+                # a set strap: its ring (drawn by the set, behind) shows round the fist, between palm and fingers
+                strap = {"top": None, "col": (pose.get("grips") or {}).get("strap_col") or "f2f2ee"}
+        if strap is not None:
+            held[k_] = "strap"
+            pose["strap"] = strap
     elif gesture == "hands-up":
         for k, sgn in ((gk, gs), (ok, -gs)):
             hands[k] = (J["sh"][k][0] + sgn * U * .42, J["sh"][k][1] - U * .7 + 5 * s(t * 13 + (k == gk)))
@@ -1269,6 +1392,17 @@ HOLD_OFF = {"phone": (0.0, -.9), "report-card": (0.0, -1.6), "paper": (0.0, -1.6
 def draw_held(c, C, J, pose, s_, item, lw):
     h = J["hand"][s_]
     r = C["hand_r"]
+    if item == "strap":
+        # G9 hold-rail with no fixture in reach: a strap hanging from the rail (or from above the frame) down to a
+        # ring the fist closes round (drawn between the back of the hand and the fingers)
+        sp = pose.get("strap") or {}
+        ry_ = h[1] - r * .3
+        rr_ = r * 1.0
+        if sp.get("top") is not None:           # an own strap: from the rail (or above the frame) to the ring
+            line(c, [(h[0], float(sp["top"])), (h[0], ry_ - rr_)], sp.get("col", "e8b0a8"), max(1.5, r * .34))
+        c.new_sub_path(); c.arc(h[0], ry_, rr_, 0, 2 * math.pi); src(c, "f2f2ee"); c.set_line_width(max(1.5, r * .34))
+        c.stroke()
+        return
     if item == "phone-ear":
         a = _hand_angle(J, s_)
         c.save(); c.translate(h[0], h[1]); c.rotate(a * .2)

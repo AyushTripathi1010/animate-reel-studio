@@ -1,0 +1,37 @@
+# Romance: a city park in the evening. A bench under a gulmohar-style tree, a lamp, flower beds, a walking path.
+location: 1
+id: park
+name: Park
+tags: [outdoor, park, romance, dusk]
+fallback: street
+light: {time: dusk, dir: upper-left, rim: "ffd6c2"}
+palette: {sky: "f8c9b8", wall: "ffd6c9", floor: "7aa65a", trim: "c85c7a", accent: "ffb347", main: "c85c7a",
+          foliage: "5f9a45", wood: "8a5a3a", dark: "3a2a3a", light: "fff4e8", metal: "6a6f78", path: "e0c8a8"}
+set: {extent: [-1400, 2200], stand_y: 920, horizon_y: 560}
+layers:
+  bg:
+    haze: 0.28
+    pieces:
+      - {piece: sky, name: sky, x: 360, y: 760, w: 720, h: 1860, color: sky, color2: light, params: {time: dusk, clouds: 3}}
+      - {piece: building, name: far_buildings, x: -1000, y: 760, w: 280, h: 560, repeat: {n: 12, dx: 300}, color: "c9a0b0",
+         params: {style: tower, floors: 6, lit: 0.3}}
+      - {piece: tree, name: far_trees, x: -900, y: 800, w: 260, h: 380, repeat: {n: 9, dx: 380}, color: "6f9e68", params: {kind: neem}}
+      - {piece: fence, name: fence, x: 360, y: 820, w: 2400, h: 80, color: wood, params: {style: iron}}
+  mg:
+    pieces:
+      - {piece: ground, name: lawn, x: 360, y: 2700, w: 720, h: 1880, color: floor, params: {surface: grass}}
+      - {piece: path, name: walkway, x: 360, y: 1400, w: 520, h: 580, color: path, params: {surface: stone}}
+      - {piece: tree, name: big_tree, x: 600, y: 880, w: 380, h: 700, color: foliage, params: {kind: mango}}
+      - {piece: bench, name: bench, x: 230, y: 920, w: 260, h: 120, color: wood, seat: true, detail: true, params: {back: true}}
+      - {piece: lamp, name: lamp, x: 60, y: 900, w: 60, h: 440, color: metal, detail: true, params: {kind: street, on: true}}
+      - {piece: flowers, name: flower_bed, x: 560, y: 900, w: 260, h: 60, color: accent, detail: true, params: {count: 9}}
+  fg:
+    depth: 1.4
+    blur: 10
+    pieces:
+      - {piece: bush, name: front_bush, x: 700, y: 1300, w: 560, h: 260, color: foliage, params: {count: 3}}
+life:
+  - {type: leaves, count: 10}
+  - {type: passerby, layer: bg, kind: dog, every: 5.0, dir: right, y: 815}
+must_show: [bench, lamp, flower_bed]
+ambience: park-evening

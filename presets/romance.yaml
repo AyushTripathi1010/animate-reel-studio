@@ -34,4 +34,5 @@ publish:
   caption_template: "{title} ❤️ Part {part}. Tag your person! {hashtags}"
 master: {drive: 1.05}
 # Engine v2 (format 2) look: cel-shadow light direction and a warm rim light on dark scenes
-direction: {light: upper-right, rim_color: "ffd6c2"}
+direction: {light: upper-right, rim_color: "ffd6c2",
+            mood_palette: {background: "ffd6c9", main: "c85c7a", accent: "ffb347"}}

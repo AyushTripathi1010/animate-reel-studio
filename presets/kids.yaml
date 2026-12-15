@@ -32,3 +32,5 @@ publish:
   hashtags: ["#kids", "#kidsstories", "#cartoon", "#animation", "#reels", "#moralstory"]
   caption_template: "{title} 🌈 Part {part}. {hashtags}"
 master: {drive: 1.05}
+# skill section 10 mood palette: the location library derives its default palette roles from it (G9)
+direction: {mood_palette: {background: "bdebff", main: "6ccb5f", accent: "ff8a3d"}}

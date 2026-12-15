@@ -849,7 +849,7 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
     foc = [f for f in foc if not (f["who"] in seen or seen.add(f["who"]))]
     detail_box = None
     if detail is not None:
-        dd = (bg2.DETAILS.get(bgname) or {}).get(detail)
+        dd = bg2.detail_box(bgname, detail)
         if dd is not None:
             detail_box = _shift_box(dd, shift_w)
     vx, vy, vw, vh = vp
@@ -1937,7 +1937,9 @@ def build_scene(c, R, si, t, d, m, tel=None):
         mask, owner = first_cam.mask, first_cam.owner
         oC = R["rigs"].get(owner) if owner else None
         bgn = view.get("background") or shot.get("background") or "classroom"
-        wall = (bg2.CLASSROOM["wall"] if bgn == "classroom" else bg2.HOME["wall"] if bgn == "home" else "1c1a24")
+        from . import locations as _locs
+        wall = _locs.wall_colour(bgn) or (bg2.CLASSROOM["wall"] if bgn == "classroom" else bg2.HOME["wall"]
+                                          if bgn == "home" else "1c1a24")
         if mask and mask != "none":
             layers.append(("overlay", f"pov-{mask}", lambda cc, mk=mask, oc=oC, wl=wall:
                            draw_pov_mask(cc, mk, t, oc, wl)))
@@ -1975,6 +1977,9 @@ def _wrap_clip_floor(fn, mat, clip, stand, fill=None, bottom=None):
 
 
 def _floor_colour(R, bgname, si=None):
+    from . import locations as _locs
+    if _locs.has(bgname):
+        return _locs.floor_colour(bgname)
     P = dict(bg2.CLASSROOM if bgname == "classroom" else bg2.HOME if bgname == "home" else {})
     dr = R["preset"].get("direction") if isinstance(R["preset"].get("direction"), dict) else {}
     if bgname == "classroom" and isinstance(dr.get("palette"), dict):
@@ -1988,7 +1993,7 @@ def _pane_layers(R, si, t, d, m, shot, view, vp, j, cam, bgname, bgp, style):
         from . import topview
         return topview.layers(R, si, t, d, m, shot, view, vp, j, cam, bgname, bgp, style)
     preset = R["preset"]
-    light = stage2.scene_light(shot, view, preset)
+    light = stage2.scene_light(shot, view, preset, bgname)
     rim_col = stage2.scene_rim(shot, view, preset, bgname, bg2.DARK)
     pal = backgrounds.palette_for(bgname, preset["backgrounds"].get("colors"), bgp.get("colors"), si, preset)
     cast = _stage(R, shot, view, t, d, m, bgname, bgp, style, cam)
@@ -2004,8 +2009,16 @@ def _pane_layers(R, si, t, d, m, shot, view, vp, j, cam, bgname, bgp, style):
     if tdx:
         dep = cam.layer_depths()
         offs = {"far": cam.depth_offset(dep["far"], tdx), "fan": cam.depth_offset(dep["fan"], tdx)}
+        if cam.stand is not None:
+            # G9: mg pieces stand on the floor: a piece at the stand line moves with the wall, one at the walker's
+            # ground line with the walker (linear in between: the floor's own depth)
+            offs["mg_lin"] = (float(cam.stand), float(tr["g"]), cam.depth_offset(tr["lam"], tdx))
     if getattr(cam, "set_offs", None):
         offs = dict(offs or {}, set=dict(cam.set_offs))
+    from . import locations as locs
+    if locs.has(bgname) and locs.image_layers(bgname):
+        # G9 image plates are cover-fitted to everything this camera sees over the shot (engine/locations.image_fit)
+        offs = dict(offs or {}, view=view_extent(cam, vp, d, 0.0, si))
     if bg2.has(bgname):
         pal2 = (preset.get("direction") or {}).get("palette") if isinstance(preset.get("direction"), dict) else None
         bgfn = lambda cc: bg2.draw(cc, bgname, t, d, bgp, pal2, pal, offs=offs)
@@ -2032,6 +2045,16 @@ def _pane_layers(R, si, t, d, m, shot, view, vp, j, cam, bgname, bgp, style):
     from . import contact
     if any(contact._acts(shot, d)) or any((s_.get("entry") or {}).get("seated") for s_ in cast):
         contact.apply(cast, shot, t, d, R, framed=True)
+    # G9 hold-rail: the location's strap rings, rails and poles go to each holder's rig units (through the wall
+    # matrix the set is drawn with, then the holder's own matrix), so the fist closes exactly on a drawn ring
+    holders = [s_ for s_ in cast if s_["C"]["kind"] == "human" and "hold-rail" in
+               (s_.get("gesture"), s_.get("act_gesture"), (s_.get("act_from") or {}).get("gesture"))]
+    grip_rec = None
+    if holders:
+        grab, gfeats = grip_points(holders, bgname, bgp, offs, wall_M, vp, t, d)
+        grip_rec = {"grab": grab, "feats": gfeats}
+        if grab:
+            offs = dict(offs or {}, grab=grab)          # read by bgfn when the set is drawn (late binding)
     # S7: pupils and head pitch aimed on screen (each character has its own depth matrix); framed-out characters
     # keep their place in the world, so a look at them still points where they stand
     stage2.aim(cast, lambda s_: s_.get("_M"))
@@ -2102,8 +2125,151 @@ def _pane_layers(R, si, t, d, m, shot, view, vp, j, cam, bgname, bgp, style):
         if props_mod.prop_layer(p) == "front" and active(p.get("start"), p.get("end"), t, d):
             out.append(("prop", f"{p.get('name')}#{k_}", _wrap(lambda cc, p=p: props_mod.draw_prop(cc, p, t, d, ctx),
                                                               then(subj, dyn), clip)))
+    from . import locations as locs
+    loc_rec = None
+    if locs.has(bgname):
+        # G9: the location's foreground layer (desk edge, pole, branch): in front of the cast, blurred, screen
+        # anchored with depth parallax on camera moves; never in inserts, ECUs, POVs, OTS or split panes
+        fgd = (locs.get(bgname)["layers"].get("fg") or {}).get("depth", 1.35)
+        if locs.has_fg(bgname, spec(view)["size"], bgp) and not layout_pane(vp):
+            z = cam.zoom_at(t, d)
+            mv_dx = dyn.x0 - (cam.Q[0] * (1 - z)) if not cam.roll else 0.0
+            mv_dy = dyn.y0 - (cam.Q[1] * (1 - z)) if not cam.roll else 0.0
+            trk = 0.0
+            if tdx and tr:
+                trk = -tdx * cam.m(tr["lam"]) * fgd
+            fgM = locs.fg_matrix(M_(), z, mv_dx, mv_dy, cam.roll, cam.rc, fgd, trk)
+            out.append(("fg", f"{bgname}:fg", _wrap(lambda cc, M=fgM: locs.draw_fg(cc, bgname, t, d, bgp, then(M, cc.get_matrix())), M_(), clip)))
+        loc_rec = {"id": locs.get(bgname)["id"], "wall_M": wall_M, "life": locs.life_state(bgname, t)}
     return out, shown, {"dyn": dyn, "subj": then(subj, dyn), "absent": absent, "wall_M": wall_M,
-                        "floor_M": floor_M, "tdx": tdx}
+                        "floor_M": floor_M, "tdx": tdx, "loc": loc_rec, "grip": grip_rec}
+
+
+def view_extent(cam, vp, d, m=0.0, si=0, n=9):
+    """The wall layer's design rect the camera sees over the whole shot: the viewport corners taken back through the
+    wall matrix at n moments of the camera move (zooms, pans, punches, roll). The same for every frame of a shot,
+    so what is fitted to it does not breathe. A track camera's truck is left out (it pans past: the plates mirror
+    on, engine/locations._image_layer)."""
+    vx, vy, vw, vh = vp
+    xs, ys = [], []
+    for i in range(n):
+        tt = d * i / (n - 1) if d > 0 else 0.0
+        dyn, _ = cam.dyn(tt, d, m, si)
+        M = then(cam.layer(cam.lam_w, cam.shift_w), dyn)
+        inv = cairo.Matrix(*M)
+        inv.invert()
+        for px_, py_ in ((vx, vy), (vx + vw, vy), (vx, vy + vh), (vx + vw, vy + vh)):
+            q = inv.transform_point(px_, py_)
+            xs.append(q[0]); ys.append(q[1])
+    return (round(min(xs), 2), round(min(ys), 2), round(max(xs), 2), round(max(ys), 2))
+
+
+def grip_points(holders, bgname, bgp, offs, wall_M, vp, t, d):
+    """G9 hold-rail: st["grips"] = the location's grip features (engine/locations.grips) in each holder's rig units,
+    plus `top` (just above the frame, for an own strap when nothing is in reach). A set with no fixtures (or a legacy
+    background) still gets `top`, so the raised fist always holds something. Holders are posed in turn (each one's
+    strap is taken); -> {strap id: angle the strap is pulled to, or None when a holder's own strap replaces it}
+    for the set's drawing (offs["grab"], engine/pieces.handrail_straps)."""
+    from . import locations as locs, contact
+    g = locs.grips(bgname, t, d, bgp, offs) if locs.has(bgname) else None
+    feats = (g or {}).get("feats") or []
+    col = (g or {}).get("strap_col") or "e8b0a8"
+    grab = {}
+    for st in holders:
+        M = st["_M"]
+
+        def rig_pt(x, y, M=M, st=st):
+            return contact._rig(st, wall_M.transform_point(x, y), M)
+        out = []
+        for f in feats:
+            if f[0] == "strap":
+                if f[5] in grab:
+                    continue                     # someone else holds this one
+                p0 = rig_pt(f[1], f[2])
+                p1 = rig_pt(f[1], f[2] + f[3])
+                L = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+                phi = math.atan2(-(p1[0] - p0[0]), p1[1] - p0[1])      # 0 unless the two matrices differ in roll
+                out.append(("strap", round(p0[0], 3), round(p0[1], 3), round(L, 3), round(f[4] + phi, 5), f[5],
+                            round(phi, 5)))
+            else:
+                out.append((f[0],) + tuple(round(v, 3) for v in rig_pt(f[1], f[2]) + rig_pt(f[3], f[4])))
+        top = contact._rig(st, (M.transform_point(*st["root"])[0], vp[1] - 30.0), M)[1]
+        st["grips"] = {"feats": tuple(out), "top": round(top, 3), "strap_col": col}
+        pose, _ = stage2.posed(st)
+        gs = pose.get("grip_strap")
+        if gs is not None:
+            grab[gs[0]] = gs[1]
+    return grab, feats
+
+
+def grip_telemetry(shown, grip_rec, WM, base, ks=None):
+    """Contact records (type "held", checked like a held object: <= contact_gate.GRIP_TOL px) of every hold-rail
+    fist, against the grip point computed independently from the location (wall matrix WM, output px): the drawn
+    ring of the strap it pulled, the nearest point of the rail / pole, or for an own strap its top on the rail."""
+    out = []
+    feats = (grip_rec or {}).get("feats") or []
+    grab = (grip_rec or {}).get("grab") or {}
+
+    def px(p):
+        q = WM.transform_point(*p)
+        return ks(*q) if ks else q
+
+    def seg_d(h, f):
+        a, b = px((f[1], f[2])), px((f[3], f[4]))
+        vx, vy = b[0] - a[0], b[1] - a[1]
+        L2 = vx * vx + vy * vy
+        u = 0.0 if L2 < 1e-9 else max(0.0, min(1.0, ((h[0] - a[0]) * vx + (h[1] - a[1]) * vy) / L2))
+        q = (a[0] + vx * u, a[1] + vy * u)
+        return math.hypot(h[0] - q[0], h[1] - q[1]), q
+    for st in shown:
+        if st["C"]["kind"] != "human":
+            continue
+        pose, J = stage2.posed(st)
+        ga = pose.get("grip_at")
+        if not ga:
+            continue
+        side = next(iter(ga))
+        x, g = st["root"]
+        k_ = st["k"]
+        Mo = then(st["_M"], base)
+
+        def cpx(p, Mo=Mo, x=x, g=g, k_=k_):
+            q = Mo.transform_point(x + p[0] * k_, g + p[1] * k_)
+            return ks(*q) if ks else q
+        hand = cpx(J["hand"][side])
+        rec = {"type": "held", "who": [st["who"]], "holders": [st["who"]], "pane": st.get("pane", 0)}
+        gs = pose.get("grip_strap")
+        if (pose.get("strap") or {}).get("top") is not None:
+            # own strap: its ring is drawn round the fist; the strap's top must be on the rail (or above the frame)
+            top = cpx((J["hand"][side][0], pose["strap"]["top"]))
+            bars = [f for f in feats if f[0] == "bar"]
+            d_, q = min((seg_d(top, f) for f in bars), default=(0.0, top), key=lambda r: r[0])
+            rec.update(item="own-strap", grips=[{"who": st["who"], "hand": _r2(top), "grip": _r2(q), "d": round(d_, 3)}])
+        elif gs is not None:
+            f = next((f for f in feats if f[0] == "strap" and f[5] == gs[0]), None)
+            if f is None:
+                continue
+            a = gs[1]
+            ring = px((f[1] - f[3] * math.sin(a), f[2] + f[3] * math.cos(a)))
+            rec.update(item="strap", grips=[{"who": st["who"], "hand": _r2(hand), "grip": _r2(ring),
+                                             "d": round(math.hypot(hand[0] - ring[0], hand[1] - ring[1]), 3)}])
+        else:
+            segs = [f for f in feats if f[0] in ("bar", "pole")]
+            if not segs:
+                continue
+            d_, q = min((seg_d(hand, f) for f in segs), key=lambda r: r[0])
+            rec.update(item="rail", grips=[{"who": st["who"], "hand": _r2(hand), "grip": _r2(q), "d": round(d_, 3)}])
+        out.append(rec)
+    return out
+
+
+def _r2(p):
+    return [round(float(p[0]), 2), round(float(p[1]), 2)]
+
+
+def layout_pane(vp):
+    """True for a split-screen pane (a viewport smaller than the frame)."""
+    return vp[2] < W - .5 or vp[3] < H - .5
 
 
 def _absent_rec(st, why, pane):
@@ -2176,6 +2342,17 @@ def _telemetry(c, tel, R, shot, view, recs, t, d, layout):
     if layout:
         rec["split"] = layout
     tel["cam"] = rec
+    lr = rec0.get("loc")
+    if lr:
+        # G9: the location's id, background life state and its must_show / detail pieces on screen (px boxes)
+        from . import locations as locs
+        WM = then(lr["wall_M"], base)
+        L_ = locs.get(lr["id"])
+        boxes = {}
+        for nm, b in (locs.details(lr["id"]) or {}).items():
+            if L_ and (nm in L_["must_show"] or nm in L_["details"]):
+                boxes[nm] = tel_mod.box_r(tel_mod.matrix_box(WM, b))
+        tel["loc"] = {"id": lr["id"], "life": lr["life"], "boxes": boxes, "must_show": list(L_["must_show"]) if L_ else []}
     chars, objs = [], []
     for cam, shown, prec in recs:
         vx, vy, vw, vh = cam.vp
@@ -2254,7 +2431,7 @@ def _telemetry(c, tel, R, shot, view, recs, t, d, layout):
                 objs.append({"id": name, "kind": "held", "box": tel_mod.box_r(bx(b)), "holder": st["who"],
                              "pane": st.get("pane", 0)})
         if cam.detail and cam.view != "top":
-            dd = (bg2.DETAILS.get(cam.bg) or {}).get(cam.detail)
+            dd = bg2.detail_box(cam.bg, cam.detail)
             if dd is not None:
                 Md = then(prec.get("wall_M") or then(cam.layer(cam.lam_w, cam.shift_w), prec["dyn"]), base)
                 objs.append({"id": cam.detail, "kind": "detail", "box": tel_mod.box_r(_ks_px(tel_mod.matrix_box(Md, dd),
@@ -2274,6 +2451,8 @@ def _telemetry(c, tel, R, shot, view, recs, t, d, layout):
                 b_ = _ks_px((x_, y_, x_, y_), cam, k)
                 return (b_[0] + b_[2]) / 2, (b_[1] + b_[3]) / 2
         cts += contact.telemetry(shown, base, ks, M_of=lambda s_: s_.get("_M"))
+        if prec.get("grip") and prec.get("wall_M") is not None:
+            cts += grip_telemetry(shown, prec["grip"], then(prec["wall_M"], base), base, ks)   # G9 hold-rail
     if cts:
         tel["contacts"] = cts
     # S7 set-piece clearance: every clearance piece on screen (direction check set_clear)

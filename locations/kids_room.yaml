@@ -1,0 +1,40 @@
+# Kids: a bright bedroom. A bed with a striped sheet, a bookshelf, star posters, a window with clouds, a rug, a
+# little table fan.
+location: 1
+id: kids_room
+name: Kids room
+tags: [indoor, home, kids, day]
+fallback: home
+light: {time: indoor-day, dir: upper-left}
+palette: {wall: "bdebff", ceiling: "e6f6ff", floor: "f2c48a", trim: "ff8a3d", accent: "ff8a3d", main: "6ccb5f",
+          sky: "a6e0f8", wood: "c98a4a", dark: "2c3e66", light: "fffaf0", metal: "9aa3ad", foliage: "6ccb5f"}
+set: {extent: [-1400, 2200], stand_y: 900, horizon_y: 560}
+layers:
+  bg:
+    haze: 0.12
+    pieces:
+      - {piece: wall, name: wall, x: 360, y: 820, w: 720, h: 760, color: wall, color2: "a9e0f8", params: {pattern: stripes, skirting: true}}
+      - {piece: ceiling, name: ceiling, x: 360, y: 60, w: 720, h: 1160, color: ceiling, color2: wall, params: {lights: bulb, cornice: true}}
+      - {piece: window, name: window, x: 130, y: 500, w: 200, h: 250, color: light, color2: trim, detail: true,
+         params: {view: sky, panes: 4, curtains: pattern}}
+      - {piece: poster, name: star_poster, x: 420, y: 420, w: 130, h: 160, color: dark, detail: true, params: {art: planets}}
+      - {piece: poster, name: drawing, x: 580, y: 400, w: 110, h: 90, color: main, params: {art: picture}}
+      - {piece: shelf, name: bookshelf, x: 640, y: 820, w: 150, h: 300, color: wood, detail: true, params: {items: books}}
+      - {piece: cupboard, name: cupboard, x: 950, y: 820, w: 180, h: 380, color: "ffcf8a"}
+      - {piece: clock, name: clock, x: 300, y: 220, w: 64, h: 64}
+  mg:
+    pieces:
+      - {piece: floor, name: floor, x: 360, y: 2700, w: 720, h: 1880, color: floor, params: {surface: wood}}
+      - {piece: bed, name: bed, x: 230, y: 860, w: 400, h: 190, detail: true}
+      - {piece: fan, name: table_fan, x: 600, y: 860, w: 90, h: 120, params: {kind: table}}
+      - {piece: mat, name: rug, x: 420, y: 1060, w: 420, h: 110, color: accent, color2: main, params: {kind: rug}}
+  fg:
+    depth: 1.4
+    blur: 10
+    pieces:
+      - {piece: chair, name: front_stool, x: 650, y: 1330, w: 420, h: 440, color: trim, params: {style: plastic}}
+life:
+  - {type: fan_spin, target: table_fan}
+  - {type: sway, target: window}
+must_show: [bed, bookshelf, window, star_poster]
+ambience: home-room-tone

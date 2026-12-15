@@ -152,9 +152,20 @@ def header(R, spec, durs, starts=None):
         if v2 and ey and i < len(ey):     # S7 scene geography: scene, left-to-right order, deliberate crossing
             shots[-1].update(scene=ey[i]["scene"], sides=list(ey[i]["seq"]), cross=bool(ey[i]["cross"]),
                              addressee=ey[i].get("addressee"))
+        if v2:
+            shots[-1]["location"] = s.get("background")
+            if s.get("grade") is not None:
+                shots[-1]["grade"] = s.get("grade")
         f0 += n
     sx0, sy0, sx1, sy1 = SAFE_BOX_FRAC
-    return {"version": VERSION, "renderer": "reel_studio.engine", "renderer_version": None,
+    extra = {}
+    if R.get("v2"):
+        # G9: the locations the episode uses (kind, layers, details, life, warnings) and fallbacks applied
+        from . import locations
+        used = sorted({s.get("background") for s in R["shots"] if s.get("background")})
+        extra["locations"] = {"used": {lid: locations.describe(lid) or {"id": lid, "kind": "legacy"} for lid in used},
+                              "warnings": list(R.get("loc_warnings") or [])}
+    return {**extra, "version": VERSION, "renderer": "reel_studio.engine", "renderer_version": None,
             "format": int(ep.get("format", 1) or 1), "episode": ep["id"], "genre": ep.get("genre"),
             "width": spec.width, "height": spec.height, "fps": fps, "design": [W, H], "scale": spec.scale,
             "frames_total": f0, "duration": round(f0 / fps, 4),

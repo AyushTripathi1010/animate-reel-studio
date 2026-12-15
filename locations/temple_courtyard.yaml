@@ -1,0 +1,38 @@
+# Mythology: a stone temple courtyard at dusk. The shrine with a kalash on top, carved pillars, a peepal tree with
+# sacred threads, a yajna kund with a steady flame, devotees in the distance, a brass bell.
+location: 1
+id: temple_courtyard
+name: Temple courtyard
+tags: [outdoor, temple, mythology, dusk]
+fallback: temple
+light: {time: dusk, dir: upper-right, rim: "ffd27a"}
+palette: {sky: "f6a76a", wall: "e8c896", floor: "c9a46a", trim: "b5542a", accent: "e8b83a", main: "b5542a",
+          wood: "7a4a2a", foliage: "5f8a45", dark: "3a1a08", light: "fff1d0", metal: "c9a23a", stone: "d8b98a"}
+set: {extent: [-1400, 2200], stand_y: 940, horizon_y: 560}
+layers:
+  bg:
+    haze: 0.32
+    pieces:
+      - {piece: sky, name: sky, x: 360, y: 700, w: 720, h: 1800, color: sky, color2: light, params: {time: dusk, clouds: 2}}
+      - {piece: wall, name: courtyard_wall, x: 360, y: 820, w: 720, h: 260, color: stone, color2: trim, params: {pattern: stone, skirting: true}}
+      - {piece: shrine, name: shrine, x: 400, y: 800, w: 320, h: 560, color: wall, color2: trim, detail: true}
+      - {piece: pillar, name: pillar, x: 120, y: 820, w: 60, h: 420, repeat: {n: 2, dx: 600}, color: stone, params: {style: carved}}
+      - {piece: pillar, name: pillar_far, x: -380, y: 820, w: 60, h: 420, repeat: {n: 3, dx: -300}, color: stone, params: {style: carved}}
+      - {piece: arch, name: gate_arch, x: 1200, y: 820, w: 300, h: 460, color: stone}
+      - {piece: crowd, name: devotees, x: 1000, y: 830, w: 900, h: 200, params: {kind: devotees, pose: standing, count: 5}}
+  mg:
+    pieces:
+      - {piece: ground, name: flagstones, x: 360, y: 2700, w: 720, h: 1880, color: floor, params: {surface: stone}}
+      - {piece: tree, name: peepal, x: -60, y: 920, w: 380, h: 700, color: foliage, detail: true, params: {kind: peepal}}
+      - {piece: fire, name: yajna_kund, x: 600, y: 940, w: 140, h: 120, detail: true, params: {kind: yajna_kund}}
+      - {piece: pot, name: kalash, x: 690, y: 940, w: 50, h: 70, params: {kind: kalash}}
+  fg:
+    depth: 1.4
+    blur: 10
+    pieces:
+      - {piece: pillar, name: front_pillar, x: 720, y: 1500, w: 170, h: 1600, color: stone, params: {style: carved}}
+life:
+  - {type: flame, target: yajna_kund}
+  - {type: crowd_bob, target: devotees}
+must_show: [shrine, peepal, yajna_kund]
+ambience: temple-bells

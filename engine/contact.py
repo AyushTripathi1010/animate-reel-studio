@@ -42,7 +42,7 @@ from . import rig, flat, eyeline
 from .anim import tsec
 
 KINDS = ("give", "handshake", "hug", "sit", "stand")
-CHAIRS = ("plastic", "stool", "wooden")
+CHAIRS = ("plastic", "stool", "wooden", "seat")      # seat: the location's own seat piece (G9), no chair drawn
 REACH = .86                 # the contact point stays inside this share of each arm's length from the rest shoulder
 GIVE_DUR = 1.2              # default give length (s); the phases scale with it
 HUG_DUR = 2.2
@@ -1010,6 +1010,8 @@ def draw_chair(c, st, lw):
     ch = st.get("chair")
     if not ch:
         return
+    if ch["kind"] == "seat":
+        return                          # G9: sits on the location's bench / seat row / rock, drawn by the set
     g = ch["geom"]
     sq = ch.get("squash", 0.0)
     kind = ch["kind"]

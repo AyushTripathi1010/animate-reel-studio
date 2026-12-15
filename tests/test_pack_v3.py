@@ -511,7 +511,10 @@ def test_s3_planned_location_and_values(real_root):
     assert {s["background"] for s in ep["shots"]} == {"street"}
     assert rep["locations_new"][0]["fallback"] == "street"
     ups = plan_of(rep).reels[0].upgrades["hinglish"]
-    assert {"location", "gestures", "chairs"} <= {u["section"] for u in ups}
+    secs = {u["section"] for u in ups}
+    assert "location" in secs and not {"gestures", "chairs"} & secs      # hold-rail and chair: seat are drawn (G9)
+    cast = [c for s in ep["shots"] for c in s.get("cast") or []]
+    assert any(c.get("gesture") == "hold-rail" for c in cast) and any(c.get("chair") == "seat" for c in cast)
 
 
 def test_s7_unknowns_fall_back_and_ask(real_root):

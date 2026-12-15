@@ -1837,3 +1837,262 @@ every 6 frames). Warm single-frame preview at 1080x1920: v2_contact max 0.101 s,
   format-2 videos by itself.
 - **Angry brows lift only a little on stress.** The add is the same, but the start is low (-0.35).
 - **Sir's walrus moustache covers most of the closed and small mouths.** This is existing art.
+
+## G9: locations and colour (S12 + S15)
+
+### What was built
+
+- **Location library as data.** 17 locations in `locations/<id>.yaml` (PACK_V3 section 6), with no location code.
+  - `classroom`, `home`, `office`, `street`, `chai_tapri`, `building_entrance`, `hospital`, `metro_platform`,
+    `metro_coach`.
+  - Genre extras: `dark_corridor`, `abandoned_house`, `rooftop_sunrise`, `track`, `mountains`,
+    `temple_courtyard`, `park`, `kids_room`.
+  - `classroom` and `home` are ports of the bg2 kits at the same coordinates (fans, lota, stand lines). A YAML vs
+    kit side-by-side gives SSIM > 0.8 in the test; the art is near-identical by eye.
+  - Every location has 2-4 detail pieces (`detail: true`), 1-2 background-life actors and a `must_show` list.
+- **Generic piece catalog** (`engine/pieces.py`, new): 71 parametric pieces and 19 life actors.
+  - Each piece is anchored at its bottom centre and coloured by palette roles.
+  - Each piece has typed params with ranges; the catalog metadata is exported into `pack_kit`.
+  - Placement keys: `repeat`, `flip`, `seat`, `avoid` / `cheat` (keep clear of faces), `over_image`.
+- **Layer renderer** (`engine/locations.py`, new).
+  - **bg** has haze toward the sky/wall tone and lower contrast.
+  - **mg** is the playing set, drawn behind the characters.
+  - **fg** is screen-anchored and drawn offscreen. It is shaded toward the palette's dark role (0.3), box-blurred
+    (3 passes, edge padding), then posterized: 5 alpha bands and a colour step of 10. Without posterizing, the blur
+    makes the gradient "ramps" that `test_v2_frames_have_no_ramps` rejects.
+  - fg is cached per matrix and skipped for insert / ecu / pov / ots / split sizes and for `bg: {fg: false}`.
+  - Background people: a shot or episode `background_people: {count, kind, pose}` draws a faceless crowd behind
+    the cast. Passers-by also cross on the location's own life tracks.
+- **Image-backed locations.** Per-layer PNG / JPG / WebP files in `assets/locations/<id>/{bg,mg,fg}.*` (or the
+  episode's folder).
+  - Decoded safely with Pillow: 20 MB, 16.7 MP and 4096 px side caps; format sniffing; single frame; `verify()`;
+    EXIF transpose; metadata dropped.
+  - A layer with no alpha is chroma-keyed from `00ff00`, with a 1 px alpha erosion and despill.
+  - Palette snap: median filter, then k-means (8 colours) pulled 0.35 toward the location palette, then a mode
+    filter on the labels.
+  - Each layer is cover-fit and gets its own parallax: outdoor bg uses the far offset, indoor bg 0.6 x shift, mg
+    adds the camera's linear offset.
+  - Results are cached in `.cache/locations` (cache version 4). A broken or oversized file draws the layer's
+    stand-in pieces and logs a warning.
+- **Colour.**
+  - Skill section 10 palettes are preset data: each preset has `direction.mood_palette`. New `presets/facts.yaml`
+    and `presets/mythology.yaml` (both original palettes, sfx and default location).
+  - Location palette roles sit over the mood palette, then `legacy_colors`, then shot `bg.colors`.
+  - Rim light comes from the location's `light.rim` (`auto` / hex / false). Key light direction comes from
+    `light.dir` only when the YAML states it.
+  - **Per-beat grade**: shot `grade:` is a mood name, a named grade, a hex, or `{color|mood, amount <= .6, mode}`.
+    It is applied as a flat tint after lighting.
+- **Never crash.** No unknown id raises:
+  - an unknown location draws its tag-matched or preset fallback (classroom in the proof);
+  - an unknown piece draws a neutral block;
+  - an unknown param value is ignored, and an unknown life type or target is dropped;
+  - an unknown prop draws nothing;
+  - each case adds a warning to the location warnings and the schema warnings. Location fallbacks also reach
+    `render.resolve_locations` and `direction_check` `layers`.
+  - Format 1 still rejects unknown background names, as before.
+- **New YAML-only character** renders with no code change (`meera` in the proof; `meera_t` in the tests).
+- **Rig / contact:** gesture `hold-rail` (one hand up gripping a strap) and chair `seat` (sit on a seat piece;
+  no chair drawn).
+- **direction_check `layers`** (no longer pending), from telemetry `loc` records:
+  - bg pieces or image present;
+  - the background is not still for a whole second (life state);
+  - `must_show` items are on screen in wide sizes;
+  - fallbacks are reported as warnings.
+- **Gate tool** `tools/location_gate.py` (`engine/location_gate.py`): one frame per location plus 9 life frames. It
+  checks:
+  - layers: bg opaque, mg present, fg present;
+  - fg: touches an edge, covers 3-25 %, Laplacian variance of blurred vs sharp <= 0.3, <= 2 % inside the safe box;
+  - bg/mg contrast: mean of the top 1 % edge steps of bg <= 0.9 x mg objects;
+  - life: changes in every 1 s window;
+  - must_show: each item >= 30 % in frame, or >= 2 % of the frame;
+  - <= 5 hue families;
+  - character vs background: local edge dE >= 25 or luminance ratio >= 1.8.
+- **Pack side.**
+  - The catalog lists the YAML locations with their details.
+  - Reserved locations the engine now draws are no longer listed as planned. Planned `focus <piece>` and
+    `background_people` disappear once the engine has them.
+  - `preset_default_bg` accepts ready YAML locations, so mythology now defaults to `temple_courtyard`, not `plain`.
+  - `pack_kit/` and `EPISODE_FORMAT.md` were regenerated.
+
+### Deltas vs PACK_V3_SPEC (section 6)
+
+- Extra pieces and params:
+  - `light_patch` (a light pool on the floor or wall);
+  - `marker` (meta, not drawn);
+  - wall stripes / dado / cornice;
+  - crowd `kind` / `acts` / `xs` / `desks`;
+  - desk `kind`, poster `art`, `pot`, frame `kind`, cabinet `style`, clock `dead`, door garland, tv `cover`,
+    bench back;
+  - ground surface `track`;
+  - handrail strap length.
+- Extra keys:
+  - piece keys `avoid`, `cheat`, `depth`;
+  - layer `shade` (0-0.8, fg default 0.3);
+  - life passerby `y`;
+  - location `legacy_colors` (bool or a key -> role map);
+  - preset `direction.mood_palette`;
+  - shot keys `grade` and `background_people` (also episode-level).
+- YAML 1.1 reads a key `on:` as `True`. Piece params map it back to `on` / `off`, both in the engine and in
+  `pack_model`.
+- fg is screen-anchored: it follows the camera zoom with its own `depth`, not the set's world coordinates. mg is
+  drawn behind the characters.
+- `tests/test_pack_kit.py` builds its root from the tracked files plus not-yet-committed engine data in `presets/`
+  and `locations/`. User pack data is gitignored (`locations/_user`).
+- `tests/test_pack_v3.py` and `tests/test_pack_field.py` used to expect `chairs: seat` and `hold-rail` upgrades
+  "waiting for G9". They now assert that those values are drawn directly.
+
+### Gate results
+
+| Gate | Target | Result |
+|---|---|---|
+| Location gate, 18 locations (17 YAML + image-only `lake_dusk`) | all pass | **all PASS** in 5.7 s (`location_gate.json`) |
+| fg cover / blur ratio | 3-25 % / <= .3 | 3.2-10.8 % / .01-.30 |
+| bg / mg edge contrast | <= .9 | .19 (mountains) - .90 (track); classroom .86 |
+| Background life, weakest 1 s window | > .0002 changed | min .0003 (dark_corridor, abandoned_house dust / flicker); metro_coach .032 |
+| Hue families | <= 5 | 0-2 per location |
+| must_show in frame | all | all, 18/18 |
+| Character contrast (19 shots, 33 characters) | dE >= 25 or L ratio >= 1.8 | all pass; lowest dE: bunty 26.3 in dark_corridor, dadi 29.0 in temple_courtyard |
+| Metro coach from YAML pieces only / location from 3 image layers only | pass | pass / pass (fg .072, blur .28, bg/mg .32) |
+| Unknown ids (location / piece / life / prop) | stand-in + warning | pass, also in direction_check (`spaceship_bridge` -> classroom, warning) |
+| New YAML-only character | renders | pass (matte key present, contrast measured) |
+| Legacy SSIM vs G0 | >= 0.99 | part1, horror, motivational: SSIM min **1.0** (`tools/golden.py check`, 104 s) |
+| Tests | green | **1042 passed, 2 skipped**; 35 new tests in `tests/test_engine_v2_locations.py` |
+
+### Timings
+
+- Location draw for the gate (540x960): 15-84 ms per location.
+- Warm single-frame preview at 1080x1920 on the 19-shot proof: max **0.039 s**, mean 0.018 s.
+- First frame of a location not seen before in the process: max **0.121 s**, mean 0.069 s. This includes the fg
+  blur cache fill. Blurring each ink cluster's own bbox (left and right fg pieces separately) took it from 0.34 s
+  to 0.12 s with pixel-identical output.
+- Image location: one cold decode and snap 1.25 s, then cached on disk; warm 6 ms.
+- Full render of the proof: 52.07 s of video in 15.8 s, so **0.30 s per second of video**.
+
+### Proofs (`videos/v2_proofs/G9/`)
+
+- `g9_locations.mp4`: 19 shots, one per location (17 YAML, image-only `lake_dusk`, unknown `spaceship_bridge`).
+  It includes grades, background people, `hold-rail` in the metro coach and the YAML-only character `meera`. It
+  ships with its `.direction.json`.
+- `key_frames_sheet.png` and `key_<shot>.png`: middle frame of every shot.
+- `location_gate.json`, `render_report.json`.
+- The proof episode, its YAML character, the image fixtures and synthetic audio are in the session scratch
+  (`engine_v2/g9/proof_ep/`). The image fixture generator is `tests/loc_fixtures.py`.
+
+### Known issues
+
+- **`chair: seat` does not snap to a seat piece.** The character sits where its cast `x` puts it, with no chair
+  drawn. Line it up with the bench or seat row by hand.
+- **The gate measures `must_show` on a rest frame.** It uses the static wide framing; direction_check checks it
+  per frame only for wide sizes.
+- **The schema's `episode_dir` context is sticky.** Episode-local locations stay visible to later `has()` calls
+  in the same process until another episode is checked.
+- **Duplicate legacy names.** `dark-corridor`, `abandoned-house` and `rooftop-sunrise` still exist as legacy bg2
+  names next to the YAML ids `dark_corridor` etc. In format 2 both spellings draw the YAML location; in format 1
+  the hyphen names keep the bg2 art. The catalog lists both.
+- **`held: cards`** (RESERVED props, G9 in pack_vocab) is still planned. Prop drawing was not part of this step.
+- **Proof direction_check fails unrelated to G9:**
+  - `lipsync`: synthetic tone audio;
+  - `neighbour_shots`: the proof is all wide shots by design;
+  - `frame1_motion`.
+- **Subtle life.** Dark interiors (dust / flicker) pass the life gate with little margin (.0003 vs .0002).
+
+## G9 fix: gate issues from the verifier (hands on straps, image plates through the camera)
+
+### What was changed
+
+- **`hold-rail` fists close on a strap (BLOCKING).** Before, the gesture only raised the hand above the shoulder.
+  It never looked at the coach's straps, so the fists floated 55-80 px beside the rings.
+  - `engine/pieces.py`: `handrail_straps()` holds the strap geometry. It is shared by the drawing and the new
+    `grip_features()`, which returns straps as (pivot, length, sway, id), the rail as a bar and poles as segments.
+    A camera `grab` offset lets the set draw a strap pulled to an angle, or leave it out.
+  - `engine/locations.grips(name, t, …)`: the location's grip features in wall design space. They include the
+    same parallax, set shift, camera cheats and coach shake that `draw_set` uses (`_skipped` / `_piece_dx` are
+    now shared with `_draw_pieces`).
+  - `engine/framing.grip_points()`: moves each holder's features into its rig units, through the wall matrix and
+    then the holder's own matrix. Holders are posed in turn, and a strap one holder takes is not offered to the
+    next. The result goes into `offs["grab"]`, so the set draws the pulled or replaced strap in the same frame.
+  - `engine/rig.hold_rail_grip()`, the order of choice:
+    1. A strap ring the arm can reach. The fist may pull the strap up to `STRAP_PULL` = 0.5 rad from its sway.
+    2. The rail.
+    3. A pole.
+    - A grip point is in reach at ≤ 0.96 of the arm. It must not be below the chest, and not on the head or hair.
+      Before this rule, a ring hanging at head height put Bunty's fist in his hair.
+    - With nothing in reach, the fist holds an own, longer strap. It hangs from the rail straight above the fist,
+      or from above the frame in a set with no fixtures. It replaces the set strap nearest the fist, so no strap
+      is drawn twice.
+    - The fist is exact: it is not moved by the neighbour clearance.
+    - The strap's ring is drawn round the fist, between the palm and the fingers.
+  - Telemetry: every hold-rail fist is a `held` contact (item `strap`, `own-strap` or `rail`). The grip point is
+    computed again from the location (the drawn ring, or the own strap's top on the rail), so `contact_gate`
+    checks it at ≤ 2 px like any held object.
+- **Image plates fit the shot camera (BLOCKING).** Before, `_image_layer` fitted the plates only to the 720x1280
+  design frame. A wide two-shot sees more than that, so:
+  - the bg's `EXTEND_PAD` stretched edge pixels into streaks;
+  - the right mountain ended in a vertical step;
+  - the mg (`EXTEND_NONE`) cut the left tree with a hard edge.
+
+  The fix:
+  - `framing.view_extent()`: the wall layer's design rect that the camera sees over the whole shot (9 moments of
+    the move). It is passed as `offs["view"]` for locations with image layers.
+  - `locations.image_fit()`: scales the bg and mg plates by one factor per shot. The anchor is the frame centre
+    x on the stand line, so the ground stays under the feet and the two plates stay registered. They grow until
+    they cover the view with a 2 % margin, up to 3x. The factor is constant over a shot, so nothing breathes.
+  - Past the fit (long pans, track cameras), the plates continue mirrored (`EXTEND_REFLECT`). They are never
+    stretched and never cut.
+  - The fg plate stays screen-anchored, as before.
+- **New gate item `camera`** (`engine/location_gate.camera_check`, part of `measure()`):
+  - It stages a real format-2 wide two-shot (bunty + pappu) at the location and draws the set layers through
+    `framing.build_scene` at 0 / 50 / 100 % of the shot.
+  - In a probe render, the plates are not extended, the base is painted `ff00ff` and haze is off. Two things are
+    measured:
+    - `plate_cover`: the share of the frame each plate's own pixels cover (device box). Must be ≥ 0.999.
+    - `bg_uncovered`: probe-colour pixels left in the frame. Must be ≤ 0.0005.
+  - It runs on every library location, so a piece set that leaves the bare base visible would fail too.
+  - With the old fit forced back on, lake_dusk fails: plate_cover 0.66, bg_uncovered 0.337.
+- **chai_tapri fg (minor):** the front table, kettle and matka moved down into the bottom corners: the table top
+  is at y 1080 and nothing crosses the legs. The office's front monitor was lowered the same way.
+- **metro_platform display (minor):** `display` scrolls only when its text is longer than the board. A text that
+  fits stays centred, and with `blink` life its LEDs dim every 1.2 s. `led_display` moved between the first two
+  pillars at 440 wide, so "NEXT TRAIN 2 MIN" is fully readable in frame.
+- **Life margins (minor):**
+  - `sway` now also works on an ajar door (it creaks open and back; a shut door stays shut), a cobweb and a
+    hanging lantern.
+  - dark_corridor: `sway` on `door`. abandoned_house: `sway` on `lantern`. Each stays at 3 actors.
+  - office: the colleague passer-by the skill lists.
+- **Unknown life params warn:** in `locations.parse`, a param that is unknown, not in the enum or not a number is
+  dropped with a warning, e.g. `life 'birds': param 'bogus_param' is not used (ignored)`.
+
+### Gate results
+
+| Gate | Result |
+|---|---|
+| hold-rail contact (shot 09, frames 2/30/60/95 %) | Bunty on a pulled set strap, d 0.000-0.001 px; Riya on an own strap from the rail (ring 1.10 x arm out of her reach), top on the rail d 0.0 px; `contact` item: grips max **0.001 px over 168** frames (`fix/hold_rail_grips.json`) |
+| Pixel check (test) | the set's ring pixels are drawn within 14 px of every set-strap grip point (set-only render) |
+| Image location through the real camera | lake_dusk `camera`: plate_cover bg **1.0** / mg **1.0**, bg_uncovered **0.0** (old fit: 0.66 / 0.337, FAIL) |
+| Location gate, 18 locations | all PASS (`location_gate.json`), camera check on all: bg_uncovered 0.0 |
+| Life, weakest 1 s window (gate, 540x960) | dark_corridor .0015 (was .0003), abandoned_house .0021 (was .0003), office .0141 |
+| Life, independent 1080x1920, 0.25 s steps, every 1 s window | min track .00078, dark_corridor .00087 (was .00026), rooftop .00095, office .00938 (was .00037), abandoned_house .00171 (was .00030) |
+| Character contrast (19 shots) | all pass; lowest bunty / dark_corridor dE 26.3 |
+| Legacy SSIM vs G0 | part1, horror, motivational: SSIM min **1.0** |
+| Tests | **1046 passed, 2 skipped** (4 new in `tests/test_engine_v2_locations.py`) |
+
+### Timings
+
+- Full render of the proof: 52.07 s of video in 16.0 s, **0.31 s per second of video**.
+- Warm single-frame preview at 1080x1920: max **0.032 s**.
+- The first frame of each shot (keyframes.py) is 0.118 s max.
+
+### Proofs (`videos/v2_proofs/G9/`)
+
+- `g9_locations.mp4`, `key_*.png`, `key_frames_sheet.png`, `render_report.json` and `location_gate.json` are
+  re-rendered.
+- `fix/` holds the following:
+  - `strip_<shot>.png`: frames at 2/30/60/95 % of shots 09 (crop on the fists), 18, 05, 08, 10, 11 and 03.
+  - Full frames of 09 and 18 at the same moments.
+  - `hold_rail_grips.json`.
+
+### Known issues
+
+- A hold-rail grip is chosen again on every frame. Two straps that are nearly equally good could swap between
+  frames. This was not seen in the proof.
+- A track camera's truck is not part of `view_extent`. Past the fit, the plates show mirrored, not stretched.

@@ -32,3 +32,5 @@ publish:
   hashtags: ["#drama", "#emotional", "#family", "#animation", "#reels", "#hindistory"]
   caption_template: "{title} 💔 Part {part}. {hashtags}"
 master: {drive: 1.05}
+# skill section 10 mood palette: the location library derives its default palette roles from it (G9)
+direction: {mood_palette: {background: "3b3a4f", main: "8c7a6b", accent: "e2b77a"}}

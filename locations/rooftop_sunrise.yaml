@@ -1,0 +1,35 @@
+# Motivation: a city rooftop at sunrise. A parapet, a water tank, the skyline below, birds crossing the sun.
+location: 1
+id: rooftop_sunrise
+name: Rooftop at sunrise
+tags: [outdoor, rooftop, city, dawn, motivation]
+fallback: rooftop-sunrise
+light: {time: dawn, dir: upper-right, rim: "ffd27a"}
+palette: {sky: "ffb37a", wall: "c9a27a", floor: "a07a5a", trim: "f26b38", accent: "ffe08a", main: "f26b38",
+          metal: "8a8f98", dark: "1b1f3b", light: "ffe8b0", wood: "6b4a3a", foliage: "4a6a3a"}
+set: {extent: [-1400, 2200], stand_y: 920, horizon_y: 560}
+layers:
+  bg:
+    haze: 0.3
+    pieces:
+      - {piece: sky, name: sky, x: 360, y: 760, w: 720, h: 1860, color: "f7a072", color2: light, params: {time: dawn, clouds: 3}}
+      - {piece: sun, name: sun, x: 470, y: 470, w: 180, h: 180, color: "fff1c2", detail: true, params: {glow: true}}
+      - {piece: building, name: skyline, x: -1100, y: 780, w: 220, h: 360, repeat: {n: 16, dx: 230}, color: "6a4a6a",
+         params: {style: tower, floors: 6, lit: 0.15}}
+  mg:
+    pieces:
+      - {piece: ground, name: roof, x: 360, y: 2700, w: 720, h: 1900, color: floor, params: {surface: stone}}
+      - {piece: wall, name: parapet, x: 360, y: 860, w: 720, h: 80, color: wall, color2: trim, params: {pattern: plain, skirting: false}}
+      - {piece: cooler, name: water_tank, x: 640, y: 800, w: 150, h: 200, color: "3a3a40", color2: "3a3a40", detail: true}
+      - {piece: wires, name: clothesline, x: 200, y: 640, w: 500, h: 40}
+  fg:
+    depth: 1.4
+    blur: 10
+    pieces:
+      - {piece: railing, name: front_railing, x: 360, y: 1420, w: 1100, h: 240, color: metal}
+      - {piece: pot, name: front_pot, x: 80, y: 1340, w: 280, h: 300, params: {kind: matka}}
+life:
+  - {type: birds, count: 7}
+  - {type: sway, target: sky}
+must_show: [sun, skyline, water_tank]
+ambience: dawn-birds

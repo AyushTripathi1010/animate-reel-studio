@@ -167,6 +167,9 @@ def fan_box(x, y):
 # parameter the piece moves with (the wall moves 0.6, the fans 0.4).
 def set_pieces(name, params=None, d=1.0):
     """-> [{id, kind, box (wall-layer design units, over the shot's `shift` range), avoid, cheat, layer}]."""
+    L = _loc(name)
+    if L is not None:
+        return L.set_pieces(name, params, d)
     if name not in FUNCS:
         return []
     p = params if isinstance(params, dict) else {}
@@ -193,6 +196,9 @@ SET_LINES = {"home": [("cornice", 56.0, 64.0), ("skirting", 770.0, 782.0)],
 
 def set_lines(name):
     """-> [{id, y0, y1}]: the location's strong horizontal lines (wall-layer design units)."""
+    L = _loc(name)
+    if L is not None:
+        return L.set_lines(name)
     return [{"id": i, "y0": a, "y1": b} for i, a, b in SET_LINES.get(name, [])]
 
 
@@ -554,17 +560,44 @@ def _fi(c, fill, ink, lw):
     src(c, fill); c.fill_preserve(); src(c, ink); c.set_line_width(lw); c.stroke()
 
 
+# G9: the hand-drawn G1-G8 classroom and home are kept as the visual reference of their YAML ports
+# (locations/classroom.yaml, locations/home.yaml); every location id with a YAML file is drawn from data.
 FUNCS = {"classroom": classroom, "home": home}
-DARK = {"night-room", "forest", "dark-corridor", "abandoned-house", "stage", "gym"}
+KIT = dict(FUNCS)
+
+
+class _Dark(set):
+    """Locations that get the rim light automatically: legacy dark sets plus YAML locations lit at night / dark."""
+    def __contains__(self, name):
+        if set.__contains__(self, name):
+            return True
+        from . import locations
+        try:
+            return locations.is_dark(name)
+        except Exception:      # noqa: BLE001
+            return False
+
+
+DARK = _Dark({"night-room", "forest", "dark-corridor", "abandoned-house", "stage", "gym"})
+
+
+def _loc(name):
+    from . import locations
+    return locations if locations.has(name) else None
 
 
 def has(name):
-    return name in FUNCS
+    return _loc(name) is not None or name in FUNCS
 
 
-def draw(c, name, t, d, params, pal=None, legacy_pal=None, offs=None):
+def draw(c, name, t, d, params, pal=None, legacy_pal=None, offs=None, kit=False):
     """pal: the preset's direction palette (classroom keys); legacy_pal: the preset's backgrounds.colors.<name>
-    (home keys), so genre colours carry over to the redrawn locations. offs: S6 parallax offsets (classroom)."""
+    (home keys), so genre colours carry over to the redrawn locations. offs: S6 parallax offsets (classroom).
+    G9: a location with a YAML file is drawn by engine/locations.py (kit=True draws the G1-G8 hand-drawn set)."""
+    L = None if kit else _loc(name)
+    if L is not None:
+        L.draw_set(c, name, t, d, params or {}, None, offs)
+        return
     FUNCS[name](c, t, d, params or {}, legacy_pal if name == "home" else pal, offs=offs)
     dark = val((params or {}).get("dark", 0), t, d)
     if dark:
@@ -583,7 +616,8 @@ STAND = {"classroom": 845.0, "home": HOME_FLOOR_Y + 20.0, "office": 975.0, "nigh
 
 
 def stand_line(name):
-    return STAND.get(name)
+    L = _loc(name)
+    return L.stand(name) if L is not None else STAND.get(name)
 
 
 # S5 camera framing (engine/framing.py): the drawn set extends far beyond the 720x1280 frame (walls, ceiling and floor
@@ -604,10 +638,28 @@ DETAILS = {"classroom": {"clock": (626.0, 90.0, 710.0, 174.0), "board": (138.0, 
 
 def extent(name):
     """Design-space box the location is drawn over (None: only the 720x1280 frame is safe)."""
-    return EXTENT.get(name)
+    L = _loc(name)
+    return L.extent(name) if L is not None else EXTENT.get(name)
+
+
+def details(name):
+    """Focus targets of a location: {name: design box on the wall layer}."""
+    L = _loc(name)
+    return L.details(name) if L is not None else DETAILS.get(name) or {}
+
+
+def detail_box(name, detail):
+    dd = details(name)
+    if detail in dd:
+        return dd[detail]
+    alt = str(detail or "").replace("-", "_")
+    return dd.get(alt) or dd.get(str(detail or "").replace("_", "-"))
 
 
 def horizon(name, stand=None):
+    L = _loc(name)
+    if L is not None:
+        return L.horizon(name)
     if name in HORIZON:
         return HORIZON[name]
     return (stand - 285.0) if stand is not None else 560.0

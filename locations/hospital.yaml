@@ -1,0 +1,38 @@
+# Hospital corridor and waiting area: pale green tiles, ward doors, a waiting bench row, an OPD sign, tube lights.
+location: 1
+id: hospital
+name: Hospital
+tags: [indoor, hospital, day]
+fallback: office
+light: {time: indoor-day, dir: top}
+palette: {wall: "cfe6dc", ceiling: "eef4f1", floor: "86a096", trim: "f4f7f5", metal: "a9b4b8", accent: "d9453a",
+          main: "3a8fa0", sky: "bfe3f2", dark: "2b3a3a", light: "f4f7f5", wood: "9a7a5a", foliage: "5f9a45"}
+set: {extent: [-1400, 2200], stand_y: 900, horizon_y: 560}
+layers:
+  bg:
+    haze: 0.18
+    pieces:
+      - {piece: wall, name: wall, x: 360, y: 820, w: 720, h: 760, color: wall, color2: "7fb8a4", params: {pattern: tiles, dado: 560, skirting: true}}
+      - {piece: ceiling, name: ceiling, x: 360, y: 60, w: 720, h: 1160, color: ceiling, color2: wall, params: {lights: tube, cornice: true}}
+      - {piece: door, name: ward_door, x: 560, y: 820, w: 170, h: 440, color: "6fa8b8", detail: true, params: {style: metal, open: 0.0}}
+      - {piece: sign, name: opd_sign, x: 300, y: 330, w: 220, h: 60, color: main, color2: light, detail: true, params: {text: "OPD / WARD 3"}}
+      - {piece: poster, name: health_poster, x: 160, y: 560, w: 110, h: 150, color: accent, params: {art: abstract, text: "WASH HANDS"}}
+      - {piece: door, name: ward_door2, x: 1060, y: 820, w: 170, h: 440, color: "6fa8b8", params: {style: metal}}
+      - {piece: door, name: ward_door3, x: -360, y: 820, w: 170, h: 440, color: "6fa8b8", params: {style: metal}}
+      - {piece: bed, name: ward_bed, x: 1380, y: 820, w: 300, h: 150}
+      - {piece: cooler, name: water_cooler, x: 820, y: 820, w: 70, h: 190}
+  mg:
+    pieces:
+      - {piece: floor, name: floor, x: 360, y: 2700, w: 720, h: 1880, color: floor, params: {surface: marble, lines: true}}
+      - {piece: seat_row, name: waiting_seats, x: 170, y: 890, w: 330, h: 150, color: main, color2: metal, detail: true, params: {style: waiting, count: 4}}
+      - {piece: seat_row, name: waiting_seats_far, x: -420, y: 890, w: 330, h: 150, color: main, color2: metal, params: {style: waiting, count: 4}}
+  fg:
+    depth: 1.4
+    blur: 10
+    pieces:
+      - {piece: pole, name: drip_stand, x: 690, y: 1500, w: 40, h: 1000, color: metal}
+life:
+  - {type: flicker, target: ceiling}
+  - {type: passerby, layer: bg, kind: person, every: 4.5, dir: left, y: 818}
+must_show: [ward_door, opd_sign, waiting_seats]
+ambience: hospital-corridor

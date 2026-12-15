@@ -100,6 +100,8 @@ def build(root: Path, voices_path: Path | None, design_dir: Path) -> dict[str, s
             continue
         locations.append({"id": lid, "status": L["status"], "details": L.get("details") or []})
     for lid, r in sorted(V.RESERVED["locations"].items()):
+        if not voc.reserved_location(lid):          # the engine draws it now (G9)
+            continue
         locations.append({"id": lid, "status": f"planned:{r[0]}", "fallback": r[1], "reserved": True})
     chars = []
     for cid in sorted(voc.characters):

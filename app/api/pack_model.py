@@ -1226,6 +1226,8 @@ def norm_piece(p: dict, ctx: Ctx, where: str, palette: dict, stand_y: int, horiz
     if "flip" in p:
         out["flip"] = as_bool(p["flip"])
     params = p.get("params") if isinstance(p.get("params"), dict) else {}
+    # YAML 1.1 reads a bare `on:` / `off:` key as a boolean: give the param its name back
+    params = {({True: "on", False: "off"}.get(k, k) if isinstance(k, bool) else k): v for k, v in params.items()}
     for k, x in p.items():   # params written at the top level by mistake
         if k in (meta.get("params") or {}) and k not in params and k not in ("x", "y", "w", "h", "size"):
             params[k] = x

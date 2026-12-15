@@ -1,0 +1,42 @@
+# Entrance of an office building: glass doors, steps, pillars, a name board, potted plants, a security desk.
+location: 1
+id: building_entrance
+name: Building entrance
+tags: [outdoor, office, city, day]
+fallback: office
+light: {time: day, dir: upper-right}
+palette: {sky: "bfe3f2", wall: "d8dde2", floor: "a9a39a", trim: "2f6fae", accent: "f2a93b", main: "2f6fae",
+          metal: "9aa3ad", dark: "2b3340", light: "f4f7f8", foliage: "5f9a45", wood: "8a6a4a"}
+set: {extent: [-1400, 2200], stand_y: 920, horizon_y: 560}
+layers:
+  bg:
+    haze: 0.2
+    pieces:
+      - {piece: sky, name: sky, x: 360, y: 400, w: 720, h: 1500, color: sky, color2: light, params: {time: day, clouds: 2}}
+      - {piece: building, name: tower, x: 360, y: 820, w: 1100, h: 900, color: wall, detail: true, params: {style: office, floors: 7, lit: 0.0}}
+      - {piece: building, name: tower_left, x: -620, y: 820, w: 600, h: 700, color: "c9d0d6", params: {style: office, floors: 6}}
+      - {piece: building, name: tower_right, x: 1340, y: 820, w: 600, h: 760, color: "c9d0d6", params: {style: office, floors: 6}}
+      - {piece: door, name: glass_doors, x: 360, y: 820, w: 260, h: 300, color: metal, detail: true, params: {style: sliding, open: 0.0}}
+      - {piece: sign, name: name_board, x: 360, y: 470, w: 380, h: 70, color: trim, color2: light, detail: true,
+         params: {text: "NEELKANTH TECH PARK"}}
+      - {piece: pillar, name: pillar, x: 150, y: 820, w: 60, h: 420, color: light, repeat: {n: 2, dx: 420}, params: {style: square}}
+  mg:
+    pieces:
+      - {piece: stairs, name: steps, x: 360, y: 900, w: 640, h: 80, color: "c8c2b8", params: {steps: 3}}
+      - {piece: ground, name: forecourt, x: 360, y: 2700, w: 720, h: 1800, color: floor, params: {surface: stone}}
+      - {piece: pot, name: planter, x: 40, y: 900, w: 80, h: 90, params: {kind: flowerpot}}
+      - {piece: plant, name: plant_left, x: 40, y: 830, w: 110, h: 150, color: foliage}
+      - {piece: pot, name: planter2, x: 680, y: 900, w: 80, h: 90, params: {kind: flowerpot}}
+      - {piece: plant, name: plant_right, x: 680, y: 830, w: 110, h: 150, color: foliage}
+      - {piece: counter, name: security_desk, x: 1000, y: 920, w: 220, h: 120, color: wood}
+  fg:
+    depth: 1.4
+    blur: 10
+    pieces:
+      - {piece: pillar, name: front_pillar, x: -50, y: 1500, w: 150, h: 1600, color: light, params: {style: square}}
+      - {piece: plant, name: front_plant, x: 90, y: 1340, w: 330, h: 420, color: foliage}
+life:
+  - {type: passerby, layer: bg, kind: person, every: 3.5, dir: right, y: 818}
+  - {type: blink, target: tower}
+must_show: [glass_doors, name_board, tower]
+ambience: city-plaza

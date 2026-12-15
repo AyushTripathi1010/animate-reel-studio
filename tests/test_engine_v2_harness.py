@@ -116,8 +116,9 @@ def test_direction_check_on_v2_render(v2_render):
     assert by["captions"]["status"] == "pass"
     assert by["frame1_motion"]["status"] in ("pass", "fail") and by["frame1_motion"]["value"] is not None
     assert by["loudness"]["value"]["lufs"] is not None
-    for cid in ("layers", "punchline", "ending"):
+    for cid in ("punchline", "ending"):
         assert by[cid]["status"] == "not-checked"
+    assert by["layers"]["status"] in ("pass", "warn", "fail")    # S12/S15 (G9) automated the location layers
     assert by["acting"]["status"] in ("pass", "fail")         # S10 (G7) automated acting and emotion
     assert by["emotion"]["status"] in ("pass", "info", "fail")
     assert by["contact"]["status"] in ("pass", "info", "fail")  # S8/S9 (G6) automated contact

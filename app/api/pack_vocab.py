@@ -382,13 +382,17 @@ PALETTES = {
                  "dark": "14181e"},
     "kids": {"sky": "a6e0f8", "wall": "fff2c8", "floor": "f2b880", "trim": "3f7fd6", "accent": "e84a8a",
              "dark": "3a3a48"},
+    "facts": {"sky": "1fa3a3", "wall": "10243e", "floor": "0a1a2e", "trim": "1fa3a3", "accent": "ffd23f",
+              "dark": "081422"},
+    "mythology": {"sky": "f6c77a", "wall": "f3d9a4", "floor": "c99a5a", "trim": "b5542a", "accent": "e8b83a",
+                  "dark": "4a2410"},
 }
 LANG_SYN = {"hi": "hindi", "hin": "hindi", "hindi": "hindi", "en": "english", "eng": "english",
             "english": "english", "hg": "hinglish", "hinglish": "hinglish", "sa": "sanskrit",
             "sanskrit": "sanskrit", "text_hi": "hindi", "text_en": "english", "text_hg": "hinglish",
             "devanagari": "hindi"}
 GENRE_SECONDS = {"comedy": 35, "horror": 40, "motivational": 30, "drama": 45, "romance": 40, "thriller": 40,
-                 "kids": 30}
+                 "kids": 30, "facts": 35, "mythology": 45}
 
 
 def norm_word(v) -> str:
@@ -531,7 +535,10 @@ class Vocab:
     def preset_default_bg(self, genre: str) -> str:
         p = self.presets.get(genre) or {}
         bg = ((p.get("backgrounds") or {}).get("default")) if isinstance(p.get("backgrounds"), dict) else None
-        return bg if bg in self.v["backgrounds"] else "plain"
+        if bg in self.v["backgrounds"]:
+            return bg
+        loc = (getattr(self, "locations", None) or {}).get(bg)
+        return bg if loc and loc.get("status") == "ready" else "plain"
 
     def pacing(self, genre: str) -> dict:
         p = (self.presets.get(genre) or {}).get("pacing") or {}
@@ -634,6 +641,8 @@ class Vocab:
             if sec == "characters" and val in self.characters:
                 continue
             if sec in ("locations", "prop_text") and self.pieces_ready and "location" in self.v["shot_keys"]:
+                continue
+            if sec in ("focus", "background_people") and sec in self.v["shot_keys"] and "location" in self.v["shot_keys"]:
                 continue
             out.append({"section": sec, "value": val, "stage": stage, "fallback": fb, "note": note})
         for lid, (stage, fb) in RESERVED["locations"].items():

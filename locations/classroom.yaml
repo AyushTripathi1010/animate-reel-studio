@@ -1,0 +1,55 @@
+# Desi classroom (the Part 1 set, G1-G8 bg2.classroom ported to pieces with the same coordinates).
+# Composition (skill section 7): the board fills the upper middle behind the cast, light from the window on the
+# left, the teacher's desk and the back row of students sit just above the stand line (background life, hazed).
+location: 1
+id: classroom
+name: Classroom
+tags: [indoor, school, college, day]
+fallback: classroom
+light: {time: indoor-day}
+palette: {wall: "f9c86b", ceiling: "eab65e", dado: "e9a85a", floor: "c98d55", board: "2f4f45", wood: "8a5a2e",
+          chalk: "efebdc", sky: "a9d8f2", frame: "fff4dc", trim: "fff4dc", light: "fff4dc", main: "2f7fd6",
+          accent: "e8483a", desk: "b07b45", foliage: "7daa4e", door: "4f8f6f", metal: "9aa3ad"}
+set: {extent: [-1400, 2200], stand_y: 845, horizon_y: 560}
+layers:
+  bg:
+    haze: 0.3
+    pieces:
+      - {piece: wall, name: wall, x: 360, y: 800, w: 720, h: 734, color: wall, color2: dado,
+         params: {dado: 560, skirting: true}}
+      - {piece: ceiling, name: ceiling, x: 360, y: 66, w: 720, h: 1166, color: ceiling, color2: wall,
+         params: {cornice: true, lights: none}}
+      - {piece: window, name: window, x: 35, y: 460, w: 150, h: 270, color: frame,
+         params: {view: sky, panes: 4}}
+      - {piece: window, name: window_far_right, x: 1505, y: 460, w: 150, h: 270, color: frame, params: {view: trees, panes: 4}}
+      - {piece: window, name: window_far_left, x: -545, y: 460, w: 150, h: 270, color: frame, params: {view: trees, panes: 4}}
+      - {piece: board, name: board, x: 385, y: 460, w: 470, h: 300, color: board, color2: wood, detail: true,
+         params: {kind: black, text: "E = mc² | x² + y² = ? | Kal TEST hai!!", scribbles: true}}
+      - {piece: clock, name: clock, x: 668, y: 170, w: 76, h: 76, detail: true}
+      - {piece: poster, name: poster, x: 695, y: 420, w: 90, h: 120, color: main, params: {art: abstract}}
+      - {piece: door, name: door, x: 865, y: 800, w: 150, h: 460, color: door, color2: wood, params: {style: wood, open: 0.45}}
+      - {piece: board, name: notice_board, x: 1070, y: 430, w: 190, h: 180, color2: wood, params: {kind: notice}}
+      - {piece: cabinet, name: almirah, x: 1295, y: 800, w: 140, h: 390, color: metal, params: {style: almirah}}
+      - {piece: poster, name: planets_chart, x: -250, y: 440, w: 160, h: 190, color: "23305a", params: {art: planets}}
+      - {piece: bin, name: dustbin, x: -105, y: 800, w: 50, h: 65, color: "3f8f5a"}
+      - {piece: fan, name: fan, x: -390, y: 58, w: 242, h: 60, repeat: {n: 3, dx: 750}, avoid: face, cheat: 150}
+  mg:
+    pieces:
+      - {piece: floor, name: floor, x: 360, y: 2600, w: 720, h: 1800, color: floor, params: {surface: wood}}
+      - {piece: light_patch, name: sunlight, x: 85, y: 905, w: 290, h: 90, color: floor}
+      - {piece: desk, name: teacher_desk, x: 565, y: 766, w: 190, h: 164, color: desk, detail: true, params: {kind: teacher}}
+      - {piece: marker, name: chai, x: 622, y: 642, w: 36, h: 32}
+      - {piece: crowd, name: students, x: 567, y: 742, w: 2400, h: 160, detail: true,
+         params: {kind: students, pose: seated, count: 13,
+                  xs: [70, 205, 300, 610, 690, 1010, 1135, 1455, 1575, 1695, -175, -300, -560]}}
+  fg:
+    depth: 1.35
+    blur: 9
+    pieces:
+      - {piece: desk, name: front_desk, x: 20, y: 1440, w: 600, h: 380, color: desk, params: {kind: student}}
+life:
+  - {type: fan_spin, target: fan}
+  - {type: clock_tick, target: clock}
+  - {type: students, act: paper_plane}
+must_show: [board, teacher_desk, students, window, clock]
+ambience: classroom-murmur

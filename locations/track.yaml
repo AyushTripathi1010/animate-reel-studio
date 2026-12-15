@@ -1,0 +1,35 @@
+# Motivation: a running track in a small-town stadium. Lanes, the stands with a few people, floodlights.
+location: 1
+id: track
+name: Running track
+tags: [outdoor, sports, motivation, day]
+fallback: track
+light: {time: dawn, dir: upper-left, rim: "ffd27a"}
+palette: {sky: "ffcf8a", wall: "c9b08a", floor: "c0583a", trim: "f6f2ea", accent: "ffe08a", main: "f26b38",
+          metal: "8a8f98", dark: "1b1f3b", light: "fff1d0", wood: "6b4a3a", foliage: "5f8a45"}
+set: {extent: [-1400, 2200], stand_y: 960, horizon_y: 560}
+layers:
+  bg:
+    haze: 0.5
+    pieces:
+      - {piece: sky, name: sky, x: 360, y: 640, w: 720, h: 1740, color: sky, color2: light, params: {time: dawn, clouds: 2}}
+      - {piece: sun, name: sun, x: 150, y: 520, w: 130, h: 130, color: "fff1c2", params: {glow: true}}
+      - {piece: stairs, name: stands, x: 360, y: 760, w: 2400, h: 180, color: "b9b2a8", detail: true, params: {steps: 6}}
+      - {piece: crowd, name: spectators, x: 360, y: 700, w: 2000, h: 120, params: {kind: generic, pose: seated, count: 10, desks: false}}
+      - {piece: lamp, name: floodlight, x: 640, y: 760, w: 90, h: 520, color: metal, detail: true, params: {kind: street, on: false}}
+      - {piece: lamp, name: floodlight2, x: -300, y: 760, w: 90, h: 520, color: metal, params: {kind: street, on: false}}
+  mg:
+    pieces:
+      - {piece: ground, name: grass_edge, x: 360, y: 800, w: 720, h: 40, color: foliage, params: {surface: grass}}
+      - {piece: ground, name: track, x: 360, y: 2700, w: 720, h: 1900, color: floor, detail: true, params: {surface: track}}
+      - {piece: fence, name: fence, x: 360, y: 800, w: 2400, h: 70, color: metal, params: {style: wire}}
+  fg:
+    depth: 1.4
+    blur: 10
+    pieces:
+      - {piece: bush, name: front_bush, x: 20, y: 1300, w: 600, h: 280, color: foliage, params: {count: 3}}
+life:
+  - {type: crowd_bob, target: spectators}
+  - {type: birds, count: 5}
+must_show: [stands, track, floodlight]
+ambience: stadium-morning

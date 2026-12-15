@@ -1,7 +1,7 @@
 # Image guide (location layers)
 
 A pack location may have one image per layer. Images are optional: without them the location is drawn from its
-pieces (or its fallback location until engine stage G9).
+pieces (stand-in pieces stay under an image layer while its slot is empty).
 
 | Layer | What it shows | Format |
 |---|---|---|

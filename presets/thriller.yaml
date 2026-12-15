@@ -38,3 +38,5 @@ publish:
   hashtags: ["#thriller", "#suspense", "#mystery", "#animation", "#reels", "#hindistory"]
   caption_template: "{title} 🔍 Part {part}. Who did it? Comment below! {hashtags}"
 master: {drive: 1.15}
+# skill section 10 mood palette: the location library derives its default palette roles from it (G9)
+direction: {mood_palette: {background: "101820", main: "2f6f7e", accent: "f2a93b"}}

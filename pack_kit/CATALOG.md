@@ -1,4 +1,4 @@
-# Reel Studio catalog (version e58d99)
+# Reel Studio catalog (version c98b18)
 
 Use only these values. Anything else is replaced by the nearest value or dropped. Values marked *planned* are accepted and drawn with a fallback until that engine stage.
 
@@ -22,9 +22,11 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 
 - `comedy`: default location `classroom`, about 35 s, sfx: boing, boom, click, deflate, ding, heartbeat, phone-ping, pop, ring, sad-trombone, slam, soul-rise, swoosh-up, thud, whoosh
 - `drama`: default location `home`, about 45 s, sfx: bell, ding, heartbeat, phone-ping, slam, sting, thud, whoosh
+- `facts`: default location `classroom`, about 35 s, sfx: click, ding, pop, riser, swoosh-up, thud, whoosh
 - `horror`: default location `dark-corridor`, about 40 s, sfx: bell, boom, creak, ding, glitch, heartbeat, phone-ping, riser, slam, sting, thud, thunder, whisper, whoosh, wind
 - `kids`: default location `home`, about 30 s, sfx: boing, ding, phone-ping, pop, slide-down, sparkle, thud, whoosh
 - `motivational`: default location `rooftop-sunrise`, about 30 s, sfx: boom, ding, footsteps, heartbeat, impact, riser, sparkle, thud, whoosh
+- `mythology`: default location `temple_courtyard`, about 45 s, sfx: bell, boom, conch, ding, sting, thud, whoosh
 - `romance`: default location `street`, about 40 s, sfx: ding, heartbeat, phone-ping, pop, sparkle, thud, whoosh
 - `thriller`: default location `office`, about 40 s, sfx: boom, ding, glitch, heartbeat, hit, phone-ping, riser, slam, thud, tick, whoosh
 
@@ -39,45 +41,49 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 ## Locations
 
 - `abandoned-house`
+- `abandoned_house` details: window, portrait, old_chair
+- `building_entrance` details: tower, glass_doors, name_board
 - `burst`
+- `chai_tapri` details: stall, chai_sign, bench
 - `classroom` details: board, chai, clock, fan, poster, teacher-desk, window
 - `dark-corridor`
+- `dark_corridor` details: tube_light, door, dead_clock
 - `forest`
 - `gradient`
 - `gym`
 - `home` details: calendar, clock, photo, plant, sofa, window
+- `hospital` details: ward_door, opd_sign, waiting_seats
+- `kids_room` details: window, star_poster, bookshelf, bed
+- `metro_coach` details: window, route_map, seats, handrail
+- `metro_platform` details: route_map, led_display, commuters
 - `mountains`
 - `night-room`
 - `office`
+- `park` details: bench, lamp, flower_bed
 - `phone-bg`
 - `plain`
 - `rooftop-sunrise`
+- `rooftop_sunrise` details: sun, water_tank
 - `sky`
 - `stage`
 - `street`
 - `temple`
+- `temple_courtyard` details: shrine, peepal, yajna_kund
 - `track`
 - `ashram` (planned G15, drawn as `temple` until then)
-- `building_entrance` (planned G9, drawn as `street` until then)
-- `chai_tapri` (planned G9, drawn as `street` until then)
-- `hospital` (planned G9, drawn as `office` until then)
 - `jungle_clearing` (planned G15, drawn as `forest` until then)
-- `kids_room` (planned G9, drawn as `home` until then)
-- `metro_platform` (planned G9, drawn as `street` until then)
-- `park` (planned G9, drawn as `mountains` until then)
 - `riverside_ghat` (planned G15, drawn as `temple` until then)
-- `temple_courtyard` (planned G9, drawn as `temple` until then)
 
 ## Values
 
 - emotions: `idle`, `happy`, `angry`, `scared`, `shocked`, `smug`, `sad`, `cry`, `love`, `determined`, `confused`, `suspicious`, `evil`, `laugh`, `embarrassed`, `secretive`, `dead`, `grin`, `shock`, `thinking`, `shy`
-- gestures: `none`, `point`, `point-up`, `hands-up`, `wave`, `facepalm`, `fist`, `shrug`, `thumbs-up`, `phone`, `texting`, `namaste`, `pray`, `clap`, `snatch`, `chin`, `akimbo`, `salute`, `cower`, `belly`, `arms-crossed`, `scratch-head`, `hand-on-neck`, `open-arms`, `hold`, `hands-low`
+- gestures: `none`, `point`, `point-up`, `hands-up`, `wave`, `facepalm`, `fist`, `shrug`, `thumbs-up`, `phone`, `texting`, `namaste`, `pray`, `clap`, `snatch`, `chin`, `akimbo`, `salute`, `cower`, `belly`, `arms-crossed`, `scratch-head`, `hand-on-neck`, `open-arms`, `hold`, `hands-low`, `hold-rail`
 - sizes: `wide`, `full`, `medium`, `close-up`, `ecu`, `insert`, `two-shot`, `ots`, `pov`, `split`
 - angles: `eye`, `low`, `high`, `dutch`, `top`
 - cameras: `static`, `push-in`, `pull-out`, `pan-left`, `pan-right`, `shake`, `zoom-punch`, `slow-zoom`, `track`
 - transitions: `cut`, `whoosh-cut`, `flash`, `fade-black`, `glitch`, `iris`
 - held: `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup`
-- chairs: `plastic`, `stool`, `wooden`
+- chairs: `plastic`, `stool`, `wooden`, `seat`
 - actions: `give`, `handshake`, `hug`, `sit`, `stand`
 - positions: `center`, `left`, `right`, `far-left`, `far-right`, `front`, `back`, `back-left`, `back-right`
 - styles: `normal`, `whisper`, `loud`
@@ -212,7 +218,6 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 
 ## Planned (accepted now, drawn with a fallback until the stage)
 
-- shot_key `location` (G9) -> background
 - emotions `calm` (G15) -> idle
 - emotions `gentle-smile` (G15) -> happy
 - emotions `smile` (G15) -> happy
@@ -225,9 +230,7 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - poses `padmasana` (G15) -> seated on a stool, gesture pray
 - held `scroll` (G15) -> paper
 - held `cards` (G9) -> note
-- chairs `seat` (G9) -> stool
 - chairs `stone` (G15) -> stool
-- gestures `hold-rail` (G9) -> none
 - cameras `whip-pan` (G10) -> push-in
 - cameras `snap-zoom-out` (G10) -> pull-out
 - transitions `match-cut` (G10) -> cut
@@ -248,19 +251,8 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - species_creature `robot` (later) -> ghost
 - species_creature `alien` (later) -> ghost
 - species_creature `demon` (later) -> ghost
-- focus `<piece name>` (G9) -> size wide
-- prop_text `text on held items, props and pieces` (G9/G15) -> shown as that shot's caption
-- background_people `crowd / passerby` (G9) -> left out
 - ambience `*` (G11) -> none
-- locations `pack locations (pieces / images)` (G9) -> the location's fallback
 - characters `chanakya` (G15) -> inline stand-in look (kurta, pyjama, sandals, bald, tilak)
-- reserved_locations `metro_platform` (G9) -> street
-- reserved_locations `hospital` (G9) -> office
-- reserved_locations `building_entrance` (G9) -> street
-- reserved_locations `chai_tapri` (G9) -> street
-- reserved_locations `park` (G9) -> mountains
-- reserved_locations `kids_room` (G9) -> home
-- reserved_locations `temple_courtyard` (G9) -> temple
 - reserved_locations `ashram` (G15) -> temple
 - reserved_locations `jungle_clearing` (G15) -> forest
 - reserved_locations `riverside_ghat` (G15) -> temple

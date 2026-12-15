@@ -1,0 +1,53 @@
+# Indian living room (the G1-G8 bg2.home set ported to pieces with the same coordinates): window light from the
+# left, a garlanded family photo, wall clock and calendar above the sofa, a tulsi on a stool, a steel lota, a rug.
+location: 1
+id: home
+name: Home (living room)
+tags: [indoor, home, family, day]
+fallback: home
+light: {time: indoor-day}
+palette: {wall: "f3d9b1", wall2: "e9c999", sky: "aee0f5", accent: "d65a5a", sofa: "5a7bd6", main: "5a7bd6",
+          floor: "a0704a", wood: "6b4a2b", frame: "6b4a2b", ceiling: "e6c79a", rug: "c0483e", rug2: "f0b44a",
+          foliage: "5f9a45", metal: "c9ccd2", light: "fff6e6", trim: "fff6e6", marigold: "f39a1e"}
+# genre presets recolour the room through their legacy backgrounds.colors.home keys (horror's dark home)
+legacy_colors: {wall: wall, wall2: wall2, window: sky, curtain: accent, sofa: sofa, floor: floor}
+set: {extent: [-1400, 2200], stand_y: 800, horizon_y: 560}
+layers:
+  bg:
+    haze: 0.25
+    pieces:
+      - {piece: wall, name: wall, x: 360, y: 780, w: 720, h: 720, color: wall, color2: wall2,
+         params: {pattern: stripes, skirting: true}}
+      - {piece: ceiling, name: ceiling, x: 360, y: 56, w: 720, h: 1156, color: ceiling, color2: wall,
+         params: {cornice: true, lights: none}}
+      - {piece: window, name: window, x: 65, y: 450, w: 190, h: 280, color: light, color2: frame,
+         params: {view: city, panes: 2, curtains: plain}}
+      - {piece: frame, name: photo, x: 375, y: 320, w: 150, h: 120, color: frame, detail: true,
+         params: {kind: photo, garland: true}}
+      - {piece: calendar, name: calendar, x: 566, y: 340, w: 92, h: 120}
+      - {piece: clock, name: clock, x: 650, y: 174, w: 68, h: 68, color2: "e24a2a", detail: true}
+      - {piece: cabinet, name: showcase, x: 945, y: 780, w: 250, h: 220, color: frame, params: {style: showcase}}
+      - {piece: tv, name: tv, x: 945, y: 560, w: 170, h: 140, params: {cover: true}}
+      - {piece: door, name: kitchen_door, x: 1215, y: 780, w: 150, h: 450, color: frame, color2: accent,
+         params: {style: curtain, garland: true}}
+      - {piece: shelf, name: shoe_rack, x: -210, y: 780, w: 160, h: 90, color: frame, params: {items: shoes}}
+      - {piece: frame, name: wall_plate, x: -210, y: 346, w: 92, h: 92, params: {kind: plate}}
+      - {piece: chair, name: dining_chair, x: -480, y: 786, w: 110, h: 226, color: frame, params: {style: wooden}}
+      - {piece: fan, name: fan, x: -390, y: 52, w: 242, h: 60, repeat: {n: 3, dx: 750}, avoid: face, cheat: 150}
+  mg:
+    pieces:
+      - {piece: floor, name: floor, x: 360, y: 2680, w: 720, h: 1900, color: floor, params: {surface: tiles, lines: true}}
+      - {piece: sofa, name: sofa, x: 540, y: 782, w: 456, h: 182, color: sofa, color2: rug, detail: true, seat: true}
+      - {piece: tulsi, name: plant, x: 231, y: 780, w: 70, h: 178, color: foliage, color2: rug, detail: true}
+      - {piece: pot, name: lota, x: 290, y: 782, w: 30, h: 40, color: metal, avoid: figure, cheat: 70, params: {kind: lota}}
+      - {piece: mat, name: rug, x: 360, y: 1080, w: 480, h: 120, color: rug, color2: rug2, params: {kind: rug}}
+  fg:
+    depth: 1.35
+    blur: 9
+    pieces:
+      - {piece: plant, name: front_plant, x: 690, y: 1420, w: 300, h: 560, color: foliage, color2: rug}
+life:
+  - {type: fan_spin, target: fan}
+  - {type: sway, target: window}
+must_show: [window, photo, clock, sofa, plant]
+ambience: home-room-tone
