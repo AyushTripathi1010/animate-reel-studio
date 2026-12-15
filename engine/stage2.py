@@ -20,7 +20,7 @@ characters entering or leaving the frame are not clamped while they move.
 """
 import math
 
-from . import W, H, rig, flat, bg2, walk as walk_mod, eyeline, contact
+from . import W, H, rig, flat, bg2, walk as walk_mod, eyeline, contact, acting
 from .anim import val, tsec, is_anim
 from .shots import LOOKS
 
@@ -185,6 +185,9 @@ ACTION_GESTURES = {"point", "point-up", "thumbs-up", "wave", "phone", "snatch", 
 _ACT_CACHE = {}
 
 
+ACT_MARGIN = 10.0     # S10: rig units of room left around a key-action hand for the idle sway / lean-ins
+
+
 def action_ext(st, type_gesture=None):
     """-> (x0, x1) in rig units relative to the feet: horizontal reach of the gesture hands (and anything held) in
     the shot's pose, or None when the pose has no key-action hand. Evaluated at t=0 so the fit does not jitter."""
@@ -193,10 +196,15 @@ def action_ext(st, type_gesture=None):
         return None
     entry = st.get("entry") or {}
     item = entry.get("held")
+    # S10: the emotion's body at rest (no idle sway, listener beats or blend in progress); ACT_MARGIN then keeps
+    # room for the idle sway and lean-ins
+    emo = st.get("emo_rest")
     kw = _pose_kw(dict(st, look=None, mouth=0.0, t=0.0, type_gesture=type_gesture,
-                       held_item=str(item) if item else None, reach=None))
+                       held_item=str(item) if item else None, reach=None, emo=emo, act_from=None, face_add=None,
+                       gt=None))
     key = (C["id"], round(kw["f"], 3), round(kw["ht"], 3), kw["mood"], kw["gesture"], kw["side"], kw["item"],
-           round(kw["tilt"], 3), kw.get("crouch"), kw.get("weight"))
+           round(kw["tilt"], 3), kw.get("crouch"), kw.get("weight"),
+           None if emo is None else tuple(round(float(v), 4) for _, v in sorted(emo.items())))
     if key in _ACT_CACHE:
         return _ACT_CACHE[key]
     pose = rig.make_pose(C, **kw)
@@ -211,7 +219,8 @@ def action_ext(st, type_gesture=None):
         for _, b in a["held"]:
             xs += [b[0], b[2]]
         if xs:
-            out = (min(xs) - 4.0, max(xs) + 4.0)
+            m = 4.0 + (ACT_MARGIN if emo is not None else 0.0)
+            out = (min(xs) - m, max(xs) + m)
     if len(_ACT_CACHE) > 4096:
         _ACT_CACHE.clear()
     _ACT_CACHE[key] = out
@@ -379,6 +388,7 @@ def place_cast(cast, shot, view, R, t, d, bgname=None, bgp=None, allowed=None, w
         # S7: the look target over time (look keys, a cut turn): the eyes switch on the change frame, the head turns
         # at once, the body BODY_LEAD later (heads turn before bodies)
         segs = eyeline.segments(R, shot, st, d)
+        st["look_changes"] = [t0 for t0, _ in segs[1:]]          # S10: the acting lean steps aside for turns
         j = max(q for q, (t0, _) in enumerate(segs) if t0 <= t + 1e-9)
         res = _resolve_look(segs[j][1], st, others, speaker, inf, R, shot)
         f, ht = _facing(st, res[0])
@@ -420,6 +430,8 @@ def place_cast(cast, shot, view, R, t, d, bgname=None, bgp=None, allowed=None, w
     # position, so a character slides in to a safe spot. Characters standing in one row (same slot scale and z, or
     # the same explicit `ground`) are framed together: one scale and one vertical shift for the whole row, so their
     # real heights still show (S4: face-height ratio = height ratio for everyone at one depth).
+    if R.get("v2"):
+        acting.apply(out, shot, t, d, R)     # S10: mood keys (waves), act blends, emotion body, idle, listeners
     tg = TYPE_GESTURE.get(view.get("type") or shot.get("type"))
     groups = {}
     for st in out:
@@ -602,35 +614,46 @@ def _reach_clearance(out):
     (a point becomes the raised finger). Run before the contact verbs (their before / after poses are cleared)
     and again after them."""
     hum = [st for st in out if st.get("C") is not None and st["C"]["kind"] == "human"]
-    if len(hum) < 2:
-        for st in hum:
-            st.pop("clear", None)
-        return
     for st in hum:
         st.pop("clear", None)
-    # two passes: the lines of the first come from the plain poses (a partner's arms flung open); the second from
-    # the poses those lines clear (the partner's arms already pulled in or dropped), so two people at touching
-    # distance do not each keep the other's elbow out of reach of a line drawn at an arm that has moved
-    for _pass in range(2):
-        lines = _clearance_lines(hum)
-        for st in hum:
-            if id(st) in lines:
-                st["clear"] = lines[id(st)]
-            else:
-                st.pop("clear", None)
+    if len(hum) < 2:
+        return
+    # S10: the lines come from every neighbour's PLAIN pose (its gesture, not yet cleared), so no line depends on
+    # another line: two neighbours throwing their arms out at once (a group reaction in a wave) share the space
+    # between them in proportion to their reach instead of each folding at the other's already-folded arm (the
+    # G6 two-pass lines flickered from frame to frame while both arms moved)
+    lines = _clearance_lines(hum)
+    for st in hum:
+        if id(st) in lines:
+            st["clear"] = lines[id(st)]
 
 
 def _clearance_lines(hum):
-    """{id(st): clear dict} from each neighbour's near edge as posed now (stage2._reach_clearance)."""
+    """{id(st): clear dict} from each neighbour's plain pose (stage2._reach_clearance): its body edge (face,
+    shoulders with the arm's thickness) and how far its elbows / hands reach out beyond that edge on each side. When
+    two neighbours' reaches overlap, the gap between their bodies is split in proportion to the reaches (continuous
+    with the no-overlap case, where the line is the neighbour's arm)."""
     res = {}
-    edges = {}
-    for o in hum:                      # each neighbour's own pose: face, shoulders and elbows
-        pose, J = posed(o)
+    body, reach = {}, {}
+    for o in hum:
+        af = o.get("act_from")
+        if af and not 0.0 <= af["w"] <= 1.0:
+            # an acting move's anticipation / overshoot does not move the line (it would wobble the neighbour's
+            # cleared arms back and forth): the reach is measured with the move's weight held inside [0, 1]
+            o_ = dict(o, act_from=dict(af, w=max(0.0, min(1.0, af["w"]))))
+            o_.pop("_posed", None)
+            pose, J = posed(o_)
+        else:
+            pose, J = posed(o)          # no clear set yet: the plain pose
         a = rig.anchors(o["C"], J, pose)["face"]
         w = o["C"]["upper_w"] * .6
-        xs = [p_[0] for s_ in "RL" for p_ in (J["sh"][s_], J["elbow"][s_])]
         x, ko = o["root"][0], o["k"]
-        edges[id(o)] = (x + min(a[0], min(xs) - w) * ko, x + max(a[2], max(xs) + w) * ko)
+        sx = [J["sh"][s_][0] for s_ in "RL"]
+        b0 = min(a[0], min(sx) - w)
+        b1 = max(a[2], max(sx) + w)
+        ax = [p_[0] for s_ in "RL" for p_ in (J["elbow"][s_], J["hand"][s_])]
+        body[id(o)] = (x + b0 * ko, x + b1 * ko)
+        reach[id(o)] = (max(0.0, b0 - (min(ax) - w)) * ko, max(0.0, (max(ax) + w) - b1) * ko)
     for st in hum:
         k = st["k"]
         x0, g0 = st["root"]
@@ -644,14 +667,22 @@ def _clearance_lines(hum):
             if not .7 <= ko / k <= 1 / .7:
                 continue
             go = o["root"][1]
-            body = (go - (rig.head_centre_height(Co) + Co["head_ry"]) * ko, go - Co["leg"] * ko)   # crown to hips
-            if body[0] > arm[1] or body[1] < arm[0]:
+            bd = (go - (rig.head_centre_height(Co) + Co["head_ry"]) * ko, go - Co["leg"] * ko)   # crown to hips
+            if bd[0] > arm[1] or bd[1] < arm[0]:
                 continue
             dx = o["root"][0] - x0
             if abs(dx) < 1e-6:
                 continue
             sg = 1 if dx > 0 else -1
-            near = edges[id(o)][0 if sg > 0 else 1]
+            mine = body[id(st)][1 if sg > 0 else 0]                 # my body edge towards them
+            theirs = body[id(o)][0 if sg > 0 else 1]                # their body edge towards me
+            ex_m = reach[id(st)][1 if sg > 0 else 0]
+            ex_t = reach[id(o)][0 if sg > 0 else 1]
+            gap = sg * (theirs - mine)
+            if ex_m + ex_t <= gap or ex_m + ex_t < 1e-6:
+                near = theirs - sg * ex_t                           # their arm (or body) edge
+            else:
+                near = mine + sg * max(0.0, gap) * ex_m / (ex_m + ex_t)    # the overlap split by reach
             clear.setdefault(sg, []).append((near - x0) / k - sg * CLEAR_GAP * C["hand_r"])
         if clear:
             # nearest first; the rig skips a line it cannot clear (someone overlapping) and stops at the next
@@ -785,10 +816,11 @@ def look_record(st, M, ks=None):
     if pose.get("step_lift"):           # a turning step: the lifted foot is not a ground contact this frame
         extra["planted"] = [s_ not in pose["step_lift"] for s_ in "RL"]
     return {**extra, "look_who": st.get("look_who"), "look_virtual": bool(st.get("look_virtual")),
-            "look_t": None if lt is None else round(float(lt), 4), "hp": round(float(st.get("hp") or 0.0), 4),
+            "look_t": None if lt is None else round(float(lt), 4), "hp": round(float(pose.get("hp") or 0.0), 4),
             "look_pt": P(st["look_pt"]) if st.get("look_pt") is not None else None, "eye_pts": eyes,
             "glance": bool(pose["expr"].get("glance")),
-            "look_auto": st.get("look_key") in (None, "auto") and st.get("look_at") is None}
+            "look_auto": st.get("look_key") in (None, "auto") and st.get("look_at") is None,
+            "act": acting.record(st)}
 
 
 def walk_record(st, M=None, out_scale=1.0):
@@ -931,6 +963,23 @@ def _pose_kw(st):
         kw["sit"] = st["act_sit"]
     if st.get("lean_add"):
         kw["lean"] = st["lean_add"]
+    # S10 acting (engine/acting.py): emotion body + idle + listener beats, face adds, listener mouth, gesture clock
+    emo = st.get("emo")
+    if emo:
+        if st.get("act_sit") or st.get("_hug") or st.get("wpose"):
+            emo = dict(emo, lean=0.0, crouch=0.0, bob=0.0, weight=0.0)    # a contact action / a walk owns the body
+        kw["emo"] = emo
+    if st.get("face_add"):
+        kw["face_add"] = st["face_add"]
+    if st.get("listen"):
+        kw["listen"] = True
+    if st.get("gt") is not None:
+        kw["gt"] = st["gt"]
+    af = st.get("act_from")
+    if af:
+        ka = _pose_kw(dict(st, mood=af["mood"], gesture=af["gesture"] or "none", gesture_given=af["given"],
+                           act_from=None, emo=None))
+        kw["act"] = dict(mood=ka["mood"], gesture=ka["gesture"], emo=af["emo"], w=af["w"])
     for k in ("crouch", "weight", "stance_crouch"):
         if st.get(k) is not None:
             kw[k] = st[k]
@@ -956,7 +1005,7 @@ def posed(st):
            st.get("stance_crouch"), repr(sorted(wp.items())) if wp else None,
            tuple(sorted(st["clear"].items())) if st.get("clear") else None,
            repr((st.get("hand_to"), st.get("ext_grip"), st.get("act_gesture"),
-                 sorted((st.get("act_sit") or {}).items()), st.get("lean_add"))))
+                 sorted((st.get("act_sit") or {}).items()), st.get("lean_add"))), st.get("_acting_key"))
     hit = st.get("_posed")
     if hit is not None and hit[0] == key:
         return hit[1], hit[2]

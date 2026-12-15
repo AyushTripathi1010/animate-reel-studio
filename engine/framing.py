@@ -123,6 +123,7 @@ SAFE = stage2.SAFE
 MARGIN = 6.0
 SET_FACE_PAD = .06                # a thin set piece (fan) stays this share of the face's height clear of it
 SET_PAD_MIN = 4.0                 # ... and at least this many design units (a figure piece: this gap)
+SET_ACT_PAD = .03          # S10: extra side air around a figure for a floor piece (acting moves it between samples)
 SET_CHEAT_STEP = 6.0              # cheat search step (wall design units)
 SET_SLIVER = .5                   # a fan less than this share visible past the figures is a sliver: cheated / left out
 LINE_FACE_MIN = .1                # a face at least this share of the frame height keeps strong set lines off its
@@ -1490,7 +1491,10 @@ def clear_set(cam, SH, owner, bgp, d):
     for fb, _ in figs:
         pad = max(SET_PAD_MIN, SET_FACE_PAD * (fb[3] - fb[1]))
         faces.append((fb[0] - pad, fb[1] - pad, fb[2] + pad, fb[3] + pad))
-    bodies = [(f[0] - SET_PAD_MIN, f[1] - SET_PAD_MIN, f[2] + SET_PAD_MIN, f[3] + SET_PAD_MIN) for _, f in figs]
+    # S10: the figures act between the sampled moments (idle sway, listener lean-ins, reactions), so a floor piece
+    # keeps SET_ACT_PAD of the figure's height more air on each side
+    bodies = [(f[0] - SET_PAD_MIN - SET_ACT_PAD * (f[3] - f[1]), f[1] - SET_PAD_MIN,
+               f[2] + SET_PAD_MIN + SET_ACT_PAD * (f[3] - f[1]), f[3] + SET_PAD_MIN) for _, f in figs]
     vx, vy, vw, vh = cam.vp
     mid = vx + vw / 2
     frame = (vx, vy, vx + vw, vy + vh)

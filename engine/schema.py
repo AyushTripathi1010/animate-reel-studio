@@ -31,13 +31,15 @@ EPISODE_KEYS = {"format", "id", "title", "series", "part", "genre", "language", 
 SHOT_KEYS = {"id", "speaker", "dialogue", "direction", "type", "background", "bg", "cast", "camera", "transition",
              "min_seconds", "lead_in", "tail", "sfx", "beep", "props", "effects", "music", "phases", "captions",
              "zoom_punch", "notes", "caption", "style", "pass", "light", "rim",
-             "size", "angle", "focus", "pov", "split", "over", "cross", "action"}
+             "size", "angle", "focus", "pov", "split", "over", "cross", "action", "react"}
 # S5 (format 2): shot grammar keys framed by the camera (engine/framing.py)
 V2_SHOT_KEYS = {"size", "angle", "focus", "pov", "split", "over"}
 PANE_KEYS = {"cast", "background", "bg", "props", "focus", "angle", "size", "over"}
 CAST_KEYS = {"who", "mood", "gesture", "gesture_side", "look", "position", "x", "y", "scale", "tilt", "flip", "move",
              "enter", "exit", "talking", "time_offset", "still", "opacity", "show", "hide", "z", "safe", "facing",
-             "held", "floor", "ground", "crouch", "weight", "shadow", "walk", "seated", "chair"}
+             "held", "floor", "ground", "crouch", "weight", "shadow", "walk", "seated", "chair", "listen"}
+# S10 (format 2): shot `react:` beats (engine/acting.py: group reactions in a wave)
+REACT_KEYS = {"at", "mood", "gesture", "who", "except", "leader", "gap"}
 # S6 (format 2): cast `walk:` keys (engine/walk.py)
 WALK_KEYS = {"from", "to", "start", "end", "pace", "dir", "facing", "phase", "lead", "steps", "at"}
 HELD_ITEMS = ["phone", "report-card", "paper", "tiffin", "note", "key", "cup"]
@@ -422,6 +424,8 @@ def _check_cast(where, cast, data, root, errs, warns, char_ok):
                     break
                 if not valid_tspec(kf.get("t", 0)):
                     errs.append(f"{cw}: bad keyframe time {kf.get('t')!r}")
+                if kf.get("gesture") is not None and kf["gesture"] not in GESTURES:
+                    errs.append(f"{cw}: unknown keyframe gesture {_allowed(kf['gesture'], GESTURES)}")
         elif mood not in MOODS:
             errs.append(f"{cw}: unknown mood {_allowed(mood, MOODS)}")
         g = e.get("gesture", "none")
@@ -458,6 +462,51 @@ def _check_cast(where, cast, data, root, errs, warns, char_ok):
                 errs.append(f"{cw}: bad time for '{k}': {e[k]!r} (use 0.5 for half-way or \"0.8s\")")
         if "walk" in e:
             _check_walk(cw, e["walk"], data, errs, warns)
+        if "listen" in e and not isinstance(e["listen"], bool):
+            errs.append(f"{cw}: 'listen' must be true or false")
+
+
+def _check_react(sw, s, data, errs, warns):
+    """S10 shot `react:` (format 2): a group reaction, leader first, the others in a wave 3-6 frames apart."""
+    rs = s.get("react")
+    if isinstance(rs, dict):
+        rs = [rs]
+    if not isinstance(rs, list):
+        errs.append(f"{sw}: react must be a mapping or a list of {{at, mood, who}}")
+        return
+    if int(data.get("format", 1) or 1) < 2 and data.get("renderer") != "v2":
+        warns.append(f"{sw}: react needs format: 2 (ignored by the legacy renderer)")
+    MOODS, GESTURES = _vocab(data)
+    ids = {c.get("who") for c in (s.get("cast") or []) if isinstance(c, dict)}
+    for r in rs:
+        if not isinstance(r, dict):
+            errs.append(f"{sw}: each react entry must be a mapping {{at, mood, who}}")
+            continue
+        for k in r:
+            if k not in REACT_KEYS:
+                warns.append(f"{sw}: react: unknown key '{k}' (ignored)")
+        if r.get("mood") not in MOODS:
+            errs.append(f"{sw}: react needs a mood: {_allowed(r.get('mood'), MOODS)}")
+        if r.get("gesture") is not None and r["gesture"] not in GESTURES:
+            errs.append(f"{sw}: react: unknown gesture {_allowed(r['gesture'], GESTURES)}")
+        if not valid_tspec(r.get("at", .5)):
+            errs.append(f"{sw}: react: bad time {r.get('at')!r}")
+        who = r.get("who", "all")
+        lst = [] if who in (None, "all") else ([who] if isinstance(who, str) else who)
+        if not isinstance(lst, list):
+            errs.append(f"{sw}: react who must be 'all', an id or a list of ids")
+            lst = []
+        ex = r.get("except") or []
+        for w in list(lst) + ([ex] if isinstance(ex, str) else list(ex)) + ([r["leader"]] if r.get("leader") else []):
+            if w not in ids:
+                errs.append(f"{sw}: react: '{w}' is not in the shot's cast")
+        gap = r.get("gap")
+        if gap is not None:
+            ok = (isinstance(gap, int) and not isinstance(gap, bool) and 1 <= gap <= 12) or \
+                (isinstance(gap, list) and len(gap) == 2 and all(isinstance(x, int) for x in gap) and
+                 1 <= gap[0] <= gap[1] <= 12)
+            if not ok:
+                errs.append(f"{sw}: react gap must be frames (1-12) or [lo, hi] (the skill's wave: 3-6)")
 
 
 def _check_walk(cw, w, data, errs, warns):
@@ -604,6 +653,8 @@ def check_episode(data, root=ROOT):
                         errs.append(f"{sw}: pass item {_allowed(ps.get('item'), HELD_ITEMS)}")
                     if not valid_tspec(ps.get("at", .35)):
                         errs.append(f"{sw}: bad pass time {ps.get('at')!r}")
+            if s.get("react") is not None:
+                _check_react(f"shot {i + 1} ({s.get('id', '?')})", s, data, errs, warns)
             if s.get("action") is not None:
                 # S8/S9 contact verbs (engine/contact.py): give, handshake, hug, sit, stand
                 from . import contact

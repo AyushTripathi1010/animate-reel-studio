@@ -1,0 +1,100 @@
+# Engine v2 (G7 / S10) proof: acting. Sir announces a surprise test and the class reacts in a wave; Bunty gets smug,
+# Sir turns suspicious then angry, Bunty goes from scared to embarrassed, Pappu from happy to sad, a silent held
+# beat where nobody is frozen, and Dadi at home offering to "help". Every skill emotion appears with eyes, brows,
+# mouth, body and hands; listeners nod, raise brows and smile with the mouth closed; blinks every 2-4 s.
+# Original story and art.
+format: 2
+id: v2_acting
+title: "Surprise Test"
+series: "Engine v2 proofs"
+part: 1
+genre: comedy
+language: hinglish
+target_seconds: 24
+captions: false
+characters: [sir, bunty, pappu, riya, arjun, dadi, mummy, chintu, tommy]
+shots:
+  - id: 01_sir
+    speaker: sir
+    dialogue: "Bacchon, kal surprise test hai!"
+    direction: "Cheerful, booming"
+    background: classroom
+    size: wide
+    camera: {move: push-in, amount: 0.1}
+    cast:
+      - {who: bunty, mood: happy}
+      - {who: sir, mood: smug}
+      - {who: pappu, mood: idle}
+      - {who: riya, mood: idle}
+    react:
+      - {at: "62%", mood: shocked, who: [bunty, pappu, riya], leader: bunty}
+    min_seconds: 3.0
+
+  - id: 02_bunty
+    speaker: bunty
+    dialogue: "Sir, surprise test bata ke thodi lete hain?"
+    direction: "Smug, cheeky"
+    background: classroom
+    size: two-shot
+    cast:
+      - {who: bunty, mood: smug}
+      - {who: pappu, mood: [{t: 0, mood: happy}, {t: "45%", mood: confused}]}
+    min_seconds: 2.8
+
+  - id: 03_sir
+    speaker: sir
+    dialogue: "Achha? Bunty... tumne kuch kaha?"
+    direction: "Slow, suspicious, then sharp"
+    background: classroom
+    size: close-up
+    angle: low
+    cast:
+      - {who: sir, mood: [{t: 0, mood: happy}, {t: "0.45s", mood: suspicious}, {t: "62%", mood: angry, gesture: point}]}
+    min_seconds: 3.0
+
+  - id: 04_bunty
+    speaker: bunty
+    dialogue: "N-nahi Sir... woh toh khaansi thi."
+    direction: "Scared, then embarrassed"
+    background: classroom
+    size: close-up
+    cast:
+      - {who: bunty, mood: [{t: 0, mood: smug}, {t: "0.35s", mood: scared}, {t: "58%", mood: embarrassed}]}
+    min_seconds: 2.8
+
+  - id: 05_riya
+    speaker: riya
+    dialogue: "Ab poore class ka test hoga. Thank you, Bunty."
+    direction: "Dry, sarcastic"
+    background: classroom
+    size: two-shot
+    cast:
+      - {who: pappu, mood: [{t: 0, mood: happy}, {t: "40%", mood: sad}]}
+      - {who: riya, mood: smug}
+    min_seconds: 3.0
+
+  - id: 06_class
+    direction: "Silent held beat: the whole bench in despair, nobody frozen"
+    background: classroom
+    size: wide
+    cast:
+      - {who: pappu, mood: sad, still: true}
+      - {who: bunty, mood: sad, still: true}
+      - {who: arjun, mood: sad, still: true}
+    min_seconds: 3.0
+
+  - id: 07_dadi
+    speaker: dadi
+    dialogue: "Surprise test? Arre, main padha deti hoon!"
+    direction: "Delighted grandma"
+    background: home
+    size: wide
+    angle: high
+    cast:
+      - {who: chintu, mood: idle}
+      - {who: dadi, mood: happy}
+      - {who: mummy, mood: idle}
+      - {who: tommy, mood: happy}
+    react:
+      - {at: "55%", mood: happy, who: [chintu, mummy]}
+    min_seconds: 3.0

@@ -197,7 +197,8 @@ def resolve_cast(shot, view, t, d, m, figs, style=None, slot_fn=None, slot_perm=
                         look_spec=e.get("look"), gesture=e.get("gesture", "none"), side=e.get("gesture_side", "right"),
                         tilt=tilt, flip=bool(e.get("flip", False)), opacity=val(e.get("opacity", 1.0), t, d, 1.0),
                         z=z, show=(e.get("show"), e.get("hide")), talking=talking, i=i, from_slot=from_slot,
-                        entry=e, gesture_given="gesture" in e, eoff=eoff))
+                        entry=e, gesture_given="gesture" in e, eoff=eoff, still=still,
+                        t_raw=t + float(e.get("time_offset", 0))))
     by_id = {}
     for st in out:
         by_id.setdefault(st["who"], st)

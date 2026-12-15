@@ -369,7 +369,7 @@ def _base(st, **kw):
     return pose, rig.solve(v["C"], pose)
 
 
-TWO_HANDED = {"hands-up", "shrug", "snatch", "akimbo", "cower", "belly", "arms-crossed", "open-arms", "clap",
+TWO_HANDED = {"hands-low", "hands-up", "shrug", "snatch", "akimbo", "cower", "belly", "arms-crossed", "open-arms", "clap",
               "namaste", "pray", "texting"}
 FREE_IN = .25          # s: a busy free hand (open arms, akimbo...) drops to the side as the action starts
 

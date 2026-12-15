@@ -37,7 +37,6 @@ DEFAULT_DIRECTION = {
 # §17 items that later stages automate (id, question, stage)
 PENDING = [
     ("layers", "Location, background life and foreground present", "S12"),
-    ("emotion", "Emotion shows without dialogue (acting channels change together)", "S10"),
     ("punchline", "Punchline or scare preceded by a pause and followed by a reaction", "S13/S16"),
     ("ending", "Ending makes the viewer want the next part (cliffhanger beat, ends <= 1 s after last event)", "S17"),
     ("voice_loudest", "Voice at least 6 LU above music and effects", "S16"),
@@ -255,6 +254,56 @@ def check_eyelines(tel, ds):
     return _item("eyelines", title, "fail" if bad else "pass",
                  value={"eyeline_max": el["max"], "eyeline_p95": el["p95"], "head_lead_min": hl["min_lead"],
                         "side_flips": sd["n_flips"], "listener_share": ls["share"]}, detail=det, items=items)
+
+
+def _has_act(tel):
+    return any("act" in ch for fr in tel["frames"] for ch in fr.get("chars", []))
+
+
+def check_acting(tel, ds):
+    """S10 (skill §9): blinks every 2-4 s, something visible changes on every character every second (never
+    frozen), listeners keep the mouth closed while someone speaks, mood changes overshoot before they settle, group
+    reactions run in a wave 3-6 frames apart (engine/acting_gate.py, telemetry)."""
+    from . import acting_gate as ag
+    title = "Acting: blinks 2-4 s, never frozen, listeners' mouths closed, overshoot, waves"
+    if not _has_act(tel):
+        return _item("acting", title, "not-checked", detail="telemetry has no acting records (format 1)")
+    tr = ag.transitions(tel)
+    b, a, l = ag.blinks(tel), ag.alive(tel), ag.listener(tel)
+    o, w = ag.overshoot(tel, tr), ag.waves(tel, tr)
+    ok = b["pass"] and a["pass"] and l["pass"] and o["pass"] and w["pass"]
+    items = [f"blinks shot {r['shot']} {r['who']}: intervals {r['intervals']} lead {r['lead']} trail {r['trail']}"
+             for r in b["bad"][:4]]
+    items += [f"frozen: shot {r['shot']} {r['who']} {r['frozen_windows']} window(s) of 1 s, first f{r['first_frozen']}"
+              for r in a["bad"][:4]]
+    items += [f"listener mouth open: f{r['f']} {r['who']} ({r['shape']})" for r in l["bad"][:4]]
+    items += [f"no overshoot: shot {r['shot']} {r['who']} {r['from']} -> {r['to']} ({r['overshoot']})" for r in o["bad"][:4]]
+    items += [f"wave gaps {r['gaps']} frames: shot {r['shot']} {r['order']}" for r in w["bad"][:4]]
+    det = (f"blink intervals {b['min']}-{b['max']} s over {b['intervals']}; weakest 1 s window {a['min_change_px']} px, "
+           f"{a['windows_frozen']} frozen; {l['n']} listener frames, {l['open']} open; {o['n']} mood changes, "
+           f"overshoot {o['min']}-{o['max']}; {w['n']} wave(s)")
+    return _item("acting", title, "pass" if ok else "fail",
+                 value={"blink_min": b["min"], "blink_max": b["max"], "min_change_px": a["min_change_px"],
+                        "frozen_windows": a["windows_frozen"], "listener_open": l["open"], "overshoot_min": o["min"],
+                        "waves": w["n"]}, detail=det, items=items)
+
+
+def check_emotion(tel, ds):
+    """S10 (skill §9 / SKILL_GAP_ANALYSIS 9.1): every mood change moves at least two acting channels (eyes, brows,
+    mouth, body, hands) starting within 4 frames of each other (engine/acting_gate.py)."""
+    from . import acting_gate as ag
+    title = "Emotion shows without dialogue (acting channels change together)"
+    if not _has_act(tel):
+        return _item("emotion", title, "not-checked", detail="telemetry has no acting records (format 1)")
+    e = ag.emotion(tel)
+    if not e["n"]:
+        return _item("emotion", title, "info", {"changes": 0},
+                     f"no mood changes to measure ({e['in_action']} inside a contact action)")
+    items = [f"shot {r['shot']} {r['who']} {r['from']} -> {r['to']}: together {r['together']} starts {r['starts']}"
+             for r in e["bad"][:6]]
+    tg = [len(r["together"]) for r in e["rows"]]
+    return _item("emotion", title, "pass" if e["pass"] else "fail", {"changes": e["n"], "min_together": min(tg)},
+                 f"{e['n']} mood change(s); channels moving together: min {min(tg)}, max {max(tg)} of 5", items)
 
 
 def check_set_clear(tel, ds):
@@ -1058,6 +1107,8 @@ def check(episode, video=None, telemetry=None, root=ROOT, audio_dir=None):
         check_head_turn(tel, ds),
         check_eyelines(tel, ds),
         check_contact(tel, ds),
+        check_acting(tel, ds),
+        check_emotion(tel, ds),
         check_set_clear(tel, ds),
         check_set_lines(tel, ds),
         check_track(tel, ds),

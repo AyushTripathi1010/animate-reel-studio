@@ -76,7 +76,10 @@ def test_dry_telemetry_matches_render(v2_render):
     assert len(dry["frames"]) == len(tel["frames"])
     for a, b in zip(dry["frames"], tel["frames"]):
         assert a["cam"] == b["cam"]
-        strip = lambda cs: [{k: v for k, v in c.items() if k not in ("mouth", "talk")} for c in cs]
+        # the mouth follows the audio (the dry run has none): the S10 acting record's mouth fields too
+        strip = lambda cs: [{k: ({a: b for a, b in v.items() if a not in ("mouth_shape", "mouth_open")}
+                                 if k == "act" else v) for k, v in c.items() if k not in ("mouth", "talk")}
+                            for c in cs]
         assert strip(a["chars"]) == strip(b["chars"])
 
 
@@ -108,8 +111,10 @@ def test_direction_check_on_v2_render(v2_render):
     assert by["captions"]["status"] == "pass"
     assert by["frame1_motion"]["status"] in ("pass", "fail") and by["frame1_motion"]["value"] is not None
     assert by["loudness"]["value"]["lufs"] is not None
-    for cid in ("layers", "emotion", "punchline", "ending"):
+    for cid in ("layers", "punchline", "ending"):
         assert by[cid]["status"] == "not-checked"
+    assert by["acting"]["status"] in ("pass", "fail")         # S10 (G7) automated acting and emotion
+    assert by["emotion"]["status"] in ("pass", "info", "fail")
     assert by["contact"]["status"] in ("pass", "info", "fail")  # S8/S9 (G6) automated contact
     assert by["eyelines"]["status"] in ("pass", "fail")      # S7 (G5) automated the eyelines
     # S5 (G3) automated the neighbouring-shot check: with a video it also measures SSIM across each cut

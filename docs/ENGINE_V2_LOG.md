@@ -1632,3 +1632,102 @@ every 6 frames). Warm single-frame preview at 1080x1920: v2_contact max 0.101 s,
   at shoulder height for a few frames before it drops. It is clear of her, but it reads busy.
 - **The limb gate is telemetry only.** It checks joints, not the drawn sleeve. A forearm can still cross a face
   while both of its joints are outside it.
+
+## G7: acting (S10)
+
+### What was built
+
+- **Acting layer** (`engine/acting.py`, new). Every v2 shot gets an acting schedule. It is seeded per shot and per
+  character, so each frame is computed without state and render workers agree.
+  - **Mood changes run on an acting curve.** The keys are 0 -> -a (anticipation) -> 1 + o (overshoot) -> 1
+  (settle). Each key is a smootherstep in frames at 30 fps. Each emotion has its own profile
+  (`PROFILES`): angry is fast and hard, sad is slow and small, and shocked freezes for a beat and then pops with no
+  anticipation (a take).
+  - **Body per emotion.** `BODY` sets forward lean, head pitch, roll, crouch and a happy bounce. The forward lean
+  is scaled down in close shots (`SIZE_LEAN`).
+  - **Idle layer.** Lean sway, a head-roll drift and a weight shift are always on. A `still: true` hold freezes the
+  gestures, but breathing, sway and blinks go on. The dog gets a panting bob.
+  - **Listener beats.** A listener gets a nod, brow raise, head tilt, smile, squint or lean every 1.0-1.7 s, from a
+  pool per mood. A listener's mouth always stays closed (`rig.LISTEN_MOUTH`, with new `pursed` and `forced`
+  shapes). No beat overlaps the character's own mood changes.
+  - **Group reactions in a wave.** A new shot field, `react: {at, mood, who, leader, gap}`, defines one. Mood
+  keyframes that land at the same time for two or more characters also become a wave. The leader (or the speaker)
+  goes first, and the rest follow by distance in the row, 3-6 frames apart. The gap is seeded, or set with an
+  explicit `gap`.
+- **Pose blend** (`engine/rig.py`).
+  - `make_pose(C, act=...)` builds the pose the change comes from and the target pose on one shared stance, then
+  blends them with weight w. Numeric face and body values follow w, including w outside [0, 1]. Categorical values
+  (mouth shape, hand shapes, held items, marks) switch at w = 0.5.
+  - **Arms move by rotation (forward kinematics).** The upper arm turns and the forearm bends, so the hand moves on
+  an arc, bones keep their length, and an arm that changes its bend side passes through straight. Of three joint
+  timings (together, upper arm leads, forearm leads), each arm takes the one with the shortest hand path. A swing
+  over about 140 degrees turns outward. The blended pose is cleared against neighbours too, and an arm on its way
+  to a held-out gesture is cleared as that gesture.
+- **The nine emotions** on eyes, brows, mouth, body and hands. Embarrassed gets a `forced` smile; suspicious gets
+  the `chin` gesture; sad gets a new `hands-low` gesture (hands together at the belt); confused gets smaller pupils.
+- **Clearance fixes for moving arms** (`stage2._clearance_lines`, `rig._clear_hands` / `_clear_elbows`).
+  - The lines come from the neighbours' plain poses in one pass. Overlapping reaches split the gap in proportion to
+  each reach.
+  - A neighbour's anticipation or overshoot does not move the line (w is held in [0, 1]).
+  - Three switches are now continuous: hand held-out (`HELD_BAND`), line passed (`PASS_BAND`) and elbow up/down
+  tuck.
+  - Floor-piece set bodies get 3 % sideways padding (`framing.SET_ACT_PAD`).
+- **Gate** (`engine/acting_gate.py`, `tools/acting_gate.py`, direction check items `acting` and `emotion`). It
+  reads the telemetry `act` record, which every character gets on every frame: blink, mouth shape, listen flag, face
+  parameters, drawn head pitch, lean, roll, change in progress, and 13 rig points.
+- **Schema / docs.**
+  - `react` and cast `listen` (bool) are validated.
+  - Mood keyframes take a `gesture`.
+  - EPISODE_FORMAT.md has a new "Acting (format 2)" section.
+- **Proof.** `samples/v2_acting.yaml` ("Surprise Test", 7 shots, original story). It covers:
+  - the class's shocked wave;
+  - smug Bunty, with Pappu happy -> confused;
+  - Sir happy -> suspicious -> angry point in a low close-up;
+  - Bunty smug -> scared -> embarrassed;
+  - Pappu happy -> sad;
+  - a silent sad hold;
+  - Dadi at home with a happy wave.
+  Opening shot pushes in (skill §2).
+
+### Gate numbers (proof render, sidecar; `videos/v2_proofs/G7/`)
+
+| gate | limit | result |
+|---|---|---|
+| Blink intervals | 2-4 s | **pass**: 17 character-shots, 4 in-shot intervals, all 2.2 s. The shots are 3 s long, so the 60 s unit tests are the stronger check: 7 characters, all intervals 2.0-4.0 s |
+| Visible change per second per character | >= 2 px every 1 s window | **pass**: 0 frozen windows, weakest window 2.1 px (the sad hold) |
+| Listener mouth closed while another speaks | 0 open | **pass**: 648 listener frames, 0 open |
+| Overshoot in trajectories | >= 3 % of the move | **pass**: 11 mood changes, overshoot 0.071-0.316, 8 with an anticipation dip (the shocked take has none by design) |
+| Group reactions in a wave | 3-6 frames apart | **pass**: shot 01 bunty -> pappu -> riya gaps [3, 3]; shot 07 chintu -> mummy gap [3]. The dry run with preview lengths had [3, 3] and [6] |
+| Emotion: at least 2 channels start within 4 frames | | **pass**: 11 changes, 2-5 of 5 channels together |
+| Rig gate (pixels, every 3rd frame) | | feet max 0.6 px, 924 hands attached, bones 0.142 px, heights 1.73 % |
+| Walk / eyeline / contact gates | | foot slide 0.0 px/frame, head turn 0.119; eyeline 0.223 deg telemetry / 4.47 deg pixels, 0 side flips, listeners on speaker 730/730; limbs 10224 checks, 0 hits |
+| Direction check on the MP4 | | **22 pass, 0 fail**, 1 warn (set_lines known tangents). `acting` and `emotion` are now checked |
+| Other v2 samples (dry acting + contact + direction) | | acting gate passes on all 7 samples, limbs 0 hits, direction statuses unchanged from HEAD (showcase/rig `neighbour_shots` and `zoom_punch` fails were there before) |
+| Legacy SSIM vs G0 | >= 0.99 | part1, horror, motivational: SSIM min **1.0**, all frames |
+| Tests | green | **916 passed, 2 skipped**: 56 new in `tests/test_engine_v2_acting.py`. Updated: harness (dry vs render ignores the audio-driven mouth fields, acting/emotion items), walk (clearance test for `PASS_BAND`) |
+
+### Timings
+
+- Full render of v2_acting: 21.4 s of video in 7.45 s with 6 workers, which is **0.35 s per second of video**.
+  This includes the matte every 6 frames and the sidecar.
+- Warm single-frame preview at 1080x1920: v2_acting max 0.095 s, mean 0.028 s. All v2 samples max 0.101 s
+  (`preview_timing.json`), under the 0.3 s budget. An acting blend costs two extra pose builds and three solves
+  per moving character.
+- Acting gate on the sidecar: 0.23 s.
+
+### Known issues
+
+- **Big gestures are fast.** Angry's act phase is 4 frames. Sir's chin -> point in the close-up moves the hand
+  about 1000 px in one frame at the peak, a snap with no smear frame. The FK arc also drops the hand toward the
+  waist on the way: the upper arm turns about 150 degrees through "down", and depth/foreshortening is not modelled
+  (the S4 bone-length gate rules it out).
+- **Crowded rows mute the reaction hands.** In the 01 wide, Pappu (between Sir and Riya) has no room for hands-up,
+  so clearance keeps his hands down. His face, brows and body still react.
+- **Blink gate coverage is thin on short shots.** 3 s shots show at most one interval per character. The 2-4 s rule
+  is proven by the unit tests over 60 s per character.
+- **Elbow branch flips** from G6 remain in walk and contact (walk 8, contact 14 events in my scratch flicker
+  counter). Acting proof: 2 small events. The eyeline sample's arm flicker caused by acting overshoot (7 events)
+  is fixed: 1 left, at the moment the neighbour's clearance line changes.
+- **Overshoot gate on arms.** An arm swinging on an arc has its overshoot in angle, not along the straight move.
+  Any channel that moves >= 40 px (`BIG_MOVE_PX`) is judged on its own, so face and body overshoot is not hidden
+  by a long arm move.

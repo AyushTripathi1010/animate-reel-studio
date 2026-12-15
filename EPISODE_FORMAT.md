@@ -110,6 +110,7 @@ Only these folders and file types are used. Paths inside the YAML are **relative
 | `captions` | per-shot override of the episode `captions` |
 | `pass` | format 2: hand an object from one cast member to another: `{item: phone, from: pappu, to: bunty, at: "0.5s", dur: 1.0}`. An alias of the `give` action (see Contact actions) |
 | `action` | format 2: contact verbs, a list: `give`, `handshake`, `hug`, `sit`, `stand` (see Contact actions) |
+| `react` | format 2: a group reaction, `{at: "62%", mood: shocked, who: [bunty, pappu, riya], leader: bunty}` (or a list of them): the leader reacts first, the others follow in a wave 3-6 frames apart (see Acting) |
 | `light` | format 2: key light direction for the cel shadows: `upper-left` (default), `left`, `right`, `upper-right`, `top`. Genre default in `presets/<genre>.yaml` under `direction: {light: ...}` |
 | `rim` | format 2: rim light colour (hex), `auto` (default: on for dark backgrounds) or `false` |
 | `size` | format 2: shot size, framed by the camera (see Shot sizes and angles): `wide`, `full`, `medium`, `close-up`, `ecu`, `insert`, `two-shot`, `ots`, `pov`, `split` |
@@ -128,7 +129,7 @@ at `scale: 1` the head is ~170 px tall and the body reaches 640 px below the hea
 | field | meaning |
 |---|---|
 | `who` | character id (required) |
-| `mood` | a mood, or keyframes `[{t: 0, mood: grin}, {t: 0.4, mood: idle}, {t: 0.8, mood: dead}]` |
+| `mood` | a mood, or keyframes `[{t: 0, mood: grin}, {t: 0.4, mood: idle}, {t: 0.8, mood: dead}]`. Format 2: a keyframe may also set `gesture:` (`{t: "62%", mood: angry, gesture: point}`), and every change is acted (anticipate, act, overshoot, settle; see Acting) |
 | `gesture` | a gesture; `gesture_side: left` mirrors it |
 | `look` | eye direction: name, `auto` (default: look at the speaker / nearest person), `at:<id>`, `[x, y]` (-1..1, each may be an anim), or keyframes `[{t: 0, look: down}, {t: "1.6s", look: center}]`. Format 2: pupils and head aim at the target's eyes on screen (a child looks up at a parent, the parent down; the head pitches too). The listener looks at the speaker; a person framed alone looks off the frame edge on the side the scene put the other person. A new target turns the head first and the body ~0.14 s later (feet step round); after a cut a character starts on the target it had and turns within 0.12 s (preset `direction: {cut_turn: false}` turns that off) |
 | `position` | named position (instead of the shot type's layout slot) or `[x, y]` |
@@ -138,7 +139,8 @@ at `scale: 1` the head is ~170 px tall and the body reaches 640 px below the hea
 | `talking` | lip-sync to this shot's voice (default: true only for the speaker) |
 | `show` / `hide` | time spec: appear after / disappear after (e.g. `show: "-0.7s"` = last 0.7 s only) |
 | `time_offset` | seconds added to this figure's idle animation (so copies don't move in sync) |
-| `still` | freeze idle animation (breathing, blinking) |
+| `still` | format 1: freeze idle animation (breathing, blinking). Format 2: a hold: gestures stop, breathing, blinks and a small idle sway go on (no character is ever frozen) |
+| `listen` | format 2: `false` turns off this character's automatic listener reactions (default: a non-speaking human nods, raises brows, smiles or squints with the mouth closed while someone speaks) |
 | `z` | draw order (higher = in front). Format 2 then draws the figure whose feet are lower in front, and someone pointing at a neighbour in front of them |
 | `held` | format 2: an object held at the chest: `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup` |
 | `seated` | format 2: `true` seats this character on a chair for the whole shot (a later `stand` action gets up from it) |
@@ -236,6 +238,29 @@ Every verb also takes `since: "1.2s"` instead of `at` (the action started that l
 of hands after a two-shot, `size: insert` with `focus: {who: bunty, part: hand}`) and `sfx: false` (no tap, pats,
 plop or creak; a preset can redefine `contact-tap`, `contact-pat`, `contact-plop`, `contact-creak` under `sfx:`).
 Skill §8: show a handshake in a two-shot, then an insert of the hands, then faces.
+
+## Acting (format 2)
+
+Every character acts on its own; the episode only names the moods (video-direction skill §9).
+
+- **Mood changes are acted, not switched.** A mood keyframe (or a `react:` beat) runs anticipate (a small move
+  the other way, about 3 frames), act and overshoot (past the new pose, 4-6 + 2-3 frames), settle (4-6 frames).
+  Eyes, brows, mouth, hands and body change together. `shocked` freezes for a moment and then jolts; `sad` and
+  `suspicious` move slowly.
+- **Every emotion has a body.** `happy` bounces with open arms; `angry` leans in with fists (or `gesture: point`);
+  `scared` shrinks back and cowers; `shocked` throws the hands up and leans back; `sad` slumps with the head down
+  and moves slowly; `smug` leans back chin up, arms crossed; `confused` tilts the head and scratches it;
+  `suspicious` narrows the eyes, glances sideways, strokes the chin and leans in slowly; `embarrassed` looks away
+  with a forced grin and a hand on the neck. Close-ups play the body lean smaller.
+- **Never frozen.** Blinks every 2-4 s, breathing, a small idle sway and head drift on every character, always.
+- **Listeners react with the mouth closed.** While someone speaks, every other human nods, raises the brows, tilts
+  the head, smiles or squints every 1.0-1.7 s; a listener's grin becomes a closed smile and a dropped jaw a pressed
+  mouth. `listen: false` on a cast entry turns this off; `talking: true` makes someone lip-sync instead.
+- **Group reactions in a wave.** `react: {at, mood, who, leader, gap}` (`who`: `all` or a list, `except`, `gap`:
+  frames or `[lo, hi]`, default 3-6). Mood keys of two or more characters at the same moment also become a wave,
+  led by the speaker.
+
+The direction check items `acting` and `emotion` measure all of this on the render (tools/acting_gate.py).
 
 ## Time specs and animations
 

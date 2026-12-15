@@ -66,12 +66,12 @@ EXPR = {
     "cry": dict(open=.62, pupil=1.0, brow=.45, tilt=1.1, mouth="wavy", smile=-.8, marks=("tears",)),
     "love": dict(open=1.05, pupil=1.0, brow=.5, tilt=.3, mouth="closed", smile=.8, eyes="heart", marks=("blush",)),
     "determined": dict(open=.82, pupil=.95, brow=-.15, tilt=-.55, mouth="flat", smile=-.05, eyes="angry"),
-    "confused": dict(open=1.0, pupil=.9, brow=.2, tilt=0.0, asym=.8, mouth="crooked", smile=0.0, marks=("question",)),
+    "confused": dict(open=1.0, pupil=.78, brow=.2, tilt=0.0, asym=.8, mouth="crooked", smile=0.0, marks=("question",)),
     "suspicious": dict(open=.45, pupil=1.0, brow=-.1, tilt=-.3, asym=-.35, mouth="flat", smile=-.1, glance=.85),
     "evil": dict(open=.62, pupil=.75, brow=-.4, tilt=-1.2, mouth="grin", smile=.9, eyes="angry"),
     "laugh": dict(open=1.0, pupil=1.0, brow=.6, tilt=.25, mouth="grin", smile=1.0, eyes="smile", marks=("blush",),
                   bounce=1.0),
-    "embarrassed": dict(open=.9, pupil=.9, brow=.3, tilt=.7, mouth="closed", smile=.35, glance=.9,
+    "embarrassed": dict(open=.9, pupil=.9, brow=.3, tilt=.7, mouth="forced", smile=.35, glance=.9,
                         marks=("blush", "sweat")),
     "secretive": dict(open=.62, pupil=1.0, brow=-.05, tilt=0.0, mouth="small-side", smile=.1, glance=.75),
     "dead": dict(open=1.0, pupil=1.0, brow=.5, tilt=.8, mouth="tongue", smile=-.3, eyes="x"),
@@ -80,12 +80,19 @@ MOOD_ALIAS = {"grin": "happy", "shock": "shocked", "thinking": "confused", "shy"
 SHEET_EXPRESSIONS = ["idle", "happy", "angry", "scared", "shocked", "smug"]
 # default body pose for a mood when the shot gives no gesture (acting with hands, skill §9)
 MOOD_GESTURE = {"scared": "cower", "shocked": "hands-up", "angry": "fist", "laugh": "belly", "smug": "arms-crossed",
-                "confused": "scratch-head", "embarrassed": "hand-on-neck", "sad": "none", "happy": "open-arms"}
+                "confused": "scratch-head", "embarrassed": "hand-on-neck", "sad": "hands-low", "happy": "open-arms",
+                "suspicious": "chin"}
+# S10: a listener keeps the mouth closed while someone else speaks (skill §8: the listener reacts, it does not talk)
+LISTEN_MOUTH = {"grin": "closed", "teeth": "flat", "shock": "pursed", "small-side": "flat", "tongue": "closed",
+                "forced": "closed", "shout": "flat", "wide": "closed", "small": "closed", "round": "pursed"}
+# S10 acting blend: numeric face parameters that ride the anticipate / overshoot curve (engine/acting.py)
+BLEND_EXPR = ("open", "pupil", "brow", "tilt", "asym", "smile", "chin", "shake", "bounce")
+BLEND_POSE = ("sway", "lean", "tilt", "bob", "hipk", "crouch", "hp", "weight")
 # knee bend that belongs to a body pose (feet stay planted, the hips drop): cowering shrinks the whole figure
 CROUCH = {"cower": .25, "belly": .12}
 GESTURES = ["none", "point", "point-up", "hands-up", "wave", "facepalm", "fist", "shrug", "thumbs-up", "phone",
             "texting", "namaste", "pray", "clap", "snatch", "chin", "akimbo", "salute", "cower", "belly",
-            "arms-crossed", "scratch-head", "hand-on-neck", "open-arms", "hold"]
+            "arms-crossed", "scratch-head", "hand-on-neck", "open-arms", "hold", "hands-low"]
 
 
 def expr(mood):
@@ -332,10 +339,158 @@ def _dims(C):
 
 
 # ------------------------------------------------------------------ pose
-def make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0, look=None, talk=0.0, blink=None,
-              lean=0.0, tilt=0.0, x=0.0, ground=0.0, held=None, stance=1.0, bob=0.0, reach=None,
-              item=None, crouch=None, lift=None, feet=None, weight=0.0, swing=0.0, stance_crouch=None,
-              walk_hip=None, feet_f=None, clear=None, hp=0.0, turn=None, hand_to=None, ext_grip=None, sit=None):
+def _gesture_of(C, mood, gesture):
+    if gesture is None or gesture == "auto":
+        return MOOD_GESTURE.get(expr(mood)["name"], "none") if C["kind"] == "human" else "none"
+    return gesture
+
+
+def _crouch_of(C, kw):
+    if kw.get("crouch") is not None:
+        c_ = float(kw["crouch"])
+    else:
+        c_ = CROUCH.get(_gesture_of(C, kw.get("mood", "idle"), kw.get("gesture")), 0.0)
+    return max(0.0, min(1.0, c_ + float((kw.get("emo") or {}).get("crouch", 0.0))))
+
+
+def make_pose(C, act=None, **kw):
+    """High-level pose -> pose dict (see _make_pose for the arguments).
+
+    S10 acting (engine/acting.py): act = {mood, gesture, emo, w} blends the pose a change comes from (that mood,
+    gesture and emotion body) into this one with weight w, which runs 0 -> -a (anticipation) -> 1 + o (overshoot) ->
+    1 (settle): hands, body lean, head pitch / roll, knees and the numeric face parameters follow w; mouth shape,
+    hand shapes, held items and comic marks switch at w = 0.5. Both poses stand on one stance (the deeper crouch of
+    the two), so planted feet never move."""
+    if not act or act.get("w") is None:
+        return _make_pose(C, **kw)
+    w = float(act["w"])
+    kwA = dict(kw, mood=act.get("mood", "idle"), gesture=act.get("gesture"), emo=act.get("emo"))
+    kwB = dict(kw)
+    if C["kind"] == "human" and kw.get("stance_crouch") is None:
+        sc_ = max(_crouch_of(C, kwA), _crouch_of(C, kwB))
+        kwA["stance_crouch"] = kwB["stance_crouch"] = sc_
+    pA = _make_pose(C, **kwA)
+    pB = _make_pose(C, **kwB)
+    p = blend_pose(pA, pB, w)
+    if C["kind"] == "human":
+        _blend_elbows(C, pA, pB, p, w)
+        clear = kw.get("clear")
+        if clear and p.get("gesture") not in NO_CLEAR:
+            # the arcing arms keep clear of the neighbours on the way too (each end pose was already cleared)
+            skip = set((kw.get("hand_to") or {}).keys()) | set((p.get("ext_grip") or {}).keys())
+            if kw.get("reach") is not None:
+                skip |= {"R", "L"}
+            J0 = solve(C, p)
+            free_ = {s_: h for s_, h in p["hands"].items() if s_ not in skip}
+            # a hand on its way to (or from) a held-out gesture is cleared as that gesture's hand
+            kinds = {}
+            for s_ in "RL":
+                ks = [(pX.get("hand_kind") or {}).get(s_, "relax") for pX in ((pA, pB) if w < .5 else (pB, pA))]
+                kinds[s_] = next((k_ for k_ in ks if k_ not in ("relax", "grip")), ks[0])
+            down = _clear_hands(C, J0, free_, kinds, p.get("held") or {}, clear,
+                                float(kw.get("t", 0.0)))
+            p["hands"] = dict(p["hands"], **free_)
+            if down:
+                p["elbow_down"] = sorted(set(p.get("elbow_down") or ()) | down)
+                p["elbow_at"] = {s_: v for s_, v in p["elbow_at"].items() if s_ not in down}
+            fk = dict(p.get("elbow_at") or {})
+            q = dict(p, hands=dict(p["hands"]))
+            _clear_elbows(C, J0, q, skip, clear)
+            p["hands"] = q["hands"]
+            p["elbow_at"] = dict(fk, **{s_: v for s_, v in (q.get("elbow_at") or {}).items()})
+    return p
+
+
+def _wrap(a):
+    return (a + math.pi) % (2 * math.pi) - math.pi
+
+
+def _lead_w(w, lead):
+    """(upper arm weight, forearm weight) of a move at weight w: lead 1 = the upper arm leads, -1 = the forearm
+    leads, 0 = together. Outside [0, 1] (anticipation, overshoot) both follow w."""
+    if lead == 0 or not 0.0 < w < 1.0:
+        return w, w
+    a, b = w * (2 - w), w * w
+    return (a, b) if lead > 0 else (b, a)
+
+
+def _blend_elbows(C, pA, pB, p, w):
+    """S10: the arms of an acting blend move by rotation (forward kinematics), not by a straight hand path: the
+    upper arm turns from its angle in pose A to its angle in pose B and the forearm bends from A's elbow angle to
+    B's, both with the same weight w (anticipation and overshoot included). The hand travels on an arc, an arm
+    that changes bend side passes through straight on the way, and the elbow never jumps. A swing of more than
+    ~140 degrees turns outward (away from the body), never across the chest."""
+    JA, JB, J = solve(C, pA), solve(C, pB), solve(C, p)
+    up, fo = C["upper"], C["fore"]
+    hint, hands = {}, dict(p["hands"])
+    for s_ in "RL":
+        a1, b1 = (math.atan2(JX["elbow"][s_][1] - JX["sh"][s_][1], JX["elbow"][s_][0] - JX["sh"][s_][0])
+                  for JX in (JA, JB))
+        a2, b2 = (_wrap(math.atan2(JX["hand"][s_][1] - JX["elbow"][s_][1],
+                                   JX["hand"][s_][0] - JX["elbow"][s_][0]) - x1)
+                  for JX, x1 in ((JA, a1), (JB, b1)))
+        d1 = _wrap(b1 - a1)
+        if abs(d1) > 2.4:
+            out = -1.0 if J["sh"][s_][0] <= J["P"][0] else 1.0
+            alt = d1 - math.copysign(2 * math.pi, d1)
+            if out * math.cos(a1 + alt / 2) > out * math.cos(a1 + d1 / 2):
+                d1 = alt
+        sh = J["sh"][s_]
+        d2 = b2 - a2
+        # successive breaking of joints: of three timings (together, the upper arm leading, the forearm leading)
+        # the arm takes the one with the shortest hand path (an unfolding point lifts the elbow first instead of
+        # dropping the hand to the waist on the way); fixed per move, so the path is continuous
+        def hand_at(v1, v2):
+            return (up * math.cos(a1 + d1 * v1) + fo * math.cos(a1 + d1 * v1 + a2 + d2 * v2),
+                    up * math.sin(a1 + d1 * v1) + fo * math.sin(a1 + d1 * v1 + a2 + d2 * v2))
+
+        best, lead = None, 0
+        for ld in (0, 1, -1):
+            pts = [hand_at(*_lead_w(i / 8, ld)) for i in range(9)]
+            ln = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(pts, pts[1:]))
+            if best is None or ln < best * .9:
+                best, lead = (ln if best is None else min(best, ln)), ld
+        v1, v2 = _lead_w(w, lead)
+        u1 = a1 + d1 * v1
+        u2 = a2 + d2 * v2
+        E = (sh[0] + up * math.cos(u1), sh[1] + up * math.sin(u1))
+        hands[s_] = (E[0] + fo * math.cos(u1 + u2), E[1] + fo * math.sin(u1 + u2))
+        hint[s_] = E
+    p["hands"] = hands
+    p["elbow_at"] = hint
+
+
+def blend_pose(pA, pB, w):
+    """Pose pA -> pB at weight w (may leave [0, 1]: anticipation / overshoot)."""
+    p = dict(pB if w >= .5 else pA)
+    for k in BLEND_POSE:
+        if k in pA and k in pB:
+            p[k] = pA[k] + (pB[k] - pA[k]) * w
+    if "hands" in pA and "hands" in pB:
+        p["hands"] = {s_: (pA["hands"][s_][0] + (pB["hands"][s_][0] - pA["hands"][s_][0]) * w,
+                           pA["hands"][s_][1] + (pB["hands"][s_][1] - pA["hands"][s_][1]) * w)
+                      for s_ in pB["hands"] if s_ in pA["hands"]}
+    eA, eB = pA["expr"], pB["expr"]
+    e = dict(eB if w >= .5 else eA)
+    for k in BLEND_EXPR:
+        a_, b_ = float(eA.get(k, 0.0)), float(eB.get(k, 0.0))
+        if a_ != b_:
+            e[k] = a_ + (b_ - a_) * w
+    e["open"] = max(.12, e["open"])
+    e["pupil"] = max(.3, e["pupil"])
+    p["expr"] = e
+    p["mood"] = pB["mood"]
+    p["act_w"] = w
+    if "hp" in p:
+        p["hp"] = max(-1.0, min(1.0, p["hp"]))
+    return p
+
+
+def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0, look=None, talk=0.0, blink=None,
+               lean=0.0, tilt=0.0, x=0.0, ground=0.0, held=None, stance=1.0, bob=0.0, reach=None,
+               item=None, crouch=None, lift=None, feet=None, weight=0.0, swing=0.0, stance_crouch=None,
+               walk_hip=None, feet_f=None, clear=None, hp=0.0, turn=None, hand_to=None, ext_grip=None, sit=None,
+               emo=None, face_add=None, listen=False, gt=None):
     """High-level pose -> pose dict (feet, hands and face parameters filled in; solve() + draw() use it).
 
     Ground contact (S4): both feet are planted on the ground line (the sole's outer ink edge is exactly at
@@ -375,29 +530,64 @@ def make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0,
     object and then this hand's fingers over it): the figure draws only the palm.
     sit: {"w": 0..1 (0 standing, 1 seated), "px": pelvis x offset (units), "hip": hip height above the ankle line}
     the feet stay planted on the standing stance while the pelvis moves back and down onto a seat; relaxed hands
-    rest on the thighs."""
+    rest on the thighs.
+
+    S10 acting (engine/acting.py): emo = {lean, lean_x, hp, tilt, crouch, bob, weight} adds the emotion body, the
+    idle layer and listener beats (lean: forward along the facing, faded out for a frontal body; lean_x: sideways;
+    tilt: head roll in radians; an emotion's head pitch never turns the head against a clear eyeline pitch); face_add = {open, brow, smile, ...} adds to the face parameters (listener beats);
+    listen: a listener while someone else speaks (mouth closed, rig.LISTEN_MOUTH); gt: the gestures' own clock
+    (None = t; a hold freezes the gestures while breathing and blinks go on)."""
     e = expr(mood)
+    if gt is None:
+        gt = t
+    if face_add:
+        e = dict(e)
+        for k_, v_ in face_add.items():
+            e[k_] = float(e.get(k_, 0.0)) + float(v_)
+        e["open"] = max(.15, e["open"])
+    if listen:
+        e = dict(e)
+        e["mouth"] = LISTEN_MOUTH.get(e["mouth"], e["mouth"])
+        talk = 0.0
     if ht is None:
         ht = f
     if blink is None:
         blink = auto_blink(C, t)
     shake = e.get("shake", 0.0)
-    jit = 2.2 * math.sin(t * 47.0) * shake
-    bounce = e.get("bounce", 0.0) * 6 * abs(math.sin(t * 11))
+    jit = 2.2 * math.sin(gt * 47.0) * shake
+    bounce = e.get("bounce", 0.0) * 6 * abs(math.sin(gt * 11))
     if gesture is None or gesture == "auto":
         gesture = MOOD_GESTURE.get(e["name"], "none") if C["kind"] == "human" else "none"
     if crouch is None:
         crouch = CROUCH.get(gesture, 0.0)
+    sgn_f = 1 if f >= 0 else -1
+    if emo:
+        crouch = float(crouch) + float(emo.get("crouch", 0.0))
+        # a forward lean shows side-on only: it fades out towards a frontal body (continuous through f = 0, so a
+        # near-frontal character never swings from one side to the other); lean_x is a sideways sway as it is
+        lean = lean + float(emo.get("lean", 0.0)) * max(-1.0, min(1.0, f / .35)) + float(emo.get("lean_x", 0.0))
+        tilt = tilt + float(emo.get("tilt", 0.0))
+        bob = bob + float(emo.get("bob", 0.0))
+        weight = float(weight) + float(emo.get("weight", 0.0))
+        eh = float(emo.get("hp", 0.0))
+        hp_eye = float(hp or 0.0)
+        if eh * hp_eye < 0:
+            # an emotion's pitch against a clear eyeline pitch (looking up at someone while sad): the eyeline keeps
+            # its sign, the emotion only flattens it (continuous in both)
+            s_ = min(1.0, abs(hp_eye) / .15)
+            eh = math.copysign(min(abs(eh), abs(hp_eye) * .7 * s_ + (1 - s_) * abs(eh)), eh)
+        hp = hp_eye + eh
     crouch = max(0.0, min(1.0, float(crouch)))
     pose = dict(x=x, sway=jit + float(weight) * 8.0, ground=ground, f=max(-1.0, min(1.0, f)),
                 ht=max(-1.0, min(1.0, ht)), mood=e["name"], expr=e, t=t, look=look, talk=float(talk or 0.0),
                 blink=blink,
-                lean=lean + C.get("hunch", 0.0) * (1 if f >= 0 else -1) + (.05 if e["name"] == "angry" else 0.0)
-                * (1 if f >= 0 else -1) - (.04 if e["name"] == "scared" else 0.0) * (1 if f >= 0 else -1),
+                lean=lean + C.get("hunch", 0.0) * (1 if f >= 0 else -1) + ((.05 if e["name"] == "angry" else 0.0)
+                * (1 if f >= 0 else -1) - (.04 if e["name"] == "scared" else 0.0) * (1 if f >= 0 else -1)
+                if not emo else 0.0),          # S10: with the acting layer, its emotion body owns the lean
                 tilt=tilt + e.get("chin", 0.0) * (1 if f >= 0 else -1), bob=bob - bounce,
                 breathe=math.sin(t * 2.2 + C["seed"] % 7), held=dict(held or {}), hand_kind={"R": "relax", "L": "relax"},
                 hipk=HIPK - .16 * crouch, crouch=crouch, weight=float(weight),
-                hp=max(-1.0, min(1.0, float(hp or 0.0))))
+                hp=max(-1.0, min(1.0, float(hp or 0.0))), listen=bool(listen))
     if walk_hip is not None and C["kind"] == "human":
         top, amp, dip = walk_hip
         h_hi = min(C["leg"] * pose["hipk"], float(top))
@@ -442,7 +632,7 @@ def make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0,
     # hands need the shoulders: solve once with resting hands, then place the gesture
     pose["hands"] = {"R": (0.0, 0.0), "L": (0.0, 0.0)}
     J0 = solve(C, pose)
-    hands, kinds, held2 = gesture_targets(C, J0, pose, gesture, side, t)
+    hands, kinds, held2 = gesture_targets(C, J0, pose, gesture, side, gt)
     if pose.get("sit_w"):
         _sit_hands(C, J0, hands, kinds, held2, pose["sit_w"])
     hto = {s_: v for s_, v in (hand_to or {}).items() if s_ in ("R", "L") and v is not None}
@@ -563,6 +753,8 @@ def _sit_hands(C, J, hands, kinds, held, w):
 NO_CLEAR = {"snatch"}          # gestures that mean to touch the other character
 HAND_EXT = {"point": 2.4}      # how far the drawn hand reaches past its centre, in hand radii (fingers / finger)
 CLEAR_MIN = .38                # a cleared hand stays at least this share of the arm out from its shoulder
+HELD_BAND = .25                # S10: share of that reach over which a hand moving out fades into being cleared
+PASS_BAND = 1.5                # S10: hand radii inside the shoulder over which an entering line fades to "passed"
 
 
 def _clear_hands(C, J, hands, kinds, held, clear, t=0.0):
@@ -575,6 +767,9 @@ def _clear_hands(C, J, hands, kinds, held, clear, t=0.0):
     the line comes closer (continuous: a partner stepping in lowers the arm smoothly), so a spread or pointing hand
     never lands on someone standing at touching distance (G6 check: Sir's open arm on Bunty's belly, Dadi's on
     Chintu's cheek).
+    S10: both switches are continuous, so arms that move (acting blends of neighbours in a row) never flicker: a
+    hand moving out fades into being cleared over HELD_BAND of the shortest reach, and a line entering the shoulder
+    fades from "fold at the shoulder" to "passed" over PASS_BAND hand radii.
     -> the sides whose elbow must bend down (a cleared point)."""
     down = set()
     U = C["upper"] + C["fore"]
@@ -593,48 +788,67 @@ def _clear_hands(C, J, hands, kinds, held, clear, t=0.0):
             lims = [lims]
         ext = r * HAND_EXT.get(kind, 1.3)
         point = kind == "point"
-        # only a line inside the shoulder is passed: that neighbour overlaps this character (staged in front or
-        # behind); anyone else is cleared, however close
-        lim = next((float(v) for v in lims if sg * (float(v) - sh[0]) >= 0), None)
-        if lim is None or sg * (h[0] + sg * ext - lim) <= 0:
-            continue
-        dx_c = sg * (lim - sh[0]) - ext               # the hand centre with the fingertips on the line
         reach_min = fo * .96 if point else U * CLEAR_MIN               # the shortest arm that still reads
-        if not point and sg * (h[0] - sh[0]) <= reach_min:
+        if not point and sg * (h[0] - sh[0]) <= reach_min * (1 - HELD_BAND):
             continue                                   # a hand kept by the body (at the head, the chest): not held out
-        if dx_c >= reach_min:
-            if not point:
-                hands[s_] = (sh[0] + sg * dx_c, h[1])
-                continue
-            # a pointing hand keeps its forearm level (the finger still points AT them, not up): the upper arm
-            # drops and the elbow bends down, the forearm stays horizontal: dx = upper cos(a) + fore, the hand
-            # upper sin(a) below the shoulder (as low as the elbow hanging straight down when they stand close)
-            dx = min(dx_c, sg * (h[0] - sh[0]))
-            ca = max(0.0, min(1.0, (dx - fo) / up))
-            hy = max(h[1], sh[1] + up * math.sqrt(1 - ca * ca) * .97)
-            hands[s_] = (sh[0] + sg * dx, hy)
+        # a hand moving out (an acting blend) becomes "held out" over a band below reach_min
+        qh = 1.0 if point else max(0.0, min(1.0, (sg * (h[0] - sh[0]) - reach_min * (1 - HELD_BAND)) /
+                                            (reach_min * HELD_BAND)))
+        qh = qh * qh * (3 - 2 * qh)
+        band = PASS_BAND * r
+        # only a line inside the shoulder is passed: that neighbour overlaps this character (staged in front or
+        # behind); anyone else is cleared, however close. A line just entering the shoulder blends the two
+        lim = next((float(v) for v in lims if sg * (float(v) - sh[0]) >= 0), None)
+        ent = next((float(v) for v in lims if -band < sg * (float(v) - sh[0]) < 0), None)
+        res = _clear_one(C, J, s_, h, kind, sg, lim, ext, point, reach_min, t)
+        if ent is not None:
+            q2 = 1.0 - (sg * (sh[0] - ent)) / band
+            q2 = q2 * q2 * (3 - 2 * q2)
+            at = _clear_one(C, J, s_, h, kind, sg, sh[0], ext, point, reach_min, t)
+            res = (res[0] + (at[0] - res[0]) * q2, res[1] + (at[1] - res[1]) * q2,
+                   at[2] if q2 > .5 else res[2], at[3] if q2 > .5 else res[3])
+        hc, wv, dn = res[:2], res[2], res[3]
+        hands[s_] = (h[0] + (hc[0] - h[0]) * qh, h[1] + (hc[1] - h[1]) * qh)
+        if dn:
             down.add(s_)
-            continue
-        # too close for the shortest arm that reads: the arm folds in as the line comes closer (continuous), the
-        # fingertips still short of the line. A spread hand drops towards the relaxed hang; a point turns into
-        # the raised finger at the chest (a scolding "tu!" at someone standing right there)
         if point:
-            h = (h[0], max(h[1], sh[1] + up * .97))          # from the level-forearm point with the elbow hanging
-            rest = (sh[0] + sg * fo * .3, sh[1] + up * .5)
-        else:
-            rest = rest_hand(C, J, s_, t)
-        dx_r = sg * (rest[0] - sh[0])
-        wv = max(0.0, min(1.0, (reach_min - dx_c) / max(1e-6, reach_min - dx_r)))
-        wv = wv * wv * (3 - 2 * wv)
-        dx = dx_c + (dx_r - dx_c) * wv if dx_c > dx_r else dx_r
-        hands[s_] = (sh[0] + sg * dx, h[1] + (rest[1] - h[1]) * wv)
-        if point:
-            down.add(s_)
             if wv > .5:
                 kinds[s_] = "point-up"
-        elif wv > .5:
+        elif wv * qh > .5:
             kinds[s_] = "relax"
     return down
+
+
+def _clear_one(C, J, s_, h, kind, sg, lim, ext, point, reach_min, t):
+    """One hand against one clearance line (None: no line) -> (x, y, fold weight, elbow down)."""
+    sh = J["sh"][s_]
+    up, fo = C["upper"], C["fore"]
+    if lim is None or sg * (h[0] + sg * ext - lim) <= 0:
+        return (h[0], h[1], 0.0, False)
+    dx_c = sg * (lim - sh[0]) - ext               # the hand centre with the fingertips on the line
+    if dx_c >= reach_min:
+        if not point:
+            return (sh[0] + sg * dx_c, h[1], 0.0, False)
+        # a pointing hand keeps its forearm level (the finger still points AT them, not up): the upper arm
+        # drops and the elbow bends down, the forearm stays horizontal: dx = upper cos(a) + fore, the hand
+        # upper sin(a) below the shoulder (as low as the elbow hanging straight down when they stand close)
+        dx = min(dx_c, sg * (h[0] - sh[0]))
+        ca = max(0.0, min(1.0, (dx - fo) / up))
+        hy = max(h[1], sh[1] + up * math.sqrt(1 - ca * ca) * .97)
+        return (sh[0] + sg * dx, hy, 0.0, True)
+    # too close for the shortest arm that reads: the arm folds in as the line comes closer (continuous), the
+    # fingertips still short of the line. A spread hand drops towards the relaxed hang; a point turns into
+    # the raised finger at the chest (a scolding "tu!" at someone standing right there)
+    if point:
+        h = (h[0], max(h[1], sh[1] + up * .97))          # from the level-forearm point with the elbow hanging
+        rest = (sh[0] + sg * fo * .3, sh[1] + up * .5)
+    else:
+        rest = rest_hand(C, J, s_, t)
+    dx_r = sg * (rest[0] - sh[0])
+    wv = max(0.0, min(1.0, (reach_min - dx_c) / max(1e-6, reach_min - dx_r)))
+    wv = wv * wv * (3 - 2 * wv)
+    dx = dx_c + (dx_r - dx_c) * wv if dx_c > dx_r else dx_r
+    return (sh[0] + sg * dx, h[1] + (rest[1] - h[1]) * wv, wv, point)
 
 
 ELBOW_W = .6                   # half the drawn upper arm (sleeve included), share of upper_w
@@ -672,7 +886,8 @@ def _clear_elbows(C, J, pose, skip, clear):
         dx = max(0.0, min(up, sg * (lim - sh[0]) - w))
         # the elbow tucks down to the side; a hand raised well above the shoulder (at the head: a scratch, a
         # salute) keeps its elbow up, raised close in front of the face instead
-        ey = 1.0 if H[1] > sh[1] - up * .25 else -1.0
+        # (a smooth band, so a hand moving past that height never flips the elbow from one frame to the next)
+        ey = max(-1.0, min(1.0, (H[1] - (sh[1] - up * .25)) / (up * .2)))
         E = (sh[0] + sg * dx, sh[1] + ey * math.sqrt(max(0.0, up * up - dx * dx)))
         # the first ELBOW_BAND of crossing blends from the free elbow to the tucked one (an elbow held out at
         # shoulder height swings down over a few frames, not in one), then back onto the upper arm's circle
@@ -823,6 +1038,12 @@ def gesture_targets(C, J, pose, gesture, side, t):
     elif gesture == "hand-on-neck":
         hands[gk] = (head[0] + gs * rx * .25 - dirx * rx * .3, head[1] + ry * 1.15)
         kinds[gk] = "open-flat"
+    elif gesture == "hands-low":
+        # S10 sad: the arms hang in front, the hands held together low at the belt (a dejected, closed body)
+        cy = J["P"][1] + C["torso"] * .06
+        hands[gk] = (J["P"][0] + gs * C["hand_r"] * .7, cy)
+        hands[ok] = (J["P"][0] - gs * C["hand_r"] * .7, cy + C["hand_r"] * .35)
+        kinds[gk], kinds[ok] = "fist", "fist"
     elif gesture == "open-arms":
         for k, sgn in ((gk, gs), (ok, -gs)):
             hands[k] = (J["sh"][k][0] + sgn * U * .6, J["sh"][k][1] + U * .45 + 4 * s(t * 5))
@@ -1994,6 +2215,10 @@ def mouth_outline(C, pose, x, y, w, m, v=1.0):
                     (x + sd * 19 * w, y - 8 * s))
     if shape == "crooked":
         return [(x - 14 * w, y + 2 * s), (x - 2 * w, y + 4 * s), (x + 14 * w, y - 3 * s)]
+    if shape == "pursed":
+        return _bez((x - 9 * w, y + 1 * s), (x - 3 * w, y + 3.5 * s), (x + 3 * w, y + 3.5 * s), (x + 9 * w, y + 1 * s))
+    if shape == "forced":
+        return [(x - 20 * w, y - 8 * s), (x + 20 * w, y - 8 * s), (x - 20 * w, y + 6 * s), (x + 20 * w, y + 6 * s)]
     if shape == "wavy":
         return [(x - 18 * w, y - 3.2 * s), (x + 18 * w, y - 3.2 * s), (x - 18 * w, y + 4.2 * s),
                 (x + 18 * w, y + 4.2 * s)]
@@ -2496,6 +2721,27 @@ def _mouth(c, C, pose, x, y, w, lw, v=1.0):
         return
     if shape == "crooked":
         line(c, [(x - 14 * w, y + 2 * s), (x - 2 * w, y + 4 * s), (x + 14 * w, y - 3 * s)], lip, lw * 1.1)
+        return
+    if shape == "pursed":
+        # S10: a tight, pressed mouth (a shocked or scared listener: the jaw stays shut)
+        c.set_line_cap(1)
+        c.move_to(x - 9 * w, y + 1 * s); c.curve_to(x - 3 * w, y + 3.5 * s, x + 3 * w, y + 3.5 * s, x + 9 * w, y + 1 * s)
+        src(c, lip); c.set_line_width(lw * 1.3); c.stroke()
+        return
+    if shape == "forced":
+        # S10 embarrassed: a forced grin, clenched teeth with the corners pulled up and out
+        def fpath():
+            c.move_to(x - 20 * w, y - 8 * s)
+            c.curve_to(x - 10 * w, y - 3 * s, x + 10 * w, y - 3 * s, x + 20 * w, y - 8 * s)
+            c.curve_to(x + 16 * w, y + 5 * s, x - 16 * w, y + 5 * s, x - 20 * w, y - 8 * s)
+            c.close_path()
+        fpath(); src(c, "ffffff"); c.fill()
+        c.save(); fpath(); c.clip()
+        line(c, [(x - 19 * w, y - 2.2 * s), (x + 19 * w, y - 2.2 * s)], INK, lw * .5)
+        for k in (-2, -1, 0, 1, 2):
+            line(c, [(x + k * 7 * w, y - 8 * s), (x + k * 7 * w, y + 4 * s)], INK, lw * .4)
+        c.restore()
+        fpath(); src(c, INK); c.set_line_width(lw); c.stroke()
         return
     if shape == "wavy":
         pts = []

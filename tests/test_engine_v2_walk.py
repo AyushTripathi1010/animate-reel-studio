@@ -9,6 +9,7 @@ Gates (engine/walk_gate.py):
 """
 import time
 
+import numpy as np
 import pytest
 
 from engine import ROOT, direction_check as dc, render, rig, rig_gate, schema, walk, walk_gate as wg
@@ -310,8 +311,15 @@ def test_rig_clearance_bends_the_point_and_skips_an_overlapping_neighbour():
     assert tip <= lim + 1e-6 and p.get("elbow_down") == [s_]
     J = rig.solve(C, p)
     assert abs(J["elbow"][s_][1] - J["hand"][s_][1]) < C["fore"] * .2          # forearm level
-    inside = rig.make_pose(C, f=.3, gesture="point", clear={1: (J["sh"][s_][0] - 5.0, lim)})
+    # S10: a line well inside the shoulder is passed; one just entering it blends continuously from "fold at the
+    # shoulder" to "passed" over rig.PASS_BAND hand radii (no frame-to-frame snap while a neighbour's arm moves)
+    deep = J["sh"][s_][0] - rig.PASS_BAND * C["hand_r"] - 1.0
+    inside = rig.make_pose(C, f=.3, gesture="point", clear={1: (deep, lim)})
     assert abs(max(h[0] for h in inside["hands"].values()) - p["hands"][s_][0]) < 1e-6
+    xs = [max(h[0] for h in rig.make_pose(C, f=.3, gesture="point",
+                                          clear={1: (J["sh"][s_][0] - u, lim)})["hands"].values())
+          for u in np.linspace(-2.0, rig.PASS_BAND * C["hand_r"] + 2.0, 60)]
+    assert max(abs(b - a) for a, b in zip(xs, xs[1:])) < 12.0, "an entering line must not snap the hand"
     close = rig.make_pose(C, f=.3, gesture="point", clear={1: (J["sh"][s_][0] + 5.0, lim)})
     assert close["hand_kind"][s_] == "point-up"
     assert close["hands"][s_][0] - J["sh"][s_][0] < C["fore"] * .35                # folded in front of the chest
