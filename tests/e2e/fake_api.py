@@ -418,7 +418,7 @@ def make_app(fake: Fake) -> FastAPI:
 
     @app.get("/api/health")
     def health():
-        return {"ok": True, "api_version": fake.api_version if hasattr(fake, "api_version") else 2}
+        return {"ok": True, "api_version": fake.api_version if hasattr(fake, "api_version") else 3}
 
     @app.get("/api/setup/status")
     def setup_status():

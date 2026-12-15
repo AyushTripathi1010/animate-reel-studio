@@ -1,0 +1,25 @@
+%% REELPACK BEGIN v3 %%
+%% FILE: pack.yaml %%
+reelpack: 3
+pack_id: sir_ki_seekh
+title: "Sir Ki Seekh"
+made_with: "Example"
+genre: drama
+language: hinglish
+target_seconds: 12
+reels: [main]
+%% FILE: reels/main.yaml %%
+key: main
+title: "Sir Ki Seekh"
+locations: [track]
+direction: |
+  Dawn on the running track. Bunty is small and tired; Sir is warm and slow. One idea: a little every day.
+lines:
+  - {speaker: bunty, text: "Sir, kal exam hai aur mujhe kuch yaad nahi.", emotion: sad, to: sir, with: [sir]}
+  - {speaker: sir, text: "Daudna seekha tha, ek din mein?", emotion: idle, gesture: point-up}
+  - {speaker: sir, text: "Roz ek chakkar. Bas itna.", emotion: determined, punch: true, reaction: {bunty: determined}}
+publish:
+  title: "Roz ek chakkar"
+  caption: "Exam se pehle ki raat, aur Sir ki ek line."
+  hashtags: ["#motivation", "#exam", "#hinglish"]
+%% REELPACK END %%

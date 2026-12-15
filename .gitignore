@@ -35,3 +35,11 @@ lab/
 # compiled helpers (setup.sh builds them)
 tools/iso/iso
 tools/iso/iso.tmp
+
+# reel pack v3 data (docs/PACK_V3_SPEC.md R11)
+/packs/
+/assets/user/
+/assets/locations/
+/assets/props/
+/locations/_user/
+/props/_user/

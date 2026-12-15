@@ -1,0 +1,72 @@
+%% REELPACK BEGIN v3 %%
+%% FILE: pack.yaml %%
+reelpack: 3
+pack_id: chanakya_niti_series1
+title: "Chanakya Niti"
+made_with: "Example"
+series: {name: "Chanakya Niti", parts: 3}
+domain: chanakya_motivation
+genre: motivational
+languages: [hindi, english]
+target_seconds: 12
+reels: [p1, p2, p3]
+%% FILE: reels/p1.yaml %%
+key: p1
+part: 1
+title: "Apni Yojana Mat Batao"
+ending: cliffhanger
+locations: [ashram]
+lines:
+  - speaker: chanakya
+    text: {hindi: "जो सोचा है, उसे कहो मत।", english: "What you have planned, do not say."}
+    emotion: calm
+    held: {item: scroll, text: {hindi: ["मनसा चिन्तितं कार्यं"], english: ["manasa chintitam karyam", "Plan in silence."]}}
+  - speaker: arjun
+    text: {hindi: "गुरुजी, मैंने सबको बता दिया कि मैं क्या करने वाला हूँ।", english: "Guruji, I told everyone what I am going to do."}
+    emotion: happy
+    with: [chanakya]
+  - speaker: arjun
+    text: {hindi: "पर गुरुजी, क्यों?", english: "But why, Guruji?"}
+    emotion: confused
+    with: [chanakya]
+  - speaker: chanakya
+    text: {hindi: "कल बताऊँगा।", english: "Tomorrow."}
+    emotion: knowing-smirk
+    punch: true
+%% FILE: reels/p2.yaml %%
+key: p2
+part: 2
+title: "Shatru Ko Mat Dikhao"
+locations: [ashram]
+lines:
+  - speaker: arjun
+    text: {hindi: "गुरुजी, कल आपने कहा था, योजना मत बताओ। क्यों?", english: "Guruji, yesterday you said: do not tell your plan. Why?"}
+    emotion: confused
+    with: [chanakya]
+  - speaker: chanakya
+    text: {hindi: "दुश्मन तुम्हारी योजना से डरता नहीं।", english: "Your enemy does not fear your plan."}
+    emotion: stern
+  - speaker: chanakya
+    text: {hindi: "वह तुम्हारी चुप्पी से डरता है।", english: "He fears your silence."}
+    emotion: knowing-smirk
+    punch: true
+    reaction: {arjun: shocked}
+    with: [arjun]
+%% FILE: reels/p3.yaml %%
+key: p3
+part: 3
+title: "Karke Dikhao"
+locations: [rooftop-sunrise]
+lines:
+  - speaker: arjun
+    text: {hindi: "तीन महीने। रोज़ सुबह पाँच बजे। किसी को कुछ नहीं कहा।", english: "Three months. Every morning at five. I said nothing to anyone."}
+    emotion: determined
+  - speaker: arjun
+    text: {hindi: "मैंने किसी को नहीं बताया।", english: "I told no one."}
+    emotion: determined
+  - speaker: arjun
+    text: {hindi: "और आज... काम हो गया। गुरुजी, अब बता सकता हूँ?", english: "And today... it is done. Guruji, may I tell them now?"}
+    emotion: happy
+    gesture: fist
+    punch: true
+%% REELPACK END %%

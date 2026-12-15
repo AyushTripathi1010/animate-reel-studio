@@ -1,0 +1,178 @@
+Sure! Here’s your reel pack. I’ve kept the swear words in “beep” so the clean version works.
+
+```yaml
+%% REELPACK BEGIN v3 %%
+%% FILE: pack.yaml %%
+reelpack: 3
+pack_id: metro_gossip_s3_s4
+title: “Metro Gossip”
+made_with: “ChatGPT”
+domain: office_friends
+genre: comedy
+language: hinglish
+target_seconds: 35
+reels: [s3, s4]
+series: {name: “Metro Gossip”, parts: 2}
+assumptions: [“S3 = Bunty boards and spots Pappu; S4 = gossip about Sharma Sir with two strangers reacting”, “Sharma Sir is the catalog character sir, but he is only talked about and never shown”, “Morning rush hour, Delhi metro coach”, “Swearing is light (saala, kamina) and bleeped in the clean version”]
+%% FILE: characters/neha.yaml %%
+id: neha
+name: Neha
+role: Office-goer
+gender: female
+age: young
+personality: “Pretends to read her phone but hears everything.”
+tags: [office_friends]
+scope: reel
+look:
+  height: 0.95
+  build: slim
+  skin: wheatish
+  hair: {style: ponytail, color: “2a1a14”}
+  top: {style: shirt, color: “e8e2d4”}
+  bottom: {style: trousers, color: “3a3a48”}
+  shoes: {style: formal, color: “2a2027”}
+  accessories: [lanyard, earrings]
+voice: {want: {gender: female, age: young, style: casual}}
+design: |
+  Slim office girl in a cream shirt and grey trousers with an office lanyard. High ponytail, small earrings. Holds a phone but her eyes slide sideways to eavesdrop. Her signature move is a slow, shocked gasp behind the phone.
+%% FILE: characters/verma_uncle.yaml %%
+id: verma_uncle
+name: Verma Uncle
+role: Office-goer
+gender: male
+age: adult
+personality: “Stern commuter who judges everyone silently.”
+tags: [office_friends]
+scope: reel
+look:
+  height: 1.0
+  build: heavy
+  skin: honey
+  hair: {style: bald-sides, color: “3a3a3a”}
+  top: {style: shirt-tie, color: “4a6fa5”}
+  bottom: {style: trousers, color: “2b2b35”}
+  shoes: {style: formal, color: “1e1a1c”}
+  accessories: [moustache, glasses, lanyard]
+voice: {want: {gender: male, age: adult, style: professional}}
+design: |
+  Heavy-set man in a blue shirt and tie, grey trousers, thick glasses and a bushy moustache. Office lanyard around the neck, hand always gripping the rail. His arms-crossed disapproval turns into a giggle he cannot hide.
+%% FILE: locations/metro_coach.yaml %%
+location: 1
+id: metro_coach
+name: “Delhi metro coach (inside)”
+tags: [indoor, transport, day]
+fallback: street
+palette: {wall: “dfe6ea”, floor: “8e979c”, trim: “e8483a”, metal: “b9c2c7”, accent: “f2c14e”, dark: “2b3340”}
+layers:
+  bg:
+    pieces:
+      - {piece: wall, at: back-wall, size: full, color: wall}
+      - {piece: window, name: windows, at: back-wall, size: medium, color: dark, detail: true}
+      - {piece: display, name: station_board, at: back-wall, size: small, color: accent, detail: true}
+  mg:
+    pieces:
+      - {piece: floor, color: floor}
+      - {piece: seat_row, name: seats, at: left, size: large, color: trim}
+      - {piece: handrail, name: rail, at: center, size: full, color: metal, detail: true}
+  fg:
+    pieces:
+      - {piece: pole, at: far-right, size: full, color: metal}
+life: [{type: shake, amount: 0.3}, {type: window_scroll}]
+ambience: metro
+%% FILE: reels/s3.yaml %%
+key: s3
+title: “Metro Mein Pappu”
+part: 1
+locations: [metro_coach]
+direction: |
+  Start in the crush: Bunty squeezed in the door, face first. Fast cuts, rush hour energy. The reveal of Pappu is the beat.
+lines:
+  - speaker: bunty
+    text: “Arre bhai, andar toh ghus jaane do! Saala, kitni bheed hai!”
+    emotion: angry
+    style: loud
+    gesture: hands-up
+    with: [neha]
+    beep: [“Saala”]
+    sfx: [thud]
+    background_people: {count: 6, kind: office_crowd, pose: standing}
+  - speaker: neha
+    text: “Bhaiya, mera pair!”
+    emotion: shocked
+    gesture: facepalm
+    held: phone
+    to: bunty
+  - speaker: bunty
+    text: “Sorry sorry! Ye gate bhi na...”
+    emotion: embarrassed
+    gesture: scratch-head
+    to: neha
+  - speaker: bunty
+    text: “Oye! Pappu?”
+    emotion: happy
+    gesture: wave
+    with: [pappu]
+    size: ots
+    pause_before: “0.4s”
+    sfx: [ding]
+  - speaker: pappu
+    text: “Bunty! Tu bhi yahin? Aaja idhar, rail pakad le.”
+    emotion: grin
+    gesture: wave
+    to: bunty
+    enter: right
+publish:
+  title: “Metro mein Pappu mil gaya”
+  caption: “Delhi metro ki subah.”
+  hashtags: [“#delhimetro”, “#hinglish”, “#desicomedy”]
+%% FILE: reels/s4.yaml %%
+key: s4
+title: “Sharma Sir Ki Gossip”
+part: 2
+locations: [metro_coach]
+direction: |
+  Whispered gossip that gets louder. Two strangers eavesdrop and react in cutaways. Pause before Verma Uncle’s line, then end on his giggle.
+lines:
+  - speaker: bunty
+    text: “Sunn, kal Sharma Sir ne mujhe sabke saamne murga bana diya.”
+    emotion: sad
+    style: whisper
+    to: pappu
+    with: [pappu, neha, verma_uncle]
+    camera: push-in
+  - speaker: pappu
+    text: “Wo kamina hai yaar. Uska toh wig bhi nakli hai.”
+    emotion: smug
+    to: bunty
+    beep: [“kamina”]
+    gesture: chin
+  - speaker: neha
+    text: “Wig?!”
+    emotion: shock
+    silent: false
+    held: phone
+    pause_before: “0.4s”
+    reaction: {bunty: scared, pappu: embarrassed}
+  - speaker: bunty
+    text: “Haan! Kal pankhe ke neeche uda tha. Poori class ne dekha.”
+    emotion: laugh
+    style: loud
+    to: pappu
+    gesture: open-arms
+    sfx: [boing]
+  - speaker: verma_uncle
+    text: “Beta... main bhi Sharma Sir ka padosi hoon.”
+    emotion: suspicious
+    gesture: arms-crossed
+    pause_before: “0.8s”
+    punch: true
+    reaction: {bunty: shocked, pappu: shocked, neha: laugh}
+    sfx: [sad-trombone]
+publish:
+  title: “Metro mein Sharma Sir ki burai”
+  caption: “Metro mein gossip mat karo.”
+  hashtags: [“#delhimetro”, “#hinglish”, “#sharmasir”]
+%% REELPACK END %%
+```
+
+Let me know if you’d like changes, or say “next image” for the pictures.

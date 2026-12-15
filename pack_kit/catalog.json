@@ -1,0 +1,2493 @@
+{
+ "catalog": 1,
+ "version": "fa1339",
+ "reelpack": 3,
+ "limits": {
+  "reels": 12,
+  "on_screen": 6,
+  "new_characters": 12,
+  "new_locations": 8,
+  "lines": 120,
+  "text_chars": 300,
+  "target_seconds": [
+   10,
+   90
+  ]
+ },
+ "genres": {
+  "comedy": {
+   "default_location": "classroom",
+   "sfx": [
+    "boing",
+    "boom",
+    "click",
+    "deflate",
+    "ding",
+    "heartbeat",
+    "phone-ping",
+    "pop",
+    "ring",
+    "sad-trombone",
+    "slam",
+    "soul-rise",
+    "swoosh-up",
+    "thud",
+    "whoosh"
+   ],
+   "seconds": 35,
+   "palette": {
+    "sky": "bfe3f2",
+    "wall": "f2e6c8",
+    "floor": "c9a06a",
+    "trim": "e0483a",
+    "accent": "f2c14e",
+    "dark": "3a3a48"
+   }
+  },
+  "drama": {
+   "default_location": "home",
+   "sfx": [
+    "bell",
+    "ding",
+    "heartbeat",
+    "phone-ping",
+    "slam",
+    "sting",
+    "thud",
+    "whoosh"
+   ],
+   "seconds": 45,
+   "palette": {
+    "sky": "c9d6e8",
+    "wall": "e8dcc8",
+    "floor": "9a7a5a",
+    "trim": "6b4a3a",
+    "accent": "d6457a",
+    "dark": "2a2027"
+   }
+  },
+  "horror": {
+   "default_location": "dark-corridor",
+   "sfx": [
+    "bell",
+    "boom",
+    "creak",
+    "ding",
+    "glitch",
+    "heartbeat",
+    "phone-ping",
+    "riser",
+    "slam",
+    "sting",
+    "thud",
+    "thunder",
+    "whisper",
+    "whoosh",
+    "wind"
+   ],
+   "seconds": 40,
+   "palette": {
+    "sky": "1c2433",
+    "wall": "2a3240",
+    "floor": "141a24",
+    "trim": "3a4a5e",
+    "accent": "b3202a",
+    "dark": "0e1118"
+   }
+  },
+  "kids": {
+   "default_location": "home",
+   "sfx": [
+    "boing",
+    "ding",
+    "phone-ping",
+    "pop",
+    "slide-down",
+    "sparkle",
+    "thud",
+    "whoosh"
+   ],
+   "seconds": 30,
+   "palette": {
+    "sky": "a6e0f8",
+    "wall": "fff2c8",
+    "floor": "f2b880",
+    "trim": "3f7fd6",
+    "accent": "e84a8a",
+    "dark": "3a3a48"
+   }
+  },
+  "motivational": {
+   "default_location": "rooftop-sunrise",
+   "sfx": [
+    "boom",
+    "ding",
+    "footsteps",
+    "heartbeat",
+    "impact",
+    "riser",
+    "sparkle",
+    "thud",
+    "whoosh"
+   ],
+   "seconds": 30,
+   "palette": {
+    "sky": "ffe29a",
+    "wall": "f6d7a7",
+    "floor": "b07a4a",
+    "trim": "e3731e",
+    "accent": "ffb300",
+    "dark": "4a2a1a"
+   }
+  },
+  "romance": {
+   "default_location": "street",
+   "sfx": [
+    "ding",
+    "heartbeat",
+    "phone-ping",
+    "pop",
+    "sparkle",
+    "thud",
+    "whoosh"
+   ],
+   "seconds": 40,
+   "palette": {
+    "sky": "f8c9d8",
+    "wall": "f6e0e6",
+    "floor": "c99a8a",
+    "trim": "d6457a",
+    "accent": "f2c14e",
+    "dark": "4a2a3a"
+   }
+  },
+  "thriller": {
+   "default_location": "office",
+   "sfx": [
+    "boom",
+    "ding",
+    "glitch",
+    "heartbeat",
+    "hit",
+    "phone-ping",
+    "riser",
+    "slam",
+    "thud",
+    "tick",
+    "whoosh"
+   ],
+   "seconds": 40,
+   "palette": {
+    "sky": "3a4a5e",
+    "wall": "4a5462",
+    "floor": "2a3038",
+    "trim": "8a9aa8",
+    "accent": "e0483a",
+    "dark": "14181e"
+   }
+  }
+ },
+ "domains": [
+  {
+   "id": "chanakya_motivation",
+   "label": "Chanakya motivation",
+   "genre": "motivational",
+   "languages": [
+    "hindi",
+    "english"
+   ]
+  },
+  {
+   "id": "family",
+   "label": "Family",
+   "genre": null,
+   "languages": [
+    "hinglish"
+   ]
+  },
+  {
+   "id": "horror",
+   "label": "Horror",
+   "genre": "horror",
+   "languages": [
+    "hinglish"
+   ]
+  },
+  {
+   "id": "office_friends",
+   "label": "Office friends",
+   "genre": "comedy",
+   "languages": [
+    "hinglish"
+   ]
+  },
+  {
+   "id": "school_comedy",
+   "label": "School comedy",
+   "genre": "comedy",
+   "languages": [
+    "hinglish"
+   ]
+  }
+ ],
+ "characters": [
+  {
+   "id": "arjun",
+   "name": "Arjun",
+   "role": "Runner",
+   "tags": [
+    "chanakya_motivation"
+   ],
+   "kind": "human",
+   "age": "young",
+   "gender": "male",
+   "page": "characters/arjun.md"
+  },
+  {
+   "id": "bunty",
+   "name": "Bunty",
+   "role": "Student",
+   "tags": [
+    "school_comedy",
+    "office_friends"
+   ],
+   "kind": "human",
+   "age": "young",
+   "gender": "male",
+   "page": "characters/bunty.md"
+  },
+  {
+   "id": "chintu",
+   "name": "Chintu",
+   "role": "Kid",
+   "tags": [
+    "school_comedy",
+    "family"
+   ],
+   "kind": "human",
+   "age": "kid",
+   "gender": "male",
+   "page": "characters/chintu.md"
+  },
+  {
+   "id": "chudail",
+   "name": "Saaya",
+   "role": "Ghost",
+   "tags": [
+    "horror"
+   ],
+   "kind": "creature",
+   "age": null,
+   "gender": null,
+   "page": "characters/chudail.md"
+  },
+  {
+   "id": "dadi",
+   "name": "Dadi",
+   "role": "Grandmother",
+   "tags": [
+    "horror",
+    "family"
+   ],
+   "kind": "human",
+   "age": "old",
+   "gender": "female",
+   "page": "characters/dadi.md"
+  },
+  {
+   "id": "mummy",
+   "name": "Mummy",
+   "role": "Mother",
+   "tags": [
+    "family"
+   ],
+   "kind": "human",
+   "age": "adult",
+   "gender": "female",
+   "page": "characters/mummy.md"
+  },
+  {
+   "id": "narrator",
+   "name": "Narrator",
+   "role": "Host",
+   "tags": [
+    "chanakya_motivation"
+   ],
+   "kind": "human",
+   "age": "adult",
+   "gender": "male",
+   "page": "characters/narrator.md"
+  },
+  {
+   "id": "pappu",
+   "name": "Pappu",
+   "role": "Student",
+   "tags": [
+    "school_comedy",
+    "office_friends"
+   ],
+   "kind": "human",
+   "age": "young",
+   "gender": "male",
+   "page": "characters/pappu.md"
+  },
+  {
+   "id": "principal",
+   "name": "Principal",
+   "role": "Principal",
+   "tags": [
+    "school_comedy"
+   ],
+   "kind": "human",
+   "age": "adult",
+   "gender": "male",
+   "page": "characters/principal.md"
+  },
+  {
+   "id": "riya",
+   "name": "Riya",
+   "role": "Student",
+   "tags": [
+    "school_comedy",
+    "office_friends"
+   ],
+   "kind": "human",
+   "age": "young",
+   "gender": "female",
+   "page": "characters/riya.md"
+  },
+  {
+   "id": "sir",
+   "name": "Sharma Sir",
+   "role": "Teacher",
+   "tags": [
+    "school_comedy"
+   ],
+   "kind": "human",
+   "age": "adult",
+   "gender": "male",
+   "page": "characters/sir.md"
+  },
+  {
+   "id": "tommy",
+   "name": "Tommy",
+   "role": "Dog",
+   "tags": [
+    "horror"
+   ],
+   "kind": "animal",
+   "age": null,
+   "gender": null,
+   "page": "characters/tommy.md"
+  },
+  {
+   "id": "chanakya",
+   "name": "Chanakya",
+   "role": "Acharya (teacher)",
+   "tags": [
+    "chanakya_motivation"
+   ],
+   "kind": "human",
+   "age": "old",
+   "gender": "male",
+   "page": "characters/chanakya.md",
+   "status": "planned:G15",
+   "reserved": true
+  }
+ ],
+ "voices": [
+  {
+   "id": "abhay_young",
+   "name": "Abhay · young",
+   "gender": "male",
+   "age": "young",
+   "style": "casual",
+   "language": "hinglish",
+   "tags": [
+    "young_male"
+   ],
+   "persona": "abhay"
+  },
+  {
+   "id": "abhay_young_polished",
+   "name": "Abhay · young · polished",
+   "gender": "male",
+   "age": "young",
+   "style": "casual",
+   "language": "hinglish",
+   "tags": [
+    "young_male",
+    "tweak:polished_urban"
+   ],
+   "persona": "abhay"
+  },
+  {
+   "id": "akshat_young",
+   "name": "Akshat · young",
+   "gender": "male",
+   "age": "young",
+   "style": "casual",
+   "language": "hinglish",
+   "tags": [
+    "young_male"
+   ],
+   "persona": "akshat"
+  },
+  {
+   "id": "anirban_anchor",
+   "name": "Anirban · anchor",
+   "gender": "male",
+   "age": "adult",
+   "style": "anchor",
+   "language": "hindi",
+   "tags": [
+    "anchor_male"
+   ],
+   "persona": "anirban"
+  },
+  {
+   "id": "anirban_sage",
+   "name": "Anirban · sage",
+   "gender": "male",
+   "age": "mature",
+   "style": "sage",
+   "language": "hindi",
+   "tags": [
+    "chanakya_hi"
+   ],
+   "persona": "anirban"
+  },
+  {
+   "id": "anirban_sage_calm",
+   "name": "Anirban · sage · calm",
+   "gender": "male",
+   "age": "mature",
+   "style": "sage",
+   "language": "hindi",
+   "tags": [
+    "chanakya_hi",
+    "tweak:calm_sage"
+   ],
+   "persona": "anirban"
+  },
+  {
+   "id": "anirban_sage_en",
+   "name": "Anirban · sage EN",
+   "gender": "male",
+   "age": "mature",
+   "style": "sage",
+   "language": "english",
+   "tags": [
+    "chanakya_en"
+   ],
+   "persona": "anirban"
+  },
+  {
+   "id": "anirban_sage_en_calm",
+   "name": "Anirban · sage EN · calm",
+   "gender": "male",
+   "age": "mature",
+   "style": "sage",
+   "language": "english",
+   "tags": [
+    "chanakya_en",
+    "tweak:calm_sage"
+   ],
+   "persona": "anirban"
+  },
+  {
+   "id": "anirban_sage_en_xling",
+   "name": "Anirban · sage EN · cross-lingual",
+   "gender": "male",
+   "age": "mature",
+   "style": "sage",
+   "language": "english",
+   "tags": [
+    "chanakya_en",
+    "cross-lingual"
+   ],
+   "persona": "anirban"
+  },
+  {
+   "id": "ishwari_professional",
+   "name": "Ishwari · professional",
+   "gender": "female",
+   "age": "adult",
+   "style": "professional",
+   "language": "hinglish",
+   "tags": [
+    "mature_female"
+   ],
+   "persona": "ishwari"
+  },
+  {
+   "id": "jahnavi_professional",
+   "name": "Jahnavi · professional",
+   "gender": "female",
+   "age": "adult",
+   "style": "professional",
+   "language": "hinglish",
+   "tags": [
+    "mature_female"
+   ],
+   "persona": "jahnavi"
+  },
+  {
+   "id": "malini_narrator",
+   "name": "Malini · narrator",
+   "gender": "female",
+   "age": "adult",
+   "style": "narrator",
+   "language": "hindi",
+   "tags": [
+    "narrator_female"
+   ],
+   "persona": "malini"
+  },
+  {
+   "id": "malini_professional",
+   "name": "Malini · professional",
+   "gender": "female",
+   "age": "adult",
+   "style": "professional",
+   "language": "hinglish",
+   "tags": [
+    "mature_female"
+   ],
+   "persona": "malini"
+  },
+  {
+   "id": "nivedita_young",
+   "name": "Nivedita · young",
+   "gender": "female",
+   "age": "young",
+   "style": "casual",
+   "language": "hinglish",
+   "tags": [
+    "young_female"
+   ],
+   "persona": "nivedita"
+  },
+  {
+   "id": "nivedita_young_polished",
+   "name": "Nivedita · young · polished",
+   "gender": "female",
+   "age": "young",
+   "style": "casual",
+   "language": "hinglish",
+   "tags": [
+    "young_female",
+    "tweak:polished_urban"
+   ],
+   "persona": "nivedita"
+  },
+  {
+   "id": "shaunak_young",
+   "name": "Shaunak · young",
+   "gender": "male",
+   "age": "young",
+   "style": "casual",
+   "language": "hinglish",
+   "tags": [
+    "young_male"
+   ],
+   "persona": "shaunak"
+  },
+  {
+   "id": "siddhant_anchor",
+   "name": "Siddhant · anchor",
+   "gender": "male",
+   "age": "adult",
+   "style": "anchor",
+   "language": "hindi",
+   "tags": [
+    "anchor_male"
+   ],
+   "persona": "siddhant"
+  },
+  {
+   "id": "siddhant_anchor_polished",
+   "name": "Siddhant · anchor · polished",
+   "gender": "male",
+   "age": "adult",
+   "style": "anchor",
+   "language": "hindi",
+   "tags": [
+    "anchor_male",
+    "tweak:polished_urban"
+   ],
+   "persona": "siddhant"
+  },
+  {
+   "id": "siddhant_professional",
+   "name": "Siddhant · professional",
+   "gender": "male",
+   "age": "adult",
+   "style": "professional",
+   "language": "hinglish",
+   "tags": [
+    "mature_male"
+   ],
+   "persona": "siddhant"
+  },
+  {
+   "id": "siddhant_professional_deeper",
+   "name": "Siddhant · professional · deeper",
+   "gender": "male",
+   "age": "adult",
+   "style": "professional",
+   "language": "hinglish",
+   "tags": [
+    "mature_male",
+    "tweak:deeper"
+   ],
+   "persona": "siddhant"
+  },
+  {
+   "id": "sreekar_professional",
+   "name": "Sreekar · professional",
+   "gender": "male",
+   "age": "adult",
+   "style": "professional",
+   "language": "hinglish",
+   "tags": [
+    "mature_male"
+   ],
+   "persona": "sreekar"
+  },
+  {
+   "id": "svara_pappu_original",
+   "name": "Svara · Bhojpuri male (Pappu's first voice)",
+   "gender": "male",
+   "age": "young",
+   "style": "casual",
+   "language": "hinglish",
+   "tags": [
+    "young_male",
+    "svara",
+    "original"
+   ],
+   "persona": "svara_bhojpuri_m"
+  },
+  {
+   "id": "svara_sir_original",
+   "name": "Svara · Maithili male (Sharma Sir's first voice)",
+   "gender": "male",
+   "age": "adult",
+   "style": "professional",
+   "language": "hinglish",
+   "tags": [
+    "mature_male",
+    "svara",
+    "original"
+   ],
+   "persona": "svara_maithili_m"
+  },
+  {
+   "id": "tanushree_young",
+   "name": "Tanushree · young",
+   "gender": "female",
+   "age": "young",
+   "style": "casual",
+   "language": "hinglish",
+   "tags": [
+    "young_female"
+   ],
+   "persona": "tanushree"
+  },
+  {
+   "id": "vaidehi_narrator",
+   "name": "Vaidehi · narrator",
+   "gender": "female",
+   "age": "adult",
+   "style": "narrator",
+   "language": "hindi",
+   "tags": [
+    "narrator_female"
+   ],
+   "persona": "vaidehi"
+  },
+  {
+   "id": "vaidehi_narrator_warm",
+   "name": "Vaidehi · narrator · warm",
+   "gender": "female",
+   "age": "adult",
+   "style": "narrator",
+   "language": "hindi",
+   "tags": [
+    "narrator_female",
+    "tweak:warm_narrator"
+   ],
+   "persona": "vaidehi"
+  },
+  {
+   "id": "vasant_sage",
+   "name": "Vasant · sage",
+   "gender": "male",
+   "age": "mature",
+   "style": "sage",
+   "language": "hindi",
+   "tags": [
+    "chanakya_hi"
+   ],
+   "persona": "vasant"
+  },
+  {
+   "id": "vasant_sage_calm",
+   "name": "Vasant · sage · calm",
+   "gender": "male",
+   "age": "mature",
+   "style": "sage",
+   "language": "hindi",
+   "tags": [
+    "chanakya_hi",
+    "tweak:calm_sage"
+   ],
+   "persona": "vasant"
+  },
+  {
+   "id": "vasant_sage_en",
+   "name": "Vasant · sage EN",
+   "gender": "male",
+   "age": "mature",
+   "style": "sage",
+   "language": "english",
+   "tags": [
+    "chanakya_en"
+   ],
+   "persona": "vasant"
+  },
+  {
+   "id": "vrinda_young",
+   "name": "Vrinda · young",
+   "gender": "female",
+   "age": "young",
+   "style": "casual",
+   "language": "hinglish",
+   "tags": [
+    "young_female"
+   ],
+   "persona": "vrinda"
+  }
+ ],
+ "values": {
+  "emotions": [
+   "idle",
+   "happy",
+   "angry",
+   "scared",
+   "shocked",
+   "smug",
+   "sad",
+   "cry",
+   "love",
+   "determined",
+   "confused",
+   "suspicious",
+   "evil",
+   "laugh",
+   "embarrassed",
+   "secretive",
+   "dead",
+   "grin",
+   "shock",
+   "thinking",
+   "shy"
+  ],
+  "gestures": [
+   "none",
+   "point",
+   "point-up",
+   "hands-up",
+   "wave",
+   "facepalm",
+   "fist",
+   "shrug",
+   "thumbs-up",
+   "phone",
+   "texting",
+   "namaste",
+   "pray",
+   "clap",
+   "snatch",
+   "chin",
+   "akimbo",
+   "salute",
+   "cower",
+   "belly",
+   "arms-crossed",
+   "scratch-head",
+   "hand-on-neck",
+   "open-arms",
+   "hold"
+  ],
+  "sizes": [
+   "wide",
+   "full",
+   "medium",
+   "close-up",
+   "ecu",
+   "insert",
+   "two-shot",
+   "ots",
+   "pov",
+   "split"
+  ],
+  "angles": [
+   "eye",
+   "low",
+   "high",
+   "dutch",
+   "top"
+  ],
+  "cameras": [
+   "static",
+   "push-in",
+   "pull-out",
+   "pan-left",
+   "pan-right",
+   "shake",
+   "zoom-punch",
+   "slow-zoom",
+   "track"
+  ],
+  "transitions": [
+   "cut",
+   "whoosh-cut",
+   "flash",
+   "fade-black",
+   "glitch",
+   "iris"
+  ],
+  "held": [
+   "phone",
+   "report-card",
+   "paper",
+   "tiffin",
+   "note",
+   "key",
+   "cup"
+  ],
+  "chairs": [
+   "plastic",
+   "stool",
+   "wooden"
+  ],
+  "actions": [
+   "give",
+   "handshake",
+   "hug",
+   "sit",
+   "stand"
+  ],
+  "positions": [
+   "center",
+   "left",
+   "right",
+   "far-left",
+   "far-right",
+   "front",
+   "back",
+   "back-left",
+   "back-right"
+  ],
+  "hair": [
+   "short",
+   "spiky",
+   "puff",
+   "messy",
+   "bald",
+   "bald-sides",
+   "long",
+   "bun",
+   "ponytail",
+   "braid",
+   "curly",
+   "turban",
+   "hijab",
+   "side-part",
+   "buzz",
+   "none"
+  ],
+  "tops": [
+   "tshirt",
+   "shirt-tie",
+   "shirt",
+   "kurta",
+   "saree",
+   "hoodie",
+   "blazer",
+   "uniform",
+   "dress",
+   "suit",
+   "sheet"
+  ],
+  "bottoms": [
+   "jeans",
+   "trousers",
+   "shorts",
+   "pyjama",
+   "track",
+   "skirt",
+   "saree",
+   "none"
+  ],
+  "shoes": [
+   "sneakers",
+   "formal",
+   "sandals",
+   "running",
+   "school",
+   "none"
+  ],
+  "builds": [
+   "slim",
+   "average",
+   "broad",
+   "heavy",
+   "kid"
+  ],
+  "face_shapes": [
+   "oval",
+   "round",
+   "square",
+   "long",
+   "heart",
+   "egg"
+  ],
+  "moustaches": [
+   "thin",
+   "bushy",
+   "walrus"
+  ],
+  "accessories": [
+   "glasses",
+   "round-glasses",
+   "sunglasses",
+   "moustache",
+   "beard",
+   "bindi",
+   "earrings",
+   "nose-ring",
+   "cap",
+   "tie",
+   "necklace",
+   "dupatta",
+   "tilak",
+   "lanyard",
+   "collar"
+  ],
+  "skin_tones": [
+   "fair",
+   "light",
+   "wheatish",
+   "honey",
+   "medium",
+   "tan",
+   "dusky",
+   "brown",
+   "deep"
+  ],
+  "effects": [
+   "dark-overlay",
+   "tint",
+   "vignette",
+   "flash-pulse",
+   "desaturate",
+   "grain",
+   "red-pulse",
+   "speaker-echo",
+   "phone-voice",
+   "reverb",
+   "robot-voice"
+  ],
+  "styles": [
+   "normal",
+   "whisper",
+   "loud"
+  ],
+  "languages": [
+   "hindi",
+   "hinglish",
+   "english"
+  ],
+  "kinds": [
+   "human",
+   "animal",
+   "creature"
+  ],
+  "ages": [
+   "kid",
+   "teen",
+   "young",
+   "adult",
+   "old"
+  ],
+  "genders": [
+   "male",
+   "female",
+   "neutral"
+  ],
+  "instruments": [
+   "pluck",
+   "piano",
+   "pad",
+   "drone",
+   "pulse",
+   "none"
+  ],
+  "zones": [
+   "back-wall",
+   "floor",
+   "ceiling",
+   "left",
+   "right",
+   "center",
+   "far-left",
+   "far-right",
+   "foreground-left",
+   "foreground-right",
+   "foreground-bottom"
+  ],
+  "zone_sizes": [
+   "small",
+   "medium",
+   "large",
+   "full"
+  ],
+  "ambience": [
+   "classroom",
+   "office",
+   "home",
+   "street",
+   "metro",
+   "train",
+   "station",
+   "market",
+   "forest",
+   "jungle",
+   "temple",
+   "ashram",
+   "river",
+   "rain",
+   "night",
+   "wind",
+   "crowd",
+   "cafe",
+   "hospital",
+   "rooftop"
+  ],
+  "two_handed": [
+   "akimbo",
+   "arms-crossed",
+   "belly",
+   "clap",
+   "cower",
+   "hands-up",
+   "namaste",
+   "open-arms",
+   "pray",
+   "shrug",
+   "snatch",
+   "texting"
+  ],
+  "background_people": [
+   "generic",
+   "office",
+   "students",
+   "commuters",
+   "devotees"
+  ],
+  "background_people_poses": [
+   "standing",
+   "seated",
+   "walking"
+  ]
+ },
+ "locations": [
+  {
+   "id": "abandoned-house",
+   "status": "ready",
+   "details": []
+  },
+  {
+   "id": "burst",
+   "status": "ready",
+   "details": []
+  },
+  {
+   "id": "classroom",
+   "status": "ready",
+   "details": [
+    "board",
+    "chai",
+    "clock",
+    "fan",
+    "poster",
+    "teacher-desk",
+    "window"
+   ]
+  },
+  {
+   "id": "dark-corridor",
+   "status": "ready",
+   "details": []
+  },
+  {
+   "id": "forest",
+   "status": "ready",
+   "details": []
+  },
+  {
+   "id": "gradient",
+   "status": "ready",
+   "details": []
+  },
+  {
+   "id": "gym",
+   "status": "ready",
+   "details": []
+  },
+  {
+   "id": "home",
+   "status": "ready",
+   "details": [
+    "calendar",
+    "clock",
+    "photo",
+    "plant",
+    "sofa",
+    "window"
+   ]
+  },
+  {
+   "id": "mountains",
+   "status": "ready",
+   "details": []
+  },
+  {
+   "id": "night-room",
+   "status": "ready",
+   "details": []
+  },
+  {
+   "id": "office",
+   "status": "ready",
+   "details": []
+  },
+  {
+   "id": "phone-bg",
+   "status": "ready",
+   "details": []
+  },
+  {
+   "id": "plain",
+   "status": "ready",
+   "details": []
+  },
+  {
+   "id": "rooftop-sunrise",
+   "status": "ready",
+   "details": []
+  },
+  {
+   "id": "sky",
+   "status": "ready",
+   "details": []
+  },
+  {
+   "id": "stage",
+   "status": "ready",
+   "details": []
+  },
+  {
+   "id": "street",
+   "status": "ready",
+   "details": []
+  },
+  {
+   "id": "temple",
+   "status": "ready",
+   "details": []
+  },
+  {
+   "id": "track",
+   "status": "ready",
+   "details": []
+  },
+  {
+   "id": "ashram",
+   "status": "planned:G15",
+   "fallback": "temple",
+   "reserved": true
+  },
+  {
+   "id": "building_entrance",
+   "status": "planned:G9",
+   "fallback": "street",
+   "reserved": true
+  },
+  {
+   "id": "chai_tapri",
+   "status": "planned:G9",
+   "fallback": "street",
+   "reserved": true
+  },
+  {
+   "id": "hospital",
+   "status": "planned:G9",
+   "fallback": "office",
+   "reserved": true
+  },
+  {
+   "id": "jungle_clearing",
+   "status": "planned:G15",
+   "fallback": "forest",
+   "reserved": true
+  },
+  {
+   "id": "kids_room",
+   "status": "planned:G9",
+   "fallback": "home",
+   "reserved": true
+  },
+  {
+   "id": "metro_platform",
+   "status": "planned:G9",
+   "fallback": "street",
+   "reserved": true
+  },
+  {
+   "id": "park",
+   "status": "planned:G9",
+   "fallback": "mountains",
+   "reserved": true
+  },
+  {
+   "id": "riverside_ghat",
+   "status": "planned:G15",
+   "fallback": "temple",
+   "reserved": true
+  },
+  {
+   "id": "temple_courtyard",
+   "status": "planned:G9",
+   "fallback": "temple",
+   "reserved": true
+  }
+ ],
+ "props": [
+  "cable",
+  "candle",
+  "chalkboard",
+  "confetti",
+  "door",
+  "doorway-light",
+  "eyes-in-dark",
+  "fog",
+  "glint",
+  "hearts",
+  "lightning",
+  "phone",
+  "phone-recorder",
+  "question-marks",
+  "rain",
+  "shadow-figure",
+  "souls-leaving",
+  "sparkles",
+  "speaker",
+  "speed-lines",
+  "sun-rays",
+  "sweat-drops",
+  "trophy",
+  "voice-note"
+ ],
+ "pieces": {
+  "arch": {
+   "family": "built",
+   "params": {}
+  },
+  "bed": {
+   "family": "furniture",
+   "params": {}
+  },
+  "bench": {
+   "family": "furniture",
+   "seat": true,
+   "params": {}
+  },
+  "board": {
+   "family": "built",
+   "params": {
+    "kind": [
+     "black",
+     "white",
+     "notice"
+    ],
+    "text": "text60",
+    "scribbles": "bool"
+   }
+  },
+  "building": {
+   "family": "built",
+   "params": {
+    "floors": [
+     1,
+     12
+    ],
+    "lit": [
+     0,
+     1
+    ],
+    "style": [
+     "house",
+     "shop",
+     "office",
+     "haveli",
+     "tower"
+    ]
+   }
+  },
+  "bush": {
+   "family": "nature",
+   "params": {
+    "count": [
+     1,
+     12
+    ]
+   }
+  },
+  "cabinet": {
+   "family": "furniture",
+   "params": {}
+  },
+  "calendar": {
+   "family": "fixtures",
+   "params": {}
+  },
+  "ceiling": {
+   "family": "built",
+   "full_width": true,
+   "params": {
+    "lights": [
+     "tube",
+     "panel",
+     "bulb",
+     "none"
+    ]
+   }
+  },
+  "chair": {
+   "family": "furniture",
+   "seat": true,
+   "params": {
+    "style": [
+     "plastic",
+     "wooden",
+     "stool",
+     "office"
+    ]
+   }
+  },
+  "clock": {
+   "family": "fixtures",
+   "params": {}
+  },
+  "cloud": {
+   "family": "nature",
+   "params": {
+    "puffs": [
+     2,
+     5
+    ]
+   }
+  },
+  "cobweb": {
+   "family": "horror",
+   "params": {}
+  },
+  "cooler": {
+   "family": "fixtures",
+   "params": {}
+  },
+  "counter": {
+   "family": "furniture",
+   "params": {}
+  },
+  "crowd": {
+   "family": "people",
+   "params": {
+    "count": [
+     1,
+     20
+    ],
+    "pose": [
+     "standing",
+     "seated",
+     "walking"
+    ]
+   }
+  },
+  "cupboard": {
+   "family": "furniture",
+   "params": {}
+  },
+  "curtain": {
+   "family": "fixtures",
+   "params": {}
+  },
+  "debris": {
+   "family": "horror",
+   "params": {}
+  },
+  "desk": {
+   "family": "furniture",
+   "params": {
+    "monitor": "bool"
+   }
+  },
+  "display": {
+   "family": "built",
+   "params": {
+    "text": "text40",
+    "scroll": "bool"
+   }
+  },
+  "door": {
+   "family": "built",
+   "params": {
+    "style": [
+     "wood",
+     "metal",
+     "glass",
+     "sliding",
+     "gate",
+     "curtain"
+    ],
+    "open": [
+     0,
+     1
+    ]
+   }
+  },
+  "fan": {
+   "family": "fixtures",
+   "params": {
+    "kind": [
+     "ceiling",
+     "table",
+     "wall"
+    ]
+   }
+  },
+  "fence": {
+   "family": "built",
+   "params": {
+    "style": [
+     "wood",
+     "bamboo",
+     "iron",
+     "wire"
+    ]
+   }
+  },
+  "fire": {
+   "family": "nature",
+   "params": {
+    "kind": [
+     "campfire",
+     "yajna_kund",
+     "diya",
+     "torch"
+    ],
+    "size": [
+     0.5,
+     2
+    ]
+   }
+  },
+  "floor": {
+   "family": "built",
+   "full_width": true,
+   "params": {
+    "surface": [
+     "tiles",
+     "wood",
+     "stone",
+     "carpet",
+     "mud",
+     "metal",
+     "marble"
+    ],
+    "lines": "bool"
+   }
+  },
+  "flowers": {
+   "family": "nature",
+   "params": {
+    "count": [
+     1,
+     12
+    ]
+   }
+  },
+  "frame": {
+   "family": "fixtures",
+   "params": {}
+  },
+  "grass": {
+   "family": "nature",
+   "params": {
+    "count": [
+     1,
+     12
+    ]
+   }
+  },
+  "ground": {
+   "family": "nature",
+   "full_width": true,
+   "params": {
+    "surface": [
+     "grass",
+     "dirt",
+     "sand",
+     "stone",
+     "mud",
+     "road"
+    ]
+   }
+  },
+  "handrail": {
+   "family": "fixtures",
+   "params": {
+    "straps": [
+     0,
+     10
+    ]
+   }
+  },
+  "hills": {
+   "family": "nature",
+   "full_width": true,
+   "params": {
+    "ridges": [
+     1,
+     4
+    ]
+   }
+  },
+  "hut": {
+   "family": "built",
+   "params": {
+    "style": [
+     "tile",
+     "tin",
+     "thatch"
+    ]
+   }
+  },
+  "lamp": {
+   "family": "fixtures",
+   "params": {
+    "kind": [
+     "street",
+     "ceiling",
+     "table",
+     "lantern",
+     "tube",
+     "bulb"
+    ],
+    "on": "bool"
+   }
+  },
+  "map": {
+   "family": "built",
+   "params": {
+    "kind": [
+     "route",
+     "city",
+     "world"
+    ]
+   }
+  },
+  "mat": {
+   "family": "furniture",
+   "seat": true,
+   "params": {
+    "kind": [
+     "dari",
+     "chatai",
+     "rug"
+    ]
+   }
+  },
+  "monitor": {
+   "family": "fixtures",
+   "params": {
+    "on": "bool"
+   }
+  },
+  "moon": {
+   "family": "nature",
+   "params": {
+    "phase": [
+     "full",
+     "half",
+     "crescent"
+    ]
+   }
+  },
+  "mountains": {
+   "family": "nature",
+   "full_width": true,
+   "params": {
+    "ridges": [
+     1,
+     4
+    ],
+    "snow": "bool"
+   }
+  },
+  "path": {
+   "family": "nature",
+   "params": {
+    "surface": [
+     "dirt",
+     "stone",
+     "brick"
+    ]
+   }
+  },
+  "pillar": {
+   "family": "built",
+   "params": {
+    "style": [
+     "round",
+     "square",
+     "carved"
+    ]
+   }
+  },
+  "plant": {
+   "family": "fixtures",
+   "params": {}
+  },
+  "pole": {
+   "family": "fixtures",
+   "params": {}
+  },
+  "poster": {
+   "family": "built",
+   "params": {
+    "text": "text24",
+    "shape": [
+     "rect",
+     "round",
+     "arrow"
+    ]
+   }
+  },
+  "printer": {
+   "family": "fixtures",
+   "params": {}
+  },
+  "railing": {
+   "family": "built",
+   "params": {}
+  },
+  "rock": {
+   "family": "nature",
+   "seat": true,
+   "params": {
+    "shape": [
+     "round",
+     "flat",
+     "boulder"
+    ]
+   }
+  },
+  "roof": {
+   "family": "built",
+   "params": {
+    "style": [
+     "tile",
+     "tin",
+     "thatch"
+    ]
+   }
+  },
+  "seat_row": {
+   "family": "furniture",
+   "seat": true,
+   "params": {
+    "count": [
+     2,
+     8
+    ],
+    "style": [
+     "metro",
+     "bus",
+     "waiting"
+    ]
+   }
+  },
+  "shelf": {
+   "family": "furniture",
+   "params": {
+    "items": [
+     "books",
+     "bottles",
+     "files",
+     "pots"
+    ]
+   }
+  },
+  "shrine": {
+   "family": "built",
+   "params": {}
+  },
+  "sign": {
+   "family": "built",
+   "params": {
+    "text": "text24",
+    "shape": [
+     "rect",
+     "round",
+     "arrow"
+    ]
+   }
+  },
+  "sky": {
+   "family": "nature",
+   "full_width": true,
+   "params": {
+    "time": [
+     "day",
+     "dawn",
+     "dusk",
+     "night"
+    ],
+    "clouds": [
+     0,
+     6
+    ],
+    "stars": "bool"
+   }
+  },
+  "sofa": {
+   "family": "furniture",
+   "seat": true,
+   "params": {}
+  },
+  "stairs": {
+   "family": "built",
+   "params": {
+    "steps": [
+     3,
+     20
+    ]
+   }
+  },
+  "stall": {
+   "family": "built",
+   "params": {
+    "kind": [
+     "chai",
+     "fruit",
+     "paan",
+     "snacks",
+     "generic"
+    ],
+    "steam": "bool"
+   }
+  },
+  "sun": {
+   "family": "nature",
+   "params": {
+    "glow": "bool"
+   }
+  },
+  "table": {
+   "family": "furniture",
+   "params": {
+    "kind": [
+     "office",
+     "dining",
+     "card",
+     "tea",
+     "chowki"
+    ],
+    "cloth": "bool"
+   }
+  },
+  "tree": {
+   "family": "nature",
+   "params": {
+    "kind": [
+     "neem",
+     "peepal",
+     "banyan",
+     "palm",
+     "pine",
+     "mango",
+     "bare"
+    ],
+    "sway": "bool"
+   }
+  },
+  "tulsi": {
+   "family": "fixtures",
+   "params": {}
+  },
+  "tv": {
+   "family": "fixtures",
+   "params": {
+    "on": "bool"
+   }
+  },
+  "vehicle": {
+   "family": "transport",
+   "params": {
+    "kind": [
+     "scooter",
+     "bike",
+     "car",
+     "auto",
+     "bus",
+     "metro",
+     "cycle",
+     "cart"
+    ]
+   }
+  },
+  "wall": {
+   "family": "built",
+   "full_width": true,
+   "params": {
+    "pattern": [
+     "plain",
+     "tiles",
+     "bricks",
+     "panels",
+     "stone",
+     "cracked"
+    ],
+    "skirting": "bool"
+   }
+  },
+  "water": {
+   "family": "nature",
+   "full_width": true,
+   "params": {
+    "kind": [
+     "river",
+     "lake",
+     "pond",
+     "sea"
+    ],
+    "flow": "bool"
+   }
+  },
+  "well": {
+   "family": "built",
+   "params": {}
+  },
+  "window": {
+   "family": "built",
+   "params": {
+    "panes": [
+     1,
+     6
+    ],
+    "view": [
+     "sky",
+     "city",
+     "trees",
+     "night",
+     "tunnel",
+     "none"
+    ],
+    "curtains": [
+     "none",
+     "plain",
+     "pattern"
+    ],
+    "bars": "bool",
+    "broken": "bool"
+   }
+  },
+  "wires": {
+   "family": "fixtures",
+   "params": {}
+  }
+ },
+ "life": {
+  "birds": {
+   "params": {
+    "count": [
+     1,
+     30
+    ]
+   }
+  },
+  "blink": {
+   "params": {
+    "target": "piece"
+   }
+  },
+  "clock_tick": {
+   "params": {
+    "target": "piece"
+   }
+  },
+  "crowd_bob": {
+   "params": {
+    "target": "piece"
+   }
+  },
+  "dust": {
+   "params": {
+    "count": [
+     1,
+     30
+    ]
+   }
+  },
+  "fan_spin": {
+   "params": {
+    "target": "piece"
+   }
+  },
+  "fireflies": {
+   "params": {
+    "count": [
+     1,
+     30
+    ]
+   }
+  },
+  "flame": {
+   "params": {
+    "target": "piece"
+   }
+  },
+  "flicker": {
+   "params": {
+    "target": "piece"
+   }
+  },
+  "leaves": {
+   "params": {
+    "count": [
+     1,
+     30
+    ]
+   }
+  },
+  "passerby": {
+   "params": {
+    "layer": [
+     "bg",
+     "mg"
+    ],
+    "kind": [
+     "person",
+     "scooter",
+     "car",
+     "auto",
+     "cow",
+     "dog",
+     "cycle"
+    ],
+    "every": "time",
+    "dir": [
+     "left",
+     "right"
+    ]
+   }
+  },
+  "rain": {
+   "params": {
+    "count": [
+     1,
+     30
+    ]
+   }
+  },
+  "shake": {
+   "params": {
+    "amount": [
+     0,
+     1
+    ]
+   }
+  },
+  "smoke": {
+   "params": {
+    "target": "piece"
+   }
+  },
+  "steam": {
+   "params": {
+    "target": "piece"
+   }
+  },
+  "students": {
+   "params": {
+    "act": [
+     "whisper",
+     "sleep",
+     "paper_plane"
+    ]
+   }
+  },
+  "sway": {
+   "params": {
+    "target": "piece"
+   }
+  },
+  "water_flow": {
+   "params": {
+    "target": "piece"
+   }
+  },
+  "window_scroll": {
+   "params": {
+    "target": "piece",
+    "speed": [
+     0.2,
+     3
+    ],
+    "dir": [
+     "left",
+     "right"
+    ]
+   }
+  }
+ },
+ "colours": {
+  "red": "e0483a",
+  "dark-red": "8a1f2b",
+  "maroon": "6b1f2a",
+  "orange": "f0a030",
+  "saffron": "e3731e",
+  "yellow": "f2c14e",
+  "gold": "e8b830",
+  "mustard": "c9b26a",
+  "green": "2f9e6e",
+  "dark-green": "1f5e3e",
+  "olive": "6b7a3a",
+  "teal": "2f9e8f",
+  "cyan": "3a8fa0",
+  "sky-blue": "7fb8e8",
+  "blue": "3f7fd6",
+  "navy": "2c3e66",
+  "purple": "8a4fd1",
+  "lavender": "b9a6e8",
+  "pink": "e84a8a",
+  "magenta": "d6457a",
+  "brown": "7a4a28",
+  "tan": "c68352",
+  "beige": "f2e6c8",
+  "cream": "f6efe0",
+  "white": "f2f0ea",
+  "grey": "6b6f7a",
+  "light-grey": "b9c2c7",
+  "dark-grey": "3a3a48",
+  "charcoal": "2a2027",
+  "black": "1b1214"
+ },
+ "planned": [
+  {
+   "section": "shot_key",
+   "value": "location",
+   "stage": "G9",
+   "fallback": "background",
+   "note": "shot `location:`; until then `background:` = the fallback"
+  },
+  {
+   "section": "shot_key",
+   "value": "react",
+   "stage": "G7",
+   "fallback": null,
+   "note": "group reaction wave; until then each listener gets the mood"
+  },
+  {
+   "section": "emotions",
+   "value": "calm",
+   "stage": "G15",
+   "fallback": "idle",
+   "note": "neutral teaching face"
+  },
+  {
+   "section": "emotions",
+   "value": "gentle-smile",
+   "stage": "G15",
+   "fallback": "happy",
+   "note": "small closed-mouth smile"
+  },
+  {
+   "section": "emotions",
+   "value": "smile",
+   "stage": "G15",
+   "fallback": "happy",
+   "note": "fuller smile, teeth just visible"
+  },
+  {
+   "section": "emotions",
+   "value": "knowing-smirk",
+   "stage": "G15",
+   "fallback": "smug",
+   "note": "one mouth corner up, one brow raised"
+  },
+  {
+   "section": "emotions",
+   "value": "stern",
+   "stage": "G15",
+   "fallback": "determined",
+   "note": "brows down, firm mouth"
+  },
+  {
+   "section": "emotions",
+   "value": "meditative",
+   "stage": "G15",
+   "fallback": "idle",
+   "note": "eyes closed, serene, faint smile"
+  },
+  {
+   "section": "poses",
+   "value": "standing-scroll",
+   "stage": "G15",
+   "fallback": "held: paper",
+   "note": "standing, holds a scroll (Chanakya's default)"
+  },
+  {
+   "section": "poses",
+   "value": "reading-scroll",
+   "stage": "G15",
+   "fallback": "held: paper",
+   "note": "both hands on an open scroll, reading"
+  },
+  {
+   "section": "poses",
+   "value": "seated-stone",
+   "stage": "G15",
+   "fallback": "seated on a stool",
+   "note": "seated on a stone"
+  },
+  {
+   "section": "poses",
+   "value": "padmasana",
+   "stage": "G15",
+   "fallback": "seated on a stool, gesture pray",
+   "note": "lotus pose with mudras"
+  },
+  {
+   "section": "held",
+   "value": "scroll",
+   "stage": "G15",
+   "fallback": "paper",
+   "note": "a scroll; may carry per-reel text and open"
+  },
+  {
+   "section": "held",
+   "value": "cards",
+   "stage": "G9",
+   "fallback": "note",
+   "note": "a hand of generic colour cards"
+  },
+  {
+   "section": "chairs",
+   "value": "seat",
+   "stage": "G9",
+   "fallback": "stool",
+   "note": "sit on a seat piece of the location"
+  },
+  {
+   "section": "chairs",
+   "value": "stone",
+   "stage": "G15",
+   "fallback": "stool",
+   "note": "sit on a flat rock"
+  },
+  {
+   "section": "gestures",
+   "value": "hold-rail",
+   "stage": "G9",
+   "fallback": "none",
+   "note": "one hand up gripping a rail or strap"
+  },
+  {
+   "section": "cameras",
+   "value": "whip-pan",
+   "stage": "G10",
+   "fallback": "push-in",
+   "note": "fast pan (transition whoosh-cut until then)"
+  },
+  {
+   "section": "cameras",
+   "value": "snap-zoom-out",
+   "stage": "G10",
+   "fallback": "pull-out",
+   "note": "fast zoom out"
+  },
+  {
+   "section": "transitions",
+   "value": "match-cut",
+   "stage": "G10",
+   "fallback": "cut",
+   "note": ""
+  },
+  {
+   "section": "transitions",
+   "value": "object-wipe",
+   "stage": "G10",
+   "fallback": "cut",
+   "note": ""
+  },
+  {
+   "section": "transitions",
+   "value": "smash-cut",
+   "stage": "G10",
+   "fallback": "cut",
+   "note": ""
+  },
+  {
+   "section": "transitions",
+   "value": "sound-lead",
+   "stage": "G10",
+   "fallback": "cut",
+   "note": ""
+  },
+  {
+   "section": "hair",
+   "value": "shikha",
+   "stage": "G15",
+   "fallback": "bald",
+   "note": "shaved head with a long tuft at the crown"
+  },
+  {
+   "section": "bottoms",
+   "value": "dhoti",
+   "stage": "G15",
+   "fallback": "pyjama",
+   "note": "ankle-length dhoti"
+  },
+  {
+   "section": "tops",
+   "value": "angavastram",
+   "stage": "G15",
+   "fallback": "kurta",
+   "note": "draped upper cloth"
+  },
+  {
+   "section": "shoes",
+   "value": "khadau",
+   "stage": "G15",
+   "fallback": "sandals",
+   "note": "wooden sandals"
+  },
+  {
+   "section": "accessories",
+   "value": "tripundra",
+   "stage": "G15",
+   "fallback": "tilak",
+   "note": "three-line forehead mark"
+  },
+  {
+   "section": "accessories",
+   "value": "rudraksha",
+   "stage": "G15",
+   "fallback": "necklace",
+   "note": "rudraksha mala (colour 6b3a1f)"
+  },
+  {
+   "section": "accessories",
+   "value": "janeu",
+   "stage": "G15",
+   "fallback": null,
+   "note": "sacred thread (dropped until then)"
+  },
+  {
+   "section": "species_animal",
+   "value": "cat",
+   "stage": "later",
+   "fallback": "dog",
+   "note": "drawn as a dog for now"
+  },
+  {
+   "section": "species_animal",
+   "value": "monkey",
+   "stage": "later",
+   "fallback": "dog",
+   "note": "drawn as a dog for now"
+  },
+  {
+   "section": "species_animal",
+   "value": "cow",
+   "stage": "later",
+   "fallback": "dog",
+   "note": "drawn as a dog for now"
+  },
+  {
+   "section": "species_animal",
+   "value": "parrot",
+   "stage": "later",
+   "fallback": "dog",
+   "note": "drawn as a dog for now"
+  },
+  {
+   "section": "species_creature",
+   "value": "robot",
+   "stage": "later",
+   "fallback": "ghost",
+   "note": "drawn as a ghost for now"
+  },
+  {
+   "section": "species_creature",
+   "value": "alien",
+   "stage": "later",
+   "fallback": "ghost",
+   "note": "drawn as a ghost for now"
+  },
+  {
+   "section": "species_creature",
+   "value": "demon",
+   "stage": "later",
+   "fallback": "ghost",
+   "note": "drawn as a ghost for now"
+  },
+  {
+   "section": "focus",
+   "value": "<piece name>",
+   "stage": "G9",
+   "fallback": "size wide",
+   "note": "focus on a named piece of a pack location"
+  },
+  {
+   "section": "prop_text",
+   "value": "text on held items, props and pieces",
+   "stage": "G9/G15",
+   "fallback": "shown as that shot's caption",
+   "note": ""
+  },
+  {
+   "section": "background_people",
+   "value": "crowd / passerby",
+   "stage": "G9",
+   "fallback": null,
+   "note": "faceless background people (dropped until then)"
+  },
+  {
+   "section": "ambience",
+   "value": "*",
+   "stage": "G11",
+   "fallback": "none",
+   "note": "location ambience"
+  },
+  {
+   "section": "locations",
+   "value": "pack locations (pieces / images)",
+   "stage": "G9",
+   "fallback": "the location's fallback",
+   "note": ""
+  },
+  {
+   "section": "characters",
+   "value": "chanakya",
+   "stage": "G15",
+   "fallback": "inline stand-in look (kurta, pyjama, sandals, bald, tilak)",
+   "note": ""
+  },
+  {
+   "section": "reserved_locations",
+   "value": "metro_platform",
+   "stage": "G9",
+   "fallback": "street",
+   "note": "reserved: reference it, never define it"
+  },
+  {
+   "section": "reserved_locations",
+   "value": "hospital",
+   "stage": "G9",
+   "fallback": "office",
+   "note": "reserved: reference it, never define it"
+  },
+  {
+   "section": "reserved_locations",
+   "value": "building_entrance",
+   "stage": "G9",
+   "fallback": "street",
+   "note": "reserved: reference it, never define it"
+  },
+  {
+   "section": "reserved_locations",
+   "value": "chai_tapri",
+   "stage": "G9",
+   "fallback": "street",
+   "note": "reserved: reference it, never define it"
+  },
+  {
+   "section": "reserved_locations",
+   "value": "park",
+   "stage": "G9",
+   "fallback": "mountains",
+   "note": "reserved: reference it, never define it"
+  },
+  {
+   "section": "reserved_locations",
+   "value": "kids_room",
+   "stage": "G9",
+   "fallback": "home",
+   "note": "reserved: reference it, never define it"
+  },
+  {
+   "section": "reserved_locations",
+   "value": "temple_courtyard",
+   "stage": "G9",
+   "fallback": "temple",
+   "note": "reserved: reference it, never define it"
+  },
+  {
+   "section": "reserved_locations",
+   "value": "ashram",
+   "stage": "G15",
+   "fallback": "temple",
+   "note": "reserved: reference it, never define it"
+  },
+  {
+   "section": "reserved_locations",
+   "value": "jungle_clearing",
+   "stage": "G15",
+   "fallback": "forest",
+   "note": "reserved: reference it, never define it"
+  },
+  {
+   "section": "reserved_locations",
+   "value": "riverside_ghat",
+   "stage": "G15",
+   "fallback": "temple",
+   "note": "reserved: reference it, never define it"
+  }
+ ],
+ "chanakya": {
+  "emotions": [
+   "calm",
+   "gentle-smile",
+   "smile",
+   "knowing-smirk",
+   "stern",
+   "meditative"
+  ],
+  "poses": [
+   "standing-scroll",
+   "reading-scroll",
+   "seated-stone",
+   "padmasana"
+  ],
+  "default_pose": "standing-scroll",
+  "default_held": "scroll",
+  "stage": "G15"
+ }
+}

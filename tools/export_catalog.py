@@ -1,0 +1,356 @@
+"""Export the reel pack catalog (docs/PACK_V3_SPEC.md 10): what an AI may use when it writes a reel pack.
+
+Writes (deterministic: same inputs -> same bytes):
+    pack_kit/catalog.json          machine-readable catalog
+    pack_kit/CATALOG.md            human / AI readable lists; characters link to their pages
+    pack_kit/characters/<id>.md    one design page per character (merged with characters/design/<id>.md)
+    pack_kit/PASTE_INTO_AI.md      PROMPT.md + CATALOG.md + every character page: the one file to paste
+    pack_kit/PASTE_SHORT.md        the same in at most 30 KB (for chats with a small paste limit)
+
+    python tools/export_catalog.py [--root DIR] [--voices library.json] [--design-dir DIR] [--check]
+
+--root         data folder (characters/, presets/, directions/, roster/); default: the code folder
+--voices       voices/library/library.json to list (voices are user data, not in git); when it is missing the voice
+               list of the existing pack_kit/catalog.json is kept, so the check works in a checkout without voices
+--design-dir   characters/design (hand-written design files); a page whose design file is missing keeps the design
+               section it already has
+--check        write nothing; exit 1 when a file would change (tests/test_pack_kit.py)
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+CODE = Path(__file__).resolve().parents[1]
+KIT = CODE / "pack_kit"
+SHORT_LIMIT = 30 * 1024
+SCRIPT_HEAD = "# My script or idea\n\n(write or paste it here)"
+DESIGN_BEGIN = "<!-- design notes (from characters/design/{cid}.md) -->"
+DESIGN_END = "<!-- end design notes -->"
+
+
+def _args(argv):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--root", default=None)
+    ap.add_argument("--voices", default=None)
+    ap.add_argument("--design-dir", default=None)
+    ap.add_argument("--check", action="store_true")
+    return ap.parse_args(argv)
+
+
+def _load_voices(path: Path | None, old: dict | None) -> list[dict]:
+    if path and path.is_file():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = None
+        rows = data.get("voices") if isinstance(data, dict) else data
+        out = []
+        for v in rows if isinstance(rows, list) else []:
+            if not isinstance(v, dict) or not isinstance(v.get("id"), str):
+                continue
+            out.append({"id": v["id"], "name": v.get("name") or v["id"], "gender": v.get("gender"),
+                        "age": v.get("age"), "style": v.get("style"), "language": v.get("language"),
+                        "tags": [str(t) for t in v.get("tags") or []][:8],
+                        "persona": v.get("persona") or v["id"].split("_")[0]})
+        return sorted(out, key=lambda e: e["id"])
+    return list((old or {}).get("voices") or [])
+
+
+def build(root: Path, voices_path: Path | None, design_dir: Path) -> dict[str, str]:
+    os.environ["REEL_STUDIO_ROOT"] = str(root)
+    sys.path.insert(0, str(CODE))
+    from app.api import pack_vocab as V
+    from app.api.config import settings
+    settings.root = root.resolve()
+    V.clear()
+    voc = V.live()
+    old_cat = None
+    if (KIT / "catalog.json").exists():
+        try:
+            old_cat = json.loads((KIT / "catalog.json").read_text(encoding="utf-8"))
+        except ValueError:
+            old_cat = None
+    voices = _load_voices(voices_path, old_cat)
+    vals = {f: voc.allowed(f) for f in ("emotions", "gestures", "sizes", "angles", "cameras", "transitions", "held",
+                                        "chairs", "actions", "positions", "hair", "tops", "bottoms", "shoes",
+                                        "builds", "face_shapes", "moustaches", "accessories", "skin_tones", "effects",
+                                        "styles", "languages", "kinds", "ages", "genders", "instruments", "zones",
+                                        "zone_sizes", "ambience")}
+    from app.api.pack_model import PEOPLE_KINDS
+    vals["two_handed"] = sorted(voc.v.get("two_handed") or [])
+    vals["background_people"] = list(PEOPLE_KINDS)
+    vals["background_people_poses"] = ["standing", "seated", "walking"]
+    planned = [{"section": p["section"], "value": p["value"], "stage": p["stage"], "fallback": p.get("fallback"),
+                "note": p.get("note") or ""} for p in voc.planned]
+    genres = {}
+    for g in voc.genres:
+        genres[g] = {"default_location": voc.preset_default_bg(g), "sfx": sorted(voc.sfx(g)),
+                     "seconds": V.GENRE_SECONDS.get(g, 35), "palette": V.PALETTES.get(g, {})}
+    domains = [{"id": d["id"], "label": d.get("label") or d["id"], "genre": d.get("genre"),
+                "languages": d.get("languages") or []} for d in sorted(voc.domains, key=lambda d: d["id"])]
+    locations = []
+    for lid in sorted(voc.locations):
+        L = voc.locations[lid]
+        if L.get("origin") == "pack":
+            continue
+        locations.append({"id": lid, "status": L["status"], "details": L.get("details") or []})
+    for lid, r in sorted(V.RESERVED["locations"].items()):
+        locations.append({"id": lid, "status": f"planned:{r[0]}", "fallback": r[1], "reserved": True})
+    chars = []
+    for cid in sorted(voc.characters):
+        c = voc.characters[cid]
+        chars.append({"id": cid, "name": c.get("name") or cid.title(), "role": voc.char_role(cid),
+                      "tags": voc.char_tags(cid), "kind": c.get("kind") or "human", "age": c.get("age"),
+                      "gender": c.get("gender"), "page": f"characters/{cid}.md"})
+    for cid, stage in sorted(V.RESERVED["characters"].items()):
+        if cid not in voc.characters:
+            chars.append({"id": cid, "name": cid.title(), "role": "Acharya (teacher)", "tags": ["chanakya_motivation"],
+                          "kind": "human", "age": "old", "gender": "male", "page": f"characters/{cid}.md",
+                          "status": f"planned:{stage}", "reserved": True})
+    catalog = {
+        "catalog": 1, "version": "", "reelpack": 3,
+        "limits": {"reels": 12, "on_screen": 6, "new_characters": 12, "new_locations": 8, "lines": 120,
+                   "text_chars": 300, "target_seconds": [10, 90]},
+        "genres": genres, "domains": domains, "characters": chars,
+        "voices": voices, "values": vals, "locations": locations,
+        "props": sorted(set(voc.allowed("props"))), "pieces": {k: V.PIECES[k] for k in sorted(V.PIECES)},
+        "life": {k: V.LIFE[k] for k in sorted(V.LIFE)}, "colours": V.COLOURS, "planned": planned,
+        "chanakya": {"emotions": V.CHANAKYA_EMOTIONS, "poses": V.CHANAKYA_POSES, "default_pose": "standing-scroll",
+                     "default_held": "scroll", "stage": "G15"},
+    }
+    import hashlib
+    catalog["version"] = hashlib.sha256(json.dumps(catalog, ensure_ascii=False, sort_keys=True).encode(
+        "utf-8")).hexdigest()[:6]
+    files = {"catalog.json": json.dumps(catalog, ensure_ascii=False, indent=1, sort_keys=False) + "\n"}
+    pages = {}
+    for c in chars:
+        pages[c["id"]] = character_page(c, voc, V, design_dir, voices)
+    for cid, text in pages.items():
+        files[f"characters/{cid}.md"] = text
+    files["CATALOG.md"] = catalog_md(catalog)
+    prompt = (KIT / "PROMPT.md").read_text(encoding="utf-8") if (KIT / "PROMPT.md").exists() else ""
+    files["PASTE_INTO_AI.md"] = paste_full(prompt, files["CATALOG.md"], pages)
+    files["PASTE_SHORT.md"] = paste_short(prompt, catalog)
+    return files
+
+
+def _fmt_look(v2: dict) -> list[str]:
+    out = []
+    for k in ("height", "build", "skin"):
+        if v2.get(k) is not None:
+            out.append(f"- {k}: {v2[k]}")
+    face = v2.get("face") or {}
+    if face:
+        out.append("- face: " + ", ".join(f"{k} {v}" for k, v in sorted(face.items()) if not isinstance(v, dict)))
+    for part in ("hair", "top", "bottom", "shoes"):
+        p = v2.get(part)
+        if isinstance(p, dict):
+            bits = [str(p.get("style") or "")] + [f"{k} #{v}" if re.fullmatch(r"[0-9a-fA-F]{6}", str(v)) else
+                                                 f"{k} {v}" for k, v in sorted(p.items()) if k != "style"]
+            out.append(f"- {part}: " + ", ".join(b for b in bits if b))
+    acc = v2.get("accessories") or []
+    if acc:
+        out.append("- accessories: " + ", ".join(a if isinstance(a, str) else
+                                                 ", ".join(f"{k} #{v}" for k, v in a.items()) for a in acc))
+    return out
+
+
+def character_page(c: dict, voc, V, design_dir: Path, voices: list[dict]) -> str:
+    cid = c["id"]
+    data = voc.characters.get(cid) or {}
+    v2 = data.get("v2") or (V.CHANAKYA_STANDIN["v2"] if c.get("reserved") else {})
+    lines = [f"# {c['name']} (`{cid}`)", ""]
+    if c.get("reserved"):
+        lines += [f"Status: planned for engine stage {c['status'].split(':')[1]}. Use the id `{cid}` in reels; do not "
+                  f"define this character in a pack. Until then the Studio draws a temporary look.", ""]
+    lines += [f"- role: {c.get('role') or '-'}", f"- tags: {', '.join(c.get('tags') or []) or '-'}",
+              f"- kind: {c.get('kind') or 'human'}" + (f" ({data.get('species')})" if data.get("species") else ""),
+              f"- age: {c.get('age') or '-'}", f"- gender: {c.get('gender') or '-'}"]
+    pers = v2.get("personality") or data.get("description")
+    if pers:
+        lines.append(f"- personality: {pers}")
+    if c.get("reserved"):
+        planned_parts = [f"{p['value']} ({p['section']})" for p in voc.planned
+                         if p["section"] in ("hair", "tops", "bottoms", "shoes", "accessories")]
+        lines += ["", "## Look (temporary look until the engine stage; the real design is in the design notes)"]
+        lines += _fmt_look(v2) + ["- planned parts: " + ", ".join(planned_parts)]
+    else:
+        lines += ["", "## Look (parts and colours)"] + (_fmt_look(v2) or ["- (legacy look)"])
+    lines += ["", "## Voice"]
+    vb = data.get("voice") if isinstance(data.get("voice"), dict) else {}
+    if c.get("reserved"):
+        lines.append("- picked in the Studio's Voices card (one voice for both twins); never a celebrity or actor voice")
+    else:
+        lines.append("- the character's own voice in the Studio (packs never change it)"
+                     + (" (locked)" if vb.get("locked") else ""))
+    lines += ["", "## Emotions and poses"]
+    if cid == "chanakya":
+        lines.append("- emotions (planned, G15): " + ", ".join(V.CHANAKYA_EMOTIONS)
+                     + "; until then: " + ", ".join(f"{p['value']} -> {p['fallback']}" for p in voc.planned
+                                                    if p["section"] == "emotions" and p["value"] in
+                                                    V.CHANAKYA_EMOTIONS))
+        lines.append("- poses (planned, G15): " + ", ".join(V.CHANAKYA_POSES) + " (default: standing-scroll)")
+        lines.append("- also allowed today: every catalog emotion and gesture")
+        lines.append("- default held prop: scroll (planned, G15; drawn as paper until then). Each reel gives the "
+                     "scroll its own text: `held: {item: scroll, text: {hindi: [...], english: [...]}}`")
+    else:
+        lines.append("- emotions: every catalog emotion")
+        lines.append("- poses: standing (default); `seated: true` with a catalog chair")
+        lines.append("- default held prop: none")
+    ref = design_dir / f"{cid}_ref.png"
+    dfile = design_dir / f"{cid}.md"
+    old_page = KIT / "characters" / f"{cid}.md"
+    if not ref.exists() and not dfile.exists() and old_page.exists() and "## Reference image\n- characters/" in \
+            old_page.read_text(encoding="utf-8"):
+        lines += ["", "## Reference image", f"- characters/design/{cid}_ref.png"]   # data folder not here: keep
+    else:
+        lines += ["", "## Reference image", f"- characters/design/{cid}_ref.png" if ref.exists() else "- none"]
+    head = "\n".join(lines) + "\n"
+    if dfile.exists():
+        body = dfile.read_text(encoding="utf-8").strip()
+        body = re.sub(r"^# .*\n+", "", body, count=1)
+        body = re.sub(r"^(#{1,5}) ", lambda m: "#" + m.group(1) + " ", body, flags=re.M)
+        design = f"{DESIGN_BEGIN.format(cid=cid)}\n## Design notes\n\n{body}\n{DESIGN_END}\n"
+    else:
+        old = KIT / "characters" / f"{cid}.md"
+        design = ""
+        if old.exists():
+            t = old.read_text(encoding="utf-8")
+            b = t.find(DESIGN_BEGIN.format(cid=cid))
+            e = t.find(DESIGN_END)
+            if b >= 0 and e > b:
+                design = t[b:e + len(DESIGN_END)] + "\n"
+    return head + ("\n" + design if design else "")
+
+
+def catalog_md(cat: dict) -> str:
+    v = cat["values"]
+    L = [f"# Reel Studio catalog (version {cat['version']})", "",
+         "Use only these values. Anything else is replaced by the nearest value or dropped. Values marked "
+         "*planned* are accepted and drawn with a fallback until that engine stage.", "",
+         "## Characters (existing: use their ids, never redefine them)", ""]
+    for c in cat["characters"]:
+        st = " *planned*" if c.get("reserved") else ""
+        L.append(f"- [{c['name']}]({c['page']}) `{c['id']}` · {c.get('role') or '-'} · "
+                 f"{', '.join(c.get('tags') or []) or '-'}{st}")
+    L += ["", "## Genres", ""]
+    for g, d in cat["genres"].items():
+        L.append(f"- `{g}`: default location `{d['default_location']}`, about {d['seconds']} s, sfx: "
+                 + ", ".join(d["sfx"]))
+    L += ["", "## Domains", ""]
+    for d in cat["domains"]:
+        L.append(f"- `{d['id']}` ({d['label']}): genre {d.get('genre') or '-'}, languages "
+                 f"{', '.join(d['languages']) or 'any'}")
+    L += ["", "## Locations", ""]
+    for loc in cat["locations"]:
+        extra = f" (planned {loc['status'].split(':')[1]}, drawn as `{loc['fallback']}` until then)" \
+            if loc.get("reserved") else (f" details: {', '.join(loc['details'])}" if loc.get("details") else "")
+        L.append(f"- `{loc['id']}`{extra}")
+    L += ["", "## Values", ""]
+    for k in ("emotions", "gestures", "sizes", "angles", "cameras", "transitions", "held", "chairs", "actions",
+              "positions", "styles", "languages", "effects", "instruments", "ambience"):
+        L.append(f"- {k}: " + ", ".join(f"`{x}`" for x in v[k]))
+    L.append("- two-hand gestures (they hide a `held` item; with `held` use a one-hand gesture): "
+             + ", ".join(f"`{x}`" for x in v["two_handed"]))
+    L.append("- background_people kind: " + ", ".join(f"`{x}`" for x in v["background_people"]) + "; pose: "
+             + ", ".join(f"`{x}`" for x in v["background_people_poses"]))
+    L += ["", "## Looks (for new characters)", ""]
+    for k in ("kinds", "ages", "genders", "builds", "face_shapes", "skin_tones", "hair", "tops", "bottoms", "shoes",
+              "moustaches", "accessories"):
+        L.append(f"- {k}: " + ", ".join(f"`{x}`" for x in v[k]))
+    L.append("- colours: hex `rrggbb` or a name: " + ", ".join(f"`{k}`" for k in cat["colours"]))
+    L += ["", "## Location pieces (new locations)", ""]
+    for k, p in cat["pieces"].items():
+        params = ", ".join(f"{n}: {('/'.join(map(str, t)) if isinstance(t, list) else t)}"
+                           for n, t in (p.get("params") or {}).items())
+        L.append(f"- `{k}` ({p.get('family')}){' full width' if p.get('full_width') else ''}"
+                 + (" seat" if p.get("seat") else "") + (f": {params}" if params else ""))
+    L.append("- `seat: true` only on pieces marked seat; a line sits there with `seated: true, chair: seat`")
+    L.append("- zones: " + ", ".join(f"`{z}`" for z in v["zones"]) + "; sizes: "
+             + ", ".join(f"`{z}`" for z in v["zone_sizes"]))
+    L.append("- life: " + ", ".join(f"`{k}`" for k in cat["life"]))
+    L += ["", "## Voices (library ids for new characters)", ""]
+    for e in cat["voices"]:
+        L.append(f"- `{e['id']}`: {e.get('gender') or '-'}, {e.get('age') or '-'}, {e.get('style') or '-'}, "
+                 f"{e.get('language') or '-'}")
+    if not cat["voices"]:
+        L.append("- (ask with `voice: {want: {gender, age, style}}`)")
+    L += ["", "## Planned (accepted now, drawn with a fallback until the stage)", ""]
+    for p in cat["planned"]:
+        L.append(f"- {p['section']} `{p['value']}` ({p['stage']}) -> {p.get('fallback') or 'left out'}")
+    return "\n".join(L) + "\n"
+
+
+def paste_full(prompt: str, catalog: str, pages: dict) -> str:
+    parts = [prompt.strip(), "", "---", "", catalog.strip(), "", "---", "", "# Character pages", ""]
+    for cid in sorted(pages):
+        parts += [pages[cid].strip().replace("# ", "## ", 1), ""]
+    parts += ["---", "", SCRIPT_HEAD]
+    return "\n".join(parts) + "\n"
+
+
+def paste_short(prompt: str, cat: dict) -> str:
+    v = cat["values"]
+    if "<!-- /long -->" in prompt:      # only the marked part (shots mode) is left out of the short paste
+        core = re.sub(r"\n?<!-- long -->.*?<!-- /long -->\n?", "\n", prompt, flags=re.S).strip()
+    else:
+        core = prompt.split("<!-- long -->")[0].strip()
+    L = [core, "", "---", "", f"# Catalog (short, version {cat['version']})", ""]
+    L.append("characters: " + "; ".join(f"{c['id']} ({c.get('role') or '-'}{', planned' if c.get('reserved') else ''})"
+                                         for c in cat["characters"]))
+    L.append("genres: " + "; ".join(f"{g} (sfx {', '.join(d['sfx'])})" for g, d in cat["genres"].items()))
+    L.append("domains: " + ", ".join(d["id"] for d in cat["domains"]))
+    L.append("locations: " + ", ".join(loc["id"] + ("*" if loc.get("reserved") else "") for loc in cat["locations"]))
+    for k in ("emotions", "gestures", "sizes", "angles", "cameras", "transitions", "held", "chairs", "actions",
+              "positions", "styles", "kinds", "ages", "genders", "builds", "skin_tones", "face_shapes", "hair",
+              "tops", "bottoms", "shoes", "accessories", "ambience", "two_handed", "background_people"):
+        L.append(f"{k}: " + ", ".join(v[k]))
+    L.append("colours: quoted hex \"rrggbb\" or " + ", ".join(cat["colours"]))
+    L.append("life: " + ", ".join(cat["life"]))
+    L.append("pieces: " + ", ".join(k + ("(seat)" if p.get("seat") else "") for k, p in cat["pieces"].items()))
+    L.append("zones: " + ", ".join(v["zones"]))
+    L.append("voices: " + ", ".join(e["id"] for e in cat["voices"]))
+    L.append("planned (ok to use, fallback until the stage): " + ", ".join(
+        f"{p['value']}" for p in cat["planned"] if not p["value"].startswith(("<", "*")) and " " not in p["value"]))
+    L.append("Chanakya (`chanakya`, planned G15): emotions " + ", ".join(cat["chanakya"]["emotions"]) + "; poses "
+             + ", ".join(cat["chanakya"]["poses"]) + "; holds a scroll whose text each reel gives per language.")
+    L += ["", "---", "", SCRIPT_HEAD]
+    text = "\n".join(L) + "\n"
+    while len(text.encode("utf-8")) > SHORT_LIMIT and len(L) > 8:
+        L.pop(-6)
+        text = "\n".join(L) + "\n"
+    return text
+
+
+def main(argv=None) -> int:
+    a = _args(argv if argv is not None else sys.argv[1:])
+    root = Path(a.root).resolve() if a.root else CODE
+    voices = Path(a.voices) if a.voices else root / "voices" / "library" / "library.json"
+    design = Path(a.design_dir) if a.design_dir else root / "characters" / "design"
+    files = build(root, voices, design)
+    changed = []
+    for rel, text in sorted(files.items()):
+        p = KIT / rel
+        cur = p.read_text(encoding="utf-8") if p.exists() else None
+        if cur != text:
+            changed.append(rel)
+            if not a.check:
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(text, encoding="utf-8")
+    if a.check:
+        if changed:
+            print("pack_kit is out of date: " + ", ".join(changed) + " (run python tools/export_catalog.py)")
+            return 1
+        print("pack_kit is up to date")
+        return 0
+    print(("updated: " + ", ".join(changed)) if changed else "pack_kit is up to date")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

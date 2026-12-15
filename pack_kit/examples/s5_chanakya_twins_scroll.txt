@@ -1,0 +1,70 @@
+%% REELPACK BEGIN v3 %%
+%% FILE: pack.yaml %%
+reelpack: 3
+pack_id: chanakya_niti_secret
+title: "Apni Yojana Mat Batao"
+made_with: "Example"
+languages: [hindi, english]
+domain: chanakya_motivation
+genre: motivational
+target_seconds: 12
+reels: [main]
+%% FILE: reels/main.yaml %%
+key: main
+title: "Apni Yojana Mat Batao"
+languages: [hindi, english]
+captions: true
+locations: [jungle_clearing, ashram]
+direction: |
+  Source: Chanakya Niti 2.7 ("manasa chintitam karyam..."). Calm, slow, one idea. Struggle (Arjun, cold, small) ->
+  teaching (Chanakya, warm, held close-up) -> rise (low angle).
+shots:
+  - id: s01
+    location: jungle_clearing
+    size: wide
+    camera: {move: slow-zoom}
+    cast: [{who: chanakya, pose: seated-stone, emotion: meditative}]
+    min_seconds: "1.6s"
+  - id: 01_chanakya
+    speaker: chanakya
+    location: ashram
+    size: medium
+    dialogue:
+      hindi: "मनसा चिन्तितं कार्यं वचसा न प्रकाशयेत्।"
+      english: "What you plan in your mind, never speak aloud."
+    cast:
+      - who: chanakya
+        emotion: calm
+        pose: standing-scroll
+        held:
+          item: scroll
+          text:
+            hindi: ["मनसा चिन्तितं कार्यं", "वचसा न प्रकाशयेत्"]
+            english: ["manasa chintitam karyam", "What you plan in your mind, never speak aloud."]
+          open: {at: "0.3s", dur: "1.2s"}
+  - id: 02_chanakya
+    speaker: chanakya
+    size: close-up
+    dialogue:
+      hindi: "जो सोचा है, उसे कहो मत। करके दिखाओ।"
+      english: "What you have planned, do not say. Do it."
+    cast: [{who: chanakya, emotion: gentle-smile, gesture: point-up}]
+  - id: 03_arjun
+    speaker: arjun
+    location: rooftop-sunrise
+    size: full
+    angle: low
+    dialogue:
+      hindi: "ठीक है। अब बस करूँगा।"
+      english: "Okay. Now I just do it."
+    cast: [{who: arjun, emotion: determined, gesture: fist}]
+  - id: s05
+    location: jungle_clearing
+    size: full
+    angle: low
+    cast: [{who: chanakya, pose: padmasana, emotion: meditative}]
+    min_seconds: "2.0s"
+publish:
+  hindi: {title: "चाणक्य नीति: अपनी योजना मत बताओ", hashtags: ["#chanakyaniti", "#motivation", "#hindimotivation"]}
+  english: {title: "Chanakya: never reveal your plans", hashtags: ["#chanakya", "#motivation", "#stoic"]}
+%% REELPACK END %%

@@ -16,7 +16,7 @@ from .safety import LINE_ID_RE, UnsafeError, check_line_id, check_slug, safe_joi
 
 _lock = threading.RLock()
 EP_EXTS = (".yaml", ".yml", ".json")
-SIDECAR_SUFFIXES = (".publish.yaml", ".reel.yaml")   # episodes/<ep>.<kind>.yaml (never an episode)
+SIDECAR_SUFFIXES = (".publish.yaml", ".reel.yaml", ".pack.yaml")   # episodes/<ep>.<kind>.yaml (never an episode)
 
 
 class NotFound(LookupError):
@@ -173,7 +173,8 @@ def delete_episode(ep_id: str) -> None:
         raise NotFound(f"Episode '{ep_id}' not found")
     p.unlink()
     from . import reels
-    for side in (publish_file(ep_id), reels.sidecar_path(ep_id), reels.direction_path(ep_id)):
+    pack_meta = safe_join(settings.episodes, ep_id + ".pack.yaml")
+    for side in (publish_file(ep_id), reels.sidecar_path(ep_id), reels.direction_path(ep_id), pack_meta):
         if side.exists():
             side.unlink()
 

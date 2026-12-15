@@ -1,0 +1,73 @@
+%% REELPACK BEGIN v3 %%
+%% FILE: pack.yaml %%
+reelpack: 3
+pack_id: station_wali
+title: "Station Wali"
+made_with: "Example"
+domain: horror
+genre: horror
+language: hinglish
+target_seconds: 12
+reels: [main]
+%% FILE: locations/railway_waiting_room.yaml %%
+location: 1
+id: railway_waiting_room
+name: "Abandoned railway waiting room, night"
+tags: [indoor, night, horror, abandoned, transport]
+fallback: abandoned-house
+light: {time: indoor-night, dir: top, rim: "7fa8d8"}
+palette: {wall: "1c2433", floor: "141a24", metal: "3a4a5e", accent: "b3202a", light: "c9d6e8"}
+set: {stand_y: 900, horizon_y: 560}
+layers:
+  bg:
+    image:
+      prompt: "Flat 2D vector illustration, background plate for a vertical 9:16 animated cartoon reel. An abandoned Indian railway waiting room at night: peeling walls, a row of empty iron benches, a dead clock, a barred window with moonlight. Cold moonlight from above. Eye-level camera, horizon at about 44% from the top, floor visible in the bottom 35%, open empty floor in the middle for characters. Limited palette of #1c2433, #141a24, #3a4a5e, #c9d6e8, #b3202a: flat colour shapes, simple darker flat shadow shapes, no gradients, no texture, no photo, no 3D render. No people, no animals, no characters, no text, no letters, no logos, no watermark, no border. Portrait 1152x2048."
+    pieces:
+      - {piece: wall, at: back-wall, size: full, color: wall}
+      - {piece: lamp, name: tube_light, at: back-wall, size: small, color: light, detail: true}
+      - {piece: clock, name: dead_clock, at: right, size: small, color: metal, detail: true}
+      - {piece: window, name: barred_window, at: left, size: medium, color: light, detail: true}
+  mg:
+    pieces:
+      - {piece: floor, color: floor}
+      - {piece: bench, at: center, size: large, color: metal}
+  fg:
+    image:
+      prompt: "Flat 2D vector illustration in the same style: only a rusty iron pillar on the far left edge and a broken bench end at the bottom right, very close to the camera, covering at most the bottom quarter and the left side; everything else pure flat #00FF00 green. Palette #1c2433, #3a4a5e. No people, no text, no logos. Portrait 1152x2048."
+    pieces:
+      - {piece: pillar, at: far-left, size: full, color: metal}
+life:
+  - {type: flicker, target: tube_light}
+  - {type: dust, count: 12}
+%% FILE: characters/station_wali.yaml %%
+id: station_wali
+name: Station Wali
+role: Ghost
+kind: creature
+species: ghost
+gender: female
+age: adult
+personality: "Floats under the flickering tube, tilts her head too far, never blinks."
+tags: [horror]
+look: {height: 0.95, colors: {skin: "dfe8f5", shade: "9fb0c8", brow: "55607a"}}
+voice: {want: {gender: female, age: adult}}
+design: |
+  The catalog's floating ghost shape in a cold blue-white, a little smaller than Saaya, never touching the floor.
+  Always seen under the flickering tube light; she tilts her head too far and never blinks. No face of any real
+  person.
+%% FILE: reels/main.yaml %%
+key: main
+title: "Station Wali"
+locations: [railway_waiting_room]
+direction: |
+  Slow dread. Bunty waits for the last train; the tube light flickers; she is already sitting beside him.
+lines:
+  - {speaker: bunty, text: "Aakhri train... das minute late hai.", emotion: scared, sfx: [heartbeat]}
+  - {speaker: bunty, text: "Itna sannata kyun hai yahan? Koi toh hoga...", emotion: scared, style: whisper}
+  - {speaker: station_wali, text: "Woh train... kabhi nahi aati.", emotion: evil, enter: left, style: whisper}
+  - {speaker: bunty, text: "Aap... aap kaun?", emotion: shocked, to: station_wali, punch: true, reaction: {station_wali: evil}}
+publish:
+  title: "Station Wali"
+  caption: "Aakhri train ka intezaar mat karna."
+  hashtags: ["#horror", "#hindihorror", "#bhoot"]
+%% REELPACK END %%
