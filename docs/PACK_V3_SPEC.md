@@ -822,9 +822,16 @@ records an upgrade. Brand rule: a card game is "colour cards" (no UNO logo or Ma
 | Where | Field | Allowed | Default |
 |---|---|---|---|
 | reel | `music` | `preset`, `none`, `{instrument, notes, step, volume}` (catalog `music.instruments`), `music/<file>` (zip) | `preset` (the genre's generated bed) |
-| line / shot | `sfx` | `[{name, at}]`: `name` from catalog `sound.sfx[<genre>]` (named recipes) or `sound.synth` types with params; `{file: sfx/<file>, at}` (zip only). `at` = seconds string, negative from the end. | none (transitions add their own sound) |
+| line / shot | `sfx` | `[{name, at}]`: `name` from catalog `sound.sfx[<genre>]` (named recipes) or `sound.synth` types with params; `{file: sfx/<file>, at}` (zip only); `{sound: <id>, at, gain_db}` with a My sounds id from catalog `my_sounds` or `builtin.<genre>.<name>` (docs/SOUNDS.md). `at` = seconds string, negative from the end. `gain_db` = dB number or `"-3dB"`. | none (transitions add their own sound) |
 | shot | `music: false` | mutes the bed during the shot | `true` |
 | location | `ambience` | catalog `sound.ambience` (planned G11), `none` | from location tags |
+
+Resolution order of one sfx (`norm_sfx`; `n` = `sound` or else `name`): `file:` unchanged → a library id →
+`{sound: id}` (a copied / not-cleared sound also gets W `R03` "it becomes a cue, not part of the video") →
+`builtin.<genre>.<name>` / `builtin.synth.<t>` (own genre → `name`) → a preset name or synth type → `{name}` (old
+packs' `{sound: boom}` still means the preset `boom`) → another genre's recipe (F `R03`) → fuzzy over preset names,
+synth types, library ids and slugged library names (F `R03`) → dropped (W `R03`, listing the genre's names and up to
+5 library ids). A pack never names a film, song or meme clip: the owner adds those in the app (they become cues).
 
 Unknown sfx name → nearest catalog name (F) or dropped (W). Planned sound events (G11: footsteps from walks, door, phone
 buzz) are automatic and need nothing in the pack. Music must be original or properly licensed: a pack never names a
@@ -877,7 +884,8 @@ A bad `cover` reference → line 1 at 50 % (F `R08`). Over-long text → cut at 
 | `locations` | id, name, kind (`legacy`, `pieces`, `images`), tags, light time, `stand`, details (focus targets), must_show, palette, status, `origin` | `backgrounds.NAMES`, `bg2.DETAILS`, `locations/*.yaml` |
 | `pieces`, `life` | every piece and life type with params (type, range, default), seat-capable flag, status | `engine/pieces.py` registry (G9) |
 | `palettes` | skill section 10 palettes per mood/genre | presets / skill table |
-| `sound` | `sfx` per genre, `synth` types, `ambience`, `music.instruments` | presets, `audio.SFX_TYPES`, `audio.INSTRUMENTS` |
+| `sound` | `sfx` per genre, `synth` types, `ambience`, `music.instruments`; `engine.sound.sfx_forms` lists the three sfx forms (`{name, at}`, `{file: sfx/<file>, at}`, `{sound: <my sound id>, at, gain_db}`) | presets, `audio.SFX_TYPES`, `audio.INSTRUMENTS` |
+| `my_sounds` | `[{id, name, category, tags, description}]` sorted by id: only My sounds with `ai_catalog: true` **and** `bake: yes` (copied / private sounds never appear). `CATALOG.md` has a "My sounds" section (at most 120 lines, then one line per category); `PASTE_SHORT.md` only a count line | `sounds/index.json` (`export_catalog --sounds`; a missing file keeps the committed list) |
 | `synonyms` | the tables of 11.4 (so the AI can see what the Studio maps) | tool |
 | `planned` | every planned value: `{section, value, stage, fallback}` | engine stages |
 | `image_prompt_templates` | section 6.7 | tool |
@@ -898,7 +906,8 @@ The first line is `Catalog <catalog_version> (Reel Studio reel pack v3)`.
   `generated`, which is excluded from the version hash). `--check` exits 1 when the files differ (used by a test).
 * A test fails when `pack_kit/catalog.json` is out of date for the code and tracked data (G13 owns it after the merge).
 * The Studio builds a **live** catalog in memory (cached by the mtimes of `engine/`, `presets/`, `directions/`,
-  `roster/`, `characters/`, `locations/`, `props/`, `voices/library/library.json`, `voices/_my_voices.json`) and serves it at
+  `roster/`, `characters/`, `locations/`, `props/`, `voices/library/library.json`, `voices/_my_voices.json`,
+  `sounds/index.json`; the version also includes the sorted My sounds ids) and serves it at
   `GET /api/pack-kit/catalog` and `GET /api/pack-kit/paste` (the live `PASTE_INTO_AI.md`). Validation always uses the
   live catalog.
 
@@ -980,7 +989,7 @@ The importer never lets an engine error through: any error left by `check_episod
 | S99 | E | the engine validator still fails after fixes | engine message (importer bug) |
 | R01 | F/E | unknown character id: fuzzy ≥ 0.85 and unique among catalog + pack ids → F; else E | "unknown character 'pappuu': did you mean pappu? Or define it under characters/" |
 | R02 | F/W | unknown location id: fuzzy/keyword → F; else the pack's default location → W | — |
-| R03 | F/W | unknown prop, held item, action verb, gesture, sfx | synonym → F; else dropped/`none` → W |
+| R03 | F/W | unknown prop, held item, action verb, gesture, sfx (a misspelled My sounds id, a bad `gain_db`); a cue-only My sound (W) | synonym / fuzzy over preset names, synth types and library ids → F; else dropped/`none` → W (sfx: the message lists up to 5 library ids); cue-only: kept, W "it becomes a cue, not part of the video" |
 | R04 | F | a `who`/`to`/`from`/`over`/`focus` not in the shot's cast | added to the cast (≤ 4) else the reference is dropped (W) |
 | R05 | I | planned value | fallback written, upgrade recorded |
 | R06 | F | new id equals an existing id (12.2) | renamed `<id>_2`, references rewritten |
@@ -1115,7 +1124,8 @@ Synonym tables (contract minimum; the build may add, never remove):
 | `packs/<pack_id>/report.json`, `fix_request.txt` | every check | last report |
 
 The importer never writes `engine/`, `samples/`, `presets/`, `directions/`, `EPISODE_FORMAT.md`, existing
-`characters/*.yaml`, or another reel's files. `packs/` is user data (gitignored).
+`characters/*.yaml`, or another reel's files. `packs/` is user data (gitignored). Packs never write `sounds/` (My
+sounds): a pack refers to library sounds by id; new sounds are added only in the Studio (docs/SOUNDS.md).
 
 ### 12.2 Conflicts
 

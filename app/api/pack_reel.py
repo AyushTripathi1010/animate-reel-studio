@@ -605,10 +605,30 @@ def norm_actions(v, ctx: Ctx, where: str, speaker, shot: dict, domain):
 SFX_RECIPE_KEYS = ("type", "freq", "dur", "decay", "f0", "f1", "freqs", "vol", "gain", "seed", "smooth")
 
 
+def _gain_db(x: dict, ctx: Ctx, sw: str):
+    """sfx gain_db: a number or "-3dB" -> float; anything else -> None (and a fix note)."""
+    g = x.get("gain_db")
+    if g is None:
+        return None
+    if isinstance(g, str):
+        m = re.fullmatch(r"\s*([+-]?\d+(?:\.\d+)?)\s*(?:db)?\s*", g, re.I)
+        g = float(m.group(1)) if m else None
+    elif isinstance(g, bool) or not isinstance(g, (int, float)):
+        g = None
+    if g is None or not -40 <= float(g) <= 20:
+        ctx.add("F", "R03", f"sfx gain_db {x.get('gain_db')!r} is not a number of dB (-40..20): dropped", sw)
+        return None
+    return round(float(g), 2)
+
+
 def norm_sfx(v, ctx: Ctx, where: str, genre: str):
+    """Order (docs/SOUND_LIBRARY_SPEC.md 6.1): file -> My sounds id -> builtin.* id -> preset / synth name ->
+    another genre's recipe -> nearest (names, synth types, My sounds ids and names) -> dropped."""
     voc = ctx.voc
     names = voc.sfx(genre)
     anyg = voc.sfx_any()
+    mine = getattr(voc, "my_sounds", {}) or {}
+    builtin_ids = set(getattr(voc, "builtin_sounds", []) or [])
     out = []
     for j, x in enumerate(as_list(v)):
         sw = f"{where} > sfx {j + 1}"
@@ -616,13 +636,30 @@ def norm_sfx(v, ctx: Ctx, where: str, genre: str):
             x = {"name": x}
         if not isinstance(x, dict):
             continue
-        n = str(x.get("name") or x.get("sound") or "").strip().lower().replace(" ", "-")
+        raw = str(x.get("sound") or x.get("name") or "").strip()
+        n = raw.lower().replace(" ", "-")
         at = time_spec(x.get("at", "0s"), ctx, sw, "sfx.at") or "0s"
+        gdb = _gain_db(x, ctx, sw)
+
+        def put(e):
+            if gdb:
+                e["gain_db"] = gdb
+            out.append(e)
         if x.get("file"):
-            out.append({"file": str(x["file"]), "at": at})
+            put({"file": str(x["file"]), "at": at})
+            continue
+        if n in mine:
+            put({"sound": n, "at": at})
+            if mine[n].get("bake") == "never":
+                ctx.add("W", "R03", f"sound '{n}' is copied / not cleared: it becomes a cue, not part of the video",
+                        sw)
+            continue
+        if n.startswith("builtin.") and n in builtin_ids:
+            g, nm = n.split(".")[1:]
+            put({"name": nm, "at": at} if g in (genre, "synth") else {"sound": n, "at": at})
             continue
         if n in names or n in voc.v["sfx_types"]:
-            out.append({"name": n, "at": at})
+            put({"name": n, "at": at})
         elif n in anyg:
             g, rec = anyg[n]
             rec = dict(rec) if isinstance(rec, dict) else {"type": "tone"}
@@ -635,16 +672,28 @@ def norm_sfx(v, ctx: Ctx, where: str, genre: str):
                 e = {k: y for k, y in part.items() if k in SFX_RECIPE_KEYS}
                 off = float(part.get("at") or 0) if isinstance(part.get("at"), (int, float)) else 0.0
                 e["at"] = f"{round(base + off, 3)}s" if base is not None else at
-                out.append(e)
+                put(e)
             ctx.add("F", "R03", f"sfx '{n}' is from the {g} preset: its recipe was copied in", sw)
         else:
-            close = difflib.get_close_matches(n, list(names) + list(voc.v["sfx_types"]), 1, 0.8)
+            slugs = {re.sub(r"[^a-z0-9]+", "-", str(e.get("name") or "").lower()).strip("-"): sid
+                     for sid, e in mine.items()}
+            close = difflib.get_close_matches(n, list(names) + list(voc.v["sfx_types"]) + list(mine) + list(slugs),
+                                              1, 0.8)
             if close:
-                ctx.add("F", "R03", f"sfx '{n}' -> '{close[0]}'", sw, frm=n, to=close[0])
-                out.append({"name": close[0], "at": at})
+                to = slugs.get(close[0], close[0])
+                ctx.add("F", "R03", f"sfx '{n}' -> '{to}'", sw, frm=n, to=to)
+                put({"sound": to, "at": at} if to in mine else {"name": to, "at": at})
+                if to in mine and mine[to].get("bake") == "never":
+                    ctx.add("W", "R03", f"sound '{to}' is copied / not cleared: it becomes a cue, not part of the "
+                                        "video", sw)
             else:
+                words = set(re.split(r"[^a-z0-9]+", n)) - {""}
+                ranked = sorted(mine, key=lambda sid: (-len(words & (set(mine[sid].get("tags") or [])
+                                                                    | set(re.split(r"[^a-z0-9]+", sid)))),
+                                                       -difflib.SequenceMatcher(None, n, sid).ratio()))[:5]
+                extra = f"; or a My sounds id such as {', '.join(ranked)}" if ranked else ""
                 ctx.add("W", "R03", f"sfx '{n}' is not available for {genre} (dropped): use one of "
-                                    f"{', '.join(sorted(names))}", sw, frm=n)
+                                    f"{', '.join(sorted(names))}{extra}", sw, frm=n)
     return out
 
 

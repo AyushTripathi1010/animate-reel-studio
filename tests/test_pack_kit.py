@@ -22,7 +22,10 @@ def _tracked_root(tmp: Path) -> Path:
     try:
         out = subprocess.run(["git", "ls-files", "characters", "presets", "directions", "roster", "locations"],
                              cwd=ROOT, capture_output=True, text=True, timeout=30)
-        files = [f for f in out.stdout.splitlines() if f.endswith((".yaml", ".md"))] if out.returncode == 0 else []
+        # design reference images (characters/design/<id>_ref.png) are tracked since the G15 Chanakya design commit
+        files = [f for f in out.stdout.splitlines() if f.endswith((".yaml", ".md"))
+                 or (f.startswith("characters/design/") and f.endswith((".png", ".jpg", ".jpeg", ".webp")))] \
+            if out.returncode == 0 else []
         # engine data not committed yet (presets, engine locations); user pack data is gitignored (locations/_user)
         new = subprocess.run(["git", "ls-files", "--others", "--exclude-standard", "presets", "locations"],
                              cwd=ROOT, capture_output=True, text=True, timeout=30)
@@ -74,9 +77,10 @@ def test_kit_invariants():
     assert "## Design notes" in chan
     for f in ("FIX_LOOP.md", "IMAGE_GUIDE.md", "CHANGELOG.md", "PASTE_INTO_AI.md"):
         assert (KIT / f).stat().st_size > 200
-    assert not (ROOT / "characters" / "design" / "chanakya.md").exists() or not subprocess.run(
-        ["git", "ls-files", "--error-unmatch", "characters/design/chanakya.md"], cwd=ROOT,
-        capture_output=True).returncode == 0
+    # the canonical Chanakya design (characters/design/chanakya.md + its reference image) is tracked since G15:
+    # its page carries the design notes and names the reference image
+    if (ROOT / "characters" / "design" / "chanakya_ref.png").exists():
+        assert "characters/design/chanakya_ref.png" in chan
 
 
 # ---------------------------------------------------------------- UI: Paste pack dialog

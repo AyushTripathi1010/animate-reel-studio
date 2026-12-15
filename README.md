@@ -169,6 +169,13 @@ Write scripts outside the app (for example in a Claude chat: paste [`EPISODE_FOR
 ask for a pack), then use **Import pack** on the Episode card to upload the zip. Packs are data and media only;
 nothing in them is ever executed. Put `style: whisper` / `style: loud` on whispered and shouted lines.
 
+### My sounds
+
+**Sounds** (top bar, and on the Episode card) keeps your own sound effects for every reel: upload any audio or video
+file or a zip, or record a sound played from a phone speaker with the built-in recorder; trim, clean and save it, then
+add it to a shot (or write `sfx: [{sound: <id>, at: 1.2}]`). Sounds copied from someone else's video stay out of the
+render and are listed as cues to add in Instagram / YouTube. Guide: [`docs/SOUNDS.md`](docs/SOUNDS.md).
+
 ## How it fits together
 
 - `engine/`: one data-driven renderer. Episodes (`episodes/*.yaml`), genre presets (`presets/*.yaml`) and

@@ -122,7 +122,9 @@ publish:
   warns when its estimate is more than 25 % off the target.
 
 Other line fields (leave out what you do not need; `false` is the default of every flag): `gesture`, `location`
-(change of place), `caption` (on-screen text), `sfx: [name]` (from the reel genre's sfx list), `voiceover: true`,
+(change of place), `caption` (on-screen text), `sfx: [name]` (a name from the reel genre's sfx list, or a My sounds
+id from the catalog as `{sound: <id>, at, gain_db}`; never name a film, song or meme clip: the owner adds those in
+the app), `voiceover: true`,
 `silent: true` (a shot without dialogue; `text` = what we see), `seated: true` + `chair` (a catalog chair, or `seat`
 for a seat piece of the location), `pose`, `size` (shot size wish), `angle`, `camera`, `transition`, `focus`,
 `background_people: {count, kind, pose}` (unnamed people from the catalog kinds; never give them ids).

@@ -69,7 +69,7 @@ settings = Settings()
 
 # Bumped whenever the UI needs routes or fields an older API does not have: the UI compares it with
 # GET /api/health and asks for a restart instead of breaking (the UI hot-reloads, the API does not).
-API_VERSION = 3
+API_VERSION = 4
 
 HOST = "127.0.0.1"
 PORT = 8765
@@ -81,6 +81,37 @@ MAX_ZIP_UPLOAD = 500 * MB           # zip of recordings / episode pack
 MAX_ZIP_ENTRIES = 2000
 MAX_ZIP_TOTAL = 1024 * MB           # total uncompressed size
 MAX_ZIP_RATIO = 200                 # per entry compression ratio (zip bomb guard)
+
+# ---------------------------------------------------------------- My sounds (docs/SOUND_LIBRARY_SPEC.md 3.1)
+SOUND_MAX_UPLOAD = 500 * MB          # one file (phone videos are big; only the audio track is read)
+SOUND_MAX_FILES = 50                 # files per request
+SOUND_ZIP_MAX_ENTRIES = 300          # sound zips (safety.check_zip max_entries)
+SOUND_ZIP_MAX_TOTAL = 1024 * MB      # uncompressed total; MAX_ZIP_RATIO bomb guard as for other zips
+SOUND_MAX_INPUT_S = 3 * 3600         # probed duration above this -> refused ("cut it shorter first")
+SOUND_DECODE_WINDOW_S = 600          # at most 10 min decoded, from `offset`
+SOUND_MIN_S = 0.05                   # shorter decoded audio -> refused
+SOUND_PROBE_TIMEOUT_S = 20
+SOUND_DECODE_TIMEOUT_S = 120
+SOUND_DECODE_CPU_S = 120             # RLIMIT_CPU of the ffmpeg child
+SOUND_DECODE_FSIZE = 200 * MB        # RLIMIT_FSIZE of the ffmpeg child (600 s x 48 kHz x 2 B = 57.6 MB)
+SOUND_MAX_RECORDING_S = 120          # recorder upper bound (UI default 30)
+SOUND_DRAFT_TTL_S = 48 * 3600
+SOUND_MAX_DRAFTS = 200
+SOUND_DRAFTS_MAX_BYTES = 3 * 1024 * MB
+SOUND_LIBRARY_MAX = 5000
+SOUND_TRASH_DAYS = 30
+# demuxers ffprobe / ffmpeg may use (no playlists, concat lists, image or device demuxers); mpegts: some phones
+SOUND_DEMUXERS = ("wav", "w64", "aiff", "mp3", "aac", "flac", "ogg", "mov", "matroska", "webm", "amr", "amrnb",
+                  "amrwb", "caf", "asf", "au", "ac3", "eac3", "mpegts")
+SOUND_DECODERS = ("pcm_s8", "pcm_u8", "pcm_s16le", "pcm_s16be", "pcm_s24le", "pcm_s24be", "pcm_s32le", "pcm_s32be",
+                  "pcm_f32le", "pcm_f32be", "pcm_f64le", "pcm_f64be", "pcm_alaw", "pcm_mulaw", "adpcm_ima_wav",
+                  "adpcm_ima_qt", "adpcm_ms", "mp3", "mp3float", "mp2", "mp2float", "aac", "aac_fixed", "aac_at",
+                  "alac", "alac_at", "flac", "vorbis", "opus", "libopus", "amrnb", "amrwb", "amr_nb", "amr_wb",
+                  "amr_nb_at", "wmav1", "wmav2", "wmapro", "ac3", "eac3", "gsm_ms")
+# which zip entries are tried (each one is still probed); anything else in a sound zip is skipped
+SOUND_EXTS = {".wav", ".wave", ".bwf", ".w64", ".aif", ".aiff", ".aifc", ".mp3", ".m4a", ".m4b", ".aac", ".adts",
+              ".flac", ".ogg", ".oga", ".opus", ".amr", ".awb", ".3gp", ".3g2", ".webm", ".weba", ".caf", ".wma",
+              ".asf", ".au", ".snd", ".mp4", ".mov", ".mkv", ".mka", ".ac3", ".ts"}
 
 AUDIO_EXTS = {".wav", ".m4a", ".mp3"}
 PACK_AUDIO_EXTS = {".wav", ".m4a", ".mp3", ".ogg", ".flac", ".aac"}

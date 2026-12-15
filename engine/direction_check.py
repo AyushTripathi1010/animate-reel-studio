@@ -1391,7 +1391,7 @@ def _sound_events(tel, ep, video):
             from . import sound as sound_mod
             if sound_mod.sound_path(video)[0].exists():
                 plan = sound_mod.load_plan(video)
-                return sorted(float(e["at"]) for e in plan.get("events") or [] if e.get("kind") != "line"
+                return sorted(float(e["at"]) for e in plan.get("events") or [] if e.get("kind") not in ("line", "cue")
                               and e.get("at") is not None)
         except Exception:       # noqa: BLE001
             pass

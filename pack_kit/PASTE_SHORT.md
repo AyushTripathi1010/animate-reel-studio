@@ -122,7 +122,9 @@ publish:
   warns when its estimate is more than 25 % off the target.
 
 Other line fields (leave out what you do not need; `false` is the default of every flag): `gesture`, `location`
-(change of place), `caption` (on-screen text), `sfx: [name]` (from the reel genre's sfx list), `voiceover: true`,
+(change of place), `caption` (on-screen text), `sfx: [name]` (a name from the reel genre's sfx list, or a My sounds
+id from the catalog as `{sound: <id>, at, gain_db}`; never name a film, song or meme clip: the owner adds those in
+the app), `voiceover: true`,
 `silent: true` (a shot without dialogue; `text` = what we see), `seated: true` + `chair` (a catalog chair, or `seat`
 for a seat piece of the location), `pose`, `size` (shot size wish), `angle`, `camera`, `transition`, `focus`,
 `background_people: {count, kind, pose}` (unnamed people from the catalog kinds; never give them ids).
@@ -247,7 +249,7 @@ It comes at the very end of this message, after the catalog.
 
 ---
 
-# Catalog (short, version f71c37)
+# Catalog (short, version 529077)
 
 characters: arjun (Runner); bunty (Student); chanakya (Teacher); chintu (Kid); chudail (Ghost); dadi (Grandmother); mummy (Mother); narrator (Host); pappu (Student); principal (Principal); riya (Student); sir (Teacher); tommy (Dog)
 genres: comedy (sfx boing, boom, click, deflate, ding, heartbeat, phone-ping, pop, ring, sad-trombone, slam, soul-rise, swoosh-up, thud, whoosh); drama (sfx bell, ding, heartbeat, phone-ping, slam, sting, thud, whoosh); facts (sfx click, ding, pop, riser, swoosh-up, thud, whoosh); horror (sfx bell, boom, creak, ding, glitch, heartbeat, phone-ping, riser, slam, sting, thud, thunder, whisper, whoosh, wind); kids (sfx boing, ding, phone-ping, pop, slide-down, sparkle, thud, whoosh); motivational (sfx boom, ding, footsteps, heartbeat, impact, riser, sparkle, thud, whoosh); mythology (sfx bell, boom, conch, ding, sting, thud, whoosh); romance (sfx ding, heartbeat, phone-ping, pop, sparkle, thud, whoosh); thriller (sfx boom, ding, glitch, heartbeat, hit, phone-ping, riser, slam, thud, tick, whoosh)
@@ -283,6 +285,7 @@ life: birds, blink, clock_tick, crowd_bob, dust, fan_spin, fireflies, flame, fli
 pieces: arch, bed, bench(seat), bin, board, building, bush, cabinet, calendar, ceiling, chair(seat), clock, cloud, cobweb, cooler, counter, crowd, cupboard, curtain, debris, desk, display, door, fan, fence, fire, floor, flowers, frame, grass, ground, handrail, hills, hut, lamp, light_patch, map, marker, mat(seat), monitor, moon, mountains, path, pillar, plant, pole, poster, pot, printer, railing, rock(seat), roof, seat_row(seat), shelf, shrine, sign, sky, sofa(seat), stairs, stall, sun, table, tree, tulsi, tv, vehicle, wall, water, well, window, wires
 zones: back-wall, floor, ceiling, left, right, center, far-left, far-right, foreground-left, foreground-right, foreground-bottom
 voices: abhay_young, abhay_young_polished, akshat_young, anirban_anchor, anirban_sage, anirban_sage_calm, anirban_sage_en, anirban_sage_en_calm, anirban_sage_en_xling, ishwari_professional, jahnavi_professional, malini_narrator, malini_professional, nivedita_young, nivedita_young_polished, shaunak_young, siddhant_anchor, siddhant_anchor_polished, siddhant_professional, siddhant_professional_deeper, sreekar_professional, svara_pappu_original, svara_sir_original, tanushree_young, vaidehi_narrator, vaidehi_narrator_warm, vasant_sage, vasant_sage_calm, vasant_sage_en, vrinda_young
+My sounds: none yet
 planned (ok to use, fallback until the stage): gentle-smile, knowing-smirk, standing-scroll, reading-scroll, seated-stone, padmasana, scroll, cards, khadau, cat, monkey, cow, parrot, robot, alien, demon, riverside_ghat
 Chanakya (`chanakya`, planned G15): emotions calm, gentle-smile, smile, knowing-smirk, stern, meditative; poses standing-scroll, reading-scroll, seated-stone, padmasana; holds a scroll whose text each reel gives per language.
 

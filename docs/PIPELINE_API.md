@@ -133,6 +133,24 @@ Next strip, e.g. `New reel`, `Paste the script`, `Make a voice for Bunty`, `Pick
 | Reels, roster, My voices, directions | see docs/CAST_SPEC.md §4 | `POST /api/reels`, `GET /api/reels/{ep}`, `PUT /api/reels/{ep}/meta\|extras\|direction`, `POST /api/episodes/{ep}/script`, `GET /api/episodes/{ep}/export?fmt=zip`, `GET/PUT /api/roster[/{cid}]`, `GET /api/voice-library?for=`, `PUT /api/voice-library/{lid}/star`, `GET /api/characters/{cid}/usage`, `GET /api/directions[/{domain}]`. `from-library` takes `episode` and `dry_run` and returns `affected`; generate / upload / fx-apply return `affected` |
 | GET `/api/vc/engines` (alias `/api/vc-engines`) | — | `[{id, label, quality, installed, default}]` ids: `seedvc_v1`, `seedvc_v1_indic`, `seedvc_v2` |
 
+### My sounds (`app/api/sounds_api.py`; docs/SOUNDS.md, docs/SOUND_LIBRARY_SPEC.md section 4)
+
+| Method + path | Body | Returns |
+|---|---|---|
+| GET `/api/sounds/meta` | — | `{categories, licences, sources, origins, limits, speech_cleanup: {available, why}, denoise, edit_defaults}` |
+| GET `/api/sounds?q=&category=&tag=&origin=&genre=&bake=&sort=new\|name\|used&limit=&offset=` | — | `{total, sounds: [summary], facets: {categories, tags, origins}}`; built-ins (`builtin.<genre>.<name>`) after My sounds |
+| GET / POST `/api/sounds/drafts` | POST: multipart `files` (≤ 50; any audio or video format, zips), form `how=upload\|recording`, `offset` (s) | `{drafts: [draft], errors: [{name, error}]}`; **400** when every file failed (**413** too large) |
+| GET / DELETE `/api/sounds/drafts/{did}`; GET `.../audio?variant=source\|cleaned\|preview&h=`, `.../peaks?bins=` | — | draft view / WAV / `{duration, peaks}` |
+| POST `/api/sounds/drafts/{did}/preview` | `{category, edit}` | `{hash, audio, duration, peak_dbfs, lufs_m_max, warnings, messages}` |
+| POST `/api/sounds/drafts/{did}/cleanup` | `{mode: "speech"}` | `{job}` (gpu queue, DeepFilterNet); **409** when the cleaner is not installed |
+| POST `/api/sounds/drafts/{did}/save` | `SaveSound` `{name, category, tags, genres, description, has_voice, gain_db, origin: {kind: own\|free-library\|copied, source_name, licence, url, author, credit, copied_from, rights: {override, note}}, ai_catalog, edit, replace, allow_duplicate}` | **201** `{sound, warnings, messages}`; **409** `{detail, duplicate_of}`; **507** library full |
+| GET / PATCH / DELETE `/api/sounds/{sid}[?force=true]` | PATCH: any SaveSound field but `edit` | entry with `used_in`; DELETE **409** `{detail, used_in}` unless `force` (moves to `sounds/trash/`) |
+| GET `/api/sounds/{sid}/audio`, `/peaks`, `/usage`; POST `/reedit`, `/restore` | — | WAV / peaks / `{used_in}` / `{draft}` / entry |
+| GET `/api/episodes/{ep}/sfx` | — | `{genre, shots: [{id, n, speaker, dialogue, sfx: [{i, kind, sound, name, file, label, at, gain_db, bake, playable_url}]}], sounds_missing}` |
+| POST `/api/episodes/{ep}/shots/{shot}/sfx` | `{sound \| name, at, gain_db?}` | `{shot, sfx, warnings}`; **409** while the reel renders |
+| PATCH / DELETE `/api/episodes/{ep}/shots/{shot}/sfx/{i}` | PATCH `{expect: {sound\|name\|file}, at?, gain_db?}`; DELETE `?expect_sound=\|expect_name=\|expect_file=` | `{shot, sfx, warnings}`; **409** when the row changed meanwhile |
+| GET `/api/episodes/{ep}/cues?variant=` | — | `{cues, credits, cues_text, credits_text}` of the last render; **404** not rendered |
+
 Job JSON (`GET /api/jobs/{id}`): `message` is plain language for known failures (out of memory, disk full, killed,
 offline...); the original text is in `detail`, the log in `log_tail`. Interrupted jobs have `interrupted: true`
 (`killed_leftover: true` when their worker was still running and was killed at restart). Clean / convert results

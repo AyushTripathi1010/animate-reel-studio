@@ -581,6 +581,7 @@ class Vocab:
         except Exception:  # noqa: BLE001
             self.domains = []
         self.guests = _read_guests()
+        self._sounds()
         self.voices = cast.library()
         self.my_voices = cast.load_my_voices()
         self.locations: dict[str, dict] = {}
@@ -620,6 +621,23 @@ class Vocab:
                                                "held_like": y.get("held_like"), "status": "planned:G9",
                                                "origin": y.get("origin") or ("pack" if sub else "engine"),
                                                "path": str(p)}
+
+    def _sounds(self):
+        """My sounds (sounds/index.json under the data root) and the built-in sound ids (spec 6.1)."""
+        S = _engine("soundlib")
+        self.my_sounds: dict[str, dict] = {}
+        self.builtin_sounds: list[str] = []
+        if S is None:
+            return
+        try:
+            for sid, e in sorted(S.index(settings.root).items()):
+                self.my_sounds[sid] = {"name": e.get("name") or sid, "category": e.get("category"),
+                                       "tags": list(e.get("tags") or []), "bake": S.bake_of(e),
+                                       "ai_catalog": bool(e.get("ai_catalog")),
+                                       "description": e.get("description") or ""}
+            self.builtin_sounds = [b["id"] for b in S.builtins(settings.root) if not b.get("audition_only")]
+        except Exception:  # noqa: BLE001
+            pass
 
     def location_engine_ready(self, lid: str) -> bool:
         if lid in self.v["backgrounds"]:
@@ -767,7 +785,8 @@ class Vocab:
     def version(self) -> str:
         blob = json.dumps({"v": self.v, "genres": self.genres, "chars": sorted(self.characters),
                            "locs": sorted(self.locations), "planned": self.planned,
-                           "voices": [e["id"] for e in self.voices], "pieces": sorted(self.pieces)},
+                           "voices": [e["id"] for e in self.voices], "pieces": sorted(self.pieces),
+                           **({"sounds": sorted(self.my_sounds)} if getattr(self, "my_sounds", None) else {})},
                           sort_keys=True, default=str)
         return hashlib.sha256(blob.encode()).hexdigest()[:6]
 
@@ -800,6 +819,10 @@ def _sig() -> tuple:
                         parts.append((sub, p.name, st.st_mtime_ns, st.st_size))
                     except OSError:
                         pass
+    si = root / "sounds" / "index.json"
+    if si.exists():
+        st = si.stat()
+        parts.append(("sounds", st.st_mtime_ns, st.st_size))
     mv = root / "voices" / "_my_voices.json"
     if mv.exists():
         parts.append(("mv", mv.stat().st_mtime_ns))

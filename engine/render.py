@@ -238,9 +238,40 @@ def _recipe(entry, preset):
     else:
         r = {"type": entry.get("type", name)}
     for k, v in entry.items():
-        if k not in ("name", "at", "repeat", "every", "gain", "file"):
+        if k not in ("name", "at", "repeat", "every", "gain", "file", "sound", "gain_db"):
             r[k] = v
     return r
+
+
+def _sfx_audio(e, R):
+    """One shot sfx entry -> (clip | None, info) (engine/soundlib.py sfx_audio): `name:` / `file:` as before,
+    `sound: <My sounds id>` and `sound: builtin.<genre>.<name>`; info["g"] is the linear level (gain x gain_db);
+    a clip of None is a cue (a copied / not cleared sound that is kept out of the video)."""
+    from . import soundlib
+    return soundlib.sfx_audio(e, R)
+
+
+def _near_line(shots, i, words=6):
+    """'<speaker>: <first words of the line>' of shot i, else of the nearest spoken shot before it."""
+    for j in range(i, -1, -1):
+        s = shots[j]
+        if s.get("speaker"):
+            d = s.get("dialogue")
+            if isinstance(d, dict):
+                d = next((v for v in d.values() if isinstance(v, str)), "")
+            w = str(d or "").split()
+            txt = " ".join(w[:words]) + ("..." if len(w) > words else "")
+            return f'{str(s["speaker"]).title()}: "{txt}"'
+    return None
+
+
+def cue_record(R, i, tk, e, info):
+    c = dict(info["cue"])
+    s = R["shots"][i]
+    return {"t0": round(tk, 3), "t1": round(tk + float(c.get("duration") or .5), 3), "shot": i + 1,
+            "shot_id": s.get("id"), "sound": c["sound"], "name": c.get("name"), "category": c.get("category"),
+            "origin": c.get("origin"), "copied_from": c.get("copied_from"), "gain_db": c.get("gain_db") or 0.0,
+            "near": _near_line(R["shots"], i)}
 
 
 def mix_settings(preset):
@@ -332,16 +363,23 @@ def build_audio(R, audio_dir, censor, tmp, levels=True):
             mix.put(a, at)
             events.append({"kind": "transition", "type": ty, "shot": i, "name": name, "at": round(at, 4),
                            "onset": round(at + trn.onset(a), 4), "recipe": rec})
+    cues, credits = [], []
     for i, s in enumerate(shots):
         for e in s.get("sfx") or []:
-            a = audio.synth(_recipe(e, preset), R["bases"])
+            a, inf = _sfx_audio(e, R)
             at = tsec(e.get("at", 0), durs[i], unit="sec") - trn.sfx_shift(R, i)
-            g = float(e.get("gain", 1.0))
+            g = inf["g"]
             for k in range(int(e.get("repeat", 1))):
-                mix.put(a, starts[i] + at + k * float(e.get("every", .5)), g)
+                tk = starts[i] + at + k * float(e.get("every", .5))
+                if a is None:            # My sounds marked copied / not cleared: a cue, never mixed in
+                    cues.append(cue_record(R, i, tk, e, inf))
+                    continue
+                mix.put(a, tk, g)
                 if v2:
                     events.append({"kind": "sfx", "shot": i, "name": e.get("name") or e.get("file"),
-                                   "at": round(starts[i] + at + k * float(e.get("every", .5)), 4)})
+                                   "at": round(tk, 4)})
+            if inf.get("credit") and inf["credit"] not in credits:
+                credits.append(inf["credit"])
     if R.get("v2"):                          # contact actions (engine/contact.py): tap, pats, plop, creak
         from . import contact
         for i, s in enumerate(shots):
@@ -365,9 +403,14 @@ def build_audio(R, audio_dir, censor, tmp, levels=True):
     if R.get("v2") and lip_lines:
         from . import lipsync
         lip = lipsync.analyze_lines(lip_lines, fps)       # {shot index: analysis}; a speaker's lines share a profile
-    return {"clips": mouth_clips, "durs": durs, "starts": starts, "total": total, "mix": out, "loudness": loud,
-            "shifts": shifts, "events": events, "quiet": [[round(a, 4), round(b, 4)] for a, b in quiet],
-            "styles": {s["id"]: s.get("style", "normal") for s in shots if s.get("speaker")}, "lipsync": lip}
+    out_A = {"clips": mouth_clips, "durs": durs, "starts": starts, "total": total, "mix": out, "loudness": loud,
+             "shifts": shifts, "events": events, "quiet": [[round(a, 4), round(b, 4)] for a, b in quiet],
+             "styles": {s["id"]: s.get("style", "normal") for s in shots if s.get("speaker")}, "lipsync": lip}
+    if cues:
+        out_A["cues"] = cues
+    if credits:
+        out_A["credits"] = credits
+    return out_A
 
 
 # ------------------------------------------------------------------ frames
@@ -724,6 +767,12 @@ def render_episode(episode, audio_dir, out_mp4, *, censor=True, progress=None, r
         from . import sound as sound_mod
         if sound_mod.settings(R)["stems"]:
             stems_dir, sound_json = sound_mod.write_stems(out_mp4, A, R)
+    from . import sound as sound_mod
+    snd = A.get("sound") or {}
+    cues = snd.get("cues") if A.get("sound") is not None else A.get("cues")
+    credits = snd.get("credits") if A.get("sound") is not None else A.get("credits")
+    cue_path, credit_path = sound_mod.write_cues(out_mp4, cues or [], credits or [], R["ep"].get("id") or "reel",
+                                                 "clean" if censor else "uncensored", A["total"])
     prog(1.0, "done")
     return {"duration": round(A["total"], 3), "shots": [round(d, 3) for d in A["durs"]], "out": str(out_mp4),
             "starts": [round(x, 3) for x in A["starts"]], "render_seconds": round(time.time() - t_start, 2),
@@ -733,7 +782,9 @@ def render_episode(episode, audio_dir, out_mp4, *, censor=True, progress=None, r
             "telemetry": tel_path, "matte": str(matte_path) if matte_path else None,
             "lipsync": str(lip_path) if lip_path else None,
             "stems": str(stems_dir) if stems_dir else None, "sound": str(sound_json) if sound_json else None,
-            "extras": str(extras_path) if extras_path else None}
+            "extras": str(extras_path) if extras_path else None,
+            "cues": str(cue_path) if cue_path else None, "credits": str(credit_path) if credit_path else None,
+            "cue_count": len(cues or [])}
 
 
 def preview_lengths(R):

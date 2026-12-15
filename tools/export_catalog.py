@@ -7,11 +7,14 @@ Writes (deterministic: same inputs -> same bytes):
     pack_kit/PASTE_INTO_AI.md      PROMPT.md + CATALOG.md + every character page: the one file to paste
     pack_kit/PASTE_SHORT.md        the same in at most 30 KB (for chats with a small paste limit)
 
-    python tools/export_catalog.py [--root DIR] [--voices library.json] [--design-dir DIR] [--check]
+    python tools/export_catalog.py [--root DIR] [--voices library.json] [--sounds index.json] [--design-dir DIR]
+                                   [--check]
 
 --root         data folder (characters/, presets/, directions/, roster/); default: the code folder
 --voices       voices/library/library.json to list (voices are user data, not in git); when it is missing the voice
                list of the existing pack_kit/catalog.json is kept, so the check works in a checkout without voices
+--sounds       sounds/index.json (My sounds, user data); only sounds shown in the AI catalog that may go into videos
+               are listed. When the file is missing the list of the existing pack_kit/catalog.json is kept
 --design-dir   characters/design (hand-written design files); a page whose design file is missing keeps the design
                section it already has
 --check        write nothing; exit 1 when a file would change (tests/test_pack_kit.py)
@@ -37,6 +40,7 @@ def _args(argv):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--root", default=None)
     ap.add_argument("--voices", default=None)
+    ap.add_argument("--sounds", default=None)
     ap.add_argument("--design-dir", default=None)
     ap.add_argument("--check", action="store_true")
     return ap.parse_args(argv)
@@ -61,7 +65,32 @@ def _load_voices(path: Path | None, old: dict | None) -> list[dict]:
     return list((old or {}).get("voices") or [])
 
 
-def build(root: Path, voices_path: Path | None, design_dir: Path) -> dict[str, str]:
+MY_SOUNDS_MAX_LINES = 120
+
+
+def _load_sounds(path: Path | None, old: dict | None) -> list[dict]:
+    """My sounds for the catalog: ai_catalog and bake yes only (copied / private sounds never), sorted by id."""
+    if path and Path(path).is_file():
+        try:
+            data = json.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = None
+        from engine import soundlib
+        rows = (data or {}).get("sounds") if isinstance(data, dict) else None
+        out = []
+        for sid, e in sorted((rows or {}).items()) if isinstance(rows, dict) else []:
+            if not isinstance(e, dict) or not soundlib.ID_RE.match(str(sid)):
+                continue
+            if not e.get("ai_catalog") or soundlib.bake_of(e) != "yes":
+                continue
+            out.append({"id": sid, "name": str(e.get("name") or sid)[:60], "category": e.get("category"),
+                        "tags": [str(t) for t in e.get("tags") or []][:8],
+                        "description": str(e.get("description") or "")[:120]})
+        return out
+    return list((old or {}).get("my_sounds") or [])
+
+
+def build(root: Path, voices_path: Path | None, design_dir: Path, sounds_path: Path | None = None) -> dict[str, str]:
     os.environ["REEL_STUDIO_ROOT"] = str(root)
     sys.path.insert(0, str(CODE))
     from app.api import pack_vocab as V
@@ -76,6 +105,7 @@ def build(root: Path, voices_path: Path | None, design_dir: Path) -> dict[str, s
         except ValueError:
             old_cat = None
     voices = _load_voices(voices_path, old_cat)
+    my_sounds = _load_sounds(sounds_path, old_cat)
     vals = {f: voc.allowed(f) for f in ("emotions", "gestures", "sizes", "angles", "cameras", "transitions", "held",
                                         "chairs", "actions", "positions", "hair", "tops", "bottoms", "shoes",
                                         "builds", "face_shapes", "moustaches", "accessories", "skin_tones", "effects",
@@ -119,7 +149,7 @@ def build(root: Path, voices_path: Path | None, design_dir: Path) -> dict[str, s
         "limits": {"reels": 12, "on_screen": 6, "new_characters": 12, "new_locations": 8, "lines": 120,
                    "text_chars": 300, "target_seconds": [10, 90]},
         "genres": genres, "domains": domains, "characters": chars,
-        "voices": voices, "values": vals, "locations": locations,
+        "voices": voices, "my_sounds": my_sounds, "values": vals, "locations": locations,
         "props": sorted(set(voc.allowed("props"))), "pieces": _pieces(voc.pieces or V.PIECES),
         "life": {k: {"params": dict((voc.life or V.LIFE)[k].get("params") or {})} for k in sorted(voc.life or V.LIFE)}, "colours": V.COLOURS, "planned": planned,
         "chanakya": {"emotions": V.CHANAKYA_EMOTIONS, "poses": V.CHANAKYA_POSES, "default_pose": "standing-scroll",
@@ -222,6 +252,7 @@ def engine_capabilities(root: Path, voc) -> dict:
                   "stems": list(sound.STEMS), "snap": list(sound.SNAP_KINDS),
                   "shot_keys": sorted(sound.SHOT_SOUND_KEYS), "episode_keys": sorted(sound.EP_SOUND_KEYS),
                   "synth": list(schema.OPTIONS.get("sfx_types") or []),
+                  "sfx_forms": ["{name, at}", "{file: sfx/<file>, at}", "{sound: <my sound id>, at, gain_db}"],
                   "instruments": list(schema.OPTIONS.get("instruments") or [])},
         "presets": pre,
         "direction": {"defaults": dict(D), "checklist": [{"id": c, "label": lab, "question": q, "checks": list(ids)}
@@ -370,6 +401,7 @@ def catalog_md(cat: dict) -> str:
              + ", ".join(f"`{z}`" for z in v["zone_sizes"]))
     L.append("- life: " + ", ".join(f"`{k}`" for k in cat["life"]))
     L += engine_md(cat.get("engine") or {})
+    L += my_sounds_md(cat.get("my_sounds") or [])
     L += ["", "## Voices (library ids for new characters)", ""]
     for e in cat["voices"]:
         L.append(f"- `{e['id']}`: {e.get('gender') or '-'}, {e.get('age') or '-'}, {e.get('style') or '-'}, "
@@ -380,6 +412,31 @@ def catalog_md(cat: dict) -> str:
     for p in cat["planned"]:
         L.append(f"- {p['section']} `{p['value']}` ({p['stage']}) -> {p.get('fallback') or 'left out'}")
     return "\n".join(L) + "\n"
+
+
+def my_sounds_md(rows: list[dict]) -> list[str]:
+    L = ["", "## My sounds (the owner's library: write sfx: [{sound: <id>, at: \"1.2s\", gain_db: -3}])", ""]
+    if not rows:
+        return L + ["- (none yet)"]
+    if len(rows) <= MY_SOUNDS_MAX_LINES:
+        for e in rows:
+            tags = ", ".join(e.get("tags") or [])
+            desc = f": {e['description']}" if e.get("description") else ""
+            L.append(f"- `{e['id']}` — {e['name']} ({e.get('category')}{'; ' + tags if tags else ''}){desc}")
+        return L
+    by: dict[str, list[str]] = {}
+    for e in rows:
+        by.setdefault(str(e.get("category")), []).append(e["id"])
+    for c in sorted(by):
+        ids = by[c]
+        line = f"- {c} ({len(ids)}): "
+        shown = []
+        for i in ids:
+            if len(line) + len(", ".join(shown + [i])) > 1500:
+                break
+            shown.append(i)
+        L.append(line + ", ".join(f"`{i}`" for i in shown) + (" ..." if len(shown) < len(ids) else ""))
+    return L
 
 
 def engine_md(e: dict) -> list[str]:
@@ -448,6 +505,16 @@ def paste_short(prompt: str, cat: dict) -> str:
     L.append("pieces: " + ", ".join(k + ("(seat)" if p.get("seat") else "") for k, p in cat["pieces"].items()))
     L.append("zones: " + ", ".join(v["zones"]))
     L.append("voices: " + ", ".join(e["id"] for e in cat["voices"]))
+    ms = cat.get("my_sounds") or []
+    if ms:
+        counts: dict[str, int] = {}
+        for e in ms:
+            counts[str(e.get("category"))] = counts.get(str(e.get("category")), 0) + 1
+        L.append(f"My sounds: {len(ms)} (" + ", ".join(f"{k} {v}" for k, v in sorted(counts.items(),
+                                                                                    key=lambda kv: -kv[1]))
+                 + "); write sfx {sound: <id>, at, gain_db}; ids in CATALOG.md")
+    else:
+        L.append("My sounds: none yet")
     L.append("planned (ok to use, fallback until the stage): " + ", ".join(
         f"{p['value']}" for p in cat["planned"] if not p["value"].startswith(("<", "*")) and " " not in p["value"]))
     L.append("Chanakya (`chanakya`, planned G15): emotions " + ", ".join(cat["chanakya"]["emotions"]) + "; poses "
@@ -465,7 +532,8 @@ def main(argv=None) -> int:
     root = Path(a.root).resolve() if a.root else CODE
     voices = Path(a.voices) if a.voices else root / "voices" / "library" / "library.json"
     design = Path(a.design_dir) if a.design_dir else root / "characters" / "design"
-    files = build(root, voices, design)
+    snds = Path(a.sounds) if a.sounds else root / "sounds" / "index.json"
+    files = build(root, voices, design, snds)
     changed = []
     for rel, text in sorted(files.items()):
         p = KIT / rel

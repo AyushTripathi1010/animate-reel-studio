@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from . import cast, config, director, packs, pipeline, records, reels, runtime, setup_status, store, tasks, vc_engines
-from . import checklist, pack_apply, pack_v3, voicefx
+from . import checklist, pack_apply, pack_v3, sounds, sounds_api, voicefx
 from . import engine_bridge as eng
 from .pack_parse import is_v3_zip
 from .config import settings
@@ -34,6 +34,10 @@ def startup() -> dict:
         pass
     try:
         out["moved"] = store.migrate_videos()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        out["sounds"] = sounds.startup()   # expired sound drafts, old trash
     except Exception:  # noqa: BLE001
         pass
     jobs()  # loads history (marks interrupted jobs) and prunes it
@@ -54,6 +58,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="Reel Studio API", version="1.1", lifespan=lifespan)
 
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+app.include_router(sounds_api.router)
 
 
 def _host_name(host: str) -> str:
@@ -107,6 +112,11 @@ async def _pack_err(_req: Request, e: packs.PackError):
 async def _unsafe(_req: Request, e: UnsafeError):
     code = 413 if e.__class__.__name__ == "TooLarge" else 400
     return JSONResponse({"detail": str(e)}, status_code=code)
+
+
+@app.exception_handler(sounds.SoundError)
+async def _snd_err(_req: Request, e: sounds.SoundError):
+    return JSONResponse({"detail": e.detail, **e.extra}, status_code=e.status)
 
 
 @app.exception_handler(store.NotFound)

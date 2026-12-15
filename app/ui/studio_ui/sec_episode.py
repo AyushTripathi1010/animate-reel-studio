@@ -135,6 +135,8 @@ def render(P: dict, ep, state: str, nxt, prev):
                 dialogs.open_dialog("ai_pack", ep=ep)
             if st.button("Import pack", icon=":material/folder_zip:", key="ep_pack"):
                 dialogs.open_dialog("pack", ep=ep, has_lines=not empty)
+            if st.button("Sounds", icon=":material/library_music:", key="ep_sounds"):
+                dialogs.open_dialog("sounds", ep=ep, view="reel")
             export_popover(ep)
         with flow.guard("Pack"):
             dialogs_pack.pack_strip(ep)

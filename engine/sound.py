@@ -1,7 +1,8 @@
 """G11 / S16 sound for format-2 episodes: stems, ducking, ambience per location, action sounds, beat grid, silence
 before the climax, the final -14 LUFS / -1.5 dBTP master.
 
-Everything is generated in code (numpy / scipy) or loaded from user files: no copied sounds or music.
+Everything is generated in code (numpy / scipy), loaded from user files, or taken from My sounds
+(engine/soundlib.py); sounds marked copied are never mixed in: they become cues (<video>.cues.txt).
 
 Stems (each a mono float array at engine.SR, all the length of the episode; their sum is the master mix exactly):
 
@@ -1382,7 +1383,7 @@ def build(R, clips, starts, durs, total, events, fps, levels, grid=None, snapped
     records are already in it), the foley events are appended."""
     from . import audio, transitions as trn
     from .anim import tsec
-    from .render import _recipe, mix_settings
+    from .render import _sfx_audio, cue_record, mix_settings
     S = settings(R)
     shots = R["shots"]
     preset = R["preset"]
@@ -1402,24 +1403,42 @@ def build(R, clips, starts, durs, total, events, fps, levels, grid=None, snapped
                        "onset": round(at + trn.onset(a), 4), "recipe": rec})
     beats = (grid or {}).get("beats") or []
     sfx_snaps = []
+    cues, credits, used = [], [], {}
     for i, s in enumerate(shots):
         for e in s.get("sfx") or []:
-            a = audio.synth(_recipe(e, preset), R["bases"])
+            a, inf = _sfx_audio(e, R)
             at = tsec(e.get("at", 0), durs[i], unit="sec") - trn.sfx_shift(R, i)
-            g = float(e.get("gain", 1.0))
+            g = inf["g"]
             t_abs = starts[i] + at
+            if inf.get("sound") and not str(inf["sound"]).startswith("builtin"):
+                used[inf["sound"]] = {"id": inf["sound"], "sha256": inf.get("sha256"), "bake": inf.get("bake")}
+            if inf.get("credit") and inf["credit"] not in credits:
+                credits.append(inf["credit"])
+            if a is None:          # My sounds marked copied / not cleared: a cue for the phone editor, not mixed in
+                for k in range(int(e.get("repeat", 1))):
+                    c = cue_record(R, i, t_abs + k * float(e.get("every", .5)), e, inf)
+                    cues.append(c)
+                    events.append({"kind": "cue", "shot": i, "sound": c["sound"], "name": c["name"],
+                                   "at": c["t0"], "end": c["t1"]})
+                continue
+            extra = {}
+            if e.get("sound") is not None:
+                extra["sound"] = e["sound"]
+            if e.get("gain_db") is not None:
+                extra["gain_db"] = e["gain_db"]
+            label = e.get("name") or e.get("file") or e.get("sound")
             if beats and (e.get("snap") == "beat" or ("sfx" in S["snap"] and e.get("snap") is not False)):
                 b = nearest_beat(t_abs + trn.onset(a), beats, S["snap_window"])
                 if b is not None:
                     nt = b - trn.onset(a)
-                    sfx_snaps.append({"shot": i, "name": e.get("name") or e.get("file"), "from": round(t_abs, 4),
+                    sfx_snaps.append({"shot": i, "name": label, "from": round(t_abs, 4),
                                       "to": round(nt, 4), "beat": b})
                     t_abs = nt
             for k in range(int(e.get("repeat", 1))):
                 tk = t_abs + k * float(e.get("every", .5))
                 st.put("sfx", a, tk, g)
-                events.append({"kind": "sfx", "shot": i, "name": e.get("name") or e.get("file"), "at": round(tk, 4),
-                               "onset": round(tk + trn.onset(a), 4)})
+                events.append({"kind": "sfx", "shot": i, "name": label, "at": round(tk, 4),
+                               "onset": round(tk + trn.onset(a), 4), **extra})
     # climax: silence before it, an optional hit on the cut
     cl = climax_windows(R, starts, S)
     for c in cl:
@@ -1457,6 +1476,12 @@ def build(R, clips, starts, durs, total, events, fps, levels, grid=None, snapped
         g = duck_gain(st.a["voice"], n, S)
         st.a["music"] *= g
         st.a["ambience"] *= g
+    # make room for the cue sounds the owner adds in the phone editor: the beds are ducked over each cue
+    for c in cues:
+        lo = 10 ** (-max(S["duck_db"], 6.0) / 20)
+        g = _window_gain(n, int((c["t0"] - .1) * SR), int((c["t1"] + .1) * SR), lo, int(.05 * SR))
+        st.a["music"] *= g
+        st.a["ambience"] *= g
     # silence: smash-cut quiets (S14) and climax windows
     quiet = [tuple(w) for w in trn.quiet_windows(R, starts)] + [(c["t0"], c["t1"]) for c in cl] + list(quiet_extra)
     if quiet:
@@ -1478,6 +1503,8 @@ def build(R, clips, starts, durs, total, events, fps, levels, grid=None, snapped
             "quiet": [[round(a, 4), round(b, 4)] for a, b in quiet], "priority": prio,
             "beats": grid, "snapped_cuts": list(snapped or []), "snapped_sfx": sfx_snaps,
             "foley": len(foley), "footsteps": sum(1 for e in foley if e["kind"] == "footstep")}
+    if cues or credits or used:          # only reels that use My sounds get these keys
+        info.update(cues=cues, credits=credits, sounds=list(used.values()))
     return {"mix": mix, "stems": stems, "loudness": loud, "info": info, "quiet": quiet}
 
 
@@ -1502,6 +1529,25 @@ def write_stems(out_mp4, A, R=None):
     p = out_mp4.with_name(stem + ".sound.json")
     p.write_text(json.dumps(_jsonable(info), indent=1))
     return d, p
+
+
+def write_cues(out_mp4, cues, credits, title="", variant="", total=None):
+    """<video>.cues.txt (the sounds to add in the phone editor, mm:ss.d) and <video>.credits.txt (CC BY / ZapSplat
+    credit lines), next to the video; stale ones from an earlier render are removed. -> (cues path, credits path)."""
+    from pathlib import Path
+    from . import soundlib
+    out_mp4 = Path(out_mp4)
+    stem = out_mp4.stem[:-5] if out_mp4.stem.endswith(".part") else out_mp4.stem
+    cp, kp = out_mp4.with_name(stem + ".cues.txt"), out_mp4.with_name(stem + ".credits.txt")
+    if cues:
+        cp.write_text(soundlib.cues_text(cues, title, variant, total), encoding="utf-8")
+    else:
+        cp.unlink(missing_ok=True)
+    if credits:
+        kp.write_text(soundlib.credits_text(credits, title), encoding="utf-8")
+    else:
+        kp.unlink(missing_ok=True)
+    return (cp if cues else None), (kp if credits else None)
 
 
 def load_plan(video):

@@ -35,6 +35,9 @@ reel_studio/
   locations/<id>.yaml    engine v2 location library (layers, set pieces, grade, ambience)
   characters/sheets/     engine v2 model sheets (python -m engine.sheets)
   assets/                user uploaded music / sfx / images (gitignored: assets/user/)
+  sounds/                My sounds (gitignored user data): index.json (+ .bak), files/<id>.wav (the edited sound,
+                         48 kHz mono 24-bit), source/<id>.wav (the decoded original, for re-editing), trash/
+  jobs/sound_drafts/     imported / recorded sounds not saved yet (48 h); jobs/sound_cache/ (peaks, built-ins)
   voices/<char>.wav      reference voice, normal style          (gitignored)
   voices/<char>__whisper.wav, voices/<char>__loud.wav   optional per-style references
   voices/<char>.json     voice meta: lock, engine + opts, per-style source, line effect fx (docs/VOICE_FX.md)
@@ -201,6 +204,20 @@ Genre values live in `presets/<genre>.yaml`. Locations live in `locations/<id>.y
 - **Uploads**: safe slugs only, size limits, zip entries checked (no absolute paths, no `..`, no symlinks, max entries,
   max total uncompressed size, allowed extensions only). Audio normalised to 44.1 kHz mono WAV via ffmpeg; a new take
   keeps the previous one for Undo and gets quality warnings (silent, clipped, too short/long, noisy).
+- **My sounds** (docs/SOUNDS.md, design in docs/SOUND_LIBRARY_SPEC.md):
+
+  | Module | Role |
+  |---|---|
+  | `engine/soundlib.py` | the library (pure engine): index read/write (atomic, `.bak`, fcntl lock), ids, categories and their loudness targets, licences and the bake rule (`yes` / `never` = cue only), built-in ids (`builtin.<genre>.<name>`), `sfx_audio` (used by both renderers), DSP (trim, fades, noise reduction, normalise), cue sheet and credits text |
+  | `app/api/sound_import.py` | safe decoding of any upload: ffprobe / ffmpeg as argv subprocesses with `-protocol_whitelist file,pipe`, demuxer / decoder allow-lists, CPU / file-size rlimits, a timeout that kills the process group, size and duration limits |
+  | `app/api/sounds.py` | drafts (`jobs/sound_drafts/`), save, library list / patch / re-edit / delete (trash, restore), usage scan of the episodes, peaks, episode sfx edits (with `expect`), cues |
+  | `app/api/sounds_api.py` | the `/api/sounds*`, `/api/episodes/{ep}/sfx`, `/shots/{id}/sfx` and `/cues` routes (PIPELINE_API.md) |
+  | `app/ui/studio_ui/dialogs_sound.py`, `recorder.py` | the Sounds dialog and the browser recorder (voice processing off, 48 kHz) |
+
+  Render: `sfx: [{sound: <id>, at, gain_db}]` resolves in `soundlib.sfx_audio`; a `bake: never` sound is not mixed:
+  the beds duck at its time and the render writes `<video>.cues.txt` (and `<video>.credits.txt` for CC BY /
+  ZapSplat). The render fingerprint gains `sounds_sha` (None for reels without library sounds). Speech cleanup of a
+  draft runs DeepFilterNet on the gpu queue (`tasks.sound_cleanup_job`).
 - **Episode packs**: zip with one episode .yaml/.json, optional `characters/*.yaml`, `audio/<line_id>.(wav|m4a|mp3)`,
   `music/`, `sfx/`, `images/`. Data only, never executed.
 
@@ -227,8 +244,8 @@ One page (`app/ui/Home.py` → `studio_ui/page.py`), no sidebar. Each run makes 
 (`sec_setup`, `sec_episode`, `sec_voices`, `sec_record`, `sec_process`, `sec_render`, `sec_post`) draw themselves from
 their section, joined by arrows (`flow.py`). Cards that change by themselves (Clean & voice, Video, the Next strip,
 voice tiles while a voice is made) are `st.fragment(run_every=1.5)` that poll `?lite=1` and rerun the page when a
-state changes, except while you are recording or a dialog is open. The top bar has the reel switcher ("Title · Domain")
-and **New reel**. Dialogs (`dialogs.py`): Edit lines, Paste script (into the current reel), Import pack, Fix line, Voice
+state changes, except while you are recording or a dialog is open. The top bar has the reel switcher ("Title · Domain"),
+**New reel** and **Sounds** (`dialogs_sound.py`: Library, Add sounds with upload and the recorder, This reel). Dialogs (`dialogs.py`): Edit lines, Paste script (into the current reel), Import pack, Fix line, Voice
 (library with My voices first / generate / upload / tweak / whisper from normal / engine); `dialogs_cast.py`: New reel,
 Characters (roster), voice change confirm, unlock confirm. A dialog never opens another dialog. The UI never infers line
 styles itself: it shows the API's `style` and only writes `style` when you change it.
