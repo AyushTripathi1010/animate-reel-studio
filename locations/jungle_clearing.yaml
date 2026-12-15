@@ -1,0 +1,38 @@
+# Mythology / motivation (G15): a quiet clearing in a dense jungle. Big banyan and mango trees close around a flat
+# stone to sit on (cast `chair: stone` for the seat a character sits on), grass, ferns, falling leaves, soft light.
+location: 1
+id: jungle_clearing
+name: Jungle clearing
+tags: [outdoor, jungle, forest, nature, mythology, motivation, day]
+fallback: park
+light: {time: day, dir: upper-left, rim: "fff0b8"}
+palette: {sky: "cfe3b0", wall: "7fa05a", floor: "7c8f45", trim: "8a5a2e", accent: "e6c24a", main: "4f7a3e",
+          wood: "5e3f24", foliage: "3f6a32", dark: "1e2a14", light: "f6f6dc", metal: "8a8a80", stone: "9a9488"}
+set: {extent: [-1400, 2200], stand_y: 960, horizon_y: 600}
+layers:
+  bg:
+    haze: 0.36
+    pieces:
+      - {piece: sky, name: sky, x: 360, y: 740, w: 720, h: 1840, color: sky, color2: light, params: {time: day, clouds: 1}}
+      - {piece: tree, name: deep_trees, x: -1000, y: 860, w: 300, h: 640, repeat: {n: 12, dx: 280}, color: "557a45", params: {kind: mango}}
+      - {piece: tree, name: far_palms, x: -820, y: 870, w: 200, h: 520, repeat: {n: 7, dx: 520}, color: "5f8a4a", params: {kind: palm}}
+  mg:
+    pieces:
+      - {piece: ground, name: forest_floor, x: 360, y: 2700, w: 720, h: 1880, color: floor, params: {surface: grass}}
+      - {piece: tree, name: banyan, x: -10, y: 950, w: 460, h: 860, color: foliage, detail: true, params: {kind: banyan}}
+      - {piece: tree, name: mango_tree, x: 700, y: 940, w: 360, h: 760, color: foliage, params: {kind: mango}}
+      - {piece: rock, name: flat_stone, x: 500, y: 975, w: 210, h: 70, color: stone, seat: true, detail: true, params: {shape: flat}}
+      - {piece: rock, name: boulder, x: 150, y: 960, w: 120, h: 90, color: "8a847a", params: {shape: boulder}}
+      - {piece: grass, name: ferns, x: 360, y: 990, w: 700, h: 50, color: foliage, params: {count: 9}}
+      - {piece: flowers, name: wild_flowers, x: 620, y: 1010, w: 200, h: 40, color: accent, params: {count: 6}}
+  fg:
+    depth: 1.4
+    blur: 10
+    pieces:
+      - {piece: bush, name: front_ferns, x: 700, y: 1290, w: 700, h: 360, color: "355a2a", params: {count: 4}}
+life:
+  - {type: leaves, count: 8}
+  - {type: birds, count: 3}
+  - {type: sway, target: banyan}
+must_show: [banyan, flat_stone]
+ambience: jungle

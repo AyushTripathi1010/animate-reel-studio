@@ -13,7 +13,7 @@ from engine import ROOT, characters as chars, rig, sheets
 
 IDS = chars.list_characters()
 PERMANENT = ["arjun", "bunty", "chintu", "chudail", "dadi", "mummy", "narrator", "pappu", "principal", "riya",
-             "sir", "tommy"]
+             "sir", "tommy", "chanakya"]
 
 
 def test_all_twelve_characters_present():

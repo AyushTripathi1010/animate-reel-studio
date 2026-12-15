@@ -34,6 +34,9 @@ ACCESSORIES = {   # name: default colour
     "glasses": "2b2030", "round-glasses": "2b2030", "sunglasses": "15151c", "moustache": None, "beard": None,
     "bindi": "d01c2c", "earrings": "e8b830", "nose-ring": "e8b830", "cap": "d63a3a", "tie": "8a1f2b",
     "necklace": "e8b830", "dupatta": "e84a8a", "tilak": "e0502a", "lanyard": "2b5fd9", "collar": "d63a3a",
+    # G15 costume parts (engine/hd.py; any character may wear them)
+    "tripundra": "f2e8d0", "hoops": "d9a23a", "rudraksha": "5c2a14", "armbands": "5c2a14", "bracelets": "5c2a14",
+    "janeu": "f4efe2",
 }
 HEAD_SIZES = {"oval": (150, 175), "round": (165, 165), "square": (165, 172), "long": (145, 192), "heart": (158, 172)}
 AGE_SIZE = {"kid": .78, "teen": .92, "young": 1.0, "adult": 1.0, "old": .97}
@@ -56,7 +59,7 @@ KNOWN_KEYS = {"id", "name", "kind", "species", "age", "gender", "face_shape", "h
               "description", "notes", "v2"}
 
 V2_KEYS = {"height", "build", "skin", "face", "hair", "top", "bottom", "shoes", "accessories", "personality", "kind",
-           "species", "age", "gender", "colors", "idle"}
+           "species", "age", "gender", "colors", "idle", "detail", "expressions"}
 
 
 class CharacterError(ValueError):
@@ -234,6 +237,16 @@ def validate_v2(d):
         for ck, cv in cols.items():
             if not valid_color(cv):
                 errs.append(f"{who}: bad colour {ck}: {cv!r}")
+    if v2.get("detail") is not None and v2["detail"] not in rig.DETAIL:
+        errs.append(f"{who}: unknown detail '{v2['detail']}'. Allowed: {', '.join(rig.DETAIL)}")
+    ex = v2.get("expressions")
+    if ex is not None:
+        if not isinstance(ex, list):
+            errs.append(f"{who}: 'expressions' must be a list of moods")
+        else:
+            bad = [m for m in ex if m not in rig.EXPR and m not in rig.MOOD_ALIAS]
+            if bad:
+                errs.append(f"{who}: unknown expressions {', '.join(map(str, bad))}")
     errs += [f"{who}: unknown key '{k}'" for k in v2 if k not in V2_KEYS]
     return errs
 

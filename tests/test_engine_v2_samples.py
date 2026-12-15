@@ -29,7 +29,7 @@ import v2_samples  # noqa: E402
 SAMPLES = sorted((ROOT / "samples" / "v2").glob("*.yaml"))
 GENRES = {"comedy", "horror", "facts", "romance", "motivational", "kids"}
 PERMANENT = {"bunty", "pappu", "sir", "principal", "riya", "mummy", "narrator", "dadi", "chintu", "arjun", "tommy",
-             "chudail"}
+             "chudail", "chanakya"}
 DEFAULT_RENDER = ["classroom_hook", "comedy_test_scene", "motivation_short"]
 RENDER = [p.stem for p in SAMPLES] if os.environ.get("REEL_TEST_V2_SAMPLES") == "all" else DEFAULT_RENDER
 

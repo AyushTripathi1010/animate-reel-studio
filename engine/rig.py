@@ -38,10 +38,14 @@ STAND_HEIGHT = 677.0          # units, young adult male at height 1.0 (ankle + l
 FACE_SHAPES = {"oval": (72, 80), "round": (77, 76), "square": (75, 78), "long": (66, 86), "heart": (74, 80),
                "egg": (78, 84)}
 HAIR_STYLES = ["short", "spiky", "puff", "messy", "bald", "bald-sides", "long", "bun", "ponytail", "braid", "curly",
-               "turban", "hijab", "side-part", "buzz", "none"]
-TOPS = ["tshirt", "shirt-tie", "shirt", "kurta", "saree", "hoodie", "blazer", "uniform", "dress", "suit", "sheet"]
-BOTTOMS = ["jeans", "trousers", "shorts", "pyjama", "track", "skirt", "saree", "none"]
-SHOES = ["sneakers", "formal", "sandals", "running", "school", "none"]
+               "turban", "hijab", "side-part", "buzz", "none", "shikha"]
+TOPS = ["tshirt", "shirt-tie", "shirt", "kurta", "saree", "hoodie", "blazer", "uniform", "dress", "suit", "sheet",
+        "angavastram"]
+BOTTOMS = ["jeans", "trousers", "shorts", "pyjama", "track", "skirt", "saree", "none", "dhoti"]
+SHOES = ["sneakers", "formal", "sandals", "running", "school", "none", "toe-ring"]
+HD_POINT_UP_FS = .5             # G15 detail tier: the point-up upper arm's foreshortening (it points at the camera)
+HD_SHOULDER_DROP = .45          # G15 detail tier: shoulder joint below the torso top (share of the head half height)
+DETAIL = ("normal", "high")     # G15: `detail: high` draws the figure with engine/hd.py (realistic, flat shapes)
 BUILDS = {"slim": (.94, .92, 0.0), "average": (1.0, 1.0, 0.0), "broad": (1.12, 1.06, 0.0),
           "heavy": (1.12, 1.18, .55), "kid": (1.0, 1.0, 0.0)}
 MOUSTACHES = ["thin", "bushy", "walrus"]
@@ -75,6 +79,14 @@ EXPR = {
                         marks=("blush", "sweat")),
     "secretive": dict(open=.62, pupil=1.0, brow=-.05, tilt=0.0, mouth="small-side", smile=.1, glance=.75),
     "dead": dict(open=1.0, pupil=1.0, brow=.5, tilt=.8, mouth="tongue", smile=-.3, eyes="x"),
+    # G15 (detail tier first, any character may use them): calm teaching face, a closed gentle smile, a fuller
+    # smile, the knowing smirk, stern, and meditative (eyes closed, faint serene smile)
+    "calm": dict(open=.95, pupil=1.0, brow=0.0, tilt=-.1, mouth="closed", smile=.1),
+    "gentle": dict(open=.9, pupil=1.0, brow=.15, tilt=.1, mouth="closed", smile=.5),
+    "smile": dict(open=.9, pupil=1.0, brow=.3, tilt=.1, mouth="grin", smile=.8, eyes="smile"),
+    "knowing": dict(open=.62, pupil=1.0, brow=-.05, tilt=-.2, asym=.6, mouth="smirk", smile=.55),
+    "stern": dict(open=.85, pupil=.95, brow=-.25, tilt=-.8, mouth="flat", smile=-.15),
+    "meditative": dict(open=1.0, pupil=1.0, brow=.05, tilt=.05, mouth="closed", smile=.25, eyes="closed"),
 }
 MOOD_ALIAS = {"grin": "happy", "shock": "shocked", "thinking": "confused", "shy": "embarrassed"}
 SHEET_EXPRESSIONS = ["idle", "happy", "angry", "scared", "shocked", "smug"]
@@ -92,7 +104,8 @@ BLEND_POSE = ("sway", "lean", "tilt", "bob", "hipk", "crouch", "hp", "weight")
 CROUCH = {"cower": .25, "belly": .12}
 GESTURES = ["none", "point", "point-up", "hands-up", "wave", "facepalm", "fist", "shrug", "thumbs-up", "phone",
             "texting", "namaste", "pray", "clap", "snatch", "chin", "akimbo", "salute", "cower", "belly",
-            "arms-crossed", "scratch-head", "hand-on-neck", "open-arms", "hold", "hands-low", "hold-rail"]
+            "arms-crossed", "scratch-head", "hand-on-neck", "open-arms", "hold", "hands-low", "hold-rail",
+            "hand-on-hip", "abhaya", "gyan", "dhyana", "scroll-read", "explain"]
 
 
 def expr(mood):
@@ -114,6 +127,40 @@ def lerp(a, b, k):
 
 def dist(a, b):
     return math.hypot(b[0] - a[0], b[1] - a[1])
+
+
+KNEE_TURN = (.05, .55)        # G15: |facing| over which a bent knee turns from "out" (frontal) to "forward" (turned):
+                              # wide enough that a turn of ~.1 facing a frame swivels it over 4-5 frames (no knee pop)
+KNEE_BAND = .25               # G15: knee swivel band (share of the knee's swing between its two solutions)
+
+
+def _ik_pair(root, target, l1, l2):
+    """Both planar two-bone solutions -> (jp, jn, end, miss): jp left of the root -> target line (_side > 0)."""
+    dx, dy = target[0] - root[0], target[1] - root[1]
+    d = math.hypot(dx, dy)
+    dd = max(abs(l1 - l2) + 1e-3, min(d, (l1 + l2) * .9995))
+    base = math.atan2(dy, dx)
+    a = math.acos(max(-1.0, min(1.0, (l1 * l1 + dd * dd - l2 * l2) / (2 * l1 * dd))))
+    end = (root[0] + dd * math.cos(base), root[1] + dd * math.sin(base))
+    jp = (root[0] + l1 * math.cos(base + a), root[1] + l1 * math.sin(base + a))
+    jn = (root[0] + l1 * math.cos(base - a), root[1] + l1 * math.sin(base - a))
+    return jp, jn, end, max(0.0, d - dd)
+
+
+def leg_ik(hip, ankle, l1, l2, px, dirx, wf):
+    """G15: two-bone IK of a leg -> (knee, ankle, miss). The knee goes out from the pelvis centre px (frontal) or
+    forward along dirx (turned), weight wf for the forward rule; it swivels continuously between the two planar
+    solutions (a knee this close to either rule's tie turns through the hip -> ankle line, towards the camera),
+    so it never flips from one side to the other between frames."""
+    jp, jn, end, miss = _ik_pair(hip, ankle, l1, l2)
+    sw = dist(jp, jn)
+    if sw <= 1e-6:
+        return jp, end, miss
+    c_out = _clamp1((abs(jp[0] - px) - abs(jn[0] - px)) / (KNEE_BAND * sw))
+    c_fwd = _clamp1((jp[0] - jn[0]) * dirx / (KNEE_BAND * sw))
+    c = (1 - wf) * c_out + wf * c_fwd
+    k = (1 + c) * .5
+    return (jn[0] + (jp[0] - jn[0]) * k, jn[1] + (jp[1] - jn[1]) * k), end, miss
 
 
 def ik2(root, target, l1, l2, prefer):
@@ -281,8 +328,12 @@ def build(d):
         C["skin"], C["skin_d"] = C["fur"], flat.darker(C["fur"], .78)
     C["personality"] = v2.get("personality") or {}
     C["idle"] = v2.get("idle", {})
+    C["detail"] = v2.get("detail", "normal") if v2.get("detail") in DETAIL else "normal"
     # dimensions
     _dims(C)
+    if C["detail"] == "high":
+        from . import hd
+        hd.build(C, d, v2)
     return C
 
 
@@ -336,6 +387,9 @@ def _dims(C):
     C["leg"] = C["thigh"] + C["shin"]
     C["head_centre"] = C["ankle_h"] + C["leg"] * HIPK + C["torso"] + C["neck"] + C["head_ry"] * .9
     C["stand_height"] = C["head_centre"] + C["head_ry"]          # ground to the top of the skull
+    if C.get("detail") == "high":
+        from . import hd
+        hd.dims(C, HEAD_CENTRE_REF, _body_unit(False))
 
 
 # ------------------------------------------------------------------ pose
@@ -455,11 +509,17 @@ def _blend_elbows(C, pA, pB, p, w):
         v1, v2 = _lead_w(w, lead)
         u1 = a1 + d1 * v1
         u2 = a2 + d2 * v2
-        E = (sh[0] + up * math.cos(u1), sh[1] + up * math.sin(u1))
-        hands[s_] = (E[0] + fo * math.cos(u1 + u2), E[1] + fo * math.sin(u1 + u2))
+        # G15: the drawn bone lengths of the two ends (a swivelled or foreshortened arm draws them shorter), so the
+        # blend starts and ends exactly on the two poses' elbows and hands
+        uA, uB = dist(JA["sh"][s_], JA["elbow"][s_]), dist(JB["sh"][s_], JB["elbow"][s_])
+        fA, fB = dist(JA["elbow"][s_], JA["hand"][s_]), dist(JB["elbow"][s_], JB["hand"][s_])
+        lu, lf = uA + (uB - uA) * v1, fA + (fB - fA) * v2
+        E = (sh[0] + lu * math.cos(u1), sh[1] + lu * math.sin(u1))
+        hands[s_] = (E[0] + lf * math.cos(u1 + u2), E[1] + lf * math.sin(u1 + u2))
         hint[s_] = E
     p["hands"] = hands
     p["elbow_at"] = hint
+    p["bend"] = {}              # the blended elbows are placed exactly (forward kinematics): no bend-side rule
 
 
 def blend_pose(pA, pB, w):
@@ -492,7 +552,8 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
                lean=0.0, tilt=0.0, x=0.0, ground=0.0, held=None, stance=1.0, bob=0.0, reach=None,
                item=None, crouch=None, lift=None, feet=None, weight=0.0, swing=0.0, stance_crouch=None,
                walk_hip=None, feet_f=None, clear=None, hp=0.0, turn=None, hand_to=None, ext_grip=None, sit=None,
-               emo=None, face_add=None, listen=False, gt=None, vis=None, grips=None):
+               emo=None, face_add=None, listen=False, gt=None, vis=None, grips=None, fine=None, scroll=None,
+               lotus=False, jaw=None):
     """High-level pose -> pose dict (feet, hands and face parameters filled in; solve() + draw() use it).
 
     Ground contact (S4): both feet are planted on the ground line (the sole's outer ink edge is exactly at
@@ -525,7 +586,8 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
     hand_to: {"R"|"L": (x, y, w, kind)} moves that hand from its gesture place towards world point (x, y) by weight
     w (0..1) and gives it hand shape `kind`; at w == 1 the IK puts the hand centre exactly on the point (a handshake
     or a hand-off point both hands share), so the caller keeps the point inside the arm's reach. A 5th item True
-    marks a free move (a supporting hand changing place, a busy hand dropping): still cleared like a gesture.
+    marks a free move (a supporting hand changing place, a busy hand dropping): still cleared like a gesture. A 6th
+    item (x, y) gives a free move's elbow (engine/contact._arc: the arm turns round the shoulder, G15).
     clear also keeps every free elbow behind the line (G6, _clear_elbows): only the exact contact hands and a
     reach are left alone.
     ext_grip: {"R"|"L": item} the hand grips an object that is drawn OUTSIDE the figure (the contact layer draws the
@@ -561,6 +623,8 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
         ht = f
     if blink is None:
         blink = auto_blink(C, t)
+    if e.get("eyes") == "closed":
+        blink = 1.0                          # G15 meditative: the eyes stay shut (no blink cycle)
     shake = e.get("shake", 0.0)
     jit = 2.2 * math.sin(gt * 47.0) * shake
     bounce = e.get("bounce", 0.0) * 6 * abs(math.sin(gt * 11))
@@ -596,6 +660,14 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
                 breathe=math.sin(t * 2.2 + C["seed"] % 7), held=dict(held or {}), hand_kind={"R": "relax", "L": "relax"},
                 hipk=HIPK - .16 * crouch, crouch=crouch, weight=float(weight),
                 hp=max(-1.0, min(1.0, float(hp or 0.0))), listen=bool(listen), vis=vis)
+    if fine is not None and not listen:
+        pose["fine"] = fine                  # G15: fine viseme (engine/hd.py mouth set)
+    if jaw is not None and not listen:
+        pose["jaw"] = float(jaw)             # G15: jaw opening from the audio envelope
+    if scroll is not None:
+        pose["scroll"] = dict(scroll)
+    if lotus and C["kind"] == "human":
+        pose["lotus"] = True
     if walk_hip is not None and C["kind"] == "human":
         top, amp, dip = walk_hip
         h_hi = min(C["leg"] * pose["hipk"], float(top))
@@ -616,7 +688,10 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
         # telemetry reports it as a deliberate crouch, so the standing-height checks leave it out
         pose["sit_act"] = max(sw_, max(0.0, min(1.0, float(sit.get("act", 0.0)))))
         pose["feet_fixed"] = True
-    if turn is not None and not feet:
+    if pose.get("lotus"):
+        from . import hd
+        hd.lotus_pose(C, pose, x, ground)    # G15 padmasana: seated cross-legged on the ground
+    if turn is not None and not feet and not pose.get("lotus"):
         from .eyeline import turn_feet
         r = turn_feet(C, turn[0], turn[1], turn[2], sc_, stance, x, ground)
         if r is not None:
@@ -643,6 +718,7 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
     pose["hands"] = {"R": (0.0, 0.0), "L": (0.0, 0.0)}
     J0 = solve(C, pose)
     hands, kinds, held2 = gesture_targets(C, J0, pose, gesture, side, gt)
+    pose["bend"] = _bend_sides(C, J0, pose, gesture, side)
     if pose.get("sit_w"):
         _sit_hands(C, J0, hands, kinds, held2, pose["sit_w"])
     hto = {s_: v for s_, v in (hand_to or {}).items() if s_ in ("R", "L") and v is not None}
@@ -661,7 +737,21 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
         if w > .05 and kind:
             kinds[s_] = kind
         held2.pop(s_, None)
-        # a hand reaching to a contact point bends its elbow down (a forward reach, not a chicken wing)
+        # a hand reaching to a contact point bends its elbow down (a forward reach, not a chicken wing). G15: by
+        # how far the hand has travelled from its gesture place (down_w), so a hand that is already at its contact
+        # place keeps its gesture's bend side and a reaching arm turns its elbow down on the way (no flip)
+        travel = math.hypot(float(tx) - h0[0], float(ty) - h0[1]) * w
+        u_ = max(0.0, min(1.0, travel / (C["upper"] * TO_C_TRAVEL)))
+        free_ = len(v) > 4 and v[4]
+        if len(v) > 5 and v[5] is not None:
+            # a free move along an arc (engine/contact.py): its elbow is given exactly
+            pose["elbow_at"] = dict(pose.get("elbow_at") or {}, **{s_: (float(v[5][0]), float(v[5][1]))})
+            pose["bend"] = {k_: b_ for k_, b_ in (pose.get("bend") or {}).items() if k_ != s_}
+        else:
+            Jr = _still(C, pose)
+            q = dict(pose, bend={}, elbow_at={}, to_c={}, elbow_down=() if free_ else (s_,))
+            c_t = arm_ik(C, Jr, q, s_, hands[s_], want_c=True)[3]
+            pose["to_c"] = dict(pose.get("to_c") or {}, **{s_: (u_ * u_ * (3 - 2 * u_), c_t)})
         pose["elbow_down"] = sorted(set(pose.get("elbow_down") or ()) | {s_})
     for s_, v in hto.items():
         if s_ not in exact:
@@ -918,6 +1008,8 @@ def _clear_elbows(C, J, pose, skip, clear):
         hint[s_] = E
     if hint:
         pose["elbow_at"] = hint
+        # a cleared elbow is placed exactly: the hint wins over the gesture's bend side
+        pose["bend"] = {k: v for k, v in (pose.get("bend") or {}).items() if k not in hint}
 
 
 def auto_blink(C, t):
@@ -1070,7 +1162,16 @@ def gesture_targets(C, J, pose, gesture, side, t):
         hands[gk] = (sh[0] + gs * U * .93, sh[1] + U * .12 + 4 * s(t * 9))
         kinds[gk] = "point"
     elif gesture == "point-up":
-        hands[gk] = (sh[0] + gs * U * .32, sh[1] - U * .78)
+        if C.get("detail") == "high":
+            # G15: the raised index finger beside the face. The upper arm points forwards at the camera (drawn
+            # foreshortened, pose arm_fs_u), the elbow in front of the chest under the hand and the forearm upright:
+            # a compact gesture that stays inside the body's width (a medium keeps it in the frame), never an arm
+            # flung out to the side
+            hands[gk] = (sh[0] - gs * rx * .25 + dirx * rx * .3 * abs(J["st"]), sh[1] - C["fore"] * .62 + 2 * s(t * 2))
+            pose["arm_fs_u"] = dict(pose.get("arm_fs_u") or {}, **{gk: HD_POINT_UP_FS})
+            pose["elbow_at"] = dict(pose.get("elbow_at") or {}, **{gk: (sh[0] - gs * rx * .2, sh[1] + C["upper"])})
+        else:
+            hands[gk] = (sh[0] + gs * U * .32, sh[1] - U * .78)
         kinds[gk] = "point-up"
     elif gesture == "hold-rail":
         # G9: a commuter holding the overhead rail / strap: the arm up, the hand gripping. With the location's
@@ -1181,7 +1282,139 @@ def gesture_targets(C, J, pose, gesture, side, t):
         for k, sgn in ((gk, gs), (ok, -gs)):
             hands[k] = (J["sh"][k][0] + sgn * U * .6, J["sh"][k][1] + U * .45 + 4 * s(t * 5))
             kinds[k] = "open-up"
+    elif gesture == "hand-on-hip":
+        # G15 (reference pose): one hand on the hip, elbow out; the other arm relaxed
+        hands[gk] = (J["P"][0] + gs * (C["hipw"] * (.6 + .5 * abs(J["ct"])) + C["hand_r"] * .6),
+                     J["P"][1] - C["torso"] * .1)
+        kinds[gk] = "hip"
+    elif gesture == "abhaya":
+        # G15 blessing / teaching: the palm raised at shoulder height, facing out, fingers up
+        hands[gk] = (sh[0] + gs * U * .2 + dirx * U * .22 * abs(J["st"]), sh[1] + U * .06 + 2 * s(t * 2))
+        kinds[gk] = "abhaya"
+    elif gesture == "explain":
+        # G15 teaching: the NEAR hand open in front of the chest, palm up, a slow beat. In a turned body the
+        # screen-side arm is the far one (drawn behind the torso, so its forearm would hide and the hand float
+        # beside the chest): the arm nearer the camera makes the gesture, its forearm across the body
+        if abs(J["st"]) > .15 and J["depth"][gk] > .15 >= J["depth"][ok]:
+            gk, ok = ok, gk
+            gs = -gs
+        hands[gk] = (chest[0] + gs * C["sw"] * .35 + dirx * U * .22 * abs(J["st"]),
+                     chest[1] + C["torso"] * .42 + 6 * s(t * 2.2))
+        kinds[gk] = "open-up"
+        if C.get("detail") == "high":
+            # realistic arm lengths: the elbow hangs by the side under the shoulder and the forearm rises forwards
+            # and inwards to the open hand in front of the body (never a flared wing with a hand floating at the chest)
+            sh_ = J["sh"][gk]
+            o_ = -1 if sh_[0] <= J["P"][0] else 1
+            el_ = (sh_[0] + o_ * C["upper"] * .04 + dirx * C["upper"] * .12 * abs(J["st"]), sh_[1] + C["upper"] * .97)
+            a_ = .72 + .05 * s(t * 2.2)
+            hands[gk] = (el_[0] - o_ * C["fore"] * math.cos(a_), el_[1] - C["fore"] * math.sin(a_))
+            pose["elbow_at"] = dict(pose.get("elbow_at") or {}, **{gk: el_})
+    elif gesture == "gyan":
+        # G15 seated: the hands rest on the knees, thumb and index finger touching (gyan mudra)
+        for k in (gk, ok):
+            kn = (pose.get("lotus_knees") or J["knee"])[k]
+            hands[k] = (kn[0] + (-1 if kn[0] < J["P"][0] else 1) * -C["hand_r"] * .4, kn[1] - C["knee_w"] * .75)
+            kinds[k] = "gyan"
+        _hang_elbows(C, J, pose, (gk, ok), .22)
+    elif gesture == "dhyana":
+        # G15 meditation: both hands in the lap, palms up, one over the other (dhyana mudra)
+        cy = J["P"][1] - C["thigh_w"] * .35
+        hands[gk] = (J["P"][0] + gs * C["hand_r"] * .35, cy)
+        hands[ok] = (J["P"][0] - gs * C["hand_r"] * .35, cy + C["hand_r"] * .2)
+        kinds[gk], kinds[ok] = "dhyana", "dhyana"
+        _hang_elbows(C, J, pose, (gk, ok), .3)
+    elif gesture == "scroll-read":
+        # G15: both hands hold the rollers of an open scroll in front of the chest (engine/scroll.py)
+        from . import scroll as _sc
+        g_ = _sc.hold_geom(C, J, pose)
+        hands[g_["kR"]] = g_["gR"]
+        hands[g_["kL"]] = g_["gL"]
+        kinds[g_["kR"]] = kinds[g_["kL"]] = "roller"
+        pose["scroll_geom"] = g_
+        # the scroll is held out towards the camera: each arm is foreshortened to a little more than its reach
+        # (rig_record reports it), so it stays nearly straight with the elbow low (no flared wings)
+        U_ = C["upper"] + C["fore"]
+        fs_ = {}
+        for k, gp in ((g_["kR"], g_["gR"]), (g_["kL"], g_["gL"])):
+            sh_ = J["sh"][k]
+            fs_[k] = round(max(.4, min(1.0, math.hypot(gp[0] - sh_[0], gp[1] - sh_[1]) * 1.06 / U_)), 4)
+        pose["arm_fs"] = fs_
+        _hang_elbows(C, J, pose, (g_["kR"], g_["kL"]), .12)
+        # the elbows bend outwards (the outer side of each shoulder -> roller line) all through the unroll and the
+        # reading: the hands start together at the chest (elbows out and down) and part to the rollers' places a
+        # little outside the shoulders, where the hang hint lies on that line and would pick either side
+        bd = dict(pose.get("bend") or {})
+        for k in (g_["kR"], g_["kL"]):
+            sh_ = J["sh"][k]
+            o_ = -1 if sh_[0] <= J["P"][0] else 1
+            gp = hands[k]
+            # the outer side: the point straight out from the shoulder at the hand's height
+            bd[k] = 1 if _side(sh_, gp, (sh_[0] + o_ * C["upper"], gp[1])) > 0 else -1
+        pose["bend"] = bd
     return hands, kinds, held
+
+
+def _side(root, end, p):
+    """Which side of the root -> end line point p lies on (cross product; > 0: left of the line, screen y down)."""
+    return (end[0] - root[0]) * (p[1] - root[1]) - (end[1] - root[1]) * (p[0] - root[0])
+
+
+def _bend_sides(C, J, pose, gesture, side):
+    """G15: the bend side of each arm for this gesture: the swivel c of arm_ik (+1 / -1: the elbow left / right of
+    the shoulder -> hand line, between: turned through the camera axis), from the gesture's REFERENCE hand places
+    (its targets at gesture time 0: no idle wiggle, pump, sway or tremble), taken with the usual elbow rule
+    (outwards and down, the gesture's own elbow hints). The live arm keeps that swivel while the hand moves
+    (solve -> arm_ik), so an arm whose hand passes the place where the two IK solutions score alike (a fist pump,
+    open arms, a scroll opening) never flips its elbow between frames. A gesture may set its sides itself (pose
+    bend).
+    The reference body is the pose without its breathing, sway, bob, weight shift and lean (those move every frame:
+    a gesture whose hand lies where the two solutions score alike would otherwise pick a side per frame), so the
+    side depends only on the gesture, the facing and the stance."""
+    out = dict(pose.get("bend") or {})
+    sides = [s_ for s_ in "RL" if s_ not in out]
+    if not sides:
+        return out
+    f0 = float(pose.get("f", 0.0))
+    memo = {}
+
+    def at(df):
+        # the reference swivels at facing f0 + df
+        if df not in memo:
+            ref = dict(pose, bend={}, elbow_down=(), to_c={}, sway=0.0, bob=0.0, breathe=0.0, weight=0.0, lean=0.0,
+                       swivel_band=SWIVEL_REF, hint_band=SWIVEL_HINT, ref_down=REF_DOWN,
+                       f=max(-1.0, min(1.0, f0 + df)))
+            J_ = solve(C, ref)
+            hands = gesture_targets(C, J_, ref, gesture, side, 0.0)[0]
+            memo[df] = {s_: arm_ik(C, J_, ref, s_, hands[s_], want_c=True)[3] for s_ in sides}
+        return memo[df]
+
+    # the side is smoothed over a facing window (BEND_TURN either way): a turn sweeps the facing by up to ~.1 a
+    # frame, and a gesture whose reference hand crosses the two solutions' tie during the turn (a held prop as a
+    # profile turns to 3/4) then swivels its elbow through the camera over a few frames instead of flipping in one.
+    # Facings well away from any tie keep their crisp side (every sample agrees).
+    ws = BEND_TURN_W
+    n = len(ws) - 1
+    cs = [at(BEND_TURN * (2.0 * i / n - 1.0)) for i in range(n + 1)]
+    for s_ in sides:
+        out[s_] = round(sum(w * c_[s_] for w, c_ in zip(ws, cs)) / sum(ws), 4)
+    return out
+
+
+def _still(C, pose):
+    """G15: the pose's body without its breathing, sway, bob, weight shift and lean (the bend-side reference)."""
+    return solve(C, dict(pose, sway=0.0, bob=0.0, breathe=0.0, weight=0.0, lean=0.0))
+
+
+def _hang_elbows(C, J, pose, sides, out_k):
+    """G15: elbows that hang down beside the body (mudras on the knees, a scroll held in front): the bend nearest a
+    point below each shoulder, out_k x the upper arm to its outer side."""
+    hint = dict(pose.get("elbow_at") or {})
+    for k in sides:
+        sh_ = J["sh"][k]
+        o = -1 if sh_[0] <= J["P"][0] else 1
+        hint[k] = (sh_[0] + o * C["upper"] * out_k, sh_[1] + C["upper"] * .95)
+    pose["elbow_at"] = hint
 
 
 # ------------------------------------------------------------------ solve
@@ -1214,17 +1447,22 @@ def solve(C, pose):
     J = dict(P=P, C=Ch, up=up, rt=rt, th=th, ct=ct, st=st, dirx=dirx, ang=ang, err=0.0,
              feet_fixed=bool(pose.get("feet_fixed")), feet_f=pose.get("feet_f"))
     shy = 8 + (6 if pose.get("mood") == "scared" else 0)
+    if C.get("detail") == "high":
+        # G15 detail tier: the shoulder joint sits inside the deltoid, under the trapezius line (a realistic
+        # shoulder), not on top of the torso like a puppet's ball joint
+        shy = C["head_ry"] * HD_SHOULDER_DROP + (6 if pose.get("mood") == "scared" else 0)
     J["sh"] = {"R": add(add(Ch, rt, -C["sw"] * ct + st * 4), up, -shy),
                "L": add(add(Ch, rt, C["sw"] * ct + st * 4), up, -shy)}
     J["hip"] = {"R": (P[0] - hoff, P[1]), "L": (P[0] + hoff, P[1])}
     J["depth"] = {"R": -st, "L": st}
     J["knee"], J["ankle"] = {}, {}
+    # G15: the knee swivels continuously between its two solutions (leg_ik): knees out for a frontal body, forward
+    # along the facing for a turned one, blended over the facing (a body turning past |f| = 0.2 used to flip a bent
+    # knee from out to forward in one frame)
+    wf = max(0.0, min(1.0, (abs(f) - KNEE_TURN[0]) / (KNEE_TURN[1] - KNEE_TURN[0])))
+    wf = wf * wf * (3 - 2 * wf)
     for s_ in "RL":
-        def knee_pref(a, b, s_=s_):
-            if abs(f) < .2:
-                return a if abs(a[0] - P[0]) > abs(b[0] - P[0]) else b
-            return a if (a[0] - b[0]) * dirx > 0 else b
-        k, e, err = ik2(J["hip"][s_], feet[s_], C["thigh"], C["shin"], knee_pref)
+        k, e, err = leg_ik(J["hip"][s_], feet[s_], C["thigh"], C["shin"], P[0], dirx, wf)
         J["knee"][s_], J["ankle"][s_] = k, e
         J["err"] = max(J["err"], err)
     J["elbow"], J["hand"], J["hand_err"] = {}, {}, {}
@@ -1249,32 +1487,103 @@ def solve(C, pose):
     return J
 
 
-def arm_ik(C, J, pose, s_, tgt):
-    """Two-bone IK of one arm (shoulder from J) to hand target tgt -> (elbow, hand, miss)."""
+TO_C_TRAVEL = 2.0              # G15: upper-arm lengths of hand travel over which a contact arm turns to its contact bend
+SWIVEL_HINT = .2               # G15 arm swivel bands (share of the elbow's swing between its two solutions): a hint
+SWIVEL_DOWN = .35              # this close to the shoulder -> hand line, a bend-down arm this close to vertical and a
+SWIVEL_REF = .3                # the same band for a gesture's reference bend (crisp: a static gesture keeps a clean
+                               # elbow side; a turn is smoothed over the facing instead, BEND_TURN)
+BEND_TURN = .3                 # the facing window (either way) a gesture's reference bend is smoothed over
+BEND_TURN_W = (1, 2, 3, 4, 3, 2, 1)   # its weights (a tent over 7 facings: a turn of .1 / frame -> c steps <= .4)
+REF_DOWN = .3                  # G15: a gesture's reference bend weighs "elbow down" this much more than the plain rule:
+                               # the rule's tie (hand 37 deg below the shoulder, outwards) is where open arms, a fist pump,
+                               # a thumbs-up and a shrug hold their hands; these now hang their elbows (tie at ~48 deg)
+SWIVEL_SCORE = .4              # default score this close to a tie swivel the elbow through the line (see arm_ik)
+
+
+def _clamp1(v):
+    return max(-1.0, min(1.0, v))
+
+
+def arm_ik(C, J, pose, s_, tgt, want_c=False):
+    """Two-bone IK of one arm (shoulder from J) to hand target tgt -> (elbow, hand, miss) (+ the swivel c with
+    want_c).
+
+    G15: the elbow is placed by a swivel c in [-1, 1] between the two planar solutions (c = +1: the elbow left of the
+    shoulder -> hand line, -1: right of it, screen y down; in between: the elbow turned towards or away from the
+    camera, its projection on the segment between them, the bones drawn foreshortened). c is a continuous function
+    of the pose, so the elbow never jumps between the two solutions from one frame to the next: where a rule's two
+    choices score alike, the arm turns through the camera axis over a narrow band instead of flipping."""
     sh = J["sh"][s_]
     out = -1 if sh[0] <= J["P"][0] else 1           # this arm's outer side on screen
     dirx, st = J["dirx"], J["st"]
     hint = (pose.get("elbow_at") or {}).get(s_)
     down = s_ in (pose.get("elbow_down") or ())
+    bend = (pose.get("bend") or {}).get(s_)
+    fs = float((pose.get("arm_fs") or {}).get(s_, 1.0))      # G15: an arm reaching towards the camera (foreshortened)
+    fu = float((pose.get("arm_fs_u") or {}).get(s_, 1.0))    # G15: the upper arm alone pointing at the camera
+    l1, l2 = C["upper"] * fs * fu, C["fore"] * fs
+    dx, dy = tgt[0] - sh[0], tgt[1] - sh[1]
+    d = math.hypot(dx, dy)
+    dd = max(abs(l1 - l2) + 1e-3, min(d, (l1 + l2) * .9995))
+    base = math.atan2(dy, dx)
+    a = math.acos(max(-1.0, min(1.0, (l1 * l1 + dd * dd - l2 * l2) / (2 * l1 * dd))))
+    end = (sh[0] + dd * math.cos(base), sh[1] + dd * math.sin(base))
+    # jp: the solution with _side > 0 (the line turned by +a, screen y down), jn: the other one
+    jp = (sh[0] + l1 * math.cos(base + a), sh[1] + l1 * math.sin(base + a))
+    jn = (sh[0] + l1 * math.cos(base - a), sh[1] + l1 * math.sin(base - a))
+    sw = dist(jp, jn)
 
-    def elbow_pref(a, b):
-        # elbows bend down and outwards; for hands above the shoulder, outwards wins. A cleared point
-        # (pose elbow_down) bends straight down, so the forearm stays level and the finger points ahead. An elbow
-        # cleared from a neighbour (pose elbow_at, _clear_elbows) takes the bend nearest its cleared place
-        if hint is not None:
-            return a if dist(a, hint) <= dist(b, hint) else b
-        if down:
-            return a if a[1] > b[1] else b
-        # a hand below the shoulder of a body turned well side-on (a profile, not a 3/4 look): "outwards" is
-        # towards the facing, so the outward pull fades out and the elbow hangs down and back (a cup held at the
-        # chest by someone in profile, not a wing poking forward). Both fades are continuous (no flicker)
-        side = max(0.0, min(1.0, (.85 - J["ct"]) / .4))
+    def c_down():
+        # the lower elbow; an arm close to vertical turns through the line (both elbows at about one height)
+        return _clamp1((jp[1] - jn[1]) / (SWIVEL_DOWN * sw)) if sw > 1e-6 else 0.0
+
+    to_c = (pose.get("to_c") or {}).get(s_)
+    if sw <= 1e-6:
+        c = 1.0
+    elif bend is not None:
+        # an arm with a bend side (pose bend, set per gesture by _bend_sides) keeps its elbow on that side of the
+        # shoulder -> hand line however the hand moves
+        c = float(bend)
+        if down and to_c is None:
+            c = c_down()
+    elif hint is not None:
+        # an elbow cleared from a neighbour, placed by an acting blend or a free move's arc (pose elbow_at): the
+        # swivel that puts the elbow at the hint's place along the swing between the two solutions (exact for an
+        # elbow placed between them, a swivelled one); a gesture's own hint (a direction for the elbow, used for
+        # the reference bend: pose hint_band) picks the side it lies on
+        pr = ((hint[0] - jn[0]) * (jp[0] - jn[0]) + (hint[1] - jn[1]) * (jp[1] - jn[1])) / (sw * sw)
+        c = _clamp1((2 * pr - 1) / float(pose.get("hint_band", 1.0)))
+    elif down:
+        # a cleared point bends straight down, so the forearm stays level and the finger points ahead
+        c = c_down()
+    else:
+        # elbows bend down and outwards; for hands above the shoulder, outwards wins. A hand below the shoulder
+        # of a body turned well side-on (a profile, not a 3/4 look): "outwards" is towards the facing, so the
+        # outward pull fades out and the elbow hangs down and back (a cup held at the chest by someone in profile,
+        # not a wing poking forward). Both fades are continuous (no flicker)
+        # G15: the fade starts at a 3/4 look (ct .95) and the backward pull is .5 (was .85 / .25): a hand held
+        # low in front of a profile's shoulder lies where both solutions hang alike, and a gesture's reference
+        # bend (smoothed over a facing window, _bend_sides) must find "down and back" there, not a forward wing
+        side = max(0.0, min(1.0, (.95 - J["ct"]) / .35))
         low = max(0.0, min(1.0, (tgt[1] - sh[1]) / (C["upper"] * .2)))
         wo = .8 * (1.0 - .9 * side * low)
-        sa = a[1] * .6 + out * (a[0] - sh[0]) * wo - dirx * (a[0] - sh[0]) * .25 * abs(st)
-        sb = b[1] * .6 + out * (b[0] - sh[0]) * wo - dirx * (b[0] - sh[0]) * .25 * abs(st)
-        return a if sa > sb else b
-    return ik2(sh, tgt, C["upper"], C["fore"], elbow_pref)
+        wb = .25 + .25 * low
+
+        gy = .6 + float(pose.get("ref_down", 0.0))
+
+        def score(q):
+            return q[1] * gy + out * (q[0] - sh[0]) * wo - dirx * (q[0] - sh[0]) * wb * abs(st)
+        c = _clamp1((score(jp) - score(jn)) / (float(pose.get("swivel_band", SWIVEL_SCORE)) * sw))
+    if to_c is not None and hint is None:
+        # a contact hand (pose to_c = (k, c at the contact point)): from its gesture's bend at its gesture place to
+        # the contact's bend (decided on the still body, so a fixed contact point never flickers) by how far the
+        # hand has travelled (k), so a contact that starts with the hand already in place does not swing the elbow
+        c = (1 - to_c[0]) * c + to_c[0] * to_c[1]
+    k = (1 + c) * .5
+    el = (jn[0] + (jp[0] - jn[0]) * k, jn[1] + (jp[1] - jn[1]) * k)
+    if want_c:
+        return el, end, max(0.0, d - dd), c
+    return el, end, max(0.0, d - dd)
 
 
 # ------------------------------------------------------------------ hands
@@ -1286,6 +1595,10 @@ def _hand_angle(J, s_):
 def draw_hand(c, C, J, pose, s_, lw, light, layer="all"):
     """layer: 'all', 'back' (palm only, before a held object) or 'front' (fingers over a held object)."""
     kind = pose.get("hand_kind", {}).get(s_, "relax")
+    if C.get("detail") == "high" or kind in ("hip", "abhaya", "gyan", "dhyana", "roller"):
+        from . import hd
+        if hd.draw_hand(c, C, J, pose, s_, lw, light, layer):
+            return
     r = C["hand_r"]
     skin = C["skin"] if C["kind"] != "creature" else C["ghost"]
     sd = C["skin_d"]
@@ -1390,6 +1703,7 @@ def draw_hand(c, C, J, pose, s_, lw, light, layer="all"):
 
 # ------------------------------------------------------------------ held objects
 HOLD_OFF = {"phone": (0.0, -.9), "report-card": (0.0, -1.6), "paper": (0.0, -1.6), "tiffin": (0.0, -.2),
+            "scroll": (0.0, -.35),
             "note": (0.0, -1.0), "key": (0.0, -1.05), "cup": (0.0, -1.0)}
 
 
@@ -1431,7 +1745,10 @@ def draw_held(c, C, J, pose, s_, item, lw):
 def draw_item(c, item, r, lw):
     """A hand-held object drawn about its local origin (the context already placed there), r = hand radius.
     The contact layer (engine/contact.py) draws the same objects while they change hands."""
-    if item == "phone":
+    if item == "scroll":
+        from . import scroll as _sc
+        _sc.draw_closed(c, r, lw)
+    elif item == "phone":
         rrect_path(c, -r * .95, -r * 1.8, r * 1.9, r * 3.0, r * .3); fill_ink(c, "1e1f26", lw)
         rrect_path(c, -r * .75, -r * 1.58, r * 1.5, r * 2.5, r * .15); src(c, "79c6f0"); c.fill()
         rrect_path(c, -r * .75, -r * 1.58, r * 1.5, r * .6, r * .15); src(c, "a9ddf7"); c.fill()
@@ -1504,7 +1821,8 @@ def draw_item(c, item, r, lw):
 
 # ------------------------------------------------------------------ arms and legs
 SLEEVE = {"tshirt": "short", "shirt-tie": "long", "shirt": "long", "kurta": "long", "saree": "short",
-          "hoodie": "long", "blazer": "long", "uniform": "short", "dress": "short", "suit": "long", "sheet": "none"}
+          "hoodie": "long", "blazer": "long", "uniform": "short", "dress": "short", "suit": "long", "sheet": "none",
+          "angavastram": "none"}
 
 
 def draw_arm(c, C, J, pose, s_, lw, light, hand=True):
@@ -1530,6 +1848,9 @@ def draw_arm(c, C, J, pose, s_, lw, light, hand=True):
         cl_ = math.hypot(*cv) or 1.0
         cs = (wrist[0] - cv[0] / cl_ * C["wrist_w"] * .35, wrist[1] - cv[1] / cl_ * C["wrist_w"] * .35)
         limb(c, [cs, wrist], [C["wrist_w"] * 1.2, C["wrist_w"] * 1.2], cuff_col, lw)
+    elif C.get("detail") == "high":
+        from . import hd
+        hd.draw_arm_shape(c, C, J, pose, s_, lw, light, far, wrist)    # G15: a muscled arm, one outline
     else:
         limb(c, [sh, el, wrist], [C["upper_w"], C["fore_w"], C["wrist_w"]], skin, lw, sd, light)
         if sl == "short":
@@ -1545,6 +1866,9 @@ def draw_arm(c, C, J, pose, s_, lw, light, hand=True):
                 b0 = (mid[0] - ux * 5, mid[1] - uy * 5)
                 line(c, [(b0[0] - uy * hw_, b0[1] + ux * hw_), (b0[0] + uy * hw_, b0[1] - ux * hw_)], C["collar"], 6,
                      cap=cairo.LINE_CAP_BUTT)
+    if C["acc"].get("armbands", 0) != 0 or "bracelets" in C["acc"]:
+        from . import hd
+        hd.arm_extras(c, C, J, s_, lw, far)
     if hand:
         item = pose.get("held", {}).get(s_)
         if s_ in (pose.get("ext_grip") or {}):
@@ -2174,6 +2498,9 @@ def head_path_fn(c, C):
 
 
 def draw_head(c, C, J, pose, lw, light, features=True, rim_col=None):
+    if C.get("detail") == "high" and features:
+        from . import hd
+        return hd.draw_head(c, C, J, pose, lw, light, rim_col=rim_col)
     rx, ry = C["head_rx"], C["head_ry"]
     ht = J["ht"]
     sn = math.sin(ht)
@@ -2661,6 +2988,9 @@ def eye_points(C, J, pose):
     if C["kind"] == "creature":
         C2, J2 = _ghost_face(C, pose)
         st_ = eye_state(C2, J2, pose)
+    elif C.get("detail") == "high":
+        from . import hd
+        st_ = hd.eye_state(C, J, pose)      # G15: the detail-tier head's own eyes
     else:
         st_ = eye_state(C, J, pose)
     ang = pose["expr"].get("eyes") == "angry"      # the angry slant lid covers the white's top
@@ -3074,7 +3404,33 @@ def rig_record(C, J, pose):
     for name, key in (("shoulder", "sh"), ("elbow", "elbow"), ("hand", "hand"), ("hip", "hip"), ("knee", "knee"),
                       ("ankle", "ankle")):
         jn[name] = [J[key]["R"], J[key]["L"]]
-    return {"ground": g, "sole": soles, "air": max(soles) < g - .5, "head": J["head"],
+    out_fs = {}
+    fs_ = [float((pose.get("arm_fs") or {}).get(s_, 1.0)) for s_ in "RL"]
+    fu_ = [float((pose.get("arm_fs_u") or {}).get(s_, 1.0)) for s_ in "RL"]
+    # G15: an elbow swivelled towards the camera (arm_ik) draws both bones shorter: report the drawn factors
+    # (a stretched arm too: its hand stops short of an unreachable target, its bones are drawn as they are)
+    for i, s_ in enumerate("RL"):
+        kf = dist(J["elbow"][s_], J["hand"][s_]) / C["fore"]
+        ku = dist(J["sh"][s_], J["elbow"][s_]) / C["upper"]
+        if abs(kf - fs_[i]) > 1e-4 or abs(ku - fs_[i] * fu_[i]) > 1e-4:
+            fs_[i], fu_[i] = kf, ku / max(kf, 1e-6)
+    # G15: a knee swivelled through the camera axis (leg_ik: between its two solutions, a turn or a stride) draws
+    # the thigh and shin shorter too
+    lk = [[dist(J["hip"][s_], J["knee"][s_]) / C["thigh"], dist(J["knee"][s_], J["ankle"][s_]) / C["shin"]]
+          for s_ in "RL"]
+    if any(abs(v - 1.0) > 1e-4 for pr in lk for v in pr):
+        out_fs["leg_fs"] = [[round(v, 4) for v in pr] for pr in lk]
+    if pose.get("arm_fs") or any(abs(v - 1.0) > 1e-4 for v in fs_):
+        out_fs["arm_fs"] = [round(v, 4) for v in fs_]
+    if pose.get("arm_fs_u") or any(abs(v - 1.0) > 1e-4 for v in fu_):
+        out_fs["arm_fs_u"] = [round(v, 4) for v in fu_]
+    if pose.get("scroll") is not None and pose.get("gesture") == "scroll-read":
+        from . import scroll as _sc
+        out_fs["scroll"] = _sc.metrics(C, J, pose)      # G15: unroll, text size, grip distance
+    bk = face_band_k(C)
+    if bk < 1.0:
+        out_fs["band_k"] = bk                           # G15: a realistic figure's face-band scale
+    return {**out_fs, "ground": g, "sole": soles, "air": max(soles) < g - .5, "head": J["head"],
             "crouch": max(pose.get("crouch", 0.0), pose.get("sit_w", 0.0), pose.get("sit_act", 0.0)),
             "crown": J["head"][1] - C["head_ry"], "joints": jn,
             "bones": {"upper": C["upper"], "fore": C["fore"], "thigh": C["thigh"], "shin": C["shin"]}}
@@ -3096,6 +3452,9 @@ def draw(c, C, J, pose, lw=None, light=None, rim_col=None, parts=("far", "body",
         if shadow:
             draw_shadow(c, C, J, pose, light, shadow)
         return draw_ghost(c, C, pose, lw, light, rim_col, None)
+    if C.get("detail") == "high":
+        from . import hd
+        return hd.draw(c, C, J, pose, lw, light, rim_col, parts, shadow)
     if pose.get("back"):
         return draw_back(c, C, J, pose, lw, light, rim_col, shadow)
     back = [s for s in "RL" if J["depth"][s] > .15]
@@ -3272,8 +3631,19 @@ def anchors(C, J, pose):
         h = J["hand"][s_]
         r = C["hand_r"]
         held.append((item, (h[0] - r * 1.2, h[1] - r * 2.8, h[0] + r * 1.2, h[1] + r * 1.4)))
-    return {"face": face, "body": (min(xs), min(ys), max(xs), max(ys)), "hands": hands, "feet": feet, "held": held,
-            "head_centre": (hx_, hy_)}
+    page = None
+    if pose.get("scroll") is not None and pose.get("gesture") == "scroll-read":
+        # G15: the open scroll's box at full width (framing and the safe box hold the whole page as it unrolls)
+        from . import scroll as _sc
+        g = _sc.hold_geom(C, J, dict(pose, scroll=dict(pose["scroll"], u=1.0)))
+        held.insert(0, ("scroll", (g["cx"] - g["hw_open"] - g["rr"] * 2, g["cy"] - g["hh"] - g["rr"] * 2.5,
+                                   g["cx"] + g["hw_open"] + g["rr"] * 2, g["cy"] + g["hh"] + g["rr"] * 2.5)))
+        page = _sc.writing_box(g)          # the written area: the page's key action (the safe box holds it)
+    out = {"face": face, "body": (min(xs), min(ys), max(xs), max(ys)), "hands": hands, "feet": feet, "held": held,
+           "head_centre": (hx_, hy_)}
+    if page is not None:
+        out["page_text"] = page
+    return out
 
 
 # ------------------------------------------------------------------ dog (Tommy)
@@ -3607,6 +3977,27 @@ def figure_height(C):
         G = _ghost_geom(C, dict(f=0.0, ground=0.0, t=0.0))
         return -(G["hy"] - G["hr"] * 1.4)
     return C["stand_height"] + C["head_ry"] * C["hair_top"]
+
+
+# G15: the face bands of full / medium / two-shot framing (engine/framing.py BANDS) were tuned on the cartoon
+# proportions (the face box is 22-33 % of the standing figure). A realistic figure (detail: high, ~7.5 heads) has a
+# smaller head: a medium still cuts between the hips and the knees, so its face is a smaller share of the frame.
+BAND_REF_SHARE = .22
+
+
+def head_share(C):
+    """Face box height (anchors' face: hair top to chin) as a share of the standing figure height."""
+    if C["kind"] != "human":
+        return 1.0
+    ry = C["head_ry"]
+    fh = ry * (1.0 + C["hair_top"]) + ry * (1.12 if C.get("beard") else 1.0)
+    return fh / max(1.0, figure_height(C))
+
+
+def face_band_k(C):
+    """Scale of the full / medium / two-shot face bands for a character: 1.0 for the cartoon proportions, the
+    head share over BAND_REF_SHARE for a smaller-headed (realistic) figure."""
+    return round(min(1.0, head_share(C) / BAND_REF_SHARE), 4)
 
 
 def head_centre_height(C):

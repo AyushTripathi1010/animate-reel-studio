@@ -42,7 +42,7 @@ from . import rig, flat, eyeline
 from .anim import tsec
 
 KINDS = ("give", "handshake", "hug", "sit", "stand")
-CHAIRS = ("plastic", "stool", "wooden", "seat")      # seat: the location's own seat piece (G9), no chair drawn
+CHAIRS = ("plastic", "stool", "wooden", "seat", "stone")   # seat: the location's own seat piece (G9), no chair drawn; stone (G15): a flat rock
 REACH = .86                 # the contact point stays inside this share of each arm's length from the rest shoulder
 GIVE_DUR = 1.2              # default give length (s); the phases scale with it
 HUG_DUR = 2.2
@@ -374,6 +374,43 @@ TWO_HANDED = {"hands-low", "hands-up", "shrug", "snatch", "akimbo", "cower", "be
 FREE_IN = .25          # s: a busy free hand (open arms, akimbo...) drops to the side as the action starts
 
 
+def _arc(JA, JB, side, w):
+    """G15: (hand, elbow) in rig units of an arm turning from its place in solve JA to its place in solve JB by
+    weight w (forward kinematics, as rig._blend_elbows): the upper arm turns about the shoulder and the forearm
+    about the elbow, so a supporting hand changing place travels on an arc round the shoulder and its elbow moves
+    continuously (a straight hand path from the head to the chest passes through the shoulder, where every IK bend
+    rule jumps from one side to the other). A swing of more than ~140 degrees turns outward, never across the chest."""
+    sA, eA, hA = JA["sh"][side], JA["elbow"][side], JA["hand"][side]
+    sB, eB, hB = JB["sh"][side], JB["elbow"][side], JB["hand"][side]
+    a1 = math.atan2(eA[1] - sA[1], eA[0] - sA[0])
+    b1 = math.atan2(eB[1] - sB[1], eB[0] - sB[0])
+    a2 = rig._wrap(math.atan2(hA[1] - eA[1], hA[0] - eA[0]) - a1)
+    b2 = rig._wrap(math.atan2(hB[1] - eB[1], hB[0] - eB[0]) - b1)
+    d1 = rig._wrap(b1 - a1)
+    if abs(d1) > 2.4:
+        out = -1.0 if sA[0] <= JA["P"][0] else 1.0
+        alt = d1 - math.copysign(2 * math.pi, d1)
+        if out * math.cos(a1 + alt / 2) > out * math.cos(a1 + d1 / 2):
+            d1 = alt
+    lu = _dist(sA, eA) + (_dist(sB, eB) - _dist(sA, eA)) * w
+    lf = _dist(eA, hA) + (_dist(eB, hB) - _dist(eA, hA)) * w
+    sh = _lerp(sA, sB, w)
+    u1 = a1 + d1 * w
+    E = (sh[0] + lu * math.cos(u1), sh[1] + lu * math.sin(u1))
+    if a2 * b2 < 0 and abs(a2) > .05 and abs(b2) > .05:
+        # G15 retry 2: the elbow bends to the other side at the end (the bend sides of the two poses differ): the
+        # forearm swivels about the upper arm through the camera (its part along the upper arm and its part across
+        # it blend straight; the forearm is drawn shorter on the way, rig.arm_ik's swivel), never sweeping through
+        # straight in the picture plane (a fist punched out at arm's length mid-move, into a neighbour's face)
+        fA, fB = _dist(eA, hA), _dist(eB, hB)
+        al = fA * math.cos(a2) + (fB * math.cos(b2) - fA * math.cos(a2)) * w
+        pe = fA * math.sin(a2) + (fB * math.sin(b2) - fA * math.sin(a2)) * w
+        ca, sa = math.cos(u1), math.sin(u1)
+        return (E[0] + al * ca - pe * sa, E[1] + al * sa + pe * ca), E
+    u2 = a2 + (b2 - a2) * w
+    return (E[0] + lf * math.cos(u1 + u2), E[1] + lf * math.sin(u1 + u2)), E
+
+
 def _free_hand(st, side, pose, J, M, u, dur):
     """The hand NOT making contact: a two-handed gesture's other hand drops to the side for the action (blended
     in and out over FREE_IN), so nobody shakes hands with the other arm still flung open. -> hand_to entry or None."""
@@ -383,9 +420,8 @@ def _free_hand(st, side, pose, J, M, u, dur):
     if w <= 0:
         return None
     rp, rJ = _base(st, act_gesture="none", held_item=None)
-    p0 = _scr(st, J["hand"][side], M)
-    p1 = _scr(st, rJ["hand"][side], M)
-    return _rig(st, _lerp(p0, p1, w), M) + (1.0, "relax" if w > .5 else None, True)
+    h, e = _arc(J, rJ, side, w)
+    return h + (1.0, "relax" if w > .5 else None, True, e)
 
 
 def _near(J):
@@ -625,7 +661,7 @@ def _give(a, A, B, t, Mf):
     kindA = "grip" if u < P["release"][0] + .06 else ("open" if u < P["release"][0] + .16 else
                                                      postA["hand_kind"].get(ga, "relax"))
     # the giver's other hand (supporting the object at the chest): to its post place while the object leaves
-    oA = _lerp(_scr(A, JpreA["hand"][oa], MA), _scr(A, JpostA["hand"][oa], MA), _ramp(u, *P["extend"]))
+    oA, oAe = _arc(JpreA, JpostA, oa, _ramp(u, *P["extend"]))
     # receiver: open hand to its grip point, grips, pulls the object to its chest
     hB_pre = _scr(B, JpreB["hand"][gb], MB)
     gripB = (H[0] + off(gB, s_it)[0], H[1] + off(gB, s_it)[1])
@@ -635,11 +671,13 @@ def _give(a, A, B, t, Mf):
     else:
         pB = _lerp(gripB, hB_post, _ramp(u, *P["pull"]))
     kindB = "open" if u < P["both"][0] - .07 else "grip"
-    oB0 = _scr(B, JpreB["hand"][ob], MB)
+    JoB = JpreB
     if preB.get("gesture") in TWO_HANDED and preB["hand_kind"].get(ob, "relax") != "relax":
         _, rJ = _base(B, act_gesture="none", held_item=None)
-        oB0 = _lerp(oB0, _scr(B, rJ["hand"][ob], MB), _ramp(u, 0.0, P["reach"][0]))
-    oB = _lerp(oB0, _scr(B, JpostB["hand"][ob], MB), _ramp(u, *P["pull"]))
+        h_, e_ = _arc(JpreB, rJ, ob, _ramp(u, 0.0, P["reach"][0]))
+        JoB = {"P": JpreB["P"], "sh": {ob: _lerp(JpreB["sh"][ob], rJ["sh"][ob], _ramp(u, 0.0, P["reach"][0]))},
+               "elbow": {ob: e_}, "hand": {ob: h_}}
+    oB, oBe = _arc(JoB, JpostB, ob, _ramp(u, *P["pull"]))
     A["act_gesture"] = preA.get("gesture") if u < P["release"][0] else postA.get("gesture")
     B["act_gesture"] = preB.get("gesture") if u < P["pull"][0] else postB.get("gesture")
     # a gesture change with another knee bend (a cowering giver, a belly-laughing receiver) moves the stance over
@@ -648,8 +686,8 @@ def _give(a, A, B, t, Mf):
     _crouch_blend(B, preB["crouch"], postB["crouch"], _ramp(u, P["reach"][0], P["pull"][1]))
     # (the other hands only change place: "free" moves, still cleared from the partner by the rig, so a
     # supporting hand's elbow never swings into the partner's face: rig._clear_elbows)
-    A["hand_to"] = {ga: _rig(A, pA, MA) + (1.0, kindA), oa: _rig(A, oA, MA) + (1.0, None, True)}
-    B["hand_to"] = {gb: _rig(B, pB, MB) + (1.0, kindB), ob: _rig(B, oB, MB) + (1.0, None, True)}
+    A["hand_to"] = {ga: _rig(A, pA, MA) + (1.0, kindA), oa: oA + (1.0, None, True, oAe)}
+    B["hand_to"] = {gb: _rig(B, pB, MB) + (1.0, kindB), ob: oB + (1.0, None, True, oBe)}
     if a["a"] in holders:
         A["ext_grip"] = {ga: item}
     if a["b"] in holders:
@@ -1029,6 +1067,21 @@ def draw_chair(c, st, lw):
     sx, sy, half, back = g["seat_x"], g["seat_y"] + 5 * sq, g["half"], g["back"]
     gy = 0.0
     th = 12.0
+    if kind == "stone":
+        # G15: a flat, weathered rock: a wide flat top at the seat height, sloping sides, flat cel band and cracks
+        w0 = half * 1.55
+        top_y = sy - 2
+        pts = [(sx - w0 * 1.08, gy), (sx - w0 * 1.02, top_y + 22), (sx - w0 * .8, top_y + 2), (sx - w0 * .2, top_y - 3),
+               (sx + w0 * .55, top_y - 1), (sx + w0 * .95, top_y + 6), (sx + w0 * 1.1, top_y + 30), (sx + w0 * 1.15, gy)]
+        path = lambda: flat.smooth_path(c, pts)
+        flat.cel(c, path, "9c958a", "77716a", lw, flat.light_vec(), 18)
+        flat.poly_path(c, [(sx - w0 * .75, top_y + 3), (sx + w0 * .85, top_y + 5), (sx + w0 * .8, top_y + 14),
+                           (sx - w0 * .7, top_y + 12)])
+        flat.src(c, "b3ada2"); c.fill()
+        for a_, b_ in (((sx - w0 * .3, top_y + 20), (sx - w0 * .15, gy - 20)), ((sx + w0 * .5, top_y + 26),
+                                                                                    (sx + w0 * .62, gy - 30))):
+            flat.line(c, [a_, b_], "5f5a54", lw * .6)
+        return
     if kind == "stool":
         col, dark = "b07a45", "8a5a2e"
     elif kind == "wooden":

@@ -92,6 +92,19 @@ def rig_out(m, r):
         # design unit: a planted foot keeps its world point, so |change| x wpx is its slide in px per frame
         extra["aw"] = [[round(float(a[0]), 2), round(float(a[1]), 2)] for a in jn["ankle"]]
         extra["wpx"] = round(sc, 5)
+    if r.get("arm_fs"):
+        extra["arm_fs"] = r["arm_fs"]
+    if r.get("arm_fs_u"):
+        extra["arm_fs_u"] = r["arm_fs_u"]
+    if r.get("leg_fs"):
+        extra["leg_fs"] = r["leg_fs"]
+    if r.get("band_k"):
+        extra["band_k"] = r["band_k"]
+    if r.get("scroll"):
+        # G15: the open scroll in output px (text em size, hand-to-roller grip distance)
+        q = r["scroll"]
+        kp = r["k"] * sc
+        extra["scroll"] = {"u": q["u"], "lines": q["lines"], "text_px": r1(q["text"] * kp), "grip_px": round(q["grip"] * kp, 2)}
     return {**extra, "k": round(r["k"] * sc, 4), "ground": r1(m.transform_point(gx, r["ground"])[1]),
             "sole": [r1(m.transform_point(x, v)[1]) for x, v in zip(sx, r["sole"])], "air": bool(r["air"]),
             "crouch": round(float(r.get("crouch", 0.0)), 3),

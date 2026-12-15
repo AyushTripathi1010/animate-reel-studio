@@ -88,10 +88,23 @@ BANDS = {
     "pov": {},
     "split": {"face_safe": .40},
 }
+BAND_SCALED = ("full", "medium", "two-shot")      # G15: face bands that scale with the head share (rig.face_band_k)
+
+
+def face_band(sz, C=None):
+    """(lo, hi) face band of a size for a character (the full / medium / two-shot bands scale by
+    rig.face_band_k: a realistic, smaller-headed figure keeps the same body framing)."""
+    lo, hi = BANDS[sz]["face"]
+    if C is not None and sz in BAND_SCALED:
+        k = rig.face_band_k(C)
+        return lo * k, hi * k
+    return lo, hi
+
+
 # composition targets (inside the bands)
 TARGET = {"close-up": .45, "medium-cut": .5, "ecu": {"eyes": .62, "mouth": .66, "hand": .55, "item": .55,
                                                      "face": .80},
-          "insert": .52, "ots": .30, "pov": .30, "two-shot-w": .80, "wide-fig": .40}
+          "insert": .52, "insert-page": 1.0, "ots": .30, "pov": .30, "two-shot-w": .80, "wide-fig": .40}
 
 # camera height as a ratio of the subject's eye height, and the horizon bands (screen y as a share of H, from the
 # top): eye level puts the horizon through the subject's eyes; low below 65 % H (or under the frame); high above
@@ -108,6 +121,10 @@ FRAME_INSET = .02                 # medium: gesture hands stay this share of the
 MEDIUM_HANDS_FACE = .255          # ... unless the face would drop below this share of H (band .24-.38)
 MEDIUM_KNEE_MARGIN = 1.02         # ... or the knees would come within 2 % of the frame bottom
 WIDE_FIG_REACH = .44              # wide: tallest figure's screen bounds at the move's full reach (band <= .45)
+INSERT_PAGE_ASPECT = .7           # G15: an insert item at least this wide for its height is framed as a page
+INSERT_PAGE_FRAME_W = .98        # G15: a page insert's page (rollers included) spans this share of the frame width
+INSERT_FACE_CLEAR = .02           # G15: a page insert keeps the reader's chin this share of H above the frame top
+KEY_GESTURES = ("point-up", "abhaya", "explain")   # G15: teaching gestures whose raised hand is key action
 BAND_MARGIN = .005                # the solver aims this far inside a size band (shares of H / W)
 HELD_PULL = .88                   # G14: a wide / full pulls back at most to this share to keep held objects safe
 ACTION_LEAN_U = (.3, .4, .5)      # sit / stand: where in the action the head dips lowest (extra framing samples)
@@ -493,6 +510,7 @@ def measure(st):
     fa = a["face"]
     out = {"face_min": (fa[2] - fa[0], fa[3] - fa[1]), "face": mv(a["face"]), "body": mv(a["body"]), "hands": [mv(h) for h in a["hands"]],
            "held": [mv(b) for _, b in a["held"]], "crown": r["crown"] - oy, "ground": st["root"][1] - oy,
+           "page_text": mv(a["page_text"]) if a.get("page_text") else None,
            "head": (hx_, hy_), "k": k, "lam": k / stage2.K0, "who": st["who"], "i": st["i"], "C": C,
            "root_x": st["root"][0] - ox}
     rx, ry = C.get("head_rx", 70) * k, C.get("head_ry", 78) * k
@@ -505,6 +523,11 @@ def measure(st):
         out["chest"] = j["chest"][0][1] - oy
         out["pelvis"] = j["pelvis"][0][1] - oy
         out["knee"] = (j["knee"][0][1] + j["knee"][1][1]) / 2 - oy
+        if C.get("detail") == "high" and j.get("elbow"):
+            # G15: a realistic figure's arms are body language a medium keeps whole: its elbows stay in the frame
+            # with the gesture hands (an arm leaving the frame and re-entering at the hand reads as a broken arm)
+            ew = C["upper_w"] * k * .7
+            out["arm_boxes"] = [(e[0] - ox - ew, e[1] - oy - ew, e[0] - ox + ew, e[1] - oy + ew) for e in j["elbow"]]
     else:
         fb = out["face"]
         cy = (fb[1] + fb[3]) / 2
@@ -536,6 +559,11 @@ def measure(st):
     # hands holding something: the prop is key action (a two-shot keeps them in the safe box, gestures in the frame)
     hk = [i for i, s_ in enumerate("RL") if s_ in (pose.get("held") or {})]
     out["held_hands"] = [out["hands"][i] for i in hk] if hk and out["hands"] else []
+    # G15: the raised hand of a realistic figure's teaching gesture (KEY_GESTURES) is key action: a medium keeps
+    # it in the safe box (direction_check.check_arms_in_frame), not only in the frame
+    out["key_raised"] = []
+    if C.get("detail") == "high" and st.get("gesture") in KEY_GESTURES and out["gesture_hands"]:
+        out["key_raised"] = [min(out["gesture_hands"], key=lambda b: b[1])]
     return out
 
 
@@ -599,6 +627,8 @@ def _merge(a, b):
     for h in a["held"] + b["held"]:
         hb = _union(hb, h)
     out["held"] = [hb] if hb else []
+    if a.get("page_text") or b.get("page_text"):
+        out["page_text"] = _union(a.get("page_text"), b.get("page_text"))
     out["crown"] = min(a["crown"], b["crown"])
     return out
 
@@ -843,8 +873,12 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
         out["hands"] = [_shift_box(b, dy) for b in ms["hands"]]
         out["key_hands"] = [_shift_box(b, dy) for b in ms["key_hands"]]
         out["gesture_hands"] = [_shift_box(b, dy) for b in ms["gesture_hands"]]
+        out["arm_boxes"] = [_shift_box(b, dy) for b in ms.get("arm_boxes", [])]
         out["held_hands"] = [_shift_box(b, dy) for b in ms.get("held_hands", [])]
+        out["key_raised"] = [_shift_box(b, dy) for b in ms.get("key_raised", [])]
         out["held"] = [_shift_box(b, dy) for b in ms["held"]]
+        if ms.get("page_text"):
+            out["page_text"] = _shift_box(ms["page_text"], dy)
         for k_ in ("crown", "ground", "chest", "pelvis", "knee"):
             out[k_] = ms[k_] + dy
         out["head"] = (ms["head"][0], ms["head"][1] + dy)
@@ -915,6 +949,7 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
         Mag, anchor, target = 1.0, (W / 2, yh), (vx + vw / 2, vy + vh * .45)
         sub_boxes, soft_boxes, frame_boxes, held_boxes = [], [], [], []
         soft_floor = held_floor = None
+        page_clear = False
     else:
         f = foc[0] if foc else None
         lam_s = f["lam"] if f is not None else lam_w
@@ -923,6 +958,7 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
         frame_boxes = []
         held_boxes = []                         # G14: held objects (key action) kept in the safe box when that fits
         soft_floor = held_floor = None
+        page_clear = False                      # G15: a page insert whose reader's face is framed off the top
         if sz == "wide":
             allm = [SH[i] for i in sorted(SH) if SH[i]["who"] != owner]
             U, figmax, figreach = None, 1.0, 1.0
@@ -959,7 +995,7 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
                 target = ((S[0] + S[2]) / 2, S[1] + vh * .012)
             sub_boxes = [(b, f["lam"]) for b in [f["face"]] + f["key_hands"]]
             held_boxes = [(hb, f["lam"]) for hb in f["held"]]
-            held_floor = max(Mag * HELD_PULL, (BANDS["full"]["face"][0] + BAND_MARGIN) * vh / max(1.0, box_h(f["face"])))
+            held_floor = max(Mag * HELD_PULL, (face_band("full", f["C"])[0] + BAND_MARGIN) * vh / max(1.0, box_h(f["face"])))
             # head to feet: the soles stay in the frame through the camera move (a push-in pulls back first)
             bb = f["body"]
             frame_boxes = [((bb[0], f["ground"] - 2.0, bb[2], f["ground"]), f["lam"])]
@@ -1001,27 +1037,27 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
                     slack = (vy + vh * .96) - (S[1] + vh * .02) - span
                     if slack > 0:
                         target = (target[0], target[1] + TWO_SHOT_HEADROOM * slack)
-            if sz == "medium" and f["held"]:
+            if sz == "medium" and (f["held"] or f.get("key_raised")):
                 # G14: a held object is key action: pull back (inside the medium band) until it is in the safe box
-                held_boxes = [(hb, f["lam"]) for hb in f["held"]]
-                held_floor = max((BANDS["medium"]["face"][0] + BAND_MARGIN) * vh / max(1.0, box_h(f["face"])),
+                held_boxes = [(hb, f["lam"]) for hb in f["held"] + f.get("key_raised", [])]
+                held_floor = max((face_band("medium", f["C"])[0] + BAND_MARGIN) * vh / max(1.0, box_h(f["face"])),
                                  MEDIUM_KNEE_MARGIN * ((vy + vh) - (S[1] + vh * .02)) / max(1.0, f["knee"] - top))
-            if sz == "medium" and f["gesture_hands"]:
+            if sz == "medium" and (f["gesture_hands"] or f.get("arm_boxes")):
                 # a medium keeps a gesture's hands inside the frame (not the safe box: body language, not key
                 # action) when that fits without leaving the size band: pull back down to MEDIUM_HANDS_FACE at
                 # most, otherwise the hands may be cut
                 Uh = f["face"]
-                for hb in f["gesture_hands"]:
+                for hb in f["gesture_hands"] + f.get("arm_boxes", []):
                     Uh = _union(Uh, hb)
                 Mag_h = (1 - 2 * FRAME_INSET) * vw / max(1.0, box_w(Uh))
-                Mag_floor = MEDIUM_HANDS_FACE * vh / max(1.0, box_h(f["face"]))
+                Mag_floor = MEDIUM_HANDS_FACE * rig.face_band_k(f["C"]) * vh / max(1.0, box_h(f["face"]))
                 # ... and the knees stay under the frame bottom (a medium cuts between the hips and the knees)
                 Mag_floor = max(Mag_floor, MEDIUM_KNEE_MARGIN * ((vy + vh) - (S[1] + vh * .02)) /
                                 max(1.0, f["knee"] - top))
                 soft_floor = min(Mag, Mag_floor)
                 if Mag_h < Mag:
                     Mag = max(Mag_h, soft_floor)
-                soft_boxes = [(hb, f["lam"]) for hb in f["gesture_hands"]]
+                soft_boxes = [(hb, f["lam"]) for hb in f["gesture_hands"] + f.get("arm_boxes", [])]
         elif sz in ("close-up", "ots", "pov"):
             fb = f["face"]
             tgt = TARGET["close-up"] if sz == "close-up" else TARGET[sz]
@@ -1035,6 +1071,7 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
             target = (tx, S[1] + vh * (.02 if sz == "close-up" else .05))
             sub_boxes = [(fb, f["lam"])]
         else:                                   # ecu / insert
+            sub_boxes_page = None
             sb, kind = _subject_box(sz, [f] if f is not None else [None], part, detail_box) if (f is not None or
                                                                                                detail_box) else (None, None)
             if sz == "ecu":
@@ -1044,12 +1081,35 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
             else:
                 Mag = TARGET["insert"] * min(vw / max(1.0, box_w(sb)), vh / max(1.0, box_h(sb) * 1.25))
                 target = ((S[0] + S[2]) / 2, (S[1] + S[3]) / 2)
+                if kind == "item" and box_w(sb) >= INSERT_PAGE_ASPECT * box_h(sb):
+                    # G15: a page (an open scroll, a sheet held wide) is the whole shot: the page with its rollers
+                    # fills the frame's width (INSERT_PAGE_FRAME_W) and its written area (the key action: the
+                    # text) fits the safe box; the move's growth zr included (a push-in ends there)
+                    tb = (f or {}).get("page_text") or sb
+                    Mag = max(Mag, min(INSERT_PAGE_FRAME_W * vw / max(1.0, box_w(sb)),
+                                       (S[2] - S[0]) / max(1.0, box_w(tb)),
+                                       (S[3] - S[1]) / max(1.0, box_h(tb))) / zr)
+                    if tb is not sb:
+                        sub_boxes_page = [(tb, lam_s)]
+                        frame_boxes = [(sb, lam_s)]
+                    if f is not None and f.get("face"):
+                        # ... and an insert shows the page, not its reader: raise the page (its writing not above
+                        # the safe box) until the reader's face is wholly above the frame's top edge, never cut at
+                        # the eyes
+                        cy_ = (sb[1] + sb[3]) / 2
+                        clear = vy - INSERT_FACE_CLEAR * vh - Mag * (f["face"][3] - cy_)
+                        lowest = S[1] + Mag * (cy_ - tb[1])
+                        target = (target[0], max(lowest, min(target[1], clear)))
+                        # the face is off the frame: the insert's face cap (a face shown small) does not hold the
+                        # page back (it kept a page insert at a loose full figure: neck to sandals)
+                        page_clear = target[1] <= clear + .5
             anchor = ((sb[0] + sb[2]) / 2, (sb[1] + sb[3]) / 2)
             if kind == "detail":
                 lam_s = lam_w
-            sub_boxes = [(sb, lam_s)]
+            sub_boxes = sub_boxes_page or [(sb, lam_s)]
     fband = (BANDS.get(sz) or {}).get("face")
-    if fband and foc and sz != "pov":
+    if fband and foc and sz != "pov" and not page_clear:
+        fband = face_band(sz, foc[0]["C"]) if sz in BAND_SCALED else fband
         # the face stays under the band's top through the move (a push-in or a zoom-punch grows it by zr)
         fh = max(box_h(x["face"]) for x in (foc if sz == "two-shot" else foc[:1]))
         Mag_hi = (fband[1] - BAND_MARGIN) * vh / (zr * max(1.0, fh))
@@ -1732,6 +1792,7 @@ def band_eval(cam, SH, foc, zr, pdx, pdy):
             fhm = fh_ * sh_
             fw_ = (fbm[2] - fbm[0]) / vw
             human = ms["C"].get("kind", "human") == "human"
+            lo, hi = face_band(sz, ms["C"]) if sz in BAND_SCALED else BANDS[sz]["face"]
             ok_f = lo + tol <= fhm and fh_ <= hi - tol
             if not human and sz in ("medium", "close-up"):
                 ok_f = ok_f or (fhm >= lo * .8 + tol and fw_ >= .7 + tol and fh_ <= hi - tol)
@@ -2507,6 +2568,9 @@ def _telemetry(c, tel, R, shot, view, recs, t, d, layout):
             for name, b in a["held"]:
                 objs.append({"id": name, "kind": "held", "box": tel_mod.box_r(bx(b)), "holder": st["who"],
                              "pane": st.get("pane", 0)})
+                if name == "scroll" and a.get("page_text"):
+                    # G15: the key action of an open page is its writing (key_action_safe checks this box)
+                    objs[-1]["key_box"] = tel_mod.box_r(bx(a["page_text"]))
         if cam.detail and cam.view != "top":
             dd = bg2.detail_box(cam.bg, cam.detail)
             if dd is not None:
@@ -2608,6 +2672,8 @@ def _key_box(st, cam, a):
     ox, oy = st["eoff"]
     part = cam.part or ("eyes" if cam.size == "ecu" else None)
     sb, kind = _subject_box(cam.size, [ms], part, None)
+    if kind == "item" and cam.size == "insert" and ms.get("page_text") and sb == ms["held"][0]:
+        sb = ms["page_text"]                # G15: a page's key feature is its writing (the rollers may reach the edges)
     return (sb[0] + ox, sb[1] + oy, sb[2] + ox, sb[3] + oy)
 
 

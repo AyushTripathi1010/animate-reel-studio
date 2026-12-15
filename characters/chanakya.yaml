@@ -1,0 +1,65 @@
+# Chanakya: the teacher-strategist of the Chanakya motivation reels. Design file: characters/design/chanakya.md
+# (reference image characters/design/chanakya_ref.png). Drawn at the detail tier (engine/hd.py): realistic adult
+# proportions, flat fills and flat cel shapes only. Permanent: guarded by characters/sheets/chanakya.png and
+# tests/test_engine_v2_chanakya.py.
+id: chanakya
+name: Chanakya
+description: Ancient teacher and strategist. Shikha, tripundra, rudraksha, saffron angavastram, golden dhoti.
+kind: human
+age: adult
+gender: male
+face_shape: long
+skin: e9a066
+hair:
+  style: bald
+  color: '472214'
+clothes:
+  color: e3731e      # the format-1 figure (legacy reels) keeps its default cut; the v2 look is below
+accessories:
+- name: tilak
+  color: d41a16
+- name: earrings
+  color: d9a23a
+blink_offset: 1.3
+v2:
+  detail: high
+  height: 1.06
+  build:
+    shoulders: 1.0
+    hips: .98
+    belly: 0.0
+  skin: e9a066
+  face:
+    shape: long
+    iris: 4a2a17
+    lips: b8684e
+    brow_color: 2a1a14
+  hair:
+    style: shikha
+    color: '472214'
+  top:
+    style: angavastram
+    color: e3731e
+    border: ae2c19
+  bottom:
+    style: dhoti
+    color: f6aa2e
+    border: ae2c19
+  shoes:
+    style: toe-ring
+    color: 7a4424
+  accessories:
+  - name: tripundra
+    color: f2e8d0
+  - name: tilak
+    color: d41a16
+  - name: hoops
+    color: d9a23a
+  - name: rudraksha
+    color: 5c2a14
+  - name: armbands
+    color: 5c2a14
+  - name: bracelets
+    color: 5c2a14
+  expressions: [calm, gentle, smile, knowing, stern, meditative]
+  personality: 'Calm, sharp eyes; slow deliberate gestures; one raised finger on the key line; never a joke.'

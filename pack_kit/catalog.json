@@ -1,6 +1,6 @@
 {
  "catalog": 1,
- "version": "7ef023",
+ "version": "f71c37",
  "reelpack": 3,
  "limits": {
   "reels": 12,
@@ -299,6 +299,18 @@
    "page": "characters/bunty.md"
   },
   {
+   "id": "chanakya",
+   "name": "Chanakya",
+   "role": "Teacher",
+   "tags": [
+    "chanakya_motivation"
+   ],
+   "kind": "human",
+   "age": "adult",
+   "gender": "male",
+   "page": "characters/chanakya.md"
+  },
+  {
    "id": "chintu",
    "name": "Chintu",
    "role": "Kid",
@@ -421,20 +433,6 @@
    "age": null,
    "gender": null,
    "page": "characters/tommy.md"
-  },
-  {
-   "id": "chanakya",
-   "name": "Chanakya",
-   "role": "Acharya (teacher)",
-   "tags": [
-    "chanakya_motivation"
-   ],
-   "kind": "human",
-   "age": "old",
-   "gender": "male",
-   "page": "characters/chanakya.md",
-   "status": "planned:G15",
-   "reserved": true
   }
  ],
  "voices": [
@@ -831,6 +829,12 @@
    "embarrassed",
    "secretive",
    "dead",
+   "calm",
+   "gentle",
+   "smile",
+   "knowing",
+   "stern",
+   "meditative",
    "grin",
    "shock",
    "thinking",
@@ -863,7 +867,13 @@
    "open-arms",
    "hold",
    "hands-low",
-   "hold-rail"
+   "hold-rail",
+   "hand-on-hip",
+   "abhaya",
+   "gyan",
+   "dhyana",
+   "scroll-read",
+   "explain"
   ],
   "sizes": [
    "wide",
@@ -926,7 +936,8 @@
    "plastic",
    "stool",
    "wooden",
-   "seat"
+   "seat",
+   "stone"
   ],
   "actions": [
    "give",
@@ -962,7 +973,8 @@
    "hijab",
    "side-part",
    "buzz",
-   "none"
+   "none",
+   "shikha"
   ],
   "tops": [
    "tshirt",
@@ -975,7 +987,8 @@
    "uniform",
    "dress",
    "suit",
-   "sheet"
+   "sheet",
+   "angavastram"
   ],
   "bottoms": [
    "jeans",
@@ -985,7 +998,8 @@
    "track",
    "skirt",
    "saree",
-   "none"
+   "none",
+   "dhoti"
   ],
   "shoes": [
    "sneakers",
@@ -993,7 +1007,8 @@
    "sandals",
    "running",
    "school",
-   "none"
+   "none",
+   "toe-ring"
   ],
   "builds": [
    "slim",
@@ -1030,7 +1045,13 @@
    "dupatta",
    "tilak",
    "lanyard",
-   "collar"
+   "collar",
+   "tripundra",
+   "hoops",
+   "rudraksha",
+   "armbands",
+   "bracelets",
+   "janeu"
   ],
   "skin_tones": [
    "fair",
@@ -1177,6 +1198,16 @@
    ]
   },
   {
+   "id": "ashram",
+   "status": "ready",
+   "details": [
+    "hut",
+    "banyan",
+    "tulsi",
+    "yajna_kund"
+   ]
+  },
+  {
    "id": "building_entrance",
    "status": "ready",
    "details": [
@@ -1263,6 +1294,14 @@
    ]
   },
   {
+   "id": "jungle_clearing",
+   "status": "ready",
+   "details": [
+    "banyan",
+    "flat_stone"
+   ]
+  },
+  {
    "id": "kids_room",
    "status": "ready",
    "details": [
@@ -1326,6 +1365,14 @@
    "details": []
   },
   {
+   "id": "river_ghat",
+   "status": "ready",
+   "details": [
+    "peepal",
+    "diyas"
+   ]
+  },
+  {
    "id": "rooftop-sunrise",
    "status": "ready",
    "details": []
@@ -1371,18 +1418,6 @@
    "id": "track",
    "status": "ready",
    "details": []
-  },
-  {
-   "id": "ashram",
-   "status": "planned:G15",
-   "fallback": "temple",
-   "reserved": true
-  },
-  {
-   "id": "jungle_clearing",
-   "status": "planned:G15",
-   "fallback": "forest",
-   "reserved": true
   },
   {
    "id": "riverside_ghat",
@@ -2298,13 +2333,6 @@
  "planned": [
   {
    "section": "emotions",
-   "value": "calm",
-   "stage": "G15",
-   "fallback": "idle",
-   "note": "neutral teaching face"
-  },
-  {
-   "section": "emotions",
    "value": "gentle-smile",
    "stage": "G15",
    "fallback": "happy",
@@ -2312,31 +2340,10 @@
   },
   {
    "section": "emotions",
-   "value": "smile",
-   "stage": "G15",
-   "fallback": "happy",
-   "note": "fuller smile, teeth just visible"
-  },
-  {
-   "section": "emotions",
    "value": "knowing-smirk",
    "stage": "G15",
    "fallback": "smug",
    "note": "one mouth corner up, one brow raised"
-  },
-  {
-   "section": "emotions",
-   "value": "stern",
-   "stage": "G15",
-   "fallback": "determined",
-   "note": "brows down, firm mouth"
-  },
-  {
-   "section": "emotions",
-   "value": "meditative",
-   "stage": "G15",
-   "fallback": "idle",
-   "note": "eyes closed, serene, faint smile"
   },
   {
    "section": "poses",
@@ -2381,60 +2388,11 @@
    "note": "a hand of generic colour cards"
   },
   {
-   "section": "chairs",
-   "value": "stone",
-   "stage": "G15",
-   "fallback": "stool",
-   "note": "sit on a flat rock"
-  },
-  {
-   "section": "hair",
-   "value": "shikha",
-   "stage": "G15",
-   "fallback": "bald",
-   "note": "shaved head with a long tuft at the crown"
-  },
-  {
-   "section": "bottoms",
-   "value": "dhoti",
-   "stage": "G15",
-   "fallback": "pyjama",
-   "note": "ankle-length dhoti"
-  },
-  {
-   "section": "tops",
-   "value": "angavastram",
-   "stage": "G15",
-   "fallback": "kurta",
-   "note": "draped upper cloth"
-  },
-  {
    "section": "shoes",
    "value": "khadau",
    "stage": "G15",
    "fallback": "sandals",
    "note": "wooden sandals"
-  },
-  {
-   "section": "accessories",
-   "value": "tripundra",
-   "stage": "G15",
-   "fallback": "tilak",
-   "note": "three-line forehead mark"
-  },
-  {
-   "section": "accessories",
-   "value": "rudraksha",
-   "stage": "G15",
-   "fallback": "necklace",
-   "note": "rudraksha mala (colour 6b3a1f)"
-  },
-  {
-   "section": "accessories",
-   "value": "janeu",
-   "stage": "G15",
-   "fallback": null,
-   "note": "sacred thread (dropped until then)"
   },
   {
    "section": "species_animal",
@@ -2484,27 +2442,6 @@
    "stage": "later",
    "fallback": "ghost",
    "note": "drawn as a ghost for now"
-  },
-  {
-   "section": "characters",
-   "value": "chanakya",
-   "stage": "G15",
-   "fallback": "inline stand-in look (kurta, pyjama, sandals, bald, tilak)",
-   "note": ""
-  },
-  {
-   "section": "reserved_locations",
-   "value": "ashram",
-   "stage": "G15",
-   "fallback": "temple",
-   "note": "reserved: reference it, never define it"
-  },
-  {
-   "section": "reserved_locations",
-   "value": "jungle_clearing",
-   "stage": "G15",
-   "fallback": "forest",
-   "note": "reserved: reference it, never define it"
   },
   {
    "section": "reserved_locations",
@@ -2816,7 +2753,13 @@
     "laugh",
     "embarrassed",
     "secretive",
-    "dead"
+    "dead",
+    "calm",
+    "gentle",
+    "smile",
+    "knowing",
+    "stern",
+    "meditative"
    ],
    "emotion_alias": {
     "grin": "happy",
@@ -2851,7 +2794,13 @@
     "open-arms",
     "hold",
     "hands-low",
-    "hold-rail"
+    "hold-rail",
+    "hand-on-hip",
+    "abhaya",
+    "gyan",
+    "dhyana",
+    "scroll-read",
+    "explain"
    ],
    "two_handed": [
     "akimbo",
@@ -2881,7 +2830,8 @@
     "plastic",
     "stool",
     "wooden",
-    "seat"
+    "seat",
+    "stone"
    ],
    "looks": [
     "center",
@@ -3682,6 +3632,7 @@
     "recap_max_s": 2.0,
     "loop_ssim": 0.6,
     "text_min_px": 56.0,
+    "limb_pop_px": 40.0,
     "frame1_face": 0.18,
     "frame1_object": 0.15
    },
@@ -3735,7 +3686,8 @@
       "layers",
       "set_clear",
       "set_lines",
-      "track"
+      "track",
+      "prop_continuity"
      ]
     },
     {
@@ -3749,6 +3701,7 @@
       "foot_slide",
       "walk",
       "limbs_attached",
+      "limb_pops",
       "height_ratio"
      ]
     },
@@ -3786,7 +3739,9 @@
       "safe_zone_skill",
       "safe_zone_platform",
       "key_action_safe",
-      "text_safe_box"
+      "text_safe_box",
+      "insert_faces",
+      "arms_in_frame"
      ]
     },
     {
@@ -3922,12 +3877,15 @@
     "hide",
     "listen",
     "look",
+    "lotus",
     "mood",
     "move",
     "opacity",
+    "pose",
     "position",
     "safe",
     "scale",
+    "scroll",
     "seated",
     "shadow",
     "show",

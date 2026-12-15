@@ -197,6 +197,8 @@ def resolve_cast(shot, view, t, d, m, figs, style=None, slot_fn=None, slot_perm=
         mouth = (m * st_mouth if styled else m) if talking else 0.0
         # S11 lip sync (format 2): the frame's mouth shape and stress pulse ride on m (engine/lipsync.Voice)
         vis = getattr(m, "vis", None) if talking else None
+        fine = getattr(m, "fine", None) if talking else None          # G15: the detail tier's fine viseme
+        jaw = getattr(m, "jaw", None) if talking else None            # ... and its jaw (audio envelope)
         stress = float(getattr(m, "stress", 0.0)) if talking else 0.0
         entering = (enter in ("left", "right", "bottom", "top") and t < .3) or \
             (ex in ("left", "right", "bottom", "top") and t > d - .3)
@@ -204,7 +206,7 @@ def resolve_cast(shot, view, t, d, m, figs, style=None, slot_fn=None, slot_perm=
                         look_spec=e.get("look"), gesture=e.get("gesture", "none"), side=e.get("gesture_side", "right"),
                         tilt=tilt, flip=bool(e.get("flip", False)), opacity=val(e.get("opacity", 1.0), t, d, 1.0),
                         z=z, show=(e.get("show"), e.get("hide")), talking=talking, i=i, from_slot=from_slot,
-                        vis=vis, stress=stress,
+                        vis=vis, stress=stress, fine=fine, jaw=jaw, d=d,
                         entry=e, gesture_given="gesture" in e, eoff=eoff, still=still,
                         t_raw=t + float(e.get("time_offset", 0))))
     by_id = {}

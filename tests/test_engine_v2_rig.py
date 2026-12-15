@@ -184,9 +184,19 @@ def test_no_floating_hands_any_gesture(cid):
         for f in (0.0, .5, .95, -.5):
             for item in (None, "tiffin"):
                 a, pose, J = render_alpha(C, k=k, x=x, ground=g, f=f, gesture=gesture, t=.2, item=item)
-                for s_ in "RL":
-                    assert rig.dist(J["sh"][s_], J["elbow"][s_]) == pytest.approx(C["upper"], abs=1e-6)
-                    assert rig.dist(J["elbow"][s_], J["hand"][s_]) == pytest.approx(C["fore"], abs=1e-6)
+                rec = rig.rig_record(C, J, pose)
+                for i, s_ in enumerate("RL"):
+                    # G15: an arm reaching towards the camera (a held-out scroll, or an elbow swivelled through the
+                    # camera axis between its two IK solutions) is foreshortened: the record reports the drawn
+                    # factors, and a swivel only ever shortens a bone (never stretches it)
+                    fs = (rec.get("arm_fs") or [1.0, 1.0])[i]
+                    fu = (rec.get("arm_fs_u") or [1.0, 1.0])[i]
+                    pfs = float((pose.get("arm_fs") or {}).get(s_, 1.0))
+                    pfu = float((pose.get("arm_fs_u") or {}).get(s_, 1.0))
+                    assert rig.dist(J["sh"][s_], J["elbow"][s_]) == pytest.approx(C["upper"] * fs * fu, abs=.05)   # factors rounded to 4 places
+                    assert rig.dist(J["elbow"][s_], J["hand"][s_]) == pytest.approx(C["fore"] * fs, abs=.05)   # factors rounded to 4 places
+                    assert rig.dist(J["elbow"][s_], J["hand"][s_]) <= C["fore"] * pfs + 1e-6
+                    assert rig.dist(J["sh"][s_], J["elbow"][s_]) <= C["upper"] * pfs * pfu + 1e-6
                 assert all(_hands_in_main_blob(a, J, k, x, g)), (cid, gesture, f, item)
 
 
@@ -196,7 +206,9 @@ def test_unreachable_reach_keeps_hand_on_arm():
     k, x, g = 1.0, 380.0, 1400.0
     a, pose, J = render_alpha(C, k=k, x=x, ground=g, reach=(2000.0, -900.0, 1.0, "grip", "phone"))
     for s_ in "RL":
-        assert rig.dist(J["elbow"][s_], J["hand"][s_]) == pytest.approx(C["fore"], abs=1e-6)
+        # stretched out straight (a swivel at full reach shortens it by well under 1%)
+        assert rig.dist(J["elbow"][s_], J["hand"][s_]) == pytest.approx(C["fore"], rel=1e-2)
+        assert rig.dist(J["sh"][s_], J["elbow"][s_]) == pytest.approx(C["upper"], rel=1e-2)
     assert all(_hands_in_main_blob(a, J, k, x, g))
 
 

@@ -994,6 +994,21 @@ def _pose_kw(st):
         kw["listen"] = True
     if st.get("vis") is not None:
         kw["vis"] = st["vis"]                # S11 lip sync: the frame's mouth shape from the audio
+        if st.get("fine"):
+            kw["fine"] = st["fine"]          # G15: the fine viseme (detail-tier mouth set)
+        if st.get("jaw") is not None:
+            kw["jaw"] = st["jaw"]
+    entry = st.get("entry") or {}
+    if isinstance(entry.get("scroll"), dict) and st["C"]["kind"] == "human":
+        # G15: an open scroll between both hands (engine/scroll.py); unroll by the shot clock
+        from . import scroll as _sc
+        spec = entry["scroll"]
+        d_ = float(st.get("d") or 10.0)
+        kw["gesture"] = "scroll-read"
+        kw["scroll"] = {"u": _sc.unroll(spec, st["t"], d_), "lines": entry.get("_scroll_lines") or [],
+                        "line_t": _sc.line_time(spec, st["t"], d_), "hold": spec.get("hold", "chest")}
+    if entry.get("pose") == "padmasana" or entry.get("lotus"):
+        kw["lotus"] = True                   # G15: seated cross-legged on the ground
     if st.get("gt") is not None:
         kw["gt"] = st["gt"]
     af = st.get("act_from")
@@ -1020,7 +1035,7 @@ def posed(st):
     the telemetry (the three always agree)."""
     wp = st.get("wpose")
     tf = st.get("turn_feet")
-    key = (st["t"], st["f"], st["ht"], st["mood"], st.get("mouth"), st.get("vis"), st.get("reach"),
+    key = (st["t"], st["f"], st["ht"], st["mood"], st.get("mouth"), st.get("vis"), st.get("fine"), st.get("jaw"), st.get("reach"),
            st.get("held_item"),
            tuple(st["look"]) if st.get("look") is not None else None, st.get("hp"),
            tf, st.get("crouch"), st.get("weight"),
@@ -1060,9 +1075,16 @@ def anchors_for(st):
           "head": tp(r["head"]), "crown": ground + r["crown"] * k,
           "joints": {n: [tp(p) for p in v] for n, v in r["joints"].items()},
           "bones": {n: v * k for n, v in r["bones"].items()}}
-    return {"face": tr(a["face"]), "body": tr(a["body"]), "hands": [tr(b) for b in a["hands"]],
-            "feet": [tr(b) for b in a["feet"]], "held": [(n, tr(b)) for n, b in a["held"]],
-            "gesture": pose.get("gesture", "none"), "rig": rr}
+    for key in ("arm_fs", "arm_fs_u", "leg_fs", "scroll", "band_k"):   # G15: foreshortened limbs, the open scroll,
+        # face-band scale
+        if r.get(key):
+            rr[key] = r[key]
+    out = {"face": tr(a["face"]), "body": tr(a["body"]), "hands": [tr(b) for b in a["hands"]],
+           "feet": [tr(b) for b in a["feet"]], "held": [(n, tr(b)) for n, b in a["held"]],
+           "gesture": pose.get("gesture", "none"), "rig": rr}
+    if a.get("page_text"):
+        out["page_text"] = tr(a["page_text"])       # G15: an open page's written area (key action)
+    return out
 
 
 SHADOW = ("000000", .16)

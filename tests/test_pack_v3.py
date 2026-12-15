@@ -187,7 +187,16 @@ def test_twins_missing_language_is_an_error_with_a_fix_line(real_root):
     assert "english" in rep["fix_request"] and "E1" in rep["fix_request"]
 
 
+def _without_chanakya(root):
+    """G15 ships characters/chanakya.yaml: these tests keep a root where the pack's Chanakya is still new (the
+    stand-in path), so the copied file is removed."""
+    (root / "characters" / "chanakya.yaml").unlink(missing_ok=True)
+    from app.api import pack_vocab
+    pack_vocab.clear()
+
+
 def test_prop_text_per_language_and_chanakya_stand_in(real_root):
+    _without_chanakya(real_root)
     rep = pack_v3.submit_text(example("s5"))
     assert rep["status"] == "ok" and rep["counts"]["W"] == 0, rep["items"]
     eps = episodes(rep)
@@ -296,11 +305,15 @@ def test_pack_id_clash_defaults_to_new(real_root):
 
 
 def test_upgrades_wait_for_the_engine_and_apply_when_ready(real_root):
+    _without_chanakya(real_root)
     rep = pack_v3.submit_text(example("s5"))
     out = pack_apply.apply(rep["pending_id"])
     ep = out["episodes"][0]
     st = pack_apply.upgrades_status(ep)
-    assert st["ready"] == [] and st["waiting"] and st["temporary_look"] == ["chanakya"]
+    assert st["waiting"] and st["temporary_look"] == ["chanakya"]
+    # G15 shipped the locations, poses and the scroll: those upgrades are ready, the character still waits
+    assert "character" not in {u["section"] for u in st["ready"]}
+    assert "character" in {u["section"] for u in st["waiting"]}
     # the user (or G15) adds characters/chanakya.yaml: the stand-in upgrade becomes ready
     bunty = yaml.safe_load((real_root / "characters" / "bunty.yaml").read_text())
     bunty.update(id="chanakya", name="Chanakya")
@@ -309,8 +322,8 @@ def test_upgrades_wait_for_the_engine_and_apply_when_ready(real_root):
     from app.api import pack_vocab
     pack_vocab.clear()
     st = pack_apply.upgrades_status(ep)
-    assert [u["section"] for u in st["ready"]] == ["character"] and st["temporary_look"] == []
-    assert pack_apply.apply_upgrades(ep)["applied"] == 1
+    assert "character" in [u["section"] for u in st["ready"]] and st["temporary_look"] == []
+    assert pack_apply.apply_upgrades(ep)["applied"] == len(st["ready"])
     data = yaml.safe_load((real_root / "episodes" / f"{ep}.yaml").read_text())
     assert "character_defs" not in data
 

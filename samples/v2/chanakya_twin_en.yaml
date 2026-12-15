@@ -1,0 +1,109 @@
+# Engine v2 (G15) Chanakya twin sample, English cut. The twin (chanakya_twin_hi.yaml) has the
+# same shots and timing (min_seconds covers both lines). Chanakya opens a scroll at the ghat and reads Chanakya
+# Niti 6.7 (kalah pachati bhutani: time ripens all beings); the shloka is public domain. Original art.
+format: 2
+id: v2_chanakya_twin_en
+title: "The Truth of Time"
+series: "Engine v2 samples"
+part: 1
+genre: motivational
+language: english
+target_seconds: 24
+captions: false
+characters: [chanakya]
+shots:
+  - id: 01_chanakya
+    beat: hook
+    speaker: chanakya
+    dialogue: "You think there is still plenty of time?"
+    direction: "A knowing half smile, straight to camera"
+    location: ashram
+    size: close-up
+    camera: {move: slow-push, amount: 0.06}
+    lead_in: 0.2
+    cast:
+      - {who: chanakya, mood: knowing, look: camera, gesture: hand-on-hip}
+    min_seconds: 3.4
+
+  - id: 02_chanakya
+    beat: setup
+    speaker: chanakya
+    dialogue: "Listen. This is what the Niti says."
+    direction: "Calm, unrolling the scroll"
+    location: river_ghat
+    size: full
+    angle: high
+    camera: static
+    lead_in: 0.2
+    cast:
+      - {who: chanakya, mood: calm, look: down, scroll: {text: ["Chanakya Niti"], at: "0.3s", dur: "1.6s"}}
+    min_seconds: 3.1
+
+  - id: 03_chanakya
+    beat: fact
+    speaker: chanakya
+    dialogue: "Time ripens all beings, and takes them away. Time stays awake while we sleep. No one gets past time."
+    direction: "Slow, every word clear"
+    location: river_ghat
+    size: insert
+    focus: {who: chanakya, part: item}
+    camera: {move: slow-push, amount: 0.06}
+    lead_in: 0.2
+    cast:
+      - {who: chanakya, mood: calm, look: down, scroll: {text: ["Time ripens all,", "time takes all.", "Time is awake", "while all sleep;", "none escapes it."], open: true, at: 0, reveal: line, every: "0.9s", hold: waist}}
+    min_seconds: 7.8
+
+  - id: 04_chanakya
+    beat: escalation
+    speaker: chanakya
+    dialogue: "Time stays awake even while you sleep. It waits for no one."
+    direction: "Explaining, gentle"
+    location: jungle_clearing
+    size: full
+    camera: {move: slow-push, amount: 0.05}
+    lead_in: 0.2
+    cast:
+      - {who: chanakya, mood: gentle, look: camera, seated: true, chair: stone, gesture: explain}
+    min_seconds: 5.2
+
+  - id: 05_chanakya
+    beat: turn
+    speaker: chanakya
+    dialogue: "Whoever masters time, masters the game."
+    direction: "Seated in meditation, deep calm"
+    location: ashram
+    size: full
+    angle: high
+    camera: {move: slow-push, amount: 0.05}
+    lead_in: 0.2
+    cast:
+      - {who: chanakya, mood: calm, look: camera, pose: padmasana, gesture: gyan}
+    min_seconds: 3.8
+
+  - id: 06_chanakya
+    beat: climax
+    speaker: chanakya
+    dialogue: "So start today. Right now!"
+    direction: "Stern, finger raised"
+    style: loud
+    location: river_ghat
+    grade: golden
+    size: medium
+    angle: low
+    camera: static
+    sound: {climax: true}
+    lead_in: 0.5
+    cast:
+      - {who: chanakya, mood: stern, look: camera, gesture: point-up}
+    min_seconds: 2.9
+
+  - id: 07_reaction
+    beat: reaction
+    location: river_ghat
+    grade: golden
+    size: close-up
+    cast:
+      - {who: chanakya, mood: [{t: 0, mood: stern}, {t: "25%", mood: knowing}], look: camera}
+    sfx:
+      - {name: ding, at: 0.3}
+    min_seconds: 1.2

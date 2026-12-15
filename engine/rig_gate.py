@@ -69,13 +69,87 @@ def limbs_attached(tel, tol=BONE_TOL):
             for a, c, bone in pairs:
                 for i in range(2):
                     p, q = j[a][i], j[c][i]
-                    dv = math.hypot(q[0] - p[0], q[1] - p[1]) - b[bone]
+                    fs = (r.get("arm_fs") or (1.0, 1.0))[i] if bone in ("upper", "fore") else 1.0
+                    if bone == "upper":
+                        fs *= (r.get("arm_fs_u") or (1.0, 1.0))[i]     # the upper arm alone towards the camera
+                    if bone in ("thigh", "shin") and r.get("leg_fs"):
+                        fs = r["leg_fs"][i][0 if bone == "thigh" else 1]   # a knee swivelled towards the camera
+                    if fs > 1.0 + 1e-3:
+                        # a foreshortened bone is only ever drawn shorter: a longer one is a stretched limb
+                        bad.append({"f": fr["f"], "who": ch["id"], "bone": bone, "side": "RL"[i],
+                                    "dev_px": round(b[bone] * (fs - 1.0), 2), "stretched": True})
+                    dv = math.hypot(q[0] - p[0], q[1] - p[1]) - b[bone] * fs     # G15: foreshortened arms
                     # telemetry rounds coordinates to 0.1 px: allow that on top of the tolerance
                     worst = max(worst, abs(dv))
                     if abs(dv) > tol + .15:
                         bad.append({"f": fr["f"], "who": ch["id"], "bone": bone, "side": "RL"[i],
                                     "dev_px": round(dv, 2)})
     return worst, bad
+
+
+POP_PX = 40.0               # G15: a middle joint (elbow, knee) moving this much further than its limb's end in a frame
+POP_RATIO = 3.0             # ... and more than this many times as far (a walking knee leads its foot at toe-off)
+LIMB_CHAINS = (("elbow", "shoulder", "hand"), ("knee", "hip", "ankle"))
+
+
+def _side_off(root, mid, end):
+    """Signed distance (px) of the middle joint from the root -> end line (+: left of the line, y down)."""
+    vx, vy = end[0] - root[0], end[1] - root[1]
+    ln = math.hypot(vx, vy)
+    if ln < 1e-6:
+        return 0.0
+    return (vx * (mid[1] - root[1]) - vy * (mid[0] - root[0])) / ln
+
+
+def limb_pops(tel, pop_px=POP_PX, ratio=POP_RATIO):
+    """G15: no elbow or knee jumps from one frame to the next. A two-bone limb turning at its root moves its end
+    (hand, ankle) at least as far as its middle joint; a middle joint that moves much further than the end in one
+    frame is a pop (the bend flipped to the other side of the root -> end line: an arm swung out one frame and
+    tucked in the next, while the hand stays on its roller). Measured relative to the root joint (shoulder, hip),
+    so camera moves, shake and body motion do not count. A pop: within a shot, the joint's step exceeds the end's
+    step by more than pop_px and is more than ratio x the end's step (a walking knee driving forward at toe-off
+    leads its foot by up to ~2.6x; a flip moves the joint by twice its bend with the end standing still). -> (worst excess px, bad items; flip: the joint changed sides of the root -> end
+    line). A joint off the frame in both frames (the knees of a close-up) is not seen and not counted."""
+    worst, bad = 0.0, []
+    prev = {}
+    W, H = float(tel.get("width") or 1e9), float(tel.get("height") or 1e9)
+
+    def seen_(q):
+        return -pop_px <= q[0] <= W + pop_px and -pop_px <= q[1] <= H + pop_px
+    for fr in tel["frames"]:
+        seen = set()
+        for ch in fr.get("chars", []):
+            j = (ch.get("rig") or {}).get("j") or {}
+            if not j.get("elbow") or ch.get("opacity", 1) <= .05:
+                continue
+            key = ch["id"]
+            seen.add(key)
+            p = prev.get(key)
+            prev[key] = (fr["s"], fr["f"], j)
+            if p is None or p[0] != fr["s"] or p[1] != fr["f"] - 1:
+                continue
+            pj = p[2]
+            for mid, root, end in LIMB_CHAINS:
+                for i in range(2):
+                    try:
+                        a0, m0, e0 = pj[root][i], pj[mid][i], pj[end][i]
+                        a1, m1, e1 = j[root][i], j[mid][i], j[end][i]
+                    except (KeyError, IndexError):
+                        continue
+                    if not (seen_(m0) or seen_(m1)):
+                        continue
+                    dm = math.hypot((m1[0] - a1[0]) - (m0[0] - a0[0]), (m1[1] - a1[1]) - (m0[1] - a0[1]))
+                    de = math.hypot((e1[0] - a1[0]) - (e0[0] - a0[0]), (e1[1] - a1[1]) - (e0[1] - a0[1]))
+                    if dm > ratio * de:
+                        worst = max(worst, dm - de)
+                    if dm - de > pop_px and dm > ratio * de:
+                        s0, s1 = _side_off(a0, m0, e0), _side_off(a1, m1, e1)
+                        bad.append({"f": fr["f"], "who": key, "joint": mid, "side": "RL"[i], "step_px": round(dm, 1),
+                                    "end_step_px": round(de, 1), "flip": s0 * s1 < 0})
+        for k in list(prev):
+            if k not in seen:
+                del prev[k]
+    return max(0.0, worst), bad
 
 
 CROUCH_SKIP = .3            # a deliberate crouch (ducking, squatting) lowers the face on purpose

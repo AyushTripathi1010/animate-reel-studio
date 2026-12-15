@@ -67,12 +67,12 @@ prints every check. "Watched" is ticked by a person after watching the video wit
 | Shots differ | Is every shot different from the one before? | `neighbour_shots`, `shot_sizes`, `angles`, `zoom_punch`, `camera_moves`, `transitions` |
 | Always moving | Any frame with nothing happening for more than 1 second? | `no_still_second`, `acting` |
 | Eyelines | Do characters look at each other correctly and keep their sides? | `eyelines`, `head_turn`, `cast_visibility` |
-| World | Are location, background life and foreground present? | `layers`, `set_clear`, `set_lines`, `track` |
-| Contact | Do hands and objects actually touch? | `contact`, `feet_on_floor`, `feet_on_ground`, `foot_slide`, `walk`, `limbs_attached`, `height_ratio` |
+| World | Are location, background life and foreground present? | `layers`, `set_clear`, `set_lines`, `track`, `prop_continuity` |
+| Contact | Do hands and objects actually touch? | `contact`, `feet_on_floor`, `feet_on_ground`, `foot_slide`, `walk`, `limbs_attached`, `limb_pops`, `height_ratio` |
 | Emotion | Does emotion show without dialogue? | `emotion`, `lipsync` |
 | Punchline | Is the punchline or scare preceded by a pause and followed by a reaction? | `punchline`, `climax_silence` |
 | Ending | Does the ending make the viewer want the next part? | `ending` |
-| Safe box | Faces, key action and text inside the platform safe box? | `safe_zone_skill`, `safe_zone_platform`, `key_action_safe`, `text_safe_box` |
+| Safe box | Faces, key action and text inside the platform safe box? | `safe_zone_skill`, `safe_zone_platform`, `key_action_safe`, `text_safe_box`, `insert_faces`, `arms_in_frame` |
 | Text size | Readable text at least 56 px, no captions unless asked? | `text_size`, `captions` |
 | Sound | Voice loudest, a sound for every action, -14 LUFS? | `loudness`, `voice_loudest`, `action_sounds`, `ambience` |
 | Format | 1080x1920, H.264 High + AAC 48 kHz stereo? | `output_format` |
@@ -726,7 +726,7 @@ Every key the engine reads, set by set (any other key is reported as unknown):
 
 - **Episode (top level):** `background_people`, `captions`, `character_defs`, `characters`, `cliffhanger`, `created`, `description`, `end`, `format`, `fps`, `genre`, `id`, `language`, `loop`, `music`, `next`, `notes`, `part`, `publish`, `renderer`, `resolution`, `series`, `shots`, `sound`, `tags`, `target_seconds`, `title`, `updated`
 - **Shot (`shots[]`):** `action`, `angle`, `background`, `background_people`, `beat`, `beep`, `bg`, `camera`, `caption`, `captions`, `cast`, `cross`, `cut`, `dialogue`, `direction`, `effects`, `focus`, `fx`, `grade`, `id`, `insert`, `lead_in`, `light`, `location`, `min_seconds`, `music`, `notes`, `over`, `pass`, `phases`, `physics`, `pov`, `props`, `react`, `rim`, `sfx`, `shotlist`, `size`, `sound`, `speaker`, `split`, `style`, `tail`, `time`, `transition`, `type`, `zoom_punch`
-- **Cast entry (`shots[].cast[]`):** `chair`, `crouch`, `enter`, `exit`, `facing`, `flip`, `floor`, `gesture`, `gesture_side`, `ground`, `held`, `hide`, `listen`, `look`, `mood`, `move`, `opacity`, `position`, `safe`, `scale`, `seated`, `shadow`, `show`, `still`, `talking`, `tilt`, `time_offset`, `walk`, `weight`, `who`, `x`, `y`, `z`
+- **Cast entry (`shots[].cast[]`):** `chair`, `crouch`, `enter`, `exit`, `facing`, `flip`, `floor`, `gesture`, `gesture_side`, `ground`, `held`, `hide`, `listen`, `look`, `lotus`, `mood`, `move`, `opacity`, `pose`, `position`, `safe`, `scale`, `scroll`, `seated`, `shadow`, `show`, `still`, `talking`, `tilt`, `time_offset`, `walk`, `weight`, `who`, `x`, `y`, `z`
 - **Group reaction (`react:`):** `at`, `except`, `gap`, `gesture`, `leader`, `mood`, `who`
 - **Walk (`cast[].walk`):** `at`, `dir`, `end`, `facing`, `from`, `lead`, `pace`, `phase`, `start`, `steps`, `to`
 - **Phase (`phases[]`):** `background`, `bg`, `camera`, `cast`, `effects`, `location`, `props`, `start`, `type`
@@ -800,7 +800,7 @@ Every key the engine reads, set by set (any other key is reported as unknown):
 
 **Clothes (`clothes.style`):** `tshirt`, `shirt-tie`, `shirt`, `kurta`, `saree`, `hoodie`, `blazer`, `uniform`, `dress`, `sheet`, `suit`
 
-**Accessories (`accessories:`; name or {name, color}):** `glasses`, `round-glasses`, `sunglasses`, `moustache`, `beard`, `bindi`, `earrings`, `nose-ring`, `cap`, `tie`, `necklace`, `dupatta`, `tilak`, `lanyard`, `collar`
+**Accessories (`accessories:`; name or {name, color}):** `glasses`, `round-glasses`, `sunglasses`, `moustache`, `beard`, `bindi`, `earrings`, `nose-ring`, `cap`, `tie`, `necklace`, `dupatta`, `tilak`, `lanyard`, `collar`, `tripundra`, `hoops`, `rudraksha`, `armbands`, `bracelets`, `janeu`
 
 **Svara voice speakers (`voice.speaker`):** `Hindi (Male)`, `Hindi (Female)`, `Bengali (Male)`, `Bengali (Female)`, `Marathi (Male)`, `Marathi (Female)`, `Telugu (Male)`, `Telugu (Female)`, `Kannada (Male)`, `Kannada (Female)`, `Tamil (Male)`, `Tamil (Female)`, `Malayalam (Male)`, `Malayalam (Female)`, `Gujarati (Male)`, `Gujarati (Female)`, `Punjabi (Male)`, `Punjabi (Female)`, `Assamese (Male)`, `Assamese (Female)`, `Bhojpuri (Male)`, `Bhojpuri (Female)`, `Magahi (Male)`, `Magahi (Female)`, `Maithili (Male)`, `Maithili (Female)`, `Chhattisgarhi (Male)`, `Chhattisgarhi (Female)`, `Bodo (Male)`, `Bodo (Female)`, `Dogri (Male)`, `Dogri (Female)`, `Nepali (Male)`, `Nepali (Female)`, `Sanskrit (Male)`, `Sanskrit (Female)`, `English (Indian) (Male)`, `English (Indian) (Female)`
 
@@ -814,9 +814,9 @@ Every key the engine reads, set by set (any other key is reported as unknown):
 
 **Story beats (`beat:`, format 2):** `hook`, `setup`, `trouble`, `escalation`, `turn`, `climax`, `cliffhanger`, `recap`, `punchline`, `scare`, `reaction`, `fact`, `clue`, `gag`
 
-**Moods (`cast[].mood`, format 2; `grin`, `shock`, `thinking`, `shy` are aliases):** `idle`, `happy`, `angry`, `scared`, `shocked`, `smug`, `sad`, `cry`, `love`, `determined`, `confused`, `suspicious`, `evil`, `laugh`, `embarrassed`, `secretive`, `dead`, `grin`, `shock`, `thinking`, `shy`
+**Moods (`cast[].mood`, format 2; `grin`, `shock`, `thinking`, `shy` are aliases):** `idle`, `happy`, `angry`, `scared`, `shocked`, `smug`, `sad`, `cry`, `love`, `determined`, `confused`, `suspicious`, `evil`, `laugh`, `embarrassed`, `secretive`, `dead`, `calm`, `gentle`, `smile`, `knowing`, `stern`, `meditative`, `grin`, `shock`, `thinking`, `shy`
 
-**Gestures (`cast[].gesture`, format 2):** `none`, `point`, `point-up`, `hands-up`, `wave`, `facepalm`, `fist`, `shrug`, `thumbs-up`, `phone`, `texting`, `namaste`, `pray`, `clap`, `snatch`, `chin`, `akimbo`, `salute`, `cower`, `belly`, `arms-crossed`, `scratch-head`, `hand-on-neck`, `open-arms`, `hold`, `hands-low`, `hold-rail`
+**Gestures (`cast[].gesture`, format 2):** `none`, `point`, `point-up`, `hands-up`, `wave`, `facepalm`, `fist`, `shrug`, `thumbs-up`, `phone`, `texting`, `namaste`, `pray`, `clap`, `snatch`, `chin`, `akimbo`, `salute`, `cower`, `belly`, `arms-crossed`, `scratch-head`, `hand-on-neck`, `open-arms`, `hold`, `hands-low`, `hold-rail`, `hand-on-hip`, `abhaya`, `gyan`, `dhyana`, `scroll-read`, `explain`
 
 **Two-hand gestures (they hide a `held` item):** `akimbo`, `arms-crossed`, `belly`, `clap`, `cower`, `hands-low`, `hands-up`, `namaste`, `open-arms`, `pray`, `shrug`, `snatch`, `texting`
 
@@ -834,13 +834,19 @@ Every key the engine reads, set by set (any other key is reported as unknown):
 
 **Camera main moves (format 2, one per shot):** `push-in`, `slow-push`, `slow-zoom`, `pull-out`, `punch-in`, `snap-zoom-out`, `zoom-punch`, `pan`, `pan-left`, `pan-right`, `track`, `static`, `shake`, `whip-pan`
 
-**Locations (`location:` / `background:`, format 2; locations/<id>.yaml):** `abandoned_house`, `building_entrance`, `chai_tapri`, `classroom`, `dark_corridor`, `home`, `hospital`, `kids_room`, `metro_coach`, `metro_platform`, `mountains`, `office`, `park`, `rooftop_sunrise`, `street`, `temple_courtyard`, `track`
+**Locations (`location:` / `background:`, format 2; locations/<id>.yaml):** `abandoned_house`, `ashram`, `building_entrance`, `chai_tapri`, `classroom`, `dark_corridor`, `home`, `hospital`, `jungle_clearing`, `kids_room`, `metro_coach`, `metro_platform`, `mountains`, `office`, `park`, `river_ghat`, `rooftop_sunrise`, `street`, `temple_courtyard`, `track`
 
 **Key light (`light:`):** `upper-left`, `left`, `right`, `upper-right`, `top`
 
-**Held items (`cast[].held`):** `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup`
+**Held items (`cast[].held`; `scroll` takes a mapping {item: scroll, text: ...}):** `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup`, `scroll`
 
-**Chairs (`cast[].chair`, `sit` action):** `plastic`, `stool`, `wooden`, `seat`
+**Scroll keys (`cast[].scroll`: an open scroll in both hands; text: a line, a list or {hindi: [...], english: [...]}):** `at`, `close`, `dur`, `every`, `hold`, `open`, `reveal`, `text`
+
+**Body poses (`cast[].pose`, format 2):** `stand`, `padmasana`
+
+**Detail tiers (`v2.detail`; `high` = realistic proportions and a detailed face, engine/hd.py):** `normal`, `high`
+
+**Chairs (`cast[].chair`, `sit` action):** `plastic`, `stool`, `wooden`, `seat`, `stone`
 
 **Contact actions (`action:` verbs):** `give`, `handshake`, `hug`, `sit`, `stand`
 
@@ -860,13 +866,13 @@ Every key the engine reads, set by set (any other key is reported as unknown):
 
 **FX anchor parts (`fx[].part`):** `face`, `head`, `hand`, `body`, `feet`
 
-**Look parts: v2 hair (`v2.hair.style`):** `short`, `spiky`, `puff`, `messy`, `bald`, `bald-sides`, `long`, `bun`, `ponytail`, `braid`, `curly`, `turban`, `hijab`, `side-part`, `buzz`, `none`
+**Look parts: v2 hair (`v2.hair.style`):** `short`, `spiky`, `puff`, `messy`, `bald`, `bald-sides`, `long`, `bun`, `ponytail`, `braid`, `curly`, `turban`, `hijab`, `side-part`, `buzz`, `none`, `shikha`
 
-**Look parts: v2 tops (`v2.top.style`):** `tshirt`, `shirt-tie`, `shirt`, `kurta`, `saree`, `hoodie`, `blazer`, `uniform`, `dress`, `suit`, `sheet`
+**Look parts: v2 tops (`v2.top.style`):** `tshirt`, `shirt-tie`, `shirt`, `kurta`, `saree`, `hoodie`, `blazer`, `uniform`, `dress`, `suit`, `sheet`, `angavastram`
 
-**Look parts: v2 bottoms (`v2.bottom.style`):** `jeans`, `trousers`, `shorts`, `pyjama`, `track`, `skirt`, `saree`, `none`
+**Look parts: v2 bottoms (`v2.bottom.style`):** `jeans`, `trousers`, `shorts`, `pyjama`, `track`, `skirt`, `saree`, `none`, `dhoti`
 
-**Look parts: v2 shoes (`v2.shoes.style`):** `sneakers`, `formal`, `sandals`, `running`, `school`, `none`
+**Look parts: v2 shoes (`v2.shoes.style`):** `sneakers`, `formal`, `sandals`, `running`, `school`, `none`, `toe-ring`
 
 **Look parts: v2 builds (`v2.build`):** `slim`, `average`, `broad`, `heavy`, `kid`
 
@@ -896,7 +902,7 @@ Every key the engine reads, set by set (any other key is reported as unknown):
 - `romance`: `light`, `mood_palette`, `rim_color`
 - `thriller`: `mood_palette`
 
-**Characters shipped in characters/:** `arjun`, `bunty`, `chintu`, `chudail`, `dadi`, `mummy`, `narrator`, `pappu`, `principal`, `riya`, `sir`, `tommy`
+**Characters shipped in characters/:** `arjun`, `bunty`, `chanakya`, `chintu`, `chudail`, `dadi`, `mummy`, `narrator`, `pappu`, `principal`, `riya`, `sir`, `tommy`
 <!-- OPTIONS:END -->
 
 ## Complete example (format 2)

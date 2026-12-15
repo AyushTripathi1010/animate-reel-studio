@@ -1,31 +1,28 @@
 # Chanakya (`chanakya`)
 
-Status: planned for engine stage G15. Use the id `chanakya` in reels; do not define this character in a pack. Until then the Studio draws a temporary look.
-
-- role: Acharya (teacher)
+- role: Teacher
 - tags: chanakya_motivation
 - kind: human
-- age: old
+- age: adult
 - gender: male
-- personality: Calm, stern teacher; slow deliberate gestures.
+- personality: Calm, sharp eyes; slow deliberate gestures; one raised finger on the key line; never a joke.
 
-## Look (temporary look until the engine stage; the real design is in the design notes)
-- height: 0.95
-- build: slim
-- skin: b0703f
-- face: shape long
-- hair: bald, color #472214
-- top: kurta, color #e3731e
-- bottom: pyjama, color #fdaf30
-- shoes: sandals, color #6b3a1f
-- accessories: tilak, necklace #6b3a1f, earrings
-- planned parts: shikha (hair), dhoti (bottoms), angavastram (tops), khadau (shoes), tripundra (accessories), rudraksha (accessories), janeu (accessories)
+## Look (parts and colours)
+- height: 1.06
+- build: {'shoulders': 1.0, 'hips': 0.98, 'belly': 0.0}
+- skin: e9a066
+- face: brow_color 2a1a14, iris 4a2a17, lips b8684e, shape long
+- hair: shikha, color #472214
+- top: angavastram, border #ae2c19, color #e3731e
+- bottom: dhoti, border #ae2c19, color #f6aa2e
+- shoes: toe-ring, color #7a4424
+- accessories: name #tripundra, color #f2e8d0, name #tilak, color #d41a16, name #hoops, color #d9a23a, name #rudraksha, color #5c2a14, name #armbands, color #5c2a14, name #bracelets, color #5c2a14
 
 ## Voice
-- picked in the Studio's Voices card (one voice for both twins); never a celebrity or actor voice
+- the character's own voice in the Studio (packs never change it)
 
 ## Emotions and poses
-- emotions (planned, G15): calm, gentle-smile, smile, knowing-smirk, stern, meditative; until then: calm -> idle, gentle-smile -> happy, smile -> happy, knowing-smirk -> smug, stern -> determined, meditative -> idle
+- emotions (planned, G15): calm, gentle-smile, smile, knowing-smirk, stern, meditative; until then: gentle-smile -> happy, knowing-smirk -> smug
 - poses (planned, G15): standing-scroll, reading-scroll, seated-stone, padmasana (default: standing-scroll)
 - also allowed today: every catalog emotion and gesture
 - default held prop: scroll (planned, G15; drawn as paper until then). Each reel gives the scroll its own text: `held: {item: scroll, text: {hindi: [...], english: [...]}}`

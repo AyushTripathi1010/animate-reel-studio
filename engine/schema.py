@@ -46,7 +46,14 @@ V2_SHOT_KEYS = {"size", "angle", "focus", "pov", "split", "over"}
 PANE_KEYS = {"cast", "background", "bg", "props", "focus", "angle", "size", "over", "location"}
 CAST_KEYS = {"who", "mood", "gesture", "gesture_side", "look", "position", "x", "y", "scale", "tilt", "flip", "move",
              "enter", "exit", "talking", "time_offset", "still", "opacity", "show", "hide", "z", "safe", "facing",
-             "held", "floor", "ground", "crouch", "weight", "shadow", "walk", "seated", "chair", "listen"}
+             "held", "floor", "ground", "crouch", "weight", "shadow", "walk", "seated", "chair", "listen",
+             "scroll", "pose", "lotus"}
+# G15 (format 2): held items drawn only by the v2 rig (not passable, no legacy art); a `held:` mapping
+# {item: scroll, text: ...} carries the scroll's text
+V2_HELD_ITEMS = ["scroll"]
+# G15 (format 2): cast `scroll:` keys (engine/scroll.py) and body poses
+SCROLL_KEYS = {"text", "at", "dur", "close", "reveal", "every", "hold", "open"}
+CAST_POSES = ["stand", "padmasana"]
 # S10 (format 2): shot `react:` beats (engine/acting.py: group reactions in a wave)
 REACT_KEYS = {"at", "mood", "gesture", "who", "except", "leader", "gap"}
 # S6 (format 2): cast `walk:` keys (engine/walk.py)
@@ -475,6 +482,37 @@ def _check_cast(where, cast, data, root, errs, warns, char_ok):
             if k in e and not isinstance(e[k], bool):
                 errs.append(f"{cw}: '{k}' must be true or false")
         held = e.get("held")
+        if isinstance(held, dict):
+            held = held.get("item", "scroll")
+            if not _is_v2(data):
+                errs.append(f"{cw}: a 'held' mapping (scroll text) needs format 2")
+        if held in V2_HELD_ITEMS and _is_v2(data):
+            held = None
+        sc = e.get("scroll")
+        if sc is not None:
+            if not _is_v2(data):
+                errs.append(f"{cw}: 'scroll' needs format 2")
+            elif not isinstance(sc, dict):
+                errs.append(f"{cw}: 'scroll' must be a mapping {{text, at, dur, reveal, close, every, hold, open}}")
+            else:
+                for k in sc:
+                    if k not in SCROLL_KEYS:
+                        warns.append(f"{cw}: unknown scroll key '{k}' (ignored; keys: {', '.join(sorted(SCROLL_KEYS))})")
+                tx = sc.get("text")
+                if not (isinstance(tx, (str, list)) or (isinstance(tx, dict) and tx)):
+                    errs.append(f"{cw}: scroll 'text' must be a line, a list of lines or "
+                                f"{{hindi: [...], english: [...]}}")
+                for k in ("at", "dur", "close", "every"):
+                    if k in sc and not valid_tspec(sc[k]):
+                        errs.append(f"{cw}: bad scroll time '{k}': {sc[k]!r}")
+                if sc.get("reveal") not in (None, "line", "all"):
+                    errs.append(f"{cw}: scroll reveal must be 'line' or 'all'")
+                if sc.get("hold") not in (None, "chest", "waist"):
+                    errs.append(f"{cw}: scroll hold must be 'chest' or 'waist'")
+                if sc.get("open") is not None and not isinstance(sc["open"], bool):
+                    errs.append(f"{cw}: scroll open must be true or false (true: already open at the shot start)")
+        if e.get("pose") is not None and e["pose"] not in CAST_POSES:
+            errs.append(f"{cw}: unknown pose {_allowed(e['pose'], CAST_POSES)}")
         if held is not None and held not in HELD_ITEMS:
             if _is_v2(data):
                 from . import locations
@@ -950,7 +988,8 @@ def _check_framing(where, s, data, root, errs, warns, char_ok):
             if f.get("part") is not None and f["part"] not in framing.PARTS:
                 errs.append(f"{where}: focus part {_allowed(f['part'], framing.PARTS)}")
             if f.get("part") == "item" and f.get("who") is not None and not any(
-                    isinstance(c, dict) and c.get("who") == f["who"] and c.get("held") for c in s.get("cast") or []):
+                    isinstance(c, dict) and c.get("who") == f["who"] and (c.get("held") or c.get("scroll"))
+                    for c in s.get("cast") or []):
                 warns.append(f"{where}: focus part item, but '{f['who']}' holds nothing (give the cast entry "
                              f"held: phone / tiffin / ...; people only)")
         else:

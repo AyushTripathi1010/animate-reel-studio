@@ -1,0 +1,39 @@
+# Mythology / motivation (G15): a riverside ghat at dawn. Wide stone steps down to a calm river, a small shrine and
+# a peepal on the far bank, a row of diyas on the step, the sun low over the water.
+location: 1
+id: river_ghat
+name: River ghat at dawn
+tags: [outdoor, river, ghat, mythology, motivation, dawn]
+fallback: temple
+light: {time: dawn, dir: upper-left, rim: "ffd8a0"}
+palette: {sky: "f5b98a", wall: "e2c79a", floor: "cfb07e", trim: "b5542a", accent: "f2a93b", main: "b5542a",
+          wood: "6e4a2e", foliage: "5a7f48", dark: "2a2018", light: "fff2dc", metal: "c9a23a", stone: "d6bd8e",
+          water: "7fa6b8"}
+set: {extent: [-1400, 2200], stand_y: 960, horizon_y: 620}
+layers:
+  bg:
+    haze: 0.3
+    pieces:
+      - {piece: sky, name: sky, x: 360, y: 700, w: 720, h: 1760, color: sky, color2: light, params: {time: dawn, clouds: 2}}
+      - {piece: sun, name: sun, x: 210, y: 560, w: 120, h: 120, color: "fff0c2", params: {glow: true}}
+      - {piece: tree, name: far_bank_trees, x: -900, y: 640, w: 220, h: 200, repeat: {n: 10, dx: 300}, color: "7d9070", params: {kind: neem}}
+      - {piece: shrine, name: far_shrine, x: 560, y: 650, w: 110, h: 190, color: wall, color2: trim}
+      - {piece: water, name: river, x: 360, y: 760, w: 2800, h: 230, color: water, params: {kind: river, flow: true}}
+  mg:
+    pieces:
+      - {piece: stairs, name: ghat_steps, x: 360, y: 900, w: 2600, h: 120, color: stone, params: {steps: 5}}
+      - {piece: ground, name: ghat_platform, x: 360, y: 2700, w: 720, h: 1840, color: floor, params: {surface: stone}}
+      - {piece: tree, name: peepal, x: 680, y: 950, w: 360, h: 700, color: foliage, detail: true, params: {kind: peepal}}
+      - {piece: fire, name: diyas, x: 120, y: 990, w: 30, h: 30, repeat: {n: 4, dx: 60}, detail: true, params: {kind: diya}}
+      - {piece: pot, name: lota, x: 420, y: 995, w: 36, h: 46, params: {kind: lota}}
+  fg:
+    depth: 1.4
+    blur: 10
+    pieces:
+      - {piece: pillar, name: front_post, x: -25, y: 1500, w: 120, h: 1600, color: stone, params: {style: square}}
+life:
+  - {type: water_flow, target: river}
+  - {type: flame, target: diyas}
+  - {type: birds, count: 4}
+must_show: [river, ghat_steps, diyas]
+ambience: river

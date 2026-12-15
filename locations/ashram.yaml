@@ -1,0 +1,41 @@
+# Mythology / motivation (G15): a forest ashram at dawn. A thatched hut, a tulsi on its raised stand, a yajna kund
+# with a steady flame, a banyan and neem trees, a chatai mat to sit on, a bamboo fence, birds in the warm sky.
+location: 1
+id: ashram
+name: Ashram at dawn
+tags: [outdoor, ashram, nature, mythology, motivation, dawn]
+fallback: temple
+light: {time: dawn, dir: upper-right, rim: "ffd9a0"}
+palette: {sky: "f7c48a", wall: "d9b483", floor: "b8935e", trim: "a0522d", accent: "e8a33a", main: "a0522d",
+          wood: "7a5232", foliage: "4f7a3e", dark: "2e2414", light: "fff3dc", metal: "b08a4a", stone: "c9b08a"}
+set: {extent: [-1400, 2200], stand_y: 950, horizon_y: 600}
+layers:
+  bg:
+    haze: 0.3
+    pieces:
+      - {piece: sky, name: sky, x: 360, y: 740, w: 720, h: 1840, color: sky, color2: light, params: {time: dawn, clouds: 2}}
+      - {piece: sun, name: sun, x: 170, y: 470, w: 110, h: 110, color: "fff0c0", params: {glow: true}}
+      - {piece: hills, name: far_hills, x: 360, y: 820, w: 720, h: 180, color: "8fa078", params: {ridges: 2}}
+      - {piece: tree, name: far_trees, x: -900, y: 840, w: 240, h: 360, repeat: {n: 10, dx: 330}, color: "6f8f5c", params: {kind: neem}}
+      - {piece: fence, name: bamboo_fence, x: 360, y: 880, w: 2600, h: 70, color: wood, params: {style: bamboo}}
+  mg:
+    pieces:
+      - {piece: ground, name: courtyard, x: 360, y: 2700, w: 720, h: 1880, color: floor, params: {surface: dirt}}
+      - {piece: hut, name: hut, x: 600, y: 930, w: 340, h: 300, color: wall, color2: wood, detail: true, params: {style: thatch}}
+      - {piece: tree, name: banyan, x: 20, y: 930, w: 420, h: 760, color: foliage, detail: true, params: {kind: banyan}}
+      - {piece: tulsi, name: tulsi, x: 430, y: 950, w: 70, h: 150, color: foliage, color2: accent, detail: true}
+      - {piece: fire, name: yajna_kund, x: 250, y: 990, w: 130, h: 110, detail: true, params: {kind: yajna_kund}}
+      - {piece: pot, name: kalash, x: 330, y: 990, w: 44, h: 62, params: {kind: kalash}}
+      - {piece: mat, name: chatai, x: 520, y: 1010, w: 230, h: 46, color: "c9a25e", seat: true, params: {kind: chatai}}
+  fg:
+    depth: 1.4
+    blur: 10
+    pieces:
+      - {piece: bush, name: front_bush, x: 20, y: 1300, w: 620, h: 300, color: foliage, params: {count: 3}}
+life:
+  - {type: flame, target: yajna_kund}
+  - {type: smoke, target: yajna_kund}
+  - {type: birds, count: 5}
+  - {type: sway, target: banyan}
+must_show: [hut, tulsi, yajna_kund]
+ambience: ashram

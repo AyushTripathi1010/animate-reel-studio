@@ -1,4 +1,4 @@
-# Reel Studio catalog (version 7ef023)
+# Reel Studio catalog (version f71c37)
 
 Use only these values. Anything else is replaced by the nearest value or dropped. Values marked *planned* are accepted and drawn with a fallback until that engine stage.
 
@@ -6,6 +6,7 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 
 - [Arjun](characters/arjun.md) `arjun` · Runner · chanakya_motivation
 - [Bunty](characters/bunty.md) `bunty` · Student · school_comedy, office_friends
+- [Chanakya](characters/chanakya.md) `chanakya` · Teacher · chanakya_motivation
 - [Chintu](characters/chintu.md) `chintu` · Kid · school_comedy, family
 - [Saaya](characters/chudail.md) `chudail` · Ghost · horror
 - [Dadi](characters/dadi.md) `dadi` · Grandmother · horror, family
@@ -16,7 +17,6 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - [Riya](characters/riya.md) `riya` · Student · school_comedy, office_friends
 - [Sharma Sir](characters/sir.md) `sir` · Teacher · school_comedy
 - [Tommy](characters/tommy.md) `tommy` · Dog · horror
-- [Chanakya](characters/chanakya.md) `chanakya` · Acharya (teacher) · chanakya_motivation *planned*
 
 ## Genres
 
@@ -42,6 +42,7 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 
 - `abandoned-house`
 - `abandoned_house` details: window, portrait, old_chair
+- `ashram` details: hut, banyan, tulsi, yajna_kund
 - `building_entrance` details: tower, glass_doors, name_board
 - `burst`
 - `chai_tapri` details: stall, chai_sign, bench
@@ -53,6 +54,7 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - `gym`
 - `home` details: calendar, clock, photo, plant, sofa, window
 - `hospital` details: ward_door, opd_sign, waiting_seats
+- `jungle_clearing` details: banyan, flat_stone
 - `kids_room` details: window, star_poster, bookshelf, bed
 - `metro_coach` details: window, route_map, seats, handrail
 - `metro_platform` details: route_map, led_display, commuters
@@ -62,6 +64,7 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - `park` details: bench, lamp, flower_bed
 - `phone-bg`
 - `plain`
+- `river_ghat` details: peepal, diyas
 - `rooftop-sunrise`
 - `rooftop_sunrise` details: sun, water_tank
 - `sky`
@@ -70,20 +73,18 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - `temple`
 - `temple_courtyard` details: shrine, peepal, yajna_kund
 - `track`
-- `ashram` (planned G15, drawn as `temple` until then)
-- `jungle_clearing` (planned G15, drawn as `forest` until then)
 - `riverside_ghat` (planned G15, drawn as `temple` until then)
 
 ## Values
 
-- emotions: `idle`, `happy`, `angry`, `scared`, `shocked`, `smug`, `sad`, `cry`, `love`, `determined`, `confused`, `suspicious`, `evil`, `laugh`, `embarrassed`, `secretive`, `dead`, `grin`, `shock`, `thinking`, `shy`
-- gestures: `none`, `point`, `point-up`, `hands-up`, `wave`, `facepalm`, `fist`, `shrug`, `thumbs-up`, `phone`, `texting`, `namaste`, `pray`, `clap`, `snatch`, `chin`, `akimbo`, `salute`, `cower`, `belly`, `arms-crossed`, `scratch-head`, `hand-on-neck`, `open-arms`, `hold`, `hands-low`, `hold-rail`
+- emotions: `idle`, `happy`, `angry`, `scared`, `shocked`, `smug`, `sad`, `cry`, `love`, `determined`, `confused`, `suspicious`, `evil`, `laugh`, `embarrassed`, `secretive`, `dead`, `calm`, `gentle`, `smile`, `knowing`, `stern`, `meditative`, `grin`, `shock`, `thinking`, `shy`
+- gestures: `none`, `point`, `point-up`, `hands-up`, `wave`, `facepalm`, `fist`, `shrug`, `thumbs-up`, `phone`, `texting`, `namaste`, `pray`, `clap`, `snatch`, `chin`, `akimbo`, `salute`, `cower`, `belly`, `arms-crossed`, `scratch-head`, `hand-on-neck`, `open-arms`, `hold`, `hands-low`, `hold-rail`, `hand-on-hip`, `abhaya`, `gyan`, `dhyana`, `scroll-read`, `explain`
 - sizes: `wide`, `full`, `medium`, `close-up`, `ecu`, `insert`, `two-shot`, `ots`, `pov`, `split`
 - angles: `eye`, `low`, `high`, `dutch`, `top`
 - cameras: `static`, `push-in`, `pull-out`, `pan-left`, `pan-right`, `shake`, `zoom-punch`, `slow-zoom`, `slow-push`, `punch-in`, `snap-zoom-out`, `pan`, `whip-pan`, `track`
 - transitions: `cut`, `whoosh-cut`, `flash`, `fade-black`, `glitch`, `iris`, `whip-pan`, `match-cut`, `object-wipe`, `smash-cut`, `sound-lead`
 - held: `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup`
-- chairs: `plastic`, `stool`, `wooden`, `seat`
+- chairs: `plastic`, `stool`, `wooden`, `seat`, `stone`
 - actions: `give`, `handshake`, `hug`, `sit`, `stand`
 - positions: `center`, `left`, `right`, `far-left`, `far-right`, `front`, `back`, `back-left`, `back-right`
 - styles: `normal`, `whisper`, `loud`
@@ -102,12 +103,12 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - builds: `slim`, `average`, `broad`, `heavy`, `kid`
 - face_shapes: `oval`, `round`, `square`, `long`, `heart`, `egg`
 - skin_tones: `fair`, `light`, `wheatish`, `honey`, `medium`, `tan`, `dusky`, `brown`, `deep`
-- hair: `short`, `spiky`, `puff`, `messy`, `bald`, `bald-sides`, `long`, `bun`, `ponytail`, `braid`, `curly`, `turban`, `hijab`, `side-part`, `buzz`, `none`
-- tops: `tshirt`, `shirt-tie`, `shirt`, `kurta`, `saree`, `hoodie`, `blazer`, `uniform`, `dress`, `suit`, `sheet`
-- bottoms: `jeans`, `trousers`, `shorts`, `pyjama`, `track`, `skirt`, `saree`, `none`
-- shoes: `sneakers`, `formal`, `sandals`, `running`, `school`, `none`
+- hair: `short`, `spiky`, `puff`, `messy`, `bald`, `bald-sides`, `long`, `bun`, `ponytail`, `braid`, `curly`, `turban`, `hijab`, `side-part`, `buzz`, `none`, `shikha`
+- tops: `tshirt`, `shirt-tie`, `shirt`, `kurta`, `saree`, `hoodie`, `blazer`, `uniform`, `dress`, `suit`, `sheet`, `angavastram`
+- bottoms: `jeans`, `trousers`, `shorts`, `pyjama`, `track`, `skirt`, `saree`, `none`, `dhoti`
+- shoes: `sneakers`, `formal`, `sandals`, `running`, `school`, `none`, `toe-ring`
 - moustaches: `thin`, `bushy`, `walrus`
-- accessories: `glasses`, `round-glasses`, `sunglasses`, `moustache`, `beard`, `bindi`, `earrings`, `nose-ring`, `cap`, `tie`, `necklace`, `dupatta`, `tilak`, `lanyard`, `collar`
+- accessories: `glasses`, `round-glasses`, `sunglasses`, `moustache`, `beard`, `bindi`, `earrings`, `nose-ring`, `cap`, `tie`, `necklace`, `dupatta`, `tilak`, `lanyard`, `collar`, `tripundra`, `hoops`, `rudraksha`, `armbands`, `bracelets`, `janeu`
 - colours: hex `rrggbb` or a name: `red`, `dark-red`, `maroon`, `orange`, `saffron`, `yellow`, `gold`, `mustard`, `green`, `dark-green`, `olive`, `teal`, `cyan`, `sky-blue`, `blue`, `navy`, `purple`, `lavender`, `pink`, `magenta`, `brown`, `tan`, `beige`, `cream`, `white`, `grey`, `light-grey`, `dark-grey`, `charcoal`, `black`
 
 ## Location pieces (new locations)
@@ -196,9 +197,9 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - light: `upper-left`, `left`, `right`, `upper-right`, `top`; grades: `day`, `dawn`, `dusk`, `night`
 - camera moves: `static`, `push-in`, `slow-push`, `slow-zoom`, `pull-out`, `punch-in`, `snap-zoom-out`, `zoom-punch`, `pan`, `pan-left`, `pan-right`, `track`, `shake`, `whip-pan`
 - transitions: `cut`, `whoosh-cut`, `flash`, `fade-black`, `glitch`, `iris`, `whip-pan`, `match-cut`, `object-wipe`, `smash-cut`, `sound-lead` (avoid `flash`, `glitch`, `iris`)
-- emotions: `idle`, `happy`, `angry`, `scared`, `shocked`, `smug`, `sad`, `cry`, `love`, `determined`, `confused`, `suspicious`, `evil`, `laugh`, `embarrassed`, `secretive`, `dead`; aliases: `grin`->`happy`, `shock`->`shocked`, `thinking`->`confused`, `shy`->`embarrassed`
-- gestures: `none`, `point`, `point-up`, `hands-up`, `wave`, `facepalm`, `fist`, `shrug`, `thumbs-up`, `phone`, `texting`, `namaste`, `pray`, `clap`, `snatch`, `chin`, `akimbo`, `salute`, `cower`, `belly`, `arms-crossed`, `scratch-head`, `hand-on-neck`, `open-arms`, `hold`, `hands-low`, `hold-rail`
-- held: `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup`; chairs: `plastic`, `stool`, `wooden`, `seat`
+- emotions: `idle`, `happy`, `angry`, `scared`, `shocked`, `smug`, `sad`, `cry`, `love`, `determined`, `confused`, `suspicious`, `evil`, `laugh`, `embarrassed`, `secretive`, `dead`, `calm`, `gentle`, `smile`, `knowing`, `stern`, `meditative`; aliases: `grin`->`happy`, `shock`->`shocked`, `thinking`->`confused`, `shy`->`embarrassed`
+- gestures: `none`, `point`, `point-up`, `hands-up`, `wave`, `facepalm`, `fist`, `shrug`, `thumbs-up`, `phone`, `texting`, `namaste`, `pray`, `clap`, `snatch`, `chin`, `akimbo`, `salute`, `cower`, `belly`, `arms-crossed`, `scratch-head`, `hand-on-neck`, `open-arms`, `hold`, `hands-low`, `hold-rail`, `hand-on-hip`, `abhaya`, `gyan`, `dhyana`, `scroll-read`, `explain`
+- held: `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup`; chairs: `plastic`, `stool`, `wooden`, `seat`, `stone`
 - looks: `center`, `camera`, `left`, `right`, `up`, `down`, `up-left`, `up-right`, `down-left`, `down-right`, `auto`, `at:<id>`; positions: `center`, `left`, `right`, `far-left`, `far-right`, `front`, `back`, `back-left`, `back-right`
 - actions: `give` (from, to, item, at, dur); `handshake` (offer, at, hesitate, bounces, hold); `hug` (at, dur); `sit` (at, dur, chair); `stand` (at, dur)
 - fx accents: `pow`, `impact-star`, `dust-cloud`, `sweat`, `rain`, `fog`, `fireflies`, `sparkles`, `hearts`; insert kinds: `bar_chart`, `count_up`, `scale_compare`, `timeline`; insert boxes: `top`, `middle`, `bottom`, `full`
@@ -244,26 +245,15 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 
 ## Planned (accepted now, drawn with a fallback until the stage)
 
-- emotions `calm` (G15) -> idle
 - emotions `gentle-smile` (G15) -> happy
-- emotions `smile` (G15) -> happy
 - emotions `knowing-smirk` (G15) -> smug
-- emotions `stern` (G15) -> determined
-- emotions `meditative` (G15) -> idle
 - poses `standing-scroll` (G15) -> held: paper
 - poses `reading-scroll` (G15) -> held: paper
 - poses `seated-stone` (G15) -> seated on a stool
 - poses `padmasana` (G15) -> seated on a stool, gesture pray
 - held `scroll` (G15) -> paper
 - held `cards` (G9) -> note
-- chairs `stone` (G15) -> stool
-- hair `shikha` (G15) -> bald
-- bottoms `dhoti` (G15) -> pyjama
-- tops `angavastram` (G15) -> kurta
 - shoes `khadau` (G15) -> sandals
-- accessories `tripundra` (G15) -> tilak
-- accessories `rudraksha` (G15) -> necklace
-- accessories `janeu` (G15) -> left out
 - species_animal `cat` (later) -> dog
 - species_animal `monkey` (later) -> dog
 - species_animal `cow` (later) -> dog
@@ -271,7 +261,4 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - species_creature `robot` (later) -> ghost
 - species_creature `alien` (later) -> ghost
 - species_creature `demon` (later) -> ghost
-- characters `chanakya` (G15) -> inline stand-in look (kurta, pyjama, sandals, bald, tilak)
-- reserved_locations `ashram` (G15) -> temple
-- reserved_locations `jungle_clearing` (G15) -> forest
 - reserved_locations `riverside_ghat` (G15) -> temple

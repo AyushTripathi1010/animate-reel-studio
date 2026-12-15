@@ -390,9 +390,104 @@ def analyze(a, sr, fps=30, prof=None, F=None):
         jaw = float(np.clip((np.median(f1) - 300) / 500, 0, 1)) if len(f1) else .3
         op[f] = round(max(.12, min(1.0, .7 * lv + .3 * jaw)) if lv > 0 else .12, 3)
     nuclei, stressed = _stress(F, rel, sil_true)
-    return dict(version=VERSION, fps=fps, dur=round(dur, 4), frames=nfr,
+    fine = fine_track(F, P, cls, rel, vis, nfr, fps)
+    jaw = jaw_track(F, vis, nfr, fps)
+    return dict(version=VERSION, fps=fps, dur=round(dur, 4), frames=nfr, fine=fine, jaw=jaw,
                 vis="".join(CODE[SHAPES[i]] for i in vis), open=[float(x) for x in op],
                 pauses=_pauses(sil_true, dur), nuclei=nuclei, stress=stressed, level_db=round(ref, 2), profile=P)
+
+
+# G15 fine visemes (the detail-tier mouth set, engine/hd.py VISEMES): a refinement of the four-shape track, never
+# a different family: closed -> rest / mbp; small -> s / fv / th / eh; wide -> aa / ee; round -> oh / oo
+FINE_CODE = {"rest": "R", "mbp": "M", "aa": "A", "ee": "E", "eh": "H", "oh": "O", "oo": "U", "fv": "F", "th": "T",
+             "s": "S"}
+FINE_DECODE = {v: k for k, v in FINE_CODE.items()}
+FINE_FAMILY = {0: "RM", 1: "SFTH", 2: "AE", 3: "OU"}
+FINE_DEFAULT = {0: "R", 1: "H", 2: "A", 3: "O"}
+FRIC_S_HI = .55        # a fricative this bright (2.5-5 kHz share) is an s / sh (teeth together), else f / v
+TONGUE_F1 = 420.0      # a weak voiced consonant frame with F1 under this: l / n / t / d (tongue tip shows)
+
+
+def fine_track(F, P, cls, rel, vis, nfr, fps):
+    """-> one fine viseme code per video frame (see FINE_CODE), consistent with the four-shape track `vis`."""
+    k = P["k"]
+    z1 = (F["f1"] / k - P["f1m"]) / P["f1s"]
+    n = F["n"]
+    sil = (rel < SILENCE_DB) | (F["db"] < FLOOR_DBFS)
+    code = np.empty(n, dtype="<U1")
+    for i in range(n):
+        c_ = cls[i]
+        if sil[i]:
+            code[i] = "R"
+        elif c_ == 0:
+            code[i] = "M"
+        elif c_ == 1:
+            fric = F["hi"][i] > FRIC_HI and F["flat"][i] > FRIC_FLAT * .5 or F["flat"][i] > FRIC_FLAT and F["hi"][i] > .25
+            burst = fric and any(sil[j] or cls[j] == 0 for j in range(max(0, i - 4), i))
+            if burst:
+                code[i] = "T"
+            elif fric:
+                code[i] = "S" if F["hi"][i] > FRIC_S_HI else "F"
+            elif np.isfinite(F["f1"][i]) and F["f1"][i] / k < TONGUE_F1:
+                code[i] = "T"
+            else:
+                code[i] = "H"
+        elif c_ == 2:
+            code[i] = "A" if np.isfinite(z1[i]) and z1[i] >= WIDE_Z1 else "E"
+        else:
+            code[i] = "O" if np.isfinite(z1[i]) and z1[i] > -.45 else "U"
+    w = np.clip(rel + 40, 0, None)
+    out = []
+    for f in range(nfr):
+        a, b = int(round(f / fps / HOP)), int(round((f + 1) / fps / HOP))
+        b = max(b, a + 1)
+        fam = FINE_FAMILY[int(vis[f])]
+        score = {}
+        for j in range(a, min(b, n)):
+            if code[j] in fam:
+                score[code[j]] = score.get(code[j], 0.0) + float(w[j]) + 1e-3
+        out.append(max(score, key=score.get) if score else FINE_DEFAULT[int(vis[f])])
+    return "".join(out)
+
+
+def jaw_track(F, vis, nfr, fps):
+    """G15: continuous jaw opening per video frame (0..1): the frame's mean RMS against the line's loud level,
+    compressed; 0 on closed frames. The detail-tier mouth opens with it (the four-shape `open` saturates on loud
+    speech; a realistic jaw follows the envelope syllable by syllable)."""
+    rms = 10 ** (F["db"] / 20.0)
+    ref = float(np.percentile(rms, 95)) if len(rms) else 1.0
+    out = []
+    for f in range(nfr):
+        a, b = int(round(f / fps / HOP)), int(round((f + 1) / fps / HOP))
+        b = max(b, a + 1)
+        seg = rms[a:b]
+        if not len(seg) or int(vis[f]) == 0 or ref <= 0:
+            out.append(0.0)
+            continue
+        out.append(round(float(np.clip(np.mean(seg) / ref, 0, 1.15) ** .8), 3))
+    return out
+
+
+def jaw_at(L, tl, fps):
+    if L is None or not L.get("jaw"):
+        return None
+    lf = float(L.get("fps") or fps)
+    j = int(math.floor(tl * lf + 1e-6)) + LEAD_FRAMES
+    if 0 <= j < int(L["frames"]):
+        return float(L["jaw"][j])
+    return 0.0
+
+
+def fine_at(L, tl, fps):
+    """Fine viseme name at line time tl (same frame as `at`), or None (no fine track / outside the line)."""
+    if L is None or not L.get("fine"):
+        return None
+    lf = float(L.get("fps") or fps)
+    j = int(math.floor(tl * lf + 1e-6)) + LEAD_FRAMES
+    n = int(L["frames"])
+    if j < 0 or j >= n:
+        return "rest" if 0 <= j < n + MIN_HOLD else None
+    return FINE_DECODE.get(L["fine"][j])
 
 
 def analyze_lines(lines, fps=30):
@@ -459,14 +554,16 @@ class Voice(float):
     the voice level), `vis` the mouth shape (None outside the line: the expression's rest mouth) and `stress` the
     brow-raise pulse (0..1). Arithmetic gives plain floats; pickles for the render workers."""
 
-    def __new__(cls, level, vis=None, stress=0.0):
+    def __new__(cls, level, vis=None, stress=0.0, fine=None, jaw=None):
         o = float.__new__(cls, level)
         o.vis = vis
         o.stress = float(stress)
+        o.fine = fine
+        o.jaw = jaw
         return o
 
     def __reduce__(self):
-        return (Voice, (float(self), self.vis, self.stress))
+        return (Voice, (float(self), self.vis, self.stress, self.fine, self.jaw))
 
     def __repr__(self):
         return f"Voice({float(self):.3f}, {self.vis!r}, {self.stress:.2f})"

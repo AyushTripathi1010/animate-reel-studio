@@ -72,14 +72,19 @@ def render_sheet(char, labels=True, scale=1.0, t=0.4):
         if labels:
             _text(c, x, 985, name, 30, "6b5f4c", centre=True)
     # expressions
-    n = len(rig.SHEET_EXPRESSIONS)
+    # G15: a detail-tier character shows its own expression set (characters/<id>.yaml v2.expressions)
+    moods = list(C.get("expressions") or rig.SHEET_EXPRESSIONS) if C.get("detail") == "high" else \
+        list(rig.SHEET_EXPRESSIONS)
+    n = len(moods)
     cw = (W0 - 80 - (n - 1) * 20) / n
-    for i, mood in enumerate(rig.SHEET_EXPRESSIONS):
+    for i, mood in enumerate(moods):
         x0 = 40 + i * (cw + 20)
         y0, ch = 1030, 490
         rrect_path(c, x0, y0, cw, ch, 22); src(c, CELL); c.fill()
         c.save(); rrect_path(c, x0, y0, cw, ch, 22); c.clip()
         k = 1.55 if C["kind"] == "human" else (1.25 if C["kind"] == "animal" else 1.05)
+        if C.get("detail") == "high":
+            k = 1.55 * 80.0 / C["head_ry"] * .92        # same face size on the sheet as a cartoon head
         hc = rig.head_centre_height(C)
         # head (plus the comic marks above it: shock lines reach ~1.65 head radii) starts below the label
         hr_ = C["head_ry"] if C["kind"] == "human" else 62 * C["height"]
@@ -129,6 +134,96 @@ def render_sheet(char, labels=True, scale=1.0, t=0.4):
     return surf
 
 
+# ------------------------------------------------------------------ G15: detail-tier face sheets
+FACE_TURNS = (("front", 0.0), ("3/4", .5))
+
+
+def _face_grid(C, cells, cols, cell_w, cell_h, labels, title, scale, draw_cell):
+    rows = (len(cells) + cols - 1) // cols
+    w0, h0 = 40 + cols * (cell_w + 20) + 20, 130 + rows * (cell_h + 20) + 20
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, int(w0 * scale), int(h0 * scale))
+    c = cairo.Context(surf)
+    c.scale(scale, scale)
+    src(c, BG); c.paint()
+    if labels:
+        _text(c, 40, 82, title, 46)
+    for i, cell in enumerate(cells):
+        x0 = 40 + (i % cols) * (cell_w + 20)
+        y0 = 120 + (i // cols) * (cell_h + 20)
+        rrect_path(c, x0, y0, cell_w, cell_h, 22); src(c, CELL); c.fill()
+        c.save(); rrect_path(c, x0, y0, cell_w, cell_h, 22); c.clip()
+        draw_cell(c, cell, x0, y0)
+        c.restore()
+        if labels:
+            _text(c, x0 + cell_w / 2, y0 + 40, cell[0], 28, "6b5f4c", centre=True)
+    surf.flush()
+    return surf
+
+
+def _head_render(c, C, cx, cy, k, **kw):
+    """Draw the character so its head centre lands at (cx, cy) at k design px per unit."""
+    hc = rig.head_centre_height(C)
+    rig.render(c, C, cx, cy + hc * k, k, light=flat.light_vec("upper-left"), look=None, blink=0.0, **kw)
+
+
+def render_expression_sheet(char, labels=True, scale=1.0, t=0.4):
+    """G15: a detail-tier character's expressions, large, front and 3/4 (characters/<id>.yaml v2.expressions)."""
+    from .characters import load_character
+    d = load_character(char) if isinstance(char, str) else char
+    C = rig.build(d)
+    moods = list(C.get("expressions") or rig.SHEET_EXPRESSIONS)
+    cells = [(f"{m} ({tn})", m, ht) for m in moods for tn, ht in FACE_TURNS]
+    k = 300.0 / C["head_ry"] / 2.0
+
+    def cell(c, cl, x0, y0):
+        _head_render(c, C, x0 + 210, y0 + 250, k, f=cl[2] * .6, ht=cl[2], mood=cl[1], gesture="none", t=t)
+    return _face_grid(C, cells, 4, 420, 480, labels, f"{C['name']}: expressions", scale, cell)
+
+
+def render_mouth_sheet(char, labels=True, scale=1.0, mood="calm"):
+    """G15: the detail tier's viseme set (engine/hd.py VISEMES: lips, teeth, tongue), mouth close-ups."""
+    from .characters import load_character
+    from . import hd
+    d = load_character(char) if isinstance(char, str) else char
+    C = rig.build(d)
+    cells = [(v, v) for v in hd.VISEME_ORDER]
+    k = 700.0 / C["head_ry"] / 2.0
+
+    def cell(c, cl, x0, y0):
+        v = cl[1]
+        talk = 0.0 if v in ("rest", "mbp") else .8
+        vis = "closed" if v in ("rest", "mbp") else "wide"
+        # the mouth (head centre + about .62 head radii) at the cell centre
+        _head_render(c, C, x0 + 180, y0 + 230 - C["head_ry"] * .62 * k, k, f=0.0, ht=0.0, mood=mood,
+                     gesture="none", t=0.0, talk=talk, vis=vis, fine=v, jaw=None if talk == 0 else .8)
+    return _face_grid(C, cells, 5, 360, 360, labels, f"{C['name']}: mouth shapes (visemes)", scale, cell)
+
+
+def render_reference_panel(char, ref_png, labels=True, height=1400):
+    """G15: the model sheet's front view next to a reference picture (same height), for a side-by-side look."""
+    from .characters import load_character
+    d = load_character(char) if isinstance(char, str) else char
+    C = rig.build(d)
+    ref = cairo.ImageSurface.create_from_png(str(ref_png))
+    rs = height / ref.get_height()
+    rw = ref.get_width() * rs
+    fh = rig.figure_height(C)
+    k = (height - 120) / fh
+    w0 = int(rw + 40 + 900)
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, w0, height + 80)
+    c = cairo.Context(surf)
+    src(c, BG); c.paint()
+    c.save(); c.translate(20, 60); c.scale(rs, rs); c.set_source_surface(ref, 0, 0); c.paint(); c.restore()
+    rrect_path(c, rw + 40, 60, 880, height, 26); src(c, CELL); c.fill()
+    rig.render(c, C, rw + 40 + 440, 60 + height - 40, k, light=flat.light_vec("upper-left"), f=0.0, ht=0.0,
+               mood="calm", gesture="hand-on-hip", t=0.4, look=None, blink=0.0)
+    if labels:
+        _text(c, 30, 44, "reference", 32, "6b5f4c")
+        _text(c, rw + 60, 44, f"{C['name']} (engine, detail: {C.get('detail', 'normal')})", 32, "6b5f4c")
+    surf.flush()
+    return surf
+
+
 def _wrap(c, s, x, y, wmax, size, bold=False):
     _font(c, size, bold)
     words, ln, yy = s.split(), "", y
@@ -156,7 +251,24 @@ def swatches(C):
         out.append(("tie", C["tie_col"]))
     if C.get("moustache"):
         out.append(("moustache", C["moustache_col"]))
+    if C.get("detail") == "high":
+        out = out[:6] + [("border", C.get("drape_border", "ae2c19"))] + \
+            [(a, C["acc"][a]) for a in ("rudraksha", "hoops", "tripundra") if C["acc"].get(a)]
     return out[:8]
+
+
+def face_sheet_paths(cid, root=ROOT):
+    """G15: (expressions, mouths) sheet paths of a detail-tier character."""
+    d = Path(root) / "characters" / "sheets"
+    return d / f"{cid}_expressions.png", d / f"{cid}_mouths.png"
+
+
+def write_face_sheets(cid, root=ROOT):
+    pe, pm = face_sheet_paths(cid, root)
+    pe.parent.mkdir(parents=True, exist_ok=True)
+    render_expression_sheet(cid).write_to_png(str(pe))
+    render_mouth_sheet(cid).write_to_png(str(pm))
+    return [str(pe), str(pm)]
 
 
 def sheet_path(cid, root=ROOT):
@@ -210,6 +322,11 @@ def main(argv=None):
     ids = [a for a in args if not a.startswith("--")] or list_characters()
     for cid in ids:
         print(write_golden(cid) if golden else write_sheet(cid))
+        if not golden:
+            from .characters import load_character
+            if (load_character(cid).get("v2") or {}).get("detail") == "high":
+                for p in write_face_sheets(cid):      # G15: expressions + mouth shapes of a detail-tier character
+                    print(p)
     return 0
 
 

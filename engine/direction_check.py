@@ -20,7 +20,7 @@ import cairo
 import numpy as np
 
 from . import ROOT, W, H
-from . import output as output_mod, telemetry as tel_mod, metrics
+from . import output as output_mod, telemetry as tel_mod, metrics, framing
 
 DEFAULT_DIRECTION = {
     "punch_share": 0.30,            # §5: punch-ins on at most this share of shots
@@ -41,6 +41,7 @@ DEFAULT_DIRECTION = {
     "recap_max_s": 2.0,             # §13: part 2+ opens with a recap of at most 2 s
     "loop_ssim": 0.6,               # §13: loop ending: last frame like the first
     "text_min_px": 56.0,            # readable text: font size (em) at least this many output px
+    "limb_pop_px": 40.0,            # G15: an elbow / knee moving this much further than its hand / foot in a frame
     "frame1_face": 0.18,            # §2 / gap analysis: frame 1 shows a face >= 18 % of the height ...
     "frame1_object": 0.15,          # ... or an object / insert >= 15 % of the frame area
 }
@@ -61,15 +62,17 @@ CHECKLIST = [
     ("eyelines", "Eyelines", "Do characters look at each other correctly and keep their sides?",
      ["eyelines", "head_turn", "cast_visibility"]),
     ("world", "World", "Are location, background life and foreground present?",
-     ["layers", "set_clear", "set_lines", "track"]),
+     ["layers", "set_clear", "set_lines", "track", "prop_continuity"]),
     ("contact", "Contact", "Do hands and objects actually touch?",
-     ["contact", "feet_on_floor", "feet_on_ground", "foot_slide", "walk", "limbs_attached", "height_ratio"]),
+     ["contact", "feet_on_floor", "feet_on_ground", "foot_slide", "walk", "limbs_attached", "limb_pops",
+      "height_ratio"]),
     ("emotion", "Emotion", "Does emotion show without dialogue?", ["emotion", "lipsync"]),
     ("punchline", "Punchline", "Is the punchline or scare preceded by a pause and followed by a reaction?",
      ["punchline", "climax_silence"]),
     ("ending", "Ending", "Does the ending make the viewer want the next part?", ["ending"]),
     ("safe_box", "Safe box", "Faces, key action and text inside the platform safe box?",
-     ["safe_zone_skill", "safe_zone_platform", "key_action_safe", "text_safe_box"]),
+     ["safe_zone_skill", "safe_zone_platform", "key_action_safe", "text_safe_box", "insert_faces",
+      "arms_in_frame"]),
     ("text_size", "Text size", "Readable text at least 56 px, no captions unless asked?", ["text_size", "captions"]),
     ("sound", "Sound", "Voice loudest, a sound for every action, -14 LUFS?",
      ["loudness", "voice_loudest", "action_sounds", "ambience"]),
@@ -627,6 +630,20 @@ def check_limbs_attached(tel, ds):
                  f"max bone length error {worst:.2f} px, {len(bad)} bad", bad[:20])
 
 
+def check_limb_pops(tel, ds):
+    """G15: no elbow or knee jumps between frames: a joint moving more than limb_pop_px further than its limb's end
+    (and over rig_gate.POP_RATIO times as far) in one frame is a bend flip (an arm swung out one frame and tucked
+    behind a held scroll the next, the hands still on the rollers)."""
+    from . import rig_gate
+    title = "Elbows and knees move smoothly (no bend flips between frames)"
+    if not _has_rig(tel):
+        return _item("limb_pops", title, "not-checked", detail="telemetry has no rig records (format 1)")
+    px = float(ds.get("limb_pop_px", rig_gate.POP_PX))
+    worst, bad = rig_gate.limb_pops(tel, px)
+    return _item("limb_pops", title, "pass" if not bad else "fail", {"max_excess_px": round(worst, 1)},
+                 f"largest joint step beyond its limb end {worst:.1f} px (limit {px:.0f}), {len(bad)} pop(s)", bad[:20])
+
+
 def check_height_ratio(tel, ds):
     """S4: characters at one depth show their real heights: face height above the ground, ratio = YAML height
     ratio +-5 % (acting poses such as a crouch use part of that tolerance)."""
@@ -704,6 +721,9 @@ def size_metrics(tel, sh, fr):
         ch = foc[0]
         f = _true_h(ch["face"], roll) / h
         lo, hi = B["face"]
+        bk = float((ch.get("rig") or {}).get("band_k", 1.0))     # G15: a realistic figure's smaller head
+        if size in framing.BAND_SCALED and bk < 1.0:
+            lo, hi = lo * bk, hi * bk
         ok = lo - 1e-3 <= f <= hi + 1e-3
         m = {"face_h": round(f, 3)}
         note = f"face {lo:.0%}-{hi:.0%} H"
@@ -759,7 +779,8 @@ def size_metrics(tel, sh, fr):
     if size == "two-shot":
         fs = [_true_h(ch["face"], roll) / h for ch in foc]
         lo, hi = B["face"]
-        ok = len(fs) >= 2 and all(lo - 1e-3 <= f <= hi + 1e-3 for f in fs)
+        bks = [float((ch.get("rig") or {}).get("band_k", 1.0)) for ch in foc]
+        ok = len(fs) >= 2 and all(lo * k - 1e-3 <= f <= hi * k + 1e-3 for f, k in zip(fs, bks))
         return ok, {"faces": len(fs), "face_h": [round(f, 3) for f in fs]}, f"two faces, each {lo:.0%}-{hi:.0%} H"
     if size == "ots":
         fg = [ch for ch in fr.get("chars", []) if ch.get("fg")]
@@ -1663,7 +1684,7 @@ def check_key_action_safe(tel, ds):
             if o["holder"] in entering:
                 continue            # a walker carrying it on its way in or out (as the platform face check)
             n += 1
-            if _outside(o["box"], sb):
+            if _outside(o.get("key_box") or o["box"], sb):      # G15: an open page's key action is its writing
                 counts.setdefault((fr["s"], f"{o['holder']}:{o['id']}"), []).append(fr["f"])
         ins = (fr.get("extras") or {}).get("insert")
         if ins:
@@ -1676,6 +1697,106 @@ def check_key_action_safe(tel, ds):
         return _item("key_action_safe", title, "info", 0, "no held objects or insert cards")
     return _item("key_action_safe", title, "pass" if not bad else "fail", {"outside": len(bad)},
                  f"{len(bad)} held object / card run(s) outside the safe box", items)
+
+
+KEY_GESTURES = framing.KEY_GESTURES                   # G15: a raised teaching hand is key action (the safe box)
+ARM_SIZES = ("full", "medium")                       # sizes that frame the arms whole (a close-up may cut them)
+
+
+def check_insert_faces(tel, ds):
+    """G15: an insert frames the object, not a face cut by the frame edge: any face whose eyes are on screen must
+    be wholly inside the platform safe box (a chin at the top edge, eyes off screen, is fine; a frame edge across
+    the eyes or the brow is not)."""
+    title = "Inserts show no face cut at the eyes or brow"
+    sb = tel.get("safe_box") or _zone_px(tel_mod.SAFE_BOX_FRAC, tel["width"], tel["height"])
+    W, H = tel["width"], tel["height"]
+    counts, n = {}, 0
+    for sh in tel["shots"]:
+        if sh.get("size") != "insert":
+            continue
+        for fr in _shot_frames(tel, sh):
+            for ch in fr.get("chars", []):
+                if ch.get("opacity", 1) <= .05 or not ch.get("face"):
+                    continue
+                n += 1
+                e = ch.get("eyes") or ch["face"]
+                eyes_on = e[3] > 0 and e[1] < H and e[2] > 0 and e[0] < W
+                if eyes_on and _outside(ch["face"], sb):
+                    counts.setdefault((sh["id"], ch["id"]), []).append(fr["f"])
+    bad = {k: v for k, v in counts.items() if len(v) > int(ds["safe_zone_frames"])}
+    items = [{"shot": s_, "who": w, "frames": len(v), "first": v[0]} for (s_, w), v in sorted(bad.items())]
+    if not n:
+        return _item("insert_faces", title, "info", 0, "no characters in insert shots")
+    return _item("insert_faces", title, "pass" if not bad else "fail", {"cut": len(bad)},
+                 f"{len(bad)} insert face run(s) with the eyes on screen but the face cut / outside the safe box",
+                 items)
+
+
+def check_arms_in_frame(tel, ds):
+    """G15: in full and medium shots a realistic (detail-tier) focus figure's arms stay whole: no elbow out past a
+    side edge while its shoulder or hand is on screen (an arm that leaves the frame and re-enters at the hand reads
+    as broken), and the raised hand of a teaching gesture (KEY_GESTURES) inside the platform safe box (key action).
+    The framing solver guarantees both for detail-tier figures (framing.measure arm_boxes); cartoon figures keep
+    the G14 rule (gesture hands inside the frame), so they are not checked here."""
+    title = "Arms whole in the frame; raised teaching hands in the safe box"
+    sb = tel.get("safe_box") or _zone_px(tel_mod.SAFE_BOX_FRAC, tel["width"], tel["height"])
+    W, H = tel["width"], tel["height"]
+    counts, n = {}, 0
+    for sh in tel["shots"]:
+        if sh.get("size") not in ARM_SIZES:
+            continue
+        for fr in _shot_frames(tel, sh):
+            if (fr.get("cam") or {}).get("snap"):
+                continue
+            for ch in _focus_chars(fr):
+                j = (ch.get("rig") or {}).get("j") or {}
+                if ch.get("enter") or ch.get("opacity", 1) <= .05 or not j.get("elbow"):
+                    continue
+                if ch.get("gesture") == "point" or float((ch.get("rig") or {}).get("band_k", 1.0)) >= 1.0:
+                    continue                    # a point may aim at someone off screen; cartoon figures: G14 rule
+                n += 1
+                for i in range(2):
+                    s_, e_, h_ = j["shoulder"][i], j["elbow"][i], j["hand"][i]
+                    on = lambda p: 0 <= p[0] <= W and 0 <= p[1] <= H
+                    if (e_[0] < 0 or e_[0] > W) and (on(s_) or on(h_)):
+                        counts.setdefault((sh["id"], ch["id"], "arm cut at the side edge"), []).append(fr["f"])
+                if ch.get("gesture") in KEY_GESTURES and ch.get("hands"):
+                    hb = min(ch["hands"], key=lambda b: b[1])          # the raised hand
+                    if _outside(hb, sb):
+                        counts.setdefault((sh["id"], ch["id"], f"{ch['gesture']} hand outside the safe box"),
+                                          []).append(fr["f"])
+    bad = {k: v for k, v in counts.items() if len(v) > int(ds["safe_zone_frames"])}
+    items = [{"shot": s_, "who": w, "what": what, "frames": len(v), "first": v[0]}
+             for (s_, w, what), v in sorted(bad.items())]
+    if not n:
+        return _item("arms_in_frame", title, "info", 0, "no detail-tier focus figures in full / medium shots")
+    return _item("arms_in_frame", title, "pass" if not bad else "fail", {"runs": len(bad)},
+                 f"{len(bad)} arm run(s) cut by the frame edge or a raised hand outside the safe box", items)
+
+
+def check_prop_continuity(tel, ds):
+    """G15: a prop keeps its state across a cut: a character's open scroll in the last frame of a shot is still
+    open in the first frame of the next shot (no closed-half-open-open pop on the cut)."""
+    title = "Props keep their state across cuts (an open scroll stays open)"
+    bad, n = [], 0
+    shots = tel["shots"]
+    for a, b in zip(shots, shots[1:]):
+        fa, fb = _shot_frames(tel, a), _shot_frames(tel, b)
+        if not fa or not fb:
+            continue
+        last = {ch["id"]: ((ch.get("rig") or {}).get("scroll") or {}).get("u") for ch in fa[-1].get("chars", [])}
+        for ch in fb[0].get("chars", []):
+            u1 = ((ch.get("rig") or {}).get("scroll") or {}).get("u")
+            u0 = last.get(ch["id"])
+            if u0 is None or u1 is None:
+                continue
+            n += 1
+            if abs(float(u1) - float(u0)) > .25:
+                bad.append({"cut": f"{a['id']} -> {b['id']}", "who": ch["id"], "scroll_u": [u0, u1]})
+    if not n:
+        return _item("prop_continuity", title, "info", 0, "no prop carried across a cut")
+    return _item("prop_continuity", title, "pass" if not bad else "fail", {"jumps": len(bad)},
+                 f"{n} prop state(s) across cuts, {len(bad)} jump(s)", bad)
 
 
 def checklist(checks):
@@ -1752,6 +1873,7 @@ def check(episode, video=None, telemetry=None, root=ROOT, audio_dir=None):
         check_layers(tel, ds),
         check_track(tel, ds),
         check_limbs_attached(tel, ds),
+        check_limb_pops(tel, ds),
         check_height_ratio(tel, ds),
         check_shot_sizes(tel, ds),
         check_cast_visibility(tel, ep),
@@ -1767,6 +1889,9 @@ def check(episode, video=None, telemetry=None, root=ROOT, audio_dir=None):
         check_punchline(tel, ep, ds, video),
         check_ending(tel, ep, ds, video),
         check_key_action_safe(tel, ds),
+        check_insert_faces(tel, ds),
+        check_arms_in_frame(tel, ds),
+        check_prop_continuity(tel, ds),
         check_text_safe_box(tel, ds),
         check_text_size(tel, ds),
         check_loudness(video, ds),

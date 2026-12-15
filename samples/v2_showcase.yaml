@@ -9,7 +9,7 @@ genre: comedy
 language: hinglish
 target_seconds: 30
 captions: false
-characters: [sir, bunty, pappu, riya, arjun, principal, mummy, dadi, chintu, tommy, chudail, narrator]
+characters: [sir, bunty, pappu, riya, arjun, principal, mummy, dadi, chintu, tommy, chudail, narrator, chanakya]
 shots:
   - id: 01_sir
     speaker: sir
@@ -113,3 +113,13 @@ shots:
     cast:
       - {who: narrator, mood: smug, gesture: thumbs-up}
     min_seconds: 2.0
+
+  - id: 10_chanakya
+    speaker: chanakya
+    dialogue: "Samay kisi ka intezaar nahi karta."
+    direction: "Calm, a raised finger on the key line"
+    type: close-up
+    background: stage
+    cast:
+      - {who: chanakya, mood: knowing, gesture: point-up}
+    min_seconds: 2.2

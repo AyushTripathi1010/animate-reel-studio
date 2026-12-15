@@ -2775,3 +2775,211 @@ All seven samples with strips and keys: about 2 minutes. `tests/test_engine_v2_s
 - The classroom hook sets `sound: {ambience_lu: 22}`, because the classroom chatter bed was 0.4 LU over the floor
   range in the tail gap.
 - `RENDERER_VERSION` was not bumped (format 1 is identical).
+
+## G15: Chanakya (detail tier, scroll, visemes, twin reels)
+
+Built from the reference `lab/chanakya_ref/Chankya.png` and `characters/design/chanakya.md`. No actor's likeness;
+all art is original.
+
+### What was built
+
+| Part | Where | Notes |
+|---|---|---|
+| Detail tier `v2.detail: high` | `engine/hd.py` (new), `rig.build/_dims/draw*` dispatch | Realistic proportions: 7.25 heads, against 3-4.5 for the cartoon cast. A 3D-projected head: a superellipse cross-section with a nose prism and a jaw underside, so the profile and 3/4 views hold. Detailed eyes, brows, nose, ears and lips. Flat fills and cel shapes only (no gradients); riggable through the same IK and joints. Validated in `characters.validate_v2`. |
+| Reusable costume parts | `rig.HAIR_STYLES` + `shikha`, `TOPS` + `angavastram`, `BOTTOMS` + `dhoti`, `SHOES` + `toe-ring`; accessories `tripundra`, `hoops`, `rudraksha`, `armbands`, `bracelets`, `janeu` | The angavastram runs from the left shoulder to the right hip, with its free end hanging. The dhoti has pleats and a border, the sandals have toe rings. |
+| Character | `characters/chanakya.yaml`, roster `chanakya: {role: Teacher, tags: [chanakya_motivation]}` | Shaved head with a long shikha, tripundra, a red flame urdhva mark, gold hoops, rudraksha mala, arm bands, bracelets. Default stance: `hand-on-hip`. |
+| Expressions | `rig.EXPR` + `calm`, `gentle`, `smile`, `knowing`, `stern`, `meditative` (`eyes: closed`); `hd.HD_EXPR` | Every legacy mood still maps (`HD_ALIAS`). |
+| Mouth | `hd.VISEMES`: 10 visemes (`rest`, `mbp`, `aa`, `ee`, `eh`, `oh`, `oo`, `fv`, `th`, `s`) | Lips, upper and lower teeth, tongue, lip press and a lower lip under the teeth for f/v. |
+| Lip-sync track | `lipsync.fine_track` / `fine_at` (a fine viseme per frame); `lipsync.jaw_track` / `jaw_at` (jaw opening from the RMS envelope) | Both are carried on `lipsync.Voice` (`fine`, `jaw`) through `render.frame_plan` -> `shots` -> `stage2` -> `rig.make_pose`. The cartoon mouths ignore them. |
+| Gestures | `hand-on-hip`, `abhaya`, `gyan`, `dhyana`, `explain`, `scroll-read` | Mudra hands are drawn in `hd.draw_hand`. `_hang_elbows` keeps elbows low, so mudras and the scroll have no flared "wings". |
+| Poses | cast `pose: padmasana` (`hd.lotus_pose`, lotus legs); `seated: true, chair: stone` (`contact.CHAIRS` + `stone`, a flat rock) | |
+| Scroll | `engine/scroll.py` (new); cast `scroll: {text, at, dur, reveal: line, every, close, hold: chest/waist}`; closed `held: scroll` | Text is shaped with HarfBuzz, and the glyph outlines are drawn as cairo paths (ITF Devanagari Demi / Palatino Bold). `text:` is a line, a list, or `{hindi, english}` per language (`scroll.resolve_episode` runs in `render.prepare`). The unroll is animated, the lines reveal one by one, and the paper unrolls between the hands. The arms sit behind the paper, palms behind the rollers and fingers in front. Each arm is foreshortened (`arm_fs`, reported to telemetry and `rig_gate`) so it reaches its roller. Prop text goes to `textlog` (`src: prop`), so the 56 px and safe-box rules apply. Telemetry `rig.scroll = {u, lines, text_px, grip_px}`. |
+| Framing for a realistic figure | `rig.face_band_k` / `framing.face_band` / `direction_check.size_metrics` (telemetry `rig.band_k`) | The full, medium and two-shot face bands scale with the head share (the face box as a share of the figure; reference 0.22). The cartoon cast stay at 1.0, so nothing changes for them. Chanakya gets 0.627. Close-up bands do not scale. |
+| Page inserts | `framing`: an insert item at least 0.7 as wide as it is tall fills 96 % of the safe width (`TARGET["insert-page"]`) | Phones and cards are unchanged. |
+| Locations | `locations/ashram.yaml`, `jungle_clearing.yaml`, `river_ghat.yaml` | Ashram: hut, tulsi, yajna kund, banyan, chatai, dawn. Jungle clearing: banyan and mango, a flat stone. Ghat: steps, river, far shrine, diyas, peepal, dawn. All three pass `tools/location_gate.py`. |
+| Sheets | `engine/sheets.py`: `render_expression_sheet`, `render_mouth_sheet`, `render_reference_panel`; `python -m engine.sheets chanakya` also writes `characters/sheets/chanakya_{expressions,mouths}.png` | The model sheet golden is `tests/golden/sheets/chanakya.png`. |
+| Twin samples | `samples/v2/chanakya_twin_hi.yaml` / `_en.yaml` (motivational, 7 shots, 28.1 s each) | Both have the same shots, sizes, cameras and `min_seconds`, which cover the longer line of the two. The Hindi reel reads Chanakya Niti 6.7 (कालः पचति भूतानि ...) in Devanagari, the English reel reads a translation. Shot order: hook close-up, the unroll (full, title "चाणक्य नीति" / "Chanakya Niti"), an insert of the page, the stone (full), padmasana (full, high), the climax (medium, low, `point-up`), and a reaction close-up. |
+| Docs | `directions/chanakya_motivation.md` (TODOs resolved), `EPISODE_FORMAT.md` (regenerated), `pack_kit/` (regenerated), `samples/v2_showcase.yaml` (+ `10_chanakya`) | |
+
+### Gates
+
+| Gate | Result |
+|---|---|
+| Model, expression and mouth sheets next to the reference; flat-only matte | `videos/v2_proofs/G15/reference_vs_engine.png`, `chanakya.png`, `chanakya_expressions.png`, `chanakya_mouths.png`. No `Gradient` in `hd.py` or `scroll.py`. A non-antialiased figure render has 49 colours, 28 of them over 0.1 % (gate: 64 / 40). |
+| Lip sync: mouth open area against the audio envelope, r >= 0.5 | Test line: **r = 0.60** (the mouth leads by `LEAD_FRAMES` = 1, as drawn). Twin lines: Hindi 0.51-0.60, English 0.60-0.77. The old four-shape openness alone gave 0.23: it saturates on loud speech. |
+| Devanagari against a CoreText reference | IoU **0.866-0.940** for the 5 lines (fixtures in `tests/fixtures/devanagari/`, made with a Swift `CTLineDraw` tool). An unshaped control scores 0.14-0.26. No .notdef glyphs and no dotted circles; the conjunct प्त is fewer than 3 glyphs. Proof: `devanagari_vs_coretext.png`. |
+| Hand contact while the scroll unrolls, <= 2 px | Telemetry `grip_px` max is **0.0** in both twins (327 scroll frames each). Hand centres are solved onto the roller grips. The unit test sweeps u = 0..1 at front and 3/4. |
+| Scroll text >= 56 px | Hindi 61.3-116.7 px, English 66.7-73.5 px. These are both the telemetry `text_px` and the direction check's `text_size`. |
+| Twins render and pass direction_check | Both twins **PASS** every automated checklist line. |
+| Earlier gates | `tools/golden.py check`: legacy SSIM 1.0 (pass). Location gate passes for all locations. Sheets goldens pass. |
+
+### Tests
+
+New file `tests/test_engine_v2_chanakya.py` with 27 tests:
+
+- yaml and roster;
+- 7-7.8 heads;
+- band scaling;
+- expressions;
+- the sheets;
+- flat matte;
+- 10 visemes;
+- lip-sync r;
+- Voice pickling;
+- Devanagari IoU and invariants;
+- per-language text;
+- grip sweep;
+- unroll timing;
+- schema;
+- padmasana and stone;
+- the three locations;
+- twin parity;
+- the twins rendered and checked (text px and grip in telemetry).
+
+Updated tests:
+
+- `test_engine_v2_sheets.py` and `test_engine_v2_samples.py`: `chanakya` is permanent.
+- `test_engine_v2_rig.py`: bone lengths allow `arm_fs`.
+- `test_pack_v3.py`: the stand-in tests remove the shipped `chanakya.yaml`. Since G15 the location, pose and scroll upgrades are ready, and the character upgrade waits.
+
+Full suite: **1284 passed, 2 skipped, 1 failed** in 6 min 53 s (G14 baseline: 1250 passed). The one failure is `test_pack_kit.py::test_generated_kit_files_are_up_to_date`, which passes once `characters/chanakya.yaml` is committed (see Known issues).
+
+### Timings
+
+- Single-frame preview (warm, 1080x1920): **0.06-0.25 s** per shot.
+- Twin render with 6 workers: 23-24 s for 28.1 s of video (**0.82-0.85 s per second**). Check 2.9-3.9 s.
+- Both twins with strips and keys: about 61 s.
+
+### Known issues
+
+- The look is a flat-cel simplification of the reference. The dhoti reads wider (balloon-like) than the
+  reference's draped dhoti, and the free end of the angavastram is a flat panel.
+- The upper arms sit behind the open scroll. The arm-band beads show at the shoulders, but the arms themselves are
+  hidden. Grip contact is exact by construction (the IK target is the grip).
+- In the reading insert the top of the face (eyes) is cut by the frame edge (`hold: waist` keeps it under 10 % H,
+  as the insert rule asks).
+- Lip-sync r on the Hindi synthetic lines is 0.51-0.54 on some lines: just over the gate. Real recorded voices
+  should do better, because the synthetic voice has flat syllable envelopes.
+- `tests/test_pack_kit.py::test_generated_kit_files_are_up_to_date` builds the kit from git-tracked characters
+  only, so it fails until `characters/chanakya.yaml` is committed. The kit was regenerated, and a simulation with
+  the file tracked gives no stale files.
+- The disciple (young Chandragupta) is not built.
+
+## G15 retry: the verifier's findings fixed
+
+The first G15 gate failed review. Every finding was fixed at its cause, and the checker now catches the three
+defects it missed. The old proofs are kept in `videos/v2_proofs/G15_old/`, and the new ones are in
+`videos/v2_proofs/G15/`. Nothing is committed.
+
+### Findings and fixes
+
+| # | Finding | Cause | Fix |
+|---|---|---|---|
+| 1 | The insert's face was cut at the eyes (shot 03) | The insert-page rule centred the page and let the reader's face hang into the frame top | `framing`: in a page insert, the frame target moves the page down until the focus face's chin is `INSERT_FACE_CLEAR` (2 % H) above the frame top. It stops where the page would leave the safe box. Shot 03 now shows the page, the hands and the rollers, and no face (`face_visible_h` 0.0, object 0.753). New check `insert_faces`: in an insert, a face whose eyes are on screen must lie wholly in the safe box. |
+| 2 | The scroll popped closed and open again at the 02->03 cut | Shot 03 restarted the unroll with `at: 0, dur: 0.05s` | New scroll key `open: true`: the scroll starts unrolled and the line reveal starts at `at`. `scroll.resolve_episode` sets it by itself when the previous shot ended with the same character's scroll open. Both twins use `open: true` in shot 03. New check `prop_continuity`: the scroll `u` in the last frame of a shot against the first frame of the next shot. Telemetry u is 1.0 -> 1.0 across the cut. |
+| 3 | The point-up arm left the frame (shot 06): elbow outside the frame, hand outside the safe box, the other arm cut at the left edge | The point-up target sat high and wide of the shoulder at full arm length. The medium framing kept only the hands, not the elbows, in the frame, and the raised hand only in the frame, not the safe box | `rig`: the HD point-up is a compact raised forearm beside the head. The upper arm is foreshortened (`arm_fs_u` = `HD_POINT_UP_FS` 0.5, reported to telemetry and checked by `rig_gate`), the elbow is in front of the chest and the finger is at brow height. `framing.measure` gives detail-tier figures `arm_boxes` (the elbows) as soft boxes, and `key_raised` (the raised hand of a `KEY_GESTURES` gesture: point-up, abhaya, explain) as a held-style box that the medium keeps in the safe box. `framing.shifted` moves both with the figure. New check `arms_in_frame`, detail-tier focus figures in full and medium shots: an elbow past a side edge while the shoulder or hand is on screen, or a KEY_GESTURES raised hand outside the safe box. |
+| 4 | The explain hand floated (elbow buried in the torso), and the angavastram end went through the stone seat (shot 04) | The explain target was set from the far shoulder of a turned body, and the IK pushed the elbow into the chest. The free end was a rigid standing panel, also drawn when seated | The explain gesture uses the near arm when the body is turned. The HD elbow hangs under the shoulder and the forearm rises from it (`elbow_at`). `draw_end_front` has a seated form: a short drop over the near thigh, hidden on the far hip. |
+| 5 | Not realistic enough: balloon dhoti, a puffy shoulder disc, tube arms with mitten hands, a stiff log shikha | Cartoon-tier shapes inside the detail tier | `hd.draw_leg`: a slim, ankle-length dhoti leg with diagonal drape folds and a border. `draw_dhoti_front`: a pleated front panel, a stepped hem and a border; seated, it lies on the lap. `drape_cap`: a flat cloth over the shoulder that follows the arm, with a bordered hem. Arms are one contour (`arm_outline`): the deltoid grows out of the trapezius and never rises above the shoulder slope (`SHOULDER_SLOPE`), the elbow is creased on the concave side and rounded on the convex side, with muscle lines and no ball joint. Hands (`draw_hand_hd`) have jointed fingers with nails for 14 hand kinds. The shikha is a long wavy lock: a 3D centre line with a main lock and three tapering sub-locks. The shoulder joint is lowered (`HD_SHOULDER_DROP`), so the arms hang from the shoulder slope. |
+| 6 | The 3/4 head was cut by a straight vertical line | `Head.bounds` used an ellipse silhouette for a superellipse cross-section (SUPER = 3), so the flat-fronted far cheek, eye and brow stood outside it | `Head.bounds` uses the support function, the dual norm (abs(w ca)^q + abs(d sa)^q)^(1/q) with q = p/(p-1). The face tables `_W` and `_ZF` were retuned (temple hollow, cheekbone, cheek hollow). The trapezius fill follows the ink curves exactly, which removes a stray skin blob. |
+| 7 | Hindi lip-sync was marginal (r 0.54) | A viseme's openness was its table value times the jaw, so the narrow Hindi vowels barely opened on loud syllables | `hd.mouth_params`: an open viseme opens to a floor of `VIS_OPEN_FLOOR` (0.55) of `aa`, scaled by the jaw (`JAW_BASE` 0.06), and its width change is damped (`VIS_W_K` 0.6). `rest` stays closed. |
+| 8 | calm, gentle and knowing looked alike | Close parameter sets | `HD_EXPR`: calm has wide eyes, a level brow and no smile. Gentle has soft eyes (open 0.72), raised inner brows, a smile of 0.62 and lifted lower lids. Knowing has narrowed eyes (0.6), a lowered brow, a strong asymmetry (0.95) and a one-sided smirk. |
+| 9 | Commit hygiene | | Not committed (as asked). See Known issues for what a commit must and must not include. |
+
+### Gates (after the fixes)
+
+| Gate | Result |
+|---|---|
+| Twins pass direction_check | Both twins **PASS** every automated checklist line (37 pass, 6 info, 1 manual). New lines: `insert_faces` pass, `arms_in_frame` pass, `prop_continuity` pass (1 prop across a cut, 0 jumps). Shot sizes 7/7, angles 7/7. |
+| What the new checks catch | On the old G15 telemetry: `insert_faces` fails on shot 03; `arms_in_frame` fails on shot 06 (the arm cut at the edge, and the point-up hand outside the safe box); `prop_continuity` fails on the 02->03 cut (u 1.0 -> 0.0). On the G14 samples they pass or report info. |
+| Lip-sync, in the engine (mouth open area against the voice envelope, mouth leads 1 frame) | Hindi **0.849-0.919** for the 6 lines (was 0.51-0.60). English **0.907-0.938**. |
+| Lip-sync, measured on the rendered mp4 (pixels) | Hindi 0.81-0.91 per shot and English 0.87-0.95, except shot 04: 0.55 / 0.52. Shot 04 is a full shot with a 3/4 head (face 14 % H, mouth about 25 px wide), so the pixel measure is coarse there; the engine's own measure for the line is 0.894 / 0.931. |
+| Scroll | `grip_px` max **0.0** over 327 scroll frames in each twin. Text 61.3-116.7 px (Hindi) and 66.7-73.5 px (English); minimum 56. Scroll u: shot 02 0 -> 1, shot 03 1 -> 1. |
+| Legacy | `tools/golden.py check`: SSIM min **1.0** (pass). |
+| Sheets | `characters/sheets/chanakya{,_expressions,_mouths}.png` regenerated; the golden `tests/golden/sheets/chanakya.png` re-blessed after the intended look change. Proofs: `reference_vs_engine.png`, `chanakya*.png`; `devanagari_vs_coretext.png` copied (the text shaping did not change). |
+| Docs | `EPISODE_FORMAT.md` (scroll `open`) and `pack_kit/` (the new checklist ids) regenerated. |
+
+### Timings
+
+- Single-frame preview (warm, 1080x1920): **0.07-0.16 s** per shot.
+- Twin render with 6 workers: 28.5 s (English) and 29.4 s (Hindi) for 28.1 s of video: **1.01-1.05 s per second**
+  (was 0.82-0.85; the jointed hands, arm contours and shikha cost about 20 %). Check 3.4-4.4 s.
+
+### Tests
+
+`tests/test_engine_v2_chanakya.py` adds 6 tests:
+
+- an insert face cut at the eyes fails `insert_faces`, and a chin-only face passes;
+- an elbow past the edge or a raised hand outside the safe box fails `arms_in_frame`, and a cartoon figure is not checked;
+- a scroll pop across a cut fails `prop_continuity`, and `resolve_episode` carries an open scroll (unrolled from frame 1);
+- the solver and the checker share `KEY_GESTURES`;
+- the 3/4 head outline is the cross-section's support at the eye and brow rows (no straight cut);
+- calm, gentle and knowing are at least 0.8 apart in their expression parameters.
+
+`tests/test_engine_v2_rig.py`: the upper-arm length check includes `arm_fs_u`.
+
+Full suite: **1284 passed, 2 skipped** in 8 min 30 s, with `test_pack_kit::test_generated_kit_files_are_up_to_date`
+deselected. That run started before the 6 new tests were added. Run on their own afterwards, `test_engine_v2_chanakya.py`
+gives 33 passed. The deselected test fails only because `characters/chanakya.yaml` is untracked (see Known issues);
+`tools/export_catalog.py` regenerated the kit from the working tree.
+
+### Known issues
+
+- `arms_in_frame` checks only detail-tier figures (`band_k` < 1), which the framing solver guarantees. Run on the
+  G14 cartoon samples it would flag comedy_test_scene `04_bunty` (phone, an elbow past the edge, 51 frames) and
+  facts_short `s06_narrator` (a point-up hand above the safe box, 36 frames). The cartoon cast keep the G14 rule.
+- The keys for shot 06 land on a blink at f763 in both twins: the telemetry shows open eyes either side.
+- Commit hygiene for whoever commits G15: do not `git add -A`. Leave out `.claude/worktrees/`,
+  `docs/VOICE_BAKEOFF.md` and the `characters/{bunty,pappu,principal,sir}.yaml` diffs, which are not G15 work.
+  Track `characters/chanakya.yaml` and `characters/design/`: `tests/test_pack_kit.py::test_generated_kit_files_are_up_to_date`
+  builds the kit from git-tracked characters only, so it fails until they are tracked.
+
+## G15 retry 2 (Chanakya): elbow pops, the page insert, arm drawing
+
+### Findings and fixes
+
+| # | Finding | Root cause | Fix |
+|---|---|---|---|
+| 1 | BLOCKER: elbows jumped 133-232 px between frames during `scroll-read` (shot 02 f147; shot 03 f218-386), with the hands still on the rollers | Two-bone IK picks one of two discrete elbow solutions. The scroll-read hang hint lay on the shoulder->roller line, so the rule's tie was crossed by the idle wiggle and the unroll. Any discrete side rule has a tie somewhere (the same flips appeared in other samples: open arms in a turn, a contact reach, a knee at facing 0.2) | `rig.arm_ik` now places the elbow by a continuous **swivel** c in [-1, 1] between the two planar solutions (partial c: the elbow turns through the camera axis, the arm is drawn foreshortened). Each gesture gets a **reference bend** (`_bend_sides`): its swivel on the still body (no sway, bob, breathing, weight, lean) at gesture time 0, with an extra "elbow down" weight (`REF_DOWN` 0.3), averaged over a facing window (`BEND_TURN` 0.3, tent weights) so a turn swivels the elbow over several frames. scroll-read sets its bend outward explicitly. Contact hands blend from the gesture bend to the contact bend by hand travel (`to_c`). Free moves (`contact._arc`) are forward-kinematic arcs with the exact elbow passed as a 6th `hand_to` item; when the two ends bend to opposite sides the forearm swivels (its along/across components blend) instead of sweeping out straight. Acting blends use the drawn bone lengths. Knees use `rig.leg_ik` (continuous swivel; out->forward over facing 0.05-0.55). A profile hand held low in front of the shoulder now hangs its elbow down and back (side fade from ct 0.95, back pull up to 0.5). |
+| 1b | Check | none existed | New check **`limb_pops`** (`rig_gate.limb_pops`, `direction_check.check_limb_pops`, Contact group, `limb_pop_px` 40): a middle joint (elbow, knee) whose step relative to its root exceeds its end's step by more than 40 px and is more than `POP_RATIO` 3x it in one frame of a shot is a pop (joints off the frame in both frames are skipped; a striding knee leads its ankle by up to ~2.6x). `limbs_attached` accepts the reported foreshortening (`arm_fs`, `arm_fs_u`, new `leg_fs`) and fails any bone drawn LONGER than its length. `rig_record` always reports the drawn factors. |
+| 2 | The shot 03 insert showed the figure from the neck to the sandals; the scroll filled ~30 % of the width | The face-band cap limited the zoom, and `page_text` was missing from `anchors_for` / `_merge` | Page insert: the page with its rollers fills `INSERT_PAGE_FRAME_W` 98 % of the width; only the writing (`scroll.writing_box`, `page_text`) must stay in the safe box; the face-band cap is skipped once the reader's face is cleared off the top. `HOLD_WAIST` 3.2 -> 2.4 (the scroll is held at the chest). Telemetry gives the scroll a `key_box` (its writing) for `key_action_safe`. |
+| 3 | HD arm artifacts: a stray stroke at the raised hip arm's elbow, a notch/break in the hanging arm's inner contour, a boxy coat-hanger shoulder | The concave cut kept a cut point on shallow bends; the outline was one Catmull-Rom spline through a corner; the shoulder clamp used a fixed slope | `hd.join`: no cut point below `CREASE_BEND`; a convex arc whose radius goes from the upper arm's to the forearm's width; `_spline_corners` keeps the crease a corner in fill and stroke; the crease line is clipped inside the arm; the shoulder line continues the trapezius slope plus `SHOULDER_ROUND` curvature, faded in from 1.2 to 2.0 upper-arm widths (a raised arm is not dented); the armpit end is not inked. |
+| 4 | `test_pack_kit::test_generated_kit_files_are_up_to_date` failed | `characters/chanakya.yaml` untracked | Staged (not committed). `characters/design/` is left unstaged: `test_kit_invariants` requires `characters/design/chanakya.md` to stay untracked. |
+
+### Gates
+
+| Gate | Result |
+|---|---|
+| Elbow / knee pops | Rendered twins: `limb_pops` **0 pops**, largest excess **0.2 px** (hi and en; was 133-232 px). Dry telemetry of all 11 v2 samples: 0 pops (worst 0-38 px). |
+| Twins direction_check | Both **PASS**: 38 pass, 6 info, 1 manual (`limb_pops` new). `limbs_attached` max 0.17 px. |
+| Insert (shot 03, u = 1) | Page box width **986-1045 px** of 1080 (91-97 %); writing box [163, 403, 909, 1118] inside the safe box (65-950 x 269-1248); face bottom <= -83 px (off the top); knees ~1548 px, ankles >= 2137 px (feet dropped). The frame runs from the chest to below the knees: with the whole page across 9:16 the bottom cannot reach the waist. |
+| Scroll grip | max **0.0 px** over 327 scroll frames per twin. Text 76.6-116.7 px (hi), 73.5-88.3 px (en). |
+| Lip-sync (pixels, mouth leads 1 frame) | hi 0.848 / 0.887 / 0.542 / 0.907 / 0.804; en 0.950 / 0.918 / 0.514 / 0.894 / 0.865 (shot 04 is the full shot with a 3/4 head). All >= 0.5. |
+| Devanagari | unchanged (`devanagari_vs_coretext.png` copied; tests pass). |
+| Legacy | `tools/golden.py check`: SSIM min **1.0**. |
+| Sheets | Chanakya sheets regenerated (golden still passes). `pappu` / `principal` goldens re-blessed: the only engine change is the 3/4 view's far arm, which now hangs behind the torso instead of bowing out (the reference-bend rule); their goldens were already at 0.996 from older face drift. |
+
+### Timings
+
+- Single-frame preview (warm, 1080x1920): 0.07-0.16 s per shot.
+- Twin render (6 workers): 23.7 s (en) and 25.0 s (hi) for 28.1 s of video: **0.84-0.89 s per second**. Check 2.8-3.9 s.
+
+### Tests
+
+New in `tests/test_engine_v2_chanakya.py`: `limb_pops` flags a synthetic elbow flip and passes the same swing over six
+frames, an arm swinging round the shoulder and a striding knee; scroll-read elbows never jump over an unroll with the
+idle wiggle or a facing sweep; every gesture turned on the spot at 0.05 facing a frame (full shot) and scroll-read also
+in a medium and at 0.1 a frame never pops; the twins' page insert fills the width, keeps the writing safe, the face off
+the top and the feet below the frame. `test_engine_v2_rig.py`: bone lengths compared with the recorded drawn factors
+(a swivel only shortens).
+
+Full suite: 1292 passed, 2 skipped (8 min 23 s, kit test deselected); the 2 sheet goldens then re-blessed
+(`test_engine_v2_sheets.py` 48 passed) and `test_pack_kit.py` 3 passed with `characters/chanakya.yaml` staged.
+
+### Known issues
+
+- Turning on the spot while holding `snatch`, `explain`, `chin`, `hand-on-neck` or `cower` can still swing an elbow
+  faster than 40 px a frame (these gestures re-aim or change hands at a facing). The samples and twins pass.
+- Fast on-the-spot turns in a medium (figure ~2x the frame) with `hand-on-hip` / `abhaya` held swing the elbow up to
+  ~60-100 px a frame (a swivel, not a flip); none of the samples do this.
+- Arms near a tie of the reference rule are drawn partly foreshortened (about 20-28 of 198 gesture x facing cases per
+  character, e.g. open arms at front c 0.8).

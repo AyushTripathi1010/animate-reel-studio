@@ -21,17 +21,22 @@ An ancient ashram and the forest around it. One teaching of Chanakya per reel, f
 Narrator (modern host) or Arjun (a young runner who struggles) lives the problem today, Chanakya gives the answer.
 
 ## Recurring locations
-- Ashram courtyard: TODO location (thatched huts, a peepal tree, a raised platform).
-- **A jungle clearing with a flat stone**: TODO location (`forest` exists but is night-only).
+- `ashram` (G15): ashram at dawn: thatched hut, tulsi on its stand, yajna kund with a flame, banyan, chatai mat.
+- `jungle_clearing` (G15): a day-lit clearing, banyan and mango trees, a flat stone (sit with `seated: true,
+  chair: stone`).
 - `temple` (exists): the teaching in the evening.
 - `mountains`, `rooftop-sunrise` (exist): the rise beat at the end.
-- River bank: TODO location.
+- `river_ghat` (G15): a riverside ghat at dawn: stone steps, the river, a far shrine, diyas, a peepal.
 - Modern parallel: `track`, `gym`, `street`, `home`, `office` (exist).
 
 ## Regular cast and acting traits
-- Chanakya: TODO character (no yaml yet). Shikha tuft, white or saffron dhoti and angavastram, rudraksha; calm,
-  sharp eyes, slow deliberate gestures, one raised finger on the key line.
-- Disciple (young Chandragupta): TODO character.
+- Chanakya (`chanakya`, G15, `detail: high`: realistic proportions, detailed face, flat cel style). Shaved
+  head with a long shikha, tripundra and a red urdhva tilak, gold hoops, rudraksha mala, arm bands, saffron
+  angavastram over a golden dhoti with a red border, toe-ring sandals. Calm, sharp eyes, slow deliberate
+  gestures, one raised finger (`point-up`) on the key line. Moods: `calm`, `gentle`, `smile`, `knowing`, `stern`,
+  `meditative` (eyes closed). Gestures: `hand-on-hip` (his default stance), `explain`, `abhaya`, `point-up`,
+  `gyan` / `dhyana` (mudras), `scroll-read`.
+- Disciple (young Chandragupta): not built yet (a later stage).
 - Narrator (`narrator`): calm, confident modern host; open hands, steady eye contact.
 - Arjun (`arjun`): the modern struggler; determined brows, always slightly out of breath.
 - Voice suggestion for Chanakya, from My voices: an `anirban_sage*` voice. The Principal is seeded with
@@ -39,10 +44,15 @@ Narrator (modern host) or Arjun (a young runner who struggles) lives the problem
   voices recognisable.
 
 ## Signature staging (the user's own examples)
-- **Chanakya holds a scroll** (TODO held item `scroll`).
+- **Chanakya holds a scroll**: closed in one hand with `held: scroll`; open between both hands with
+  `scroll: {text: {hindi: [...], english: [...]}, at: "0.3s", dur: "1.6s", reveal: line, every: "0.6s"}` (the
+  hands stay on the rollers; the text is shaped Devanagari or English for the reel's language; `hold: waist`
+  lowers the page for an insert so the face stays out of it). Keep the text 56 px or more: about 4-5 short lines
+  in an insert (`size: insert, focus: {who: chanakya, part: item}`), a title of 1-2 words in a full shot.
 - **Chanakya sits in an ashram** (courtyard, under the tree).
-- **Chanakya sits on a stone in a jungle** (TODO pose: sitting on a stone, one hand on the knee).
-- **Seated meditation pose like the Buddha** (TODO pose: seated cross-legged, dhyana mudra, hands in the lap).
+- **Chanakya sits on a stone in a jungle**: `location: jungle_clearing`, cast `seated: true, chair: stone`.
+- **Seated meditation pose like the Buddha**: cast `pose: padmasana` with `gesture: dhyana` (hands in the lap)
+  or `gyan` (hands on the knees), mood `meditative` or `calm`.
 
 ## Camera and pacing
 - 30-60 s, gentle 2-3 s cuts.
@@ -58,7 +68,7 @@ Narrator (modern host) or Arjun (a young runner who struggles) lives the problem
 
 ## Props
 - Props that exist: `sun-rays`, `sparkles`, `fog`, `candle`, `trophy` (the modern win).
-- TODO: held item `scroll`; poses `seated cross-legged / dhyana` and `sitting on a stone`.
+- Held item `scroll` (closed) and the cast `scroll:` mapping (open, with text); poses `padmasana` and `chair: stone`.
 
 ## Do / Don't
 - Do: quotes must be attributable; check every Chanakya line against a source before it goes in.
@@ -75,6 +85,6 @@ Surprising fact (a verified Chanakya line), Result first (the win, then "teen sa
 (Arjun falls).
 
 ## TODO for the engine
-- Character: Chanakya (+ v2 sheet), the young disciple.
-- Locations: ashram courtyard, day-lit jungle clearing with a flat stone, river bank.
-- Held item `scroll`; poses seated cross-legged (dhyana mudra), sitting on a stone.
+- Done (G15): Chanakya (+ model, expression and mouth sheets), `ashram`, `jungle_clearing`, `river_ghat`, the
+  scroll, `padmasana`, `chair: stone`. Example twin: `samples/v2/chanakya_twin_hi.yaml` / `_en.yaml`.
+- Still to do: the young disciple (Chandragupta).

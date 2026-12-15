@@ -95,6 +95,8 @@ def prepare(episode, root=ROOT, fps=None, resolution=None):
     if spec.v2:
         from . import rig
         R["v2"] = True
+        from . import scroll as scroll_mod
+        scroll_mod.resolve_episode(ep)      # G15: scroll text for the episode language
         R["loc_warnings"] = resolve_locations(ep, preset)
         R["rigs"] = {cid: rig.build(d) for cid, d in chars.items()}
         from . import eyeline
@@ -470,7 +472,9 @@ def frame_plan(R, A):
             t = f / fps
             if L is not None:
                 vis, op, sp = lipsync.at(L, t - lead, fps)
-                m = lipsync.Voice(op if vis is not None else 0.0, vis, sp)
+                m = lipsync.Voice(op if vis is not None else 0.0, vis, sp,
+                                  lipsync.fine_at(L, t - lead, fps) if vis is not None else None,
+                                  lipsync.jaw_at(L, t - lead, fps) if vis is not None else None)
             else:
                 m = mouth_level(a, peak, t, lead, fps) if s.get("speaker") else 0.0
             plan.append((i, t, d, m, done))

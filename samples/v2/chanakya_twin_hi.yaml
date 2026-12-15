@@ -1,0 +1,109 @@
+# Engine v2 (G15) Chanakya twin sample, Hindi cut. The twin (chanakya_twin_en.yaml) has the
+# same shots and timing (min_seconds covers both lines). Chanakya opens a scroll at the ghat and reads Chanakya
+# Niti 6.7 (kalah pachati bhutani: time ripens all beings); the shloka is public domain. Original art.
+format: 2
+id: v2_chanakya_twin_hi
+title: "Samay ka Sach"
+series: "Engine v2 samples"
+part: 1
+genre: motivational
+language: hindi
+target_seconds: 24
+captions: false
+characters: [chanakya]
+shots:
+  - id: 01_chanakya
+    beat: hook
+    speaker: chanakya
+    dialogue: "Tumhe lagta hai, abhi bahut samay hai?"
+    direction: "Halki muskaan, seedha camera mein"
+    location: ashram
+    size: close-up
+    camera: {move: slow-push, amount: 0.06}
+    lead_in: 0.2
+    cast:
+      - {who: chanakya, mood: knowing, look: camera, gesture: hand-on-hip}
+    min_seconds: 3.4
+
+  - id: 02_chanakya
+    beat: setup
+    speaker: chanakya
+    dialogue: "Suno. Chanakya Niti yeh kehti hai."
+    direction: "Shaant, scroll kholte hue"
+    location: river_ghat
+    size: full
+    angle: high
+    camera: static
+    lead_in: 0.2
+    cast:
+      - {who: chanakya, mood: calm, look: down, scroll: {text: ["चाणक्य नीति"], at: "0.3s", dur: "1.6s"}}
+    min_seconds: 3.1
+
+  - id: 03_chanakya
+    beat: fact
+    speaker: chanakya
+    dialogue: "Kaalah pachati bhootaani, kaalah sanharate prajaah. Kaalah supteshu jaagarti, kaalo hi duratikramah."
+    direction: "Dheere, har shabd saaf"
+    location: river_ghat
+    size: insert
+    focus: {who: chanakya, part: item}
+    camera: {move: slow-push, amount: 0.06}
+    lead_in: 0.2
+    cast:
+      - {who: chanakya, mood: calm, look: down, scroll: {text: ["कालः पचति भूतानि", "कालः संहरते प्रजाः ।", "कालः सुप्तेषु जागर्ति", "कालो हि दुरतिक्रमः ॥"], open: true, at: 0, reveal: line, every: "0.9s", hold: waist}}
+    min_seconds: 7.8
+
+  - id: 04_chanakya
+    beat: escalation
+    speaker: chanakya
+    dialogue: "Samay sote hue bhi jaagta hai. Woh kisi ka intezaar nahi karta."
+    direction: "Samjhaate hue, naram"
+    location: jungle_clearing
+    size: full
+    camera: {move: slow-push, amount: 0.05}
+    lead_in: 0.2
+    cast:
+      - {who: chanakya, mood: gentle, look: camera, seated: true, chair: stone, gesture: explain}
+    min_seconds: 5.2
+
+  - id: 05_chanakya
+    beat: turn
+    speaker: chanakya
+    dialogue: "Jo samay ko saadh leta hai, wahi jeet-ta hai."
+    direction: "Dhyaan mudra, gehri shaanti"
+    location: ashram
+    size: full
+    angle: high
+    camera: {move: slow-push, amount: 0.05}
+    lead_in: 0.2
+    cast:
+      - {who: chanakya, mood: calm, look: camera, pose: padmasana, gesture: gyan}
+    min_seconds: 3.8
+
+  - id: 06_chanakya
+    beat: climax
+    speaker: chanakya
+    dialogue: "Toh aaj hi shuru karo. Abhi!"
+    direction: "Kathor, ungli upar"
+    style: loud
+    location: river_ghat
+    grade: golden
+    size: medium
+    angle: low
+    camera: static
+    sound: {climax: true}
+    lead_in: 0.5
+    cast:
+      - {who: chanakya, mood: stern, look: camera, gesture: point-up}
+    min_seconds: 2.9
+
+  - id: 07_reaction
+    beat: reaction
+    location: river_ghat
+    grade: golden
+    size: close-up
+    cast:
+      - {who: chanakya, mood: [{t: 0, mood: stern}, {t: "25%", mood: knowing}], look: camera}
+    sfx:
+      - {name: ding, at: 0.3}
+    min_seconds: 1.2
