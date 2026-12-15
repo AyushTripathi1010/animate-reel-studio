@@ -579,7 +579,7 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - shoes: sneakers, color #f2f0ea
 
 ## Voice
-- the character's own voice in the Studio (packs never change it)
+- the character's own voice in the Studio (packs never change it) (locked)
 
 ## Emotions and poses
 - emotions: every catalog emotion
@@ -868,7 +868,7 @@ The mouth must stay realistic in every expression: at least 8 mouth shapes with 
 - accessories: name #moustache, color #231916, name #necklace, color #e8b830
 
 ## Voice
-- the character's own voice in the Studio (packs never change it)
+- the character's own voice in the Studio (packs never change it) (locked)
 
 ## Emotions and poses
 - emotions: every catalog emotion
@@ -899,7 +899,7 @@ The mouth must stay realistic in every expression: at least 8 mouth shapes with 
 - accessories: name #moustache, color #d8d5d0, name #tie, color #8a1f2b
 
 ## Voice
-- the character's own voice in the Studio (packs never change it)
+- the character's own voice in the Studio (packs never change it) (locked)
 
 ## Emotions and poses
 - emotions: every catalog emotion
@@ -961,7 +961,7 @@ The mouth must stay realistic in every expression: at least 8 mouth shapes with 
 - accessories: name #round-glasses, color #2b2030, name #moustache, color #2a2028, name #tie, color #8a1f2b
 
 ## Voice
-- the character's own voice in the Studio (packs never change it)
+- the character's own voice in the Studio (packs never change it) (locked)
 
 ## Emotions and poses
 - emotions: every catalog emotion
