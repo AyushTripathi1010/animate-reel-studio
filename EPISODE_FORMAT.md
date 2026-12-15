@@ -123,6 +123,9 @@ Only these folders and file types are used. Paths inside the YAML are **relative
 | `pov` | format 2, `size: pov`: `{mask: phone, of: bunty}`; masks `phone`, `peephole`, `doorway`, `binoculars`, `keyhole`, `none` |
 | `split` | format 2, `size: split`: `{layout: rows, panes: [pane, pane]}` (`rows` or `cols`); each pane has its own `cast`, `background`, `size`, `focus`, `angle` |
 | `cross` | format 2: `true` lets this shot swap who stands left and right in the scene (a deliberate 180-degree cross: someone walks past the other, the camera moves round). Default `false`: the engine keeps each pair on the side the scene first showed them, re-slotting a cast listed in another order, and the check warns about an explicit `x`/`position` that swaps them |
+| `insert` | format 2: a data card in the safe box: `{kind: bar_chart, title: ..., bars: [...], box: top}` (see Inserts, physics and FX) |
+| `physics` | format 2: baked props that fly, fall and bounce: `{bodies: [{item: phone, from: bunty, at: 0.8s, v: [700, -800], release: true}]}` |
+| `fx` | format 2: flat accents: `[{id: pow, at: 0.5s, text: "DHADAAM!"}, {id: sweat, of: pappu}, {id: rain}]` |
 
 Canvas coordinates: 720 wide x 1280 tall, origin top-left. A character's `x, y` is the **centre of its head**;
 at `scale: 1` the head is ~170 px tall and the body reaches 640 px below the head centre.
@@ -375,6 +378,51 @@ Check a render: `app-env/bin/python tools/sound_gate.py videos/x.mp4` (voice >= 
 1 frame of the drawn plants, the quiet window, -14 LUFS) and `tools/sound_plan.py videos/x.mp4` (a picture of the
 stems).
 
+## Inserts, physics and FX (format 2)
+
+All three are optional and only for `format: 2`; a format-1 episode ignores them (with a warning).
+
+**Data inserts (`insert:`)** put a chart card inside the platform safe box while the host keeps acting: the camera
+frames faces below (or above) the card, never under it. Kinds: `count_up` (`from`, `to`, `decimals`, `prefix`,
+`suffix`, `label`), `bar_chart` (`bars: [{label, value}]`, `unit`), `scale_compare` (`items: [{label, value, text}]`,
+`caption`; circle areas to scale), `timeline` (`events: [{label, text}]`). Common keys: `title`, `box` (`top`,
+`middle`, `bottom`, `full` or `[x0, y0, x1, y1]` design px, kept inside the safe box), `start` / `end` (time specs),
+`palette` (colours; default from the genre preset's `direction.mood_palette`), `card`, `renderer` (`auto` (default), `manim`, `native`), `source` (where the numbers come from: keep
+it, facts must be checked). Hindi and other scripts are shaped correctly. With Manim installed (`bash setup.sh manim`,
+its own venv in `tools/manim/.venv`) the card is a Manim animation baked once to a transparent PNG sequence
+(cached in `.cache/inserts/`); without it the built-in cairo templates draw the same card. `REEL_MANIM=0` turns
+Manim off.
+
+**Physics (`physics:`)** bakes props with a 2D physics engine (pymunk; a small built-in integrator if it is missing)
+before the frames are drawn, so every frame, preview and re-render is identical. `bodies:` items: `phone`, `paper`,
+`note`, `tiffin`, `key`, `cup`, `report-card`, `book`, `ball`, `chalk`, `slipper`, `box`, `brick`, `debris`
+(`count`, `speed`: a burst of pieces). A body starts at `x, y` (design px) or `from: <cast id>` (the hand; with
+`release: true` the character lets go of its `held` item at `at`), with `v: [vx, vy]` px/s, `spin` deg/s, `size` /
+`scale`, `bounce`, `color`, `layer` (`front`, `back`). Block keys: `floor` (default: the cast's feet), `walls`,
+`surfaces: [[x0, y0, x1, y1]]`, `heads: [cast id]` (a head the props bounce off), `gravity`, `seed`, `sound`.
+Every landing on screen makes a material sound on its frame (plastic, paper, wood, metal, stone...).
+
+**FX accents (`fx:`)**, drawn in the engine's flat style: `pow` (`text:`), `impact-star`, `dust-cloud`, `hearts`
+(short, with a life), `sweat`, `sparkles`, `rain`, `fog`, `fireflies` (ambient, the whole shot). Keys: `at` /
+`dur` / `end`, `x, y` or `of: <cast id>` + `part` (`face`, `head`, `hand`, `body`, `feet`), `scale`, `count`,
+`color`, `space` (`world` moves with the camera, `screen` stays; weather is screen by default), `layer`
+(`front`, `back`, `top`). `at: impact` with `body: <physics id>` puts the accent on that body's first impact.
+`pow`, `impact-star` and `dust-cloud` make a hit / poof sound.
+
+```yaml
+shots:
+  - {id: 01_host, ..., cast: [{who: narrator, gesture: point-up}],
+     insert: {kind: bar_chart, title: "आबादी (करोड़ में)", box: top, source: "Census of India",
+              bars: [{label: "1951", value: 36.1}, {label: "2011", value: 121.1}]}}
+  - {id: 02_pappu, ..., physics: {heads: [pappu], bodies: [{id: book, item: book, x: 330, y: -60, at: 0.4s}]},
+     fx: [{id: impact-star, at: impact, body: book}, {id: sweat, of: pappu, at: 1.5s}]}
+  - {id: 03_bunty, ..., grade: night, fx: [{id: rain}, {id: fog, y: 1060}]}
+```
+
+Check a render: `app-env/bin/python tools/extras_gate.py videos/x.mp4 --episode x.yaml` (insert frame count and
+order, card inside the safe box and off the faces, drawn == baked physics, landings on the floor, impact sounds
+within 1 frame, a fresh re-bake is identical, every accent drawn on its frames).
+
 ## Time specs and animations
 
 - **Time spec:** a plain number in `t`, `start`, `end`, `show`, `hide` is a **fraction of the shot** (0.5 = half-way;
@@ -555,6 +603,12 @@ v2:
 **Svara voice speakers (`voice.speaker`):** `Hindi (Male)`, `Hindi (Female)`, `Bengali (Male)`, `Bengali (Female)`, `Marathi (Male)`, `Marathi (Female)`, `Telugu (Male)`, `Telugu (Female)`, `Kannada (Male)`, `Kannada (Female)`, `Tamil (Male)`, `Tamil (Female)`, `Malayalam (Male)`, `Malayalam (Female)`, `Gujarati (Male)`, `Gujarati (Female)`, `Punjabi (Male)`, `Punjabi (Female)`, `Assamese (Male)`, `Assamese (Female)`, `Bhojpuri (Male)`, `Bhojpuri (Female)`, `Magahi (Male)`, `Magahi (Female)`, `Maithili (Male)`, `Maithili (Female)`, `Chhattisgarhi (Male)`, `Chhattisgarhi (Female)`, `Bodo (Male)`, `Bodo (Female)`, `Dogri (Male)`, `Dogri (Female)`, `Nepali (Male)`, `Nepali (Female)`, `Sanskrit (Male)`, `Sanskrit (Female)`, `English (Indian) (Male)`, `English (Indian) (Female)`
 
 **Caption positions (preset `captions.position`):** `top`, `middle`, `bottom`
+
+**FX accents (`fx[].id`, format 2):** `pow`, `impact-star`, `dust-cloud`, `sweat`, `rain`, `fog`, `fireflies`, `sparkles`, `hearts`
+
+**Data insert kinds (`insert.kind`, format 2):** `bar_chart`, `count_up`, `scale_compare`, `timeline`
+
+**Physics items (`physics.bodies[].item`, format 2):** `phone`, `paper`, `note`, `tiffin`, `key`, `cup`, `report-card`, `book`, `ball`, `chalk`, `slipper`, `box`, `brick`, `debris`
 
 **Named sound effects per genre preset (`sfx[].name`):**
 

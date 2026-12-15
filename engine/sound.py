@@ -755,6 +755,40 @@ def hit_sound(rng, strength=1.0):
     return (x / (np.abs(x).max() + 1e-12) * .7 * max(.2, min(1.5, strength))).astype(np.float32)
 
 
+# G12: physics impacts by material (engine/physics.py SHAPES) and the dust-cloud poof
+IMPACT_TONE = {"plastic": (1400, 3800, .018, 520), "metal": (2600, 6500, .09, 1900), "wood": (500, 2200, .03, 260),
+               "soft": (300, 1500, .012, 0), "clay": (700, 2600, .025, 610), "rubber": (120, 900, .04, 140),
+               "chalk": (1800, 5000, .01, 0), "stone": (400, 3000, .035, 0)}
+
+
+def impact_sound(rng, material="plastic", strength=1.0, pieces=1):
+    """An object landing: a clack shaped by its material (sharp onset), heavier with speed; a debris burst
+    layers a few small ticks after the first hit."""
+    lo, hi, tau, ring = IMPACT_TONE.get(material, IMPACT_TONE["plastic"])
+    k = int(.35 * SR)
+    x = _filt(rng.standard_normal(k), "bandpass", [lo, hi]) * _dec(k, tau)
+    x += .5 * _filt(rng.standard_normal(k), "lowpass", 260) * _dec(k, .03)
+    if ring:
+        x += .35 * _tone(ring * rng.uniform(.95, 1.05), k) * _dec(k, tau * 2.2)
+    for j in range(min(6, max(0, pieces - 1))):
+        at = rng.uniform(.015, .12)
+        n = int(.05 * SR)
+        tick = _filt(rng.standard_normal(n), "bandpass", [lo, hi]) * _dec(n, .006) * rng.uniform(.25, .5)
+        _put(x, tick, at)
+    x = _attack(x)
+    g = max(.15, min(1.3, strength))
+    return (x / (np.abs(x).max() + 1e-12) * .55 * g).astype(np.float32)
+
+
+def poof_sound(rng):
+    """A dust cloud: a soft low puff (sharp start, short airy tail)."""
+    k = int(.3 * SR)
+    x = _filt(rng.standard_normal(k), "bandpass", [180, 1400]) * _dec(k, .07)
+    x += .4 * _sweep(140, 60, k) * _dec(k, .05)
+    x = _attack(x)
+    return (x / (np.abs(x).max() + 1e-12) * .3).astype(np.float32)
+
+
 def thunder(rng):
     k = int(3.0 * SR)
     crack = _filt(rng.standard_normal(k), "bandpass", [300, 4000]) * _dec(k, .05)
@@ -924,10 +958,24 @@ def action_events(R, starts, durs, fps, S):
         manual = [float(x) for x in _sfx_times(s, d)]
         for t, kind, fn, info in _prop_events(s, d, fps):
             out.append(dict(info, kind=kind, shot=i, t=t, at=starts[i] + t, clip=np.asarray(fn(rng), np.float32)))
+        shakes = []
         for t, strength in _shake_events(s, d, fps):
             if any(abs(t - m) < .12 for m in manual):
                 continue                  # the author already put a sound on the impact
+            shakes.append(t)
             out.append({"kind": "hit", "shot": i, "t": t, "at": starts[i] + t, "clip": hit_sound(rng, strength)})
+        if R.get("v2") and (s.get("physics") or s.get("fx")):
+            from . import extras          # G12: physics impacts (per material), fx hits and dust poofs
+            for t, kind, info in extras.sound_events(R, i, d, fps):
+                if kind in ("hit", "poof") and any(abs(t - m) < .12 for m in manual + shakes):
+                    continue
+                if kind == "impact":
+                    clip = impact_sound(rng, info["material"], info["speed"] / 900.0, info["pieces"])
+                elif kind == "poof":
+                    clip = poof_sound(rng)
+                else:
+                    clip = hit_sound(rng, 1.0)
+                out.append(dict(info, kind=kind, shot=i, t=t, at=starts[i] + t, clip=clip))
     for e in out:
         e["clip"] = (np.asarray(e["clip"], np.float32) * S["foley_gain"]).astype(np.float32)
         # heard on the first frame that shows it (a foot is drawn planted from the frame at / after its landing; a

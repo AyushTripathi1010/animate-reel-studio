@@ -402,10 +402,21 @@ def apply(out, shot, t, d, R=None, framed=False):
     calls it again once every character has its own design -> frame matrix st["_M"] (framed=True), so contact
     points are exact on screen. Idempotent: it clears its own keys first."""
     mark_matrices(out, framed)
+    rel = None
+    if isinstance(shot.get("physics"), dict):
+        from . import physics       # G12: a physics body with `release: true` takes the held object at its time
+        rel = physics.releases(shot)
     for st in out:
         _keep_crouch(st)
         _clear(st)
         item = (st.get("entry") or {}).get("held")
+        if item and rel and st["who"] in rel:
+            from .anim import tsec
+            try:
+                if t >= (tsec(rel[st["who"]], d) or 0.0) - 1e-9:
+                    item = None
+            except (TypeError, ValueError):
+                pass
         if item:
             st["held_item"] = str(item)
     acts = _acts(shot, d)

@@ -35,7 +35,7 @@ SHOT_KEYS = {"id", "speaker", "dialogue", "direction", "type", "background", "bg
              "min_seconds", "lead_in", "tail", "sfx", "beep", "props", "effects", "music", "phases", "captions",
              "zoom_punch", "notes", "caption", "style", "pass", "light", "rim",
              "size", "angle", "focus", "pov", "split", "over", "cross", "action", "react",
-             "location", "grade", "background_people", "sound"}
+             "location", "grade", "background_people", "sound", "insert", "physics", "fx"}
 # S5 (format 2): shot grammar keys framed by the camera (engine/framing.py)
 V2_SHOT_KEYS = {"size", "angle", "focus", "pov", "split", "over"}
 PANE_KEYS = {"cast", "background", "bg", "props", "focus", "angle", "size", "over", "location"}
@@ -103,7 +103,15 @@ def build_options(root=ROOT):
         "svara_speakers": list(chars_mod.SVARA_SPEAKERS),
         "eases": list(EASES),
         "caption_positions": ["top", "middle", "bottom"],
+        "fx_accents": _g12("fx", "FX"),
+        "insert_kinds": _g12("inserts", "KINDS"),
+        "physics_items": _g12("physics", "ITEMS"),
     }
+
+
+def _g12(mod, name):
+    import importlib
+    return list(getattr(importlib.import_module(f"engine.{mod}"), name))
 
 
 OPTIONS = build_options()
@@ -829,6 +837,9 @@ def check_episode(data, root=ROOT):
                 errs.append(f"{where}: beep entries need {{word: ...}} or {{start: s, end: s}}")
         if not isinstance(s.get("music", True), bool):
             errs.append(f"{where}: music must be true or false")
+        if any(s.get(k_) is not None for k_ in ("fx", "physics", "insert")):
+            from . import extras          # G12: FX accents, physics bake, data inserts (format 2)
+            extras.check_shot(where, s, _is_v2(data), errs, warns)
         if s.get("sound") is not None:       # G11 shot `sound:` (ambience, climax, snap, events)
             from . import sound as sound_mod
             sound_mod.check_shot(where, s.get("sound"), _is_v2(data), errs, warns)

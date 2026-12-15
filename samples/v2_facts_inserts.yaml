@@ -1,0 +1,95 @@
+# Engine v2 (G12) proof: data inserts. Four facts beats, each shown with a data graphic inside the platform safe
+# box while the host points at it: a bar chart, a count-up number, a scale comparison and a timeline (Hindi titles
+# and labels). Baked with Manim when tools/manim/.venv is installed (`bash setup.sh manim`), else drawn natively.
+# Facts and sources (checked):
+#   India's population at the censuses: 1951 36.1 crore, 1981 68.3 crore, 2011 121.1 crore (Census of India);
+#   2025: 146.4 crore (UN World Population Prospects 2024, medium estimate).
+#   USA 2025: 34.7 crore (UN WPP 2024) -> India has about 4.2 times as many people.
+#   ISRO: 1975 Aryabhata (India's first satellite); 2008 Chandrayaan-1; 2014 Mangalyaan enters Mars orbit;
+#   2023 Chandrayaan-3 lands near the Moon's south pole (ISRO).
+format: 2
+id: v2_facts_inserts
+title: "Ginti ka Kamaal"
+series: "Engine v2 proofs"
+part: 1
+genre: facts
+language: hinglish
+target_seconds: 16
+captions: false
+characters: [narrator]
+shots:
+  - id: 01_narrator
+    speaker: narrator
+    dialogue: "Socho, Bharat mein kitne log rehte hain?"
+    background: classroom
+    size: full
+    cast:
+      - {who: narrator, mood: happy, gesture: point-up}
+    insert:
+      kind: count_up
+      title: "भारत की आबादी"
+      from: 0
+      to: 146
+      suffix: " करोड़"
+      label: "2025 (UN अनुमान)"
+      box: top
+      source: "UN World Population Prospects 2024"
+    min_seconds: 3.0
+
+  - id: 02_narrator
+    speaker: narrator
+    dialogue: "Aazaadi ke baad se yeh chaar guna ho gayi."
+    background: classroom
+    size: medium
+    cast:
+      - {who: narrator, mood: smug, gesture: point-up}
+    insert:
+      kind: bar_chart
+      title: "आबादी (करोड़ में)"
+      bars:
+        - {label: "1951", value: 36.1}
+        - {label: "1981", value: 68.3}
+        - {label: "2011", value: 121.1}
+        - {label: "2025", value: 146.4}
+      box: top
+      source: "Census of India; UN WPP 2024"
+    min_seconds: 3.2
+
+  - id: 03_narrator
+    speaker: narrator
+    dialogue: "Amrika se chaar guna zyada!"
+    background: classroom
+    size: full
+    angle: low
+    cast:
+      - {who: narrator, mood: shocked, gesture: point-up}
+    insert:
+      kind: scale_compare
+      title: "2025 में लोग"
+      items:
+        - {label: "भारत", value: 146.4, text: "146 करोड़"}
+        - {label: "अमेरिका", value: 34.7, text: "35 करोड़"}
+      caption: "4 गुना से ज़्यादा"
+      box: top
+      source: "UN WPP 2024"
+    min_seconds: 3.2
+
+  - id: 04_narrator
+    speaker: narrator
+    dialogue: "Aur aasmaan mein bhi, ek ke baad ek kamaal!"
+    background: classroom
+    size: medium
+    angle: high
+    cast:
+      - {who: narrator, mood: happy, gesture: point-up}
+    insert:
+      kind: timeline
+      title: "ISRO के कदम"
+      events:
+        - {label: "1975", text: "आर्यभट"}
+        - {label: "2008", text: "चंद्रयान-1"}
+        - {label: "2014", text: "मंगलयान"}
+        - {label: "2023", text: "चंद्रयान-3"}
+      box: top
+      source: "ISRO"
+    min_seconds: 3.4

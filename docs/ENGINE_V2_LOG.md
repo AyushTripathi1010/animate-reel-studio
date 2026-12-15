@@ -2419,3 +2419,126 @@ every 6 frames). Warm single-frame preview at 1080x1920: v2_contact max 0.101 s,
   existing videos. Bump it when cached v2 renders must pick up the new sound.
 - **Stale stems:** the app does not clean up old `.stems/` directories when a video is deleted.
 - **G10 code touched:** the camera shake clamp fixes a crash that this proof found.
+
+## G12: extras (Manim data inserts, physics bake, FX accents)
+
+All three are optional and format-2 only. The app renders without Manim (built-in cairo templates) and without
+pymunk (a small built-in integrator). Format 1 ignores the new keys with a warning.
+
+### What was built
+
+- **Data inserts** (`engine/inserts.py`, `tools/manim/insert_scene.py`). Shot key `insert:` with kinds
+  `count_up`, `bar_chart`, `scale_compare` and `timeline`. The card sits in the platform safe box (`box: top`,
+  `middle`, `bottom`, `full` or a rect, clamped to the safe box).
+  - The framing solve takes the card's area out of the safe region (`inserts.free_region`), so the camera frames
+    the host's face below or above the card, never under it.
+  - With `tools/manim/.venv` (`bash setup.sh manim`, pinned `manim==0.22.1`, its own venv), each insert is baked
+    once before the frames, as a transparent PNG sequence with exactly n frames. The cache is
+    `.cache/inserts/<sha1 of the job>/`, gitignored.
+  - Without Manim, or with `REEL_MANIM=0` or `renderer: native`, the same card is drawn by cairo templates. Both
+    use the same beats and the same text sizes (`inserts.text_sizes`).
+  - Hindi is shaped correctly in both: Manim through Pango with Kohinoor Devanagari, native through HarfBuzz.
+  - The card colours come from the genre preset's `direction.mood_palette`. Nothing is genre-specific in code.
+  - Manim notes: `format=png-sequence` is needed (plain `png` keeps only the last frame). A static `wait` writes
+    one image, so an always-updating tracker is added. `run_time=(k-.5)/fps` gives exactly k frames.
+- **Physics bake** (`engine/physics.py`). Shot key `physics:` with `bodies` of 14 items: phone, paper, note,
+  tiffin, key, cup, report-card, book, ball, chalk, slipper, box, brick and debris (a seeded burst of polygons).
+  - Bodies start at `x, y` or `from: <cast>`. `release: true` makes `engine/contact.py` drop the held item at `at`.
+  - Static colliders: the floor (default: the cast's feet), `walls`, `surfaces` and `heads: [cast]`. A head is a
+    circle on the rig head centre (the bonk gag).
+  - The bake uses pymunk 7.4 with fixed substeps and runs before the frames. The result is per-frame
+    `[x, y, angle, visible]` and impacts `{t, body, speed, with}`.
+  - Substeps are automatic: the fastest body moves at most 0.35 of the smallest body per step (6 to 24 per
+    frame).
+  - The floor and walls are 600 px thick static boxes, so small fast debris cannot tunnel. The first version used
+    a thin segment and lost 3 of 6 debris pieces through the floor; the new test caught it.
+  - Debris pieces of one burst never hit each other (ShapeFilter group).
+  - Every on-screen landing gets a material clack on its first visible frame. Plastic, paper, wood, metal, stone,
+    cloth and glass have their own tone. Impacts within 0.12 s merge into one crash, and off-screen landings make
+    no sound.
+- **FX accents** (`engine/fx.py`). Shot key `fx:` with nine accents in the engine's own flat style, all drawn
+  in code (nothing copied):
+  - Short accents with a life: `pow` (jittered burst plus shaped text), `impact-star`, `dust-cloud`, `hearts`.
+  - Ambient accents for the whole shot: `sweat`, `sparkles`, `rain` (two depths plus splashes), `fog` (one
+    union path per bank), `fireflies`.
+  - Placement is `x, y` or `of: <cast>` + `part`. The space is `world` (moves with the camera) or `screen`
+    (weather defaults to screen).
+  - `at: impact` + `body:` puts the accent on a physics body's first impact, scaled to the body's size.
+  - `pow`, `impact-star` and `dust-cloud` make a hit or poof sound unless they sit on an impact.
+- **Glue** (`engine/extras.py`). It provides:
+  - the scene layers (back, front, top), merged into `shots.build_scene` for both the staged and the
+    camera-framed paths;
+  - character anchors in rest coordinates;
+  - the physics floor and head probe;
+  - sound events for `engine/sound.py`;
+  - the schema check;
+  - the prebake before the workers start;
+  - the `<video>.extras.json` sidecar.
+  - Telemetry writes `extras` records per frame for the gate.
+- **Gate** (`engine/extras_gate.py`, `tools/extras_gate.py VIDEO --episode EP --json OUT`):
+  - Inserts: drawn on exactly n frames, frame index sequence 0..n-1, card inside the platform safe box, face
+    overlap ≤ 0.05. For Manim, the PNG count equals n, the PNG size is right and the edge alpha ≤ 8.
+  - Physics: drawn transform equals baked transform. The first frame of each floor landing touches the floor:
+    the sink is at most one substep of travel, and the gap is at most the bounce since the impact. Every
+    on-screen impact has a foley onset within ±1 frame. Two fresh re-bakes from the episode match the hash.
+  - FX: drawn on every frame of the window, with matte ink > 0.
+- **Other changes**: `schema.SHOT_KEYS` and options (`fx_accents`, `insert_kinds`, `physics_items`),
+  `tools/gen_format_doc.py` labels, a new EPISODE_FORMAT.md section "Inserts, physics and FX (format 2)",
+  a `setup.sh manim` step (optional, also tried at the end of a full setup), and `pymunk>=7,<8` in
+  `app/requirements.txt`.
+
+### Gate
+
+| Gate | Result |
+|---|---|
+| Facts insert in the safe box with the right frame count | PASS. v2_facts_inserts: count_up 90/90, bar_chart 96/96, scale_compare 96/96, timeline 102/102 frames drawn, sequence 0..n-1, card inside the safe box, src manim, PNG count = n, face overlap **0.0** (`v2_facts_inserts.extras_gate.json`). In pytest the same checks pass with Manim off (src native). |
+| Physics bake deterministic | PASS. All three physics shots of v2_extras re-baked twice from the episode give identical hashes. Max drawn-vs-baked error is 0.0008 px. Landings: s02 3/3, 04 4/4. Impact sounds: s02 3/3, 04 11/11 within ±1 frame. Pytest: pymunk and the built-in fallback are each deterministic over two bakes. |
+| FX accents render | PASS. All 12 accents in v2_extras are drawn on every frame of their window with matte ink > 0, covering all 9 kinds. Pytest renders every accent, free-placed and anchored. |
+| Works without Manim | PASS. The pytest render runs with `REEL_MANIM=0` and the insert is drawn natively. `manim_python()` is None when disabled or missing. The Manim bake test is skipped when the venv is absent. |
+| Legacy SSIM ≥ 0.99 vs G0 | PASS. part1 732/732, horror 434/434, motivational 464/464 frames, SSIM min **1.0** (`legacy_ssim_gate.txt`). |
+| Tests | **1180 passed, 2 skipped** (baseline 1141). There are 39 new tests in `tests/test_engine_v2_extras.py`. |
+
+### Timings
+
+- Single-frame preview at 1080x1920, warm: **0.05–0.13 s**. The slowest is the first frame of a physics shot,
+  which includes the bake and probe.
+- Physics bake: 22–30 ms per shot (12 bodies at 14 substeps: 24 ms).
+- Manim bake (cold, its own process): 1.1–2.4 s per insert, 1.9 s for a 96-frame bar chart. It is cached
+  afterwards.
+- Full render, 6 workers, matte every 6:
+  - v2_extras: 16.2 s in 6.6 s (**0.41 s per second of video**).
+  - v2_facts_inserts: 12.8 s in 5.8–7.5 s with the bake cached (**0.45–0.58 s/s**), and 12.45 s on the first,
+    cold run (four Manim bakes, 6.3 s).
+- The extras gate takes 0.2–0.25 s, plus the re-bakes.
+
+### Proofs (`videos/v2_proofs/G12/`)
+
+- `v2_extras.mp4` ("Phone Gaya", 7 shots):
+  - The phone is flung at 0.8 s while the arms go up, and leaves the frame.
+  - s02: it lands and clatters on the floor with an impact star and a dust cloud, in a low wide shot.
+  - A DHADAAM! pow on Sir's shake.
+  - Books, a chalk box and plaster bonk Pappu's head.
+  - Riya with hearts and sparkles.
+  - Bunty in rain and fog.
+  - A park at night with fireflies and fog.
+- `v2_facts_inserts.mp4` ("Ginti ka Kamaal"): the host points up at four Hindi data cards. Shot sizes and
+  angles alternate (full, medium, full low, medium high). Facts are checked and their sources are kept in the
+  YAML: Census of India, UN WPP 2024, ISRO.
+- Each video comes with its `.extras.json`, `.extras_gate.json`, `.direction.json`, `.sound.json`, `.stems/` and
+  `.matte.npz`; `*_strip.png` and `*_shots.png`; and `keys_extras/` and `keys_facts/`. The extras keys include the
+  throw, the landing, the pow at 5.2 s, the bonk at 7.55 s, the debris, the hearts, the rain and the fireflies.
+
+### Known issues
+
+- **Open-palm `hands-up` hides a held prop:** this is existing rig behaviour. The proof restages the throw
+  (hold at the chest, then fling while the arms go up).
+- **Fireflies are subtle in daylight:** they read best on a dark grade.
+- **FX `of:` anchoring** is not supported in top-view or split panes. Use `x, y` there.
+- **Insert card is drawn after the grade,** so it is not in the matte pass. The gate checks it from telemetry
+  instead.
+- **Manim strokes are thin** (5 px). This is a cosmetic nicety for later.
+- **Debris can end the shot mid-air** (falling after a head bounce). This is correct physics, but a director may
+  want a longer shot.
+- **Rig-item sizes** are measured from `rig.draw_item` at import time (a few ms).
+- **`RENDERER_VERSION` not bumped**, for the same reason as G11.
+- **The physics bake is per shot:** bodies do not carry across a cut. s02 restages the landing.

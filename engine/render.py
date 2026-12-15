@@ -398,6 +398,12 @@ def draw_full_frame(surf, R, si, t, d, m, frame_no, tel=None):
         g = locations.apply_grade(surf, shot.get("grade"))       # S15: the beat's colour grade (mood change)
         if tel is not None:
             tel["grade"] = g
+    if R.get("v2") and isinstance(shot.get("insert"), dict):
+        from . import inserts         # G12: the data insert is a graphic over the graded frame, frame anchored
+        cc = cairo.Context(surf)
+        if k != 1.0:
+            cc.scale(k, k)
+        inserts.draw(cc, R, si, t, d)
     tr_in = shot.get("transition") if si > 0 else None
     tr_out = R["shots"][si + 1].get("transition") if si + 1 < len(R["shots"]) else None
     lead = float(shot.get("lead_in", 0))
@@ -609,6 +615,12 @@ def render_episode(episode, audio_dir, out_mp4, *, censor=True, progress=None, r
         prog(0.02, "loading audio")
         A = build_audio(R, Path(audio_dir), censor, tmp, levels=levels)
         R["_durs"] = list(A["durs"])
+        extras_data = None
+        if R.get("v2"):
+            from . import extras
+            if any(extras.has_any(s) for s in R["shots"]):
+                prog(0.06, "baking inserts and physics")      # G12: Manim inserts, physics bake (main process)
+                extras_data = extras.prebake(R, A["durs"], lambda msg: prog(0.06, msg))
         wav = Path(tmp) / "mix.wav"
         audio.write_wav(wav, A["mix"])
         prog(0.08, "drawing frames")
@@ -684,6 +696,10 @@ def render_episode(episode, audio_dir, out_mp4, *, censor=True, progress=None, r
     if A.get("lipsync"):
         from . import lipsync
         lip_path = lipsync.write_episode(out_mp4, R, A)
+    extras_path = None
+    if extras_data is not None:
+        from . import extras
+        extras_path = extras.write_sidecar(out_mp4, extras_data)
     stems_dir = sound_json = None
     if A.get("stems") is not None:
         from . import sound as sound_mod
@@ -697,7 +713,8 @@ def render_episode(episode, audio_dir, out_mp4, *, censor=True, progress=None, r
             "serial_fallback": stats["serial_fallback"],
             "telemetry": tel_path, "matte": str(matte_path) if matte_path else None,
             "lipsync": str(lip_path) if lip_path else None,
-            "stems": str(stems_dir) if stems_dir else None, "sound": str(sound_json) if sound_json else None}
+            "stems": str(stems_dir) if stems_dir else None, "sound": str(sound_json) if sound_json else None,
+            "extras": str(extras_path) if extras_path else None}
 
 
 def preview_lengths(R):

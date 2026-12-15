@@ -43,6 +43,9 @@ LABELS = [
     ("accessories", "Accessories (`accessories:`; name or {name, color})"),
     ("svara_speakers", "Svara voice speakers (`voice.speaker`)"),
     ("caption_positions", "Caption positions (preset `captions.position`)"),
+    ("fx_accents", "FX accents (`fx[].id`, format 2)"),
+    ("insert_kinds", "Data insert kinds (`insert.kind`, format 2)"),
+    ("physics_items", "Physics items (`physics.bodies[].item`, format 2)"),
 ]
 
 

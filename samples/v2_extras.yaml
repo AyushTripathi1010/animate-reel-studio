@@ -1,0 +1,118 @@
+# Engine v2 (G12) proof: extras. A physics bake (a thrown phone that tumbles and clatters on the floor, books and
+# plaster falling off a shelf onto a head, debris), flat FX accents drawn in the engine's own style (sweat, a dust
+# cloud and an impact star placed on the physics impacts, a DHADAAM! hit, hearts, sparkles, rain, fog, fireflies).
+# Every impact makes a sound on its frame (material clacks, a poof, a hit). Original story and art.
+format: 2
+id: v2_extras
+title: "Phone Gaya"
+series: "Engine v2 proofs"
+part: 1
+genre: comedy
+language: hinglish
+target_seconds: 18
+captions: false
+characters: [bunty, pappu, sir, riya]
+shots:
+  - id: 01_bunty
+    speaker: bunty
+    dialogue: "Sir aa gaye! Phone phek, phone phek!"
+    direction: "Panics and throws the phone away"
+    background: classroom
+    size: full
+    cast:
+      - who: bunty
+        mood: [{t: 0, mood: scared}, {t: 0.8s, mood: shocked, gesture: hands-up}]
+        held: phone
+        position: left
+    physics:
+      bodies:
+        - {id: phone, item: phone, from: bunty, at: 0.8s, v: [720, -820], spin: 760, release: true}
+    fx:
+      - {id: sweat, of: bunty, at: 0.0s}
+    min_seconds: 2.6
+
+  - id: s02_floor
+    background: classroom
+    size: wide
+    angle: low
+    cast:
+      - {who: pappu, mood: shocked, position: right}
+    physics:
+      bodies:
+        - {id: phone, item: phone, x: 140, y: 140, at: 0.0s, v: [380, 150], spin: 900}
+    fx:
+      - {id: impact-star, at: impact, body: phone}
+      - {id: dust-cloud, at: impact, body: phone}
+    min_seconds: 1.8
+
+  - id: 03_sir
+    speaker: sir
+    dialogue: "Yeh kiska phone hai?!"
+    style: loud
+    background: classroom
+    size: medium
+    angle: low
+    camera: {move: static, shake: {at: 0.5s, dur: 0.3, amount: 8}}
+    cast:
+      - {who: sir, mood: angry, gesture: point}
+    fx:
+      - {id: pow, at: 0.5s, x: 540, y: 760, text: "DHADAAM!", scale: 0.85}
+    min_seconds: 2.0
+
+  - id: 04_pappu
+    speaker: pappu
+    dialogue: "Mera nahi hai sir... aah!"
+    direction: "Backs into the shelf, books fall on his head"
+    background: classroom
+    size: full
+    cast:
+      - {who: pappu, mood: scared, position: center}
+    physics:
+      heads: [pappu]
+      bodies:
+        - {id: book, item: book, x: 330, y: -60, at: 0.45s, v: [10, 0], spin: 120, color: "2f7fd6"}
+        - {id: book2, item: book, x: 380, y: -120, at: 0.7s, v: [-20, 0], spin: -200, color: "e8483a"}
+        - {id: chalkbox, item: box, x: 300, y: -90, at: 1.0s, v: [40, 0], spin: 90}
+        - {id: plaster, item: debris, x: 360, y: -40, at: 1.25s, count: 9, speed: 260, scale: 0.8}
+    fx:
+      - {id: impact-star, at: impact, body: book}
+      - {id: sweat, of: pappu, at: 1.6s}
+    min_seconds: 2.8
+
+  - id: 05_riya
+    speaker: riya
+    dialogue: "Bunty, tum kitne bahadur ho!"
+    direction: "Starry-eyed"
+    background: classroom
+    size: close-up
+    cast:
+      - {who: riya, mood: love}
+    fx:
+      - {id: hearts, of: riya, part: head, at: 0.2s, count: 6}
+      - {id: sparkles, of: riya, part: face, count: 10}
+    min_seconds: 2.2
+
+  - id: 06_bunty
+    speaker: bunty
+    dialogue: "Phone bhi gaya... izzat bhi gayi."
+    direction: "Alone outside in the rain"
+    background: street
+    size: full
+    grade: night
+    cast:
+      - {who: bunty, mood: sad}
+    fx:
+      - {id: rain, intensity: 1.0}
+      - {id: fog, y: 1060}
+    min_seconds: 2.8
+
+  - id: s07_park
+    background: park
+    size: wide
+    grade: night
+    cast:
+      - {who: bunty, mood: sad, position: center}
+    fx:
+      - {id: fireflies, count: 16}
+      - {id: fog, y: 1120, alpha: 0.7}
+    min_seconds: 1.8

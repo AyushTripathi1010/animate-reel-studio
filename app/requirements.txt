@@ -22,3 +22,6 @@ setuptools<81
 # G11 sound: beat tracking of a user music file for snapping cuts / sfx (engine/sound.py; ISC licence; pulls numba,
 # scikit-learn, soxr). Optional: without it a numpy onset tracker is used.
 librosa>=0.10
+# G12 extras: 2D physics bake of thrown / falling props (engine/physics.py; MIT). Optional: without it a small
+# built-in integrator is used. Manim (data inserts) lives in its own venv: bash setup.sh manim
+pymunk>=7,<8

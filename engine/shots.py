@@ -490,14 +490,16 @@ FX_PROPS = {"doorway-light", "souls-leaving", "sweat-drops", "question-marks", "
             "lightning", "fog", "sparkles", "sun-rays", "confetti", "glint", "eyes-in-dark"}
 
 
-def build_scene(c, R, si, t, d, m, tel=None):
+def build_scene(c, R, si, t, d, m, tel=None, info=None):
     """Clear the frame, set the camera on `c` and return (view, layers, cast) without drawing the layers.
 
     layers: ordered [(kind, key, draw(ctx))], kind in bg|prop|char|fg|wipe; every draw function uses only its ctx,
     so the same layers draw the picture, the matte pass (one mask per layer) and telemetry boxes. tel: a dict to fill
     with this frame's camera and character records (see engine/telemetry.py), or None.
 
-    Format 2 (S14): a match cut's constant reframing is set on `c` first, and an object wipe adds its layer last."""
+    Format 2 (S14): a match cut's constant reframing is set on `c` first, and an object wipe adds its layer last.
+    G12: FX accents, physics bodies and the data insert (engine/extras.py) join the layers. info: a dict that
+    receives the frame's dynamic camera matrix ("dyn") and the cast ("cast")."""
     shot = R["shots"][si]
     if not R.get("v2"):
         return _build_staged(c, R, si, t, d, m, tel)
@@ -508,10 +510,19 @@ def build_scene(c, R, si, t, d, m, tel=None):
         if tel is not None:
             tel["_match"] = mm
     base = c.get_matrix()
+    inf = {} if info is None else info
     if framing.is_camera(shot):     # S5: format-2 shot sizes and angles are framed by a camera
-        view, layers, cast = framing.build_scene(c, R, si, t, d, m, tel)
+        view, layers, cast = framing.build_scene(c, R, si, t, d, m, tel, info=inf)
     else:
         view, layers, cast = _build_staged(c, R, si, t, d, m, tel)
+        # a staged shot puts its camera on the context: dyn = (context after) * base^-1
+        bi = cairo.Matrix(*base)
+        bi.invert()
+        inf["dyn"] = c.get_matrix().multiply(bi)
+    inf["cast"] = cast
+    from . import extras
+    if extras.has_any(shot):
+        layers = extras.merge(layers, extras.scene_layers(R, si, t, d, base, inf["dyn"], cast, tel))
     fps = R["out"].fps if R.get("out") else 30
     layers = list(layers) + transitions.wipe_layers(R, si, t, d, fps, base)
     if tel is not None and mm is not None and isinstance(tel.get("cam"), dict):
@@ -733,6 +744,8 @@ def draw_shot(c, R, si, t, d, m, tel=None):
     """Draw shot `si` at time t (s) of its duration d with voice level m (0..1). Scene only (no post)."""
     view, layers, _ = build_scene(c, R, si, t, d, m, tel)
     for kind, key, fn in layers:
+        if kind == "insert":
+            continue                   # G12: drawn over the finished, graded frame (render.draw_full_frame)
         if tel is not None and kind == "prop":
             rs = cairo.RecordingSurface(cairo.CONTENT_COLOR_ALPHA, None)
             rc = cairo.Context(rs); rc.set_matrix(c.get_matrix())

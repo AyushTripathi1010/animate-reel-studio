@@ -1,7 +1,7 @@
 #!/bin/bash
 # Reel Studio one-time setup. Safe to run again: every step skips what is already done.
 #   bash setup.sh             run every step
-#   bash setup.sh <step>...   run some steps: brew uv app svara svara-model seedvc seedvc-models iso voices
+#   bash setup.sh <step>...   run some steps: brew uv app svara svara-model seedvc seedvc-models iso manim voices
 set -euo pipefail
 cd "$(dirname "$0")"
 export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
@@ -81,6 +81,18 @@ step_iso() {
   echo "ok: tools/iso/iso"
 }
 
+step_manim() {
+  # Optional: Manim Community in its own venv for data-insert shots (engine/inserts.py renders them through
+  # tools/manim/insert_scene.py). Without it the same inserts are drawn by the built-in cairo templates.
+  step_uv
+  [ -x tools/manim/.venv/bin/python ] || { say "creating tools/manim/.venv"; uv venv -p 3.11 tools/manim/.venv; }
+  if tools/manim/.venv/bin/python -c "import manim, sys; sys.exit(0 if manim.__version__.startswith('0.22') else 1)" 2>/dev/null; then
+    echo "ok: manim $(tools/manim/.venv/bin/python -c 'import manim; print(manim.__version__)')"; return
+  fi
+  say "installing manim 0.22 into tools/manim/.venv"
+  VIRTUAL_ENV="$PWD/tools/manim/.venv" uv pip install "manim==0.22.1"
+}
+
 step_voices() {
   [ -x svara-env/bin/python ] || step_svara
   say "creating the original four voices (skips ones that exist)"
@@ -102,14 +114,16 @@ run_step() {
     seedvc) step_seedvc ;;
     seedvc-models) step_seedvc_models ;;
     iso) step_iso ;;
+    manim) step_manim ;;
     voices) step_voices ;;
-    *) echo "unknown step: $1 (brew uv app svara svara-model seedvc seedvc-models iso voices)"; exit 2 ;;
+    *) echo "unknown step: $1 (brew uv app svara svara-model seedvc seedvc-models iso manim voices)"; exit 2 ;;
   esac
 }
 
 if [ $# -eq 0 ]; then
   for s in brew uv app svara seedvc svara-model seedvc-models voices; do run_step "$s"; done
   (run_step iso) || echo "(optional) the Apple voice cleaner was not built; the ffmpeg cleaner is used instead"
+  (run_step manim) || echo "(optional) Manim was not installed; data inserts use the built-in templates"
   say "Done. Start the app with: ./run.sh"
 else
   for s in "$@"; do run_step "$s"; done

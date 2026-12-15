@@ -825,6 +825,9 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
             detail_box = _shift_box(dd, shift_w)
     vx, vy, vw, vh = vp
     S = _safe_region(vp, mask)
+    if isinstance(shot.get("insert"), dict) and vw >= W - .5 and vh >= H - .5:
+        from . import inserts           # G12: faces and key action stay clear of the data insert's card
+        S = inserts.free_region(S, shot["insert"])
     asked = _move_spec(shot)
     move = _scaled_move(asked, reach)
     zr, pdx, pdy = _move_reach(move)
@@ -1891,9 +1894,10 @@ def _pane_cam(R, si, d, shot, view, vp, j, maskinfo, bgname, bgp, style):
     return cam
 
 
-def build_scene(c, R, si, t, d, m, tel=None):
+def build_scene(c, R, si, t, d, m, tel=None, info=None):
     """Camera-framed counterpart of shots.build_scene for format-2 shots with size/angle. The context keeps the
-    plain design-space scale; every layer carries its own camera transform (wall, floor, each character)."""
+    plain design-space scale; every layer carries its own camera transform (wall, floor, each character).
+    info: a dict to receive the first pane's dynamic camera matrix ("dyn", design units; G12 extras)."""
     from . import shots as shots_mod, backgrounds, props as props_mod
     shot = R["shots"][si]
     preset = R["preset"]
@@ -1927,6 +1931,9 @@ def build_scene(c, R, si, t, d, m, tel=None):
         layers.append(("overlay", "split-divider", lambda cc: draw_split_divider(cc, layout, acc)))
     if tel is not None:
         _telemetry(c, tel, R, shot, view, recs, t, d, layout)
+    if info is not None:
+        info["dyn"] = cairo.Matrix(*recs[0][2]["dyn"]) if recs and recs[0][2].get("dyn") is not None \
+            else cairo.Matrix()
     return view, layers, all_cast
 
 
