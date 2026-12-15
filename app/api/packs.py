@@ -95,13 +95,13 @@ def match_line_id(stem: str, ids: list[str]) -> str | None:
     return None
 
 
-def store_recording(ep_id: str, line_id: str, src: Path) -> dict:
+def store_recording(ep_id: str, line_id: str, src: Path, strict: bool = False) -> dict:
     """Normalise into a temp file, keep the previous take in raw/<ep>/.prev/ (for Undo), then swap the new
     take in atomically. Raises UnsafeError when the audio cannot be decoded (the old take is kept)."""
     dest = store.raw_path(ep_id, line_id)
     work = tmpdir("take_")
     try:
-        new = normalise_audio(src, work / "take.wav")
+        new = normalise_audio(src, work / "take.wav", strict=strict)
         q = audio_quality(new)
         dest.parent.mkdir(parents=True, exist_ok=True)
         if dest.exists():

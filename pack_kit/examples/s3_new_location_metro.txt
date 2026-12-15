@@ -1,0 +1,78 @@
+%% REELPACK BEGIN v3 %%
+%% FILE: pack.yaml %%
+reelpack: 3
+pack_id: metro_mein_mulaqat
+title: "Metro Mein Mulaqat"
+made_with: "Example"
+domain: school_comedy
+genre: comedy
+language: hinglish
+target_seconds: 20
+reels: [main]
+%% FILE: locations/metro_coach.yaml %%
+location: 1
+id: metro_coach
+name: "Delhi metro coach (inside)"
+tags: [indoor, transport, metro, day]
+fallback: street
+light: {time: indoor-day, dir: top, rim: auto}
+palette: {wall: "dfe6ea", floor: "8e979c", trim: "e8483a", metal: "b9c2c7", accent: "f2c14e", dark: "2b3340"}
+set: {stand_y: 900, horizon_y: 560}
+layers:
+  bg:
+    pieces:
+      - {piece: wall, at: back-wall, size: full, color: wall}
+      - {piece: window, name: windows, at: back-wall, size: medium, color: dark}
+      - {piece: door, name: doors, at: center, size: large, color: metal, detail: true}
+      - {piece: sign, name: route_map, at: right, size: small, color: accent, detail: true}
+  mg:
+    pieces:
+      - {piece: floor, color: floor}
+      - {piece: bench, name: seats, at: left, size: large, color: trim, seat: true}
+      - {piece: pole, at: right, size: large, color: metal}
+life:
+  - {type: shake, amount: 0.3}
+ambience: metro
+%% FILE: reels/main.yaml %%
+key: main
+title: "Metro Mein Mulaqat"
+locations: [metro_coach]
+shots:
+  - id: s01
+    location: metro_coach
+    size: full
+    camera: {move: track, who: bunty}
+    cast:
+      - {who: bunty, emotion: idle, walk: {from: off-left, to: center}}
+    min_seconds: "1.8s"
+  - id: 01_bunty
+    speaker: bunty
+    dialogue: "Abey... yeh toh Pappu hai!"
+    size: medium
+    cast:
+      - {who: bunty, emotion: shocked, gesture: hold-rail}
+      - {who: pappu, emotion: idle, seated: true, chair: seat}
+  - id: 02_pappu
+    speaker: pappu
+    dialogue: "Bunty bhai! Aa ja, seat khaali hai."
+    size: two-shot
+    cast:
+      - {who: pappu, emotion: happy, seated: true, chair: seat, gesture: wave}
+      - {who: bunty, emotion: happy}
+    action:
+      - {sit: bunty, at: "1.0s", chair: seat}
+  - id: 03_bunty
+    speaker: bunty
+    dialogue: "Tu bhi bunk maar raha hai? Sir ko pata chala toh..."
+    size: medium
+    cast:
+      - {who: bunty, emotion: scared, seated: true, chair: seat}
+      - {who: pappu, emotion: smug, seated: true, chair: seat}
+  - id: 04_pappu
+    speaker: pappu
+    dialogue: "Sir agle dabbe mein hain, bhai."
+    size: close-up
+    camera: {move: zoom-punch}
+    cast:
+      - {who: pappu, emotion: evil, seated: true, chair: seat}
+%% REELPACK END %%

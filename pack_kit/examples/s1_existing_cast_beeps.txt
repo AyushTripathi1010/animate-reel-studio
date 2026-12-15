@@ -1,0 +1,44 @@
+%% REELPACK BEGIN v3 %%
+%% FILE: pack.yaml %%
+reelpack: 3
+pack_id: phone_jama_karo
+title: "Phone Jama Karo"
+made_with: "ChatGPT"
+domain: school_comedy
+genre: comedy
+language: hinglish
+target_seconds: 30
+reels: [main]
+%% FILE: reels/main.yaml %%
+key: main
+title: "Phone Jama Karo"
+locations: [classroom]
+direction: |
+  Hook on Bunty's panic. Sir is slow and evil-calm; the silence before "haath mein kya hai" is the joke.
+lines:
+  - speaker: bunty
+    text: "Bhenchod, Sir aa gaye! Phone chhupa!"
+    style: loud
+    emotion: scared
+    to: pappu
+    with: [pappu]
+    beep: ["Bhenchod"]
+  - speaker: pappu
+    text: "Chill kar, lavde. Mere paas plan hai."
+    emotion: smug
+    held: phone
+    action: {give: {to: bunty, item: phone}, at: "0.6s"}
+    beep: ["lavde"]
+  - speaker: sir
+    text: "Bunty... haath mein kya hai?"
+    emotion: suspicious
+    to: bunty
+    with: [bunty, pappu]
+    pause_before: "0.7s"
+    punch: true
+    reaction: {bunty: scared, pappu: shocked}
+publish:
+  title: "Sir ne pakad liya 😭"
+  caption: "Har class mein ek Pappu hota hai jo phone pakda ke bhaag jaata hai."
+  hashtags: ["#desicomedy", "#collegelife", "#hinglish"]
+%% REELPACK END %%

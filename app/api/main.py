@@ -16,8 +16,9 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from . import cast, config, director, packs, pipeline, records, reels, runtime, setup_status, store, tasks, vc_engines
-from . import voicefx
+from . import pack_apply, pack_v3, voicefx
 from . import engine_bridge as eng
+from .pack_parse import is_v3_zip
 from .config import settings
 from .jobs import JobManager
 from .safety import (UnsafeError, audio_quality, check_line_id, check_slug, normalise_audio, save_upload,
@@ -884,6 +885,9 @@ async def import_pack(file: UploadFile = File(...), new_id: str = Form(""), over
     work = tmpdir("pkz_")
     try:
         src = await save_upload(file, work / "pack.zip", config.MAX_ZIP_UPLOAD)
+        if await run_in_threadpool(is_v3_zip, src):  # a reel pack v3: checked, nothing written until Apply
+            rep = await run_in_threadpool(pack_v3.submit_zip, src, None)
+            return {**rep, "v3": True}
         rep = await run_in_threadpool(lambda: packs.import_pack(
             src, ep_id=new_id or None, overwrite=overwrite, overwrite_characters=overwrite_characters,
             dry_run=dry_run))
@@ -892,6 +896,141 @@ async def import_pack(file: UploadFile = File(...), new_id: str = Form(""), over
         return rep
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+# ------------------------------------------------------------------ reel pack v3 (docs/PACK_V3_SPEC.md 11-13)
+PACK_KIT_FILES = {"paste": "PASTE_INTO_AI.md", "short": "PASTE_SHORT.md", "prompt": "PROMPT.md",
+                  "catalog": "CATALOG.md", "fix_loop": "FIX_LOOP.md", "image_guide": "IMAGE_GUIDE.md"}
+
+
+@app.get("/api/pack-kit/{name}")
+def pack_kit_file(name: str):
+    """The text the user copies into an AI chat (paste = PROMPT + catalog + skill rules in one file)."""
+    fn = PACK_KIT_FILES.get(name)
+    if fn is None:
+        raise store.NotFound(f"No pack kit file '{name}'")
+    p = config.PROJECT_DIR / "pack_kit" / fn
+    if not p.exists():
+        raise store.NotFound(f"pack_kit/{fn} is missing (run tools/export_catalog.py)")
+    return {"name": name, "file": f"pack_kit/{fn}", "text": p.read_text(encoding="utf-8")}
+
+
+class PackText(BaseModel):
+    text: str = Field(max_length=4 * 1024 * 1024)
+    pending_id: str | None = None
+    into: str | None = None
+
+
+@app.post("/api/packs/check")
+def packs_check(req: PackText):
+    """A pasted chat answer -> report (status ok | fixable | blocked, counts, items, fix_request). With
+    pending_id: a patch / continuation of that pending pack. Nothing outside packs/_pending/ is written."""
+    if req.into:
+        check_slug(req.into, "episode id")
+        if not store.episode_file(req.into):
+            raise store.NotFound(f"Episode '{req.into}' not found")
+    rep = pack_v3.submit_text(req.text, req.pending_id)
+    if req.into:
+        rep = pack_v3.check_pending(rep["pending_id"], into=req.into)
+    return rep
+
+
+@app.post("/api/packs/check-zip")
+async def packs_check_zip(file: UploadFile = File(...), pending_id: str = Form("")):
+    upload_ext(file.filename, {".zip"})
+    work = tmpdir("pk3_")
+    try:
+        src = await save_upload(file, work / "pack.zip", config.MAX_ZIP_UPLOAD)
+        return await run_in_threadpool(pack_v3.submit_zip, src, pending_id or None)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+@app.get("/api/packs/pending/{pending_id}")
+def packs_pending(pending_id: str):
+    return pack_v3.check_pending(pending_id)
+
+
+class PackApply(BaseModel):
+    pending_id: str
+    mode: Literal["new", "update"] = "new"
+    reels: list[str] | None = Field(None, max_length=24)
+    voices: dict[str, str | None] | None = None
+
+
+@app.post("/api/packs/apply")
+def packs_apply(req: PackApply):
+    out = pack_apply.apply(req.pending_id, mode=req.mode, reels_only=req.reels, voices=req.voices)
+    for eid in out.get("episodes") or []:
+        try:
+            director.kick(eid)
+        except Exception:  # noqa: BLE001
+            pass
+    return out
+
+
+@app.post("/api/packs/{pack_id}/undo")
+def packs_undo(pack_id: str):
+    return pack_apply.undo(pack_id)
+
+
+@app.get("/api/packs/{pack_id}")
+def packs_info(pack_id: str):
+    check_slug(pack_id, "pack id")
+    rec = pack_v3.load_import(pack_id)
+    if not rec:
+        raise store.NotFound(f"Pack '{pack_id}' was not imported")
+    return rec
+
+
+@app.get("/api/reels/{ep}/pack")
+def reel_pack_meta(ep: str):
+    """The reel's pack data: origin, upgrades (ready / waiting), temporary looks, image slots."""
+    check_slug(ep, "episode id")
+    meta = pack_v3.load_reel_pack_meta(ep)
+    if not meta:
+        return {"episode": ep, "pack": None, "slots": [], "upgrades": None}
+    return {"episode": ep, "pack": meta.get("pack"), "slots": pack_apply.reel_slots(ep),
+            "upgrades": pack_apply.upgrades_status(ep)}
+
+
+@app.get("/api/reels/{ep}/slots")
+def reel_slots(ep: str):
+    check_slug(ep, "episode id")
+    return {"episode": ep, "slots": pack_apply.reel_slots(ep)}
+
+
+@app.post("/api/reels/{ep}/slots/drop")
+async def reel_slots_drop(ep: str, files: list[UploadFile] = File(...), slot: str = Form("")):
+    """One image for a named slot, or several images dropped at once (filled in order, R29). The format is read
+    from the bytes (PNG / JPEG / WEBP), not from the name; images are decoded and re-encoded in a separate
+    process."""
+    check_slug(ep, "episode id")
+    if len(files) > 12:
+        raise UnsafeError("At most 12 images at once")
+    work = tmpdir("slot_")
+    try:
+        saved = []
+        for k, f in enumerate(files):
+            dest = await save_upload(f, work / f"{k:02d}.img", 20 * config.MB)
+            saved.append((f"{k + 1}: {Path(f.filename or 'image').name[:60]}", dest))
+        if slot:
+            if len(saved) != 1:
+                raise UnsafeError("One image per slot")
+            out = await run_in_threadpool(pack_apply.fill_slot, ep, slot, saved[0][1])
+            return {"filled": [{"file": saved[0][0], **out}], "refused": []}
+        return await run_in_threadpool(pack_apply.drop_images, ep, saved)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+@app.post("/api/reels/{ep}/upgrades/apply")
+def reel_upgrades_apply(ep: str):
+    check_slug(ep, "episode id")
+    out = pack_apply.apply_upgrades(ep)
+    if out["applied"]:
+        director.kick(ep)
+    return out
 
 
 # ------------------------------------------------------------------ reels (sidecars, cast, direction notes)

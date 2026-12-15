@@ -68,58 +68,72 @@ def _on_domain(doms: dict):
 
 @st.dialog("New reel", width="large", on_dismiss=lambda: _close_new())
 def new_reel_dialog():
-    from .dialogs import _errors_box, _fail, close
+    from .dialogs import close
     with flow.guard("New reel"):
-        r = roster()
-        doms = {d["id"]: d for d in r.get("domains") or [] if isinstance(d, dict) and d.get("id")}
-        chars = [c for c in r.get("characters") or [] if isinstance(c, dict) and c.get("id")]
-        title = st.text_input("Title", key="nr_title", placeholder="Uno Night")
-        dom = st.segmented_control("Domain", list(doms), key="nr_domain",
-                                   format_func=lambda i: doms.get(i, {}).get("label") or i,
-                                   on_change=_on_domain, args=(doms,)) if doms else None
-        picks = list(st.session_state.get("nr_chars") or [])
-        st.session_state.setdefault("nr_all", False)
-        show_all = st.toggle("All characters", key="nr_all", disabled=not dom)
-        shown = [c["id"] for c in chars if show_all or not dom or dom in (c.get("tags") or []) or c["id"] in picks]
-        st.pills("Characters", shown, key="nr_chars", selection_mode="multi",
-                 format_func=lambda i: _name(i, chars))
-        notes = st.text_area("Direction", key="nr_notes", height=90, placeholder="Optional")
-        genres = presets()
-        langs = list(LANG_LABEL)
-        if len((doms.get(dom) or {}).get("languages") or []) > 1:
-            langs.append(TWIN)
-        if st.session_state.get("nr_lang") not in langs:
-            st.session_state["nr_lang"] = "hinglish"
-        with st.container(horizontal=True, vertical_alignment="bottom", gap="small"):
-            if st.session_state.get("nr_genre") not in genres:
-                st.session_state["nr_genre"] = genres[0] if genres else None
-            genre = st.selectbox("Genre", genres, key="nr_genre")
-            lang = st.segmented_control("Language", langs, key="nr_lang", required=True,
-                                        format_func=lambda x: LANG_LABEL.get(x, x))
-        _errors_box("nr_err")
-        if st.button("Create reel", type="primary", icon=":material/add:", key="nr_go",
-                     disabled=not (title or "").strip()):
-            body = {"title": title.strip(), "domain": dom, "genre": genre,
-                    "characters": list(st.session_state.get("nr_chars") or []), "notes": notes or ""}
-            if lang == TWIN:
-                body["languages"] = ["hindi", "english"]
-            else:
-                body["language"] = lang
-            try:
-                out = api.post("/api/reels", json=body)
-            except api.ApiDown:
-                raise
-            except api.ApiError as e:
-                _fail("nr_err", e)
-                st.rerun(scope="fragment")
-            st.session_state["_select_ep"] = (out or {}).get("id")
-            _close_new()
-            close()
+        t_blank, t_ai = st.tabs(["Blank", "From AI"])
+        with t_ai:
+            from . import dialogs_pack
+            done = dialogs_pack.from_ai("nrai")
+            if done:
+                st.session_state["_select_ep"] = done[0]
+                _close_new()
+                close()
+        with t_blank:
+            _blank_reel()
+
+
+def _blank_reel():
+    from .dialogs import _errors_box, _fail, close
+    r = roster()
+    doms = {d["id"]: d for d in r.get("domains") or [] if isinstance(d, dict) and d.get("id")}
+    chars = [c for c in r.get("characters") or [] if isinstance(c, dict) and c.get("id")]
+    title = st.text_input("Title", key="nr_title", placeholder="Uno Night")
+    dom = st.segmented_control("Domain", list(doms), key="nr_domain",
+                               format_func=lambda i: doms.get(i, {}).get("label") or i,
+                               on_change=_on_domain, args=(doms,)) if doms else None
+    picks = list(st.session_state.get("nr_chars") or [])
+    st.session_state.setdefault("nr_all", False)
+    show_all = st.toggle("All characters", key="nr_all", disabled=not dom)
+    shown = [c["id"] for c in chars if show_all or not dom or dom in (c.get("tags") or []) or c["id"] in picks]
+    st.pills("Characters", shown, key="nr_chars", selection_mode="multi",
+             format_func=lambda i: _name(i, chars))
+    notes = st.text_area("Direction", key="nr_notes", height=90, placeholder="Optional")
+    genres = presets()
+    langs = list(LANG_LABEL)
+    if len((doms.get(dom) or {}).get("languages") or []) > 1:
+        langs.append(TWIN)
+    if st.session_state.get("nr_lang") not in langs:
+        st.session_state["nr_lang"] = "hinglish"
+    with st.container(horizontal=True, vertical_alignment="bottom", gap="small"):
+        if st.session_state.get("nr_genre") not in genres:
+            st.session_state["nr_genre"] = genres[0] if genres else None
+        genre = st.selectbox("Genre", genres, key="nr_genre")
+        lang = st.segmented_control("Language", langs, key="nr_lang", required=True,
+                                    format_func=lambda x: LANG_LABEL.get(x, x))
+    _errors_box("nr_err")
+    if st.button("Create reel", type="primary", icon=":material/add:", key="nr_go",
+                 disabled=not (title or "").strip()):
+        body = {"title": title.strip(), "domain": dom, "genre": genre,
+                "characters": list(st.session_state.get("nr_chars") or []), "notes": notes or ""}
+        if lang == TWIN:
+            body["languages"] = ["hindi", "english"]
+        else:
+            body["language"] = lang
+        try:
+            out = api.post("/api/reels", json=body)
+        except api.ApiDown:
+            raise
+        except api.ApiError as e:
+            _fail("nr_err", e)
+            st.rerun(scope="fragment")
+        st.session_state["_select_ep"] = (out or {}).get("id")
+        _close_new()
+        close()
 
 
 def _close_new():
     from .dialogs import _dismiss
-    for k in [k for k in st.session_state if str(k).startswith("nr_")]:
+    for k in [k for k in st.session_state if str(k).startswith(("nr_", "nrai_"))]:
         st.session_state.pop(k, None)
     _dismiss()
 

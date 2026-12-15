@@ -5,7 +5,7 @@ import re
 
 import streamlit as st
 
-from . import api, dialogs, flow
+from . import api, dialogs, dialogs_pack, flow
 
 
 def summary(P: dict) -> str:
@@ -131,9 +131,13 @@ def render(P: dict, ep, state: str, nxt, prev):
             if st.button("Paste script", icon=":material/content_paste:", key="ep_paste",
                          type="primary" if empty and not errors else "secondary"):
                 dialogs.open_dialog("paste", ep=ep, has_lines=not empty)
+            if st.button("Paste pack", icon=":material/smart_toy:", key="ep_aipack"):
+                dialogs.open_dialog("ai_pack", ep=ep)
             if st.button("Import pack", icon=":material/folder_zip:", key="ep_pack"):
                 dialogs.open_dialog("pack", ep=ep, has_lines=not empty)
             export_popover(ep)
+        with flow.guard("Pack"):
+            dialogs_pack.pack_strip(ep)
         with flow.guard("Direction"):
             direction(ep, e)
         flow.flash_errors()

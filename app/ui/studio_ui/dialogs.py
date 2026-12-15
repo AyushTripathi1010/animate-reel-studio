@@ -10,7 +10,7 @@ import re
 
 import streamlit as st
 
-from . import api, dialogs_cast, flow
+from . import api, dialogs_cast, dialogs_pack, flow
 
 STYLES = ["normal", "whisper", "loud"]
 SILENT = "(silent)"  # speaker cell of a shot without a line
@@ -66,6 +66,8 @@ def show_pending(P: dict, ep: str | None):
         pack_dialog(d["ep"], bool(d.get("has_lines")))
     elif name in dialogs_cast.DIALOGS:
         dialogs_cast.show(name, d, P, ep)
+    elif name in dialogs_pack.DIALOGS:
+        dialogs_pack.show(name, d, P, ep)
     elif name == "voice" and d.get("cid"):
         char = next((c for c in flow.sec(P, "cast").get("chars") or [] if c.get("id") == d["cid"]), {"id": d["cid"]})
         voice_dialog(d.get("ep"), d["cid"], char)
@@ -316,6 +318,14 @@ def pack_dialog(ep: str, has_lines: bool = False):
             raise
         except api.ApiError as e:
             flow.err(str(e), e.errors)
+            return
+        if prev.get("v3"):  # a reel pack v3 zip: checked, applied as new reels
+            done = dialogs_pack.result_panel("pk3", prev)
+            if done:
+                st.session_state["_select_ep"] = done[0]
+                for k in ("pk_file", "pk_over", "pk_chars"):
+                    st.session_state.pop(k, None)
+                close()
             return
         bits = [f"{len(prev.get('characters') or [])} characters", f"{len(prev.get('audio') or [])} takes",
                 f"{len(prev.get('media') or [])} media"] + (["direction"] if prev.get("direction") else [])

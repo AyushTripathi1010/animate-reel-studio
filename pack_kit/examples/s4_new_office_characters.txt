@@ -1,0 +1,84 @@
+%% REELPACK BEGIN v3 %%
+%% FILE: pack.yaml %%
+reelpack: 3
+pack_id: uno_night
+title: "Uno Night"
+made_with: "Example"
+domain: office_friends
+genre: comedy
+language: hinglish
+target_seconds: 30
+reels: [main]
+%% FILE: characters/rohan.yaml %%
+id: rohan
+name: Rohan
+role: Rule-lawyer
+gender: male
+age: young
+personality: "Quotes the rulebook on his phone, pushes his glasses up before every objection."
+tags: [office_friends]
+scope: reel
+look:
+  height: 0.98
+  build: slim
+  skin: wheatish
+  hair: {style: side-part, color: "1b1214"}
+  top: {style: shirt, color: "4a6fa5"}
+  bottom: {style: trousers, color: "3a3a48"}
+  accessories: [glasses]
+voice: {want: {gender: male, age: young, style: casual, language: hinglish}}
+design: |
+  Rohan: thin, neat side parting, blue office shirt tucked in, round glasses. Always holds his phone like a rulebook.
+%% FILE: characters/meera.yaml %%
+id: meera
+name: Meera
+role: The quiet one who always wins
+gender: female
+age: young
+personality: "Says nothing, smiles once, drops the winning card."
+tags: [office_friends]
+look: {hair: {style: bun, color: "2a1612"}, top: {style: kurta, color: "2f9e8f"}, accessories: [earrings]}
+voice: {want: {gender: female, age: young}}
+%% FILE: characters/kavya.yaml %%
+id: kavya
+name: Kavya
+role: Scorekeeper
+gender: female
+age: young
+personality: "Writes every score on a sticky note and argues about all of them."
+tags: [office_friends]
+look: {hair: {style: ponytail}, top: {style: tshirt, color: "e8b830"}}
+voice: {want: {gender: female, age: young, style: casual}}
+%% FILE: characters/vikram_boss.yaml %%
+id: vikram_boss
+name: Vikram Sir
+role: Boss
+gender: male
+age: adult
+personality: "Walks in at the worst moment; one eyebrow, zero words."
+tags: [office_friends]
+look: {build: broad, top: {style: blazer, color: "2c3e66"}, face: {moustache: thin}}
+voice: {want: {gender: male, age: adult, style: professional}}
+%% FILE: props/color_cards.yaml %%
+id: color_cards
+name: "Colour cards (generic)"
+fallback: note
+held_like: note
+size: [40, 28]
+%% FILE: reels/main.yaml %%
+key: main
+title: "Uno Night"
+locations: [office]
+background_people: {count: 3, kind: colleagues, pose: seated}
+lines:
+  - {speaker: pappu, text: "Plus four. Sorry bhai.", emotion: evil, held: color_cards, with: [bunty, rohan, meera, kavya]}
+  - {speaker: rohan, text: "Rule book kehti hai plus four pe plus four nahi chalta!", emotion: suspicious, gesture: phone}
+  - {speaker: kavya, text: "Main likh rahi hoon. Sab likh rahi hoon.", emotion: smug, held: note}
+  - {speaker: bunty, text: "Bhai mera career khatam.", emotion: cry}
+  - {speaker: meera, text: "Uno.", emotion: smug, punch: true, reaction: {bunty: shocked, pappu: shocked, rohan: shocked, kavya: shocked}}
+  - {speaker: vikram_boss, text: "Meeting room mein... Uno?", emotion: suspicious, enter: right}
+publish:
+  title: "Office Uno night"
+  caption: "Har office mein ek Meera hoti hai."
+  hashtags: ["#officecomedy", "#uno", "#hinglish"]
+%% REELPACK END %%
