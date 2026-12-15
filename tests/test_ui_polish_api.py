@@ -166,3 +166,62 @@ def test_r03_hint_skips_cue_only_sounds():
     msg = next(i["msg"] for i in ctx.items if i["code"] == "R03")
     assert "is not available for comedy (dropped)" in msg
     assert "fahh-shout" not in msg and "door-slam" in msg
+
+
+def test_fmt_time_never_rounds_two_different_times_to_one():
+    from app.api.sound_import import fmt_time
+    assert fmt_time(8.38) == "8.38 s" and fmt_time(8.4) == "8.4 s" and fmt_time(8.4031) == "8.4 s"
+    assert fmt_time(72.55) == "1:12.55" and fmt_time(600) == "10:00.0"
+
+
+# ------------------------------------------------------------------ both Story-card importers fill THIS reel
+def _v3_zip(tmp_path):
+    import zipfile
+    sys.path.insert(0, os.path.dirname(__file__))
+    from test_pack_v3 import LINES, mini
+    p = tmp_path / "pack.zip"
+    with zipfile.ZipFile(p, "w") as z:
+        z.writestr("bundle.txt", mini(LINES))
+    return p
+
+
+def test_import_pack_file_checks_a_v3_zip_into_this_reel(real_client, tmp_path):
+    from app.api import pack_v3
+    (real_client.root / "episodes" / "snd_ep.yaml").write_text(yaml.safe_dump(EP, sort_keys=False))
+    z = _v3_zip(tmp_path)
+    r = real_client.post("/api/episodes/import-pack", files={"file": ("pack.zip", z.read_bytes())},
+                         data={"dry_run": "true", "overwrite": "true", "new_id": "snd_ep"})
+    assert r.status_code == 200, r.text
+    rep = r.json()
+    assert rep["v3"] and pack_v3.load_pending(rep["pending_id"]).get("into") == "snd_ep"
+    plan = pack_v3.plan_of(rep["pending_id"])[0]
+    assert [ep["id"] for rr in plan.reels for ep in rr.episodes.values()] == ["snd_ep"]
+
+
+def test_check_zip_with_into_fills_this_reel_and_refuses_an_unknown_reel(real_client, tmp_path):
+    from app.api import pack_v3
+    (real_client.root / "episodes" / "snd_ep.yaml").write_text(yaml.safe_dump(EP, sort_keys=False))
+    z = _v3_zip(tmp_path)
+    r = real_client.post("/api/packs/check-zip", files={"file": ("pack.zip", z.read_bytes())},
+                         data={"into": "snd_ep"})
+    assert r.status_code == 200, r.text
+    assert pack_v3.load_pending(r.json()["pending_id"]).get("into") == "snd_ep"
+    r = real_client.post("/api/packs/check-zip", files={"file": ("pack.zip", z.read_bytes())},
+                         data={"into": "no_such_reel"})
+    assert r.status_code == 404
+    r = real_client.post("/api/packs/check-zip", files={"file": ("pack.zip", z.read_bytes())})
+    assert r.status_code == 200 and not pack_v3.load_pending(r.json()["pending_id"]).get("into")
+
+
+def test_a_pack_imported_before_still_fills_another_reel(real_client):
+    """'Already imported' means the same pack into the same reels; into THIS (other) reel it is a new import, so
+    the Story card's Paste AI pack never offers 'Open the reel it made' instead of filling the reel."""
+    from test_pack_v3 import LINES, mini
+    (real_client.root / "episodes" / "snd_ep.yaml").write_text(yaml.safe_dump(EP, sort_keys=False))
+    rep = real_client.post("/api/packs/check", json={"text": mini(LINES)}).json()
+    out = real_client.post("/api/packs/apply", json={"pending_id": rep["pending_id"], "mode": "new"}).json()
+    assert out.get("episodes") and "snd_ep" not in out["episodes"]
+    again = real_client.post("/api/packs/check", json={"text": mini(LINES)}).json()
+    assert again["already_imported"] is True
+    into = real_client.post("/api/packs/check", json={"text": mini(LINES), "into": "snd_ep"}).json()
+    assert into["already_imported"] is False

@@ -414,9 +414,13 @@ def test_video_card_shows_the_checklist():
         assert not at.exception, [x.value for x in at.exception]
         h = html(at)
         assert 'class="vchk"' in h
-        for label in ("Frame 1", "Shots differ", "Punchline", "Ending", "Safe box", "Text size"):
-            assert f"{label}</div>" in h, label
-        assert 'vchk-i s-fail' in h and 'vchk-i s-warn' in h and 'vchk-i s-pass' in h
+        from studio_ui.flow import esc
+        from studio_ui.sec_render import CHK_PLAIN
+        for cid in ("frame1", "shots_differ", "ending", "safe_box", "text_size"):    # passed: plain names
+            assert f"{esc(CHK_PLAIN[cid][0])}</div>" in h, cid
+        for cid in ("punchline", "world"):                                            # fail / warn: a tip each
+            assert f"<b>{esc(CHK_PLAIN[cid][0])}</b><span>{esc(CHK_PLAIN[cid][1])}</span>" in h, cid
+        assert 'class="vchk-t"' in h and 'vchk-i s-pass' in h and "ready to post either way" in h
         assert not re.search(r"vchk-i [a-z-]+\" title=\"[^\"]*\"><i>[^<]*</i>Watched", h), "watched is the checkbox"
         cb = next(c for c in at.checkbox if c.key == "chk_watched_demo_uncensored")
         assert cb.value is False

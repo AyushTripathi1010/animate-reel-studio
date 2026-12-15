@@ -18,7 +18,7 @@ this reel** (the sounds of the open reel) or **Upload or record a sound**.
   file is refused in plain words ("Start at 12.0 s is after the end of this sound (8.4 s)"). Trim to the exact moment in
   the next step.
 * Each file becomes a **draft**. A draft that is already in My sounds says "Already in My sounds as ...": press
-  **Skip** or **Keep both**. Drafts that you do not save are deleted after 48 hours.
+  **Skip this file** or **Keep both sounds**. Drafts that you do not save are deleted after 48 hours.
 * Files are only ever decoded by ffmpeg, without network access and with time and size limits. Nothing in an upload
   is ever run.
 
@@ -66,8 +66,8 @@ browser may then clean up the sound).
   can make the sound watery).
 * **Speech cleanup (AI)**: only for spoken meme lines. It removes everything that is not speech. It needs the voice
   cleaner (Setup: Svara environment) and runs on the GPU queue; then turn on **Use cleaned version**.
-* **Preview** plays the sound exactly as it will be saved, with its loudness and any warning.
-* **Details**: name (a new upload gets a name no other sound or waiting upload has: "Sound 6", "Fahh 2"), category, tags (type new ones), genres (empty = all genres), a one-line description, and
+* **Preview the edit** plays the sound exactly as it will be saved, with its loudness and any warning.
+* **Name and tags**: name (a new upload gets a name no other sound or waiting upload has: "Sound 6", "Fahh 2"), category, tags (type new ones), genres (empty = all genres), a one-line description, and
   "has a voice in it".
 
 The original is kept, so **Edit sound** in the library can trim or clean it again later.
@@ -128,7 +128,7 @@ Built-in sounds (the genre presets' sounds) appear in the library too, marked **
 
 ## Deleting and restoring
 
-**Delete** moves a sound to `sounds/trash/` for 30 days. A sound that is used in reels shows where ("Used in: reel A
+**Delete sound** moves a sound to `sounds/trash/` for 30 days. A sound that is used in reels shows where ("Used in: reel A
 (shots 03, 07)"): **Delete anyway** breaks those reels until you remove the sound from them or restore it. Restore
 with `POST /api/sounds/<id>/restore` (or move its folder back from the trash).
 

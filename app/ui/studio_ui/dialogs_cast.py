@@ -10,7 +10,7 @@ from . import api, flow
 
 DIALOGS = ("new_reel", "roster", "voices_library", "voice_confirm", "unlock_confirm")
 TWIN = "Hindi + English"
-LANG_LABEL = {"hinglish": "Hinglish", "hindi": "Hindi", "english": "English"}
+LANG_LABEL = {"hinglish": "Hinglish", "hindi": "Hindi", "english": "English", TWIN: "Hindi + English (2 reels)"}
 
 
 def show(name: str, d: dict, P: dict, ep: str | None):
@@ -64,7 +64,8 @@ def _on_domain(doms: dict):
     if d.get("genre") in presets():
         st.session_state["nr_genre"] = d["genre"]
     langs = d.get("languages") or []
-    st.session_state["nr_lang"] = TWIN if len(langs) > 1 else (langs[0] if langs else "hinglish")
+    # never switch to the twin (two reels) by itself: the owner picks "Hindi + English (2 reels)" on purpose
+    st.session_state["nr_lang"] = langs[0] if langs and langs[0] in LANG_LABEL else "hinglish"
     st.session_state["nr_all"] = False
 
 
@@ -72,9 +73,11 @@ def _on_domain(doms: dict):
 def new_reel_dialog():
     from .dialogs import close
     with flow.guard("New reel"):
-        t_blank, t_ai = st.tabs(["Blank", "From AI"])
+        t_blank, t_ai = st.tabs(["Blank: write it here", "From AI: paste a pack"])
         with t_ai:
             from . import dialogs_pack
+            flow.muted("An AI chat (ChatGPT, Gemini, Claude) writes the whole reel for you: story, lines, shots, "
+                       "props and sounds. Each pack becomes a new reel.")
             done = dialogs_pack.from_ai("nrai")
             if done:
                 st.session_state["_select_ep"] = done[0]
@@ -89,19 +92,28 @@ def _blank_reel():
     r = roster()
     doms = {d["id"]: d for d in r.get("domains") or [] if isinstance(d, dict) and d.get("id")}
     chars = [c for c in r.get("characters") or [] if isinstance(c, dict) and c.get("id")]
-    title = st.text_input("Title", key="nr_title", placeholder="Uno Night")
-    dom = st.segmented_control("Domain", list(doms), key="nr_domain",
+    flow.muted("Only the title is needed. You can change everything else later.")
+    title = st.text_input("Title (needed)", key="nr_title", placeholder="e.g. Uno Night", max_chars=80,
+                          help="The reel's name in the reel list. It also makes the file names.")
+    dom = st.segmented_control("Reel type (optional)", list(doms), key="nr_domain",
                                format_func=lambda i: doms.get(i, {}).get("label") or i,
-                               on_change=_on_domain, args=(doms,)) if doms else None
+                               on_change=_on_domain, args=(doms,),
+                               help="The kind of story. It picks the house rules (brief) the AI and the checklist "
+                                    "use, offers its characters first and sets a matching video style below.") \
+        if doms else None
     picks = list(st.session_state.get("nr_chars") or [])
     st.session_state.setdefault("nr_all", False)
-    show_all = st.toggle("All characters", key="nr_all", disabled=not dom)
+    show_all = st.toggle("Show every character", key="nr_all", disabled=not dom,
+                         help="Off: only the characters of the reel type. On: all of them.")
     shown = [c["id"] for c in chars if show_all or not dom or dom in (c.get("tags") or []) or c["id"] in picks]
-    st.pills("Characters", shown, key="nr_chars", selection_mode="multi",
-             format_func=lambda i: _name(i, chars))
-    notes = st.text_area("Direction", key="nr_notes", height=90, placeholder="Optional")
+    st.pills("Characters (optional)", shown, key="nr_chars", selection_mode="multi",
+             format_func=lambda i: _name(i, chars),
+             help="Who is in the reel. Lines you write later can add more.")
+    notes = st.text_area("Direction notes (optional)", key="nr_notes", height=90,
+                         placeholder="e.g. Bunty panics more and more; end on the principal's deadpan look",
+                         help="How the reel should feel. Used by the AI pack and the quality tips.")
     genres = presets()
-    langs = list(LANG_LABEL)
+    langs = list(LANG_LABEL)[:3]
     if len((doms.get(dom) or {}).get("languages") or []) > 1:
         langs.append(TWIN)
     if st.session_state.get("nr_lang") not in langs:
@@ -109,12 +121,22 @@ def _blank_reel():
     with st.container(horizontal=True, vertical_alignment="bottom", gap="small"):
         if st.session_state.get("nr_genre") not in genres:
             st.session_state["nr_genre"] = genres[0] if genres else None
-        genre = st.selectbox("Genre", genres, key="nr_genre")
+        genre = st.selectbox("Video style", genres, key="nr_genre", format_func=lambda g: str(g).title(),
+                             help="Pace, music mood and camera of the video. The reel type sets it for you; "
+                                  "change it only if you want a different feel.")
         lang = st.segmented_control("Language", langs, key="nr_lang", required=True,
-                                    format_func=lambda x: LANG_LABEL.get(x, x))
+                                    format_func=lambda x: LANG_LABEL.get(x, x),
+                                    help="The language of the lines. Hindi + English makes TWO reels with the same "
+                                         "story, one in each language.")
+    if lang == TWIN:
+        flow.warn_line("Hindi + English makes two reels: one in Hindi and one in English.")
     _errors_box("nr_err")
-    if st.button("Create reel", type="primary", icon=":material/add:", key="nr_go",
-                 disabled=not (title or "").strip()):
+    # never greyed out: a typed title is only sent when the box loses focus, so a grey button would eat the click
+    if st.button("Create 2 reels" if lang == TWIN else "Create reel", type="primary", icon=":material/add:",
+                 key="nr_go", help="Makes the reel and opens it. Needs a title."):
+        if not (title or "").strip():
+            st.session_state["nr_err"] = ["Type a title first (the box at the top), then press Create reel."]
+            st.rerun(scope="fragment")
         body = {"title": title.strip(), "domain": dom, "genre": genre,
                 "characters": list(st.session_state.get("nr_chars") or []), "notes": notes or ""}
         if lang == TWIN:
@@ -202,7 +224,7 @@ def roster_dialog(ep: str | None, tag: str | None = None):
                         st.text_input("Role", value=c.get("role") or "", key=f"ro_role_{cid}", max_chars=40)
                         st.multiselect("Tags", sorted(set(tags) | set(c.get("tags") or [])),
                                        default=c.get("tags") or [], key=f"ro_tags_{cid}", accept_new_options=True)
-                        st.button("Save", key=f"ro_save_{cid}", type="primary", on_click=_save_entry, args=(cid,))
+                        st.button("Save role and tags", key=f"ro_save_{cid}", type="primary", on_click=_save_entry, args=(cid,))
                     if not ep:
                         pass
                     elif cid in in_reel:
@@ -255,12 +277,12 @@ def voice_confirm(ep: str | None, cid: str, lid: str, affected: list[dict]):
     from .dialogs import unique_titles
     for a, title in zip(affected, unique_titles(affected)):
         n = int(a.get("converted") or 0)
-        right = f"{n} line{'s' if n != 1 else ''} re-convert" if n else ""
+        right = f"{n} line{'s' if n != 1 else ''} voiced again" if n else ""
         st.html(f'<div class="rs-prog"><span>{flow.esc(title)}</span>'
                 f'<small>{flow.esc(right)}</small></div>')
     _errors_box("vc_err")
     with st.container(horizontal=True, gap="small"):
-        if st.button("Change", key="vc_go", type="primary", icon=":material/check:"):
+        if st.button("Change the voice", key="vc_go", type="primary", icon=":material/check:"):
             try:
                 api.post(f"/api/characters/{cid}/voice/from-library", json={"library_id": lid, "episode": ep})
             except api.ApiDown:
@@ -271,7 +293,7 @@ def voice_confirm(ep: str | None, cid: str, lid: str, affected: list[dict]):
             _close_confirm()
             invalidate_voices()
             close()
-        if st.button("Cancel", key="vc_cancel", type="tertiary"):
+        if st.button("Keep the old voice", key="vc_cancel", type="tertiary"):
             _close_confirm()
             close(refresh=False)
 
@@ -282,15 +304,36 @@ def _close_confirm():
     _dismiss()
 
 
+def autopilot_reels(cid: str) -> list[str]:
+    """Titles of the reels using cid whose Autopilot is ON (only those are switched off by an unlock)."""
+    from .dialogs import unique_titles
+    try:
+        u = api.get(f"/api/characters/{cid}/usage")   # not cached: Autopilot may have been switched a second ago
+    except api.ApiDown:
+        raise
+    except api.ApiError:
+        return []
+    rows = [r for r in (u or {}).get("reels") or [] if isinstance(r, dict) and r.get("autopilot")]
+    return unique_titles(rows)
+
+
 @st.dialog("Unlock voice", on_dismiss=lambda: _close_confirm())
 def unlock_confirm(ep: str | None, cid: str):
     from .dialogs import _errors_box, _fail, also_in, close, invalidate_voices
-    reels_ = also_in(cid, None)
-    if reels_:
-        flow.warn_line("Autopilot turns off in: " + ", ".join(reels_))
+    name = _name(cid, roster().get("characters") or [])
+    st.html(f'<div class="nm">{flow.esc(name)}</div>')
+    flow.muted(f"Unlocking lets you change {name}'s voice again (pick another, tweak it, add a whisper or loud "
+               "voice). Nothing changes until you do. If you then change it, every line of "
+               f"{name} that is already voiced gets voiced again with the new voice.")
+    others = also_in(cid, ep)
+    if others:
+        flow.muted(f"{name} is also in: " + ", ".join(others))
+    ap = autopilot_reels(cid)
+    if ap:
+        flow.warn_line("Autopilot turns off in: " + ", ".join(ap) + ". Turn it back on at the top when you are done.")
     _errors_box("uc_err")
     with st.container(horizontal=True, gap="small"):
-        if st.button("Unlock", key="uc_go", type="primary", icon=":material/lock_open:"):
+        if st.button("Unlock voice", key="uc_go", type="primary", icon=":material/lock_open:"):
             try:
                 api.post(f"/api/characters/{cid}/voice/lock", json={"locked": False})
             except api.ApiDown:
@@ -298,7 +341,8 @@ def unlock_confirm(ep: str | None, cid: str):
             except api.ApiError as e:
                 _fail("uc_err", e)
                 st.rerun(scope="fragment")
+            api.invalidate(f"usage:{cid}")
             invalidate_voices()
             close()
-        if st.button("Cancel", key="uc_cancel", type="tertiary"):
+        if st.button("Keep it locked", key="uc_cancel", type="tertiary"):
             close(refresh=False)

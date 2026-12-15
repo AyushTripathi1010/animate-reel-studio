@@ -65,11 +65,9 @@ header[data-testid="stHeader"] [data-testid="stToolbar"],header[data-testid="stH
 .rs-step.done small{color:var(--rs-done)}
 .rs-step.next i{background:var(--rs-next-h);border-color:transparent;color:#fff;box-shadow:0 0 0 4px rgba(255,79,135,.18)}
 .rs-step.next span{color:var(--rs-text)}.rs-step.next small{color:#FF8FB1}
-.rs-step.running i,.rs-step.waiting i{border-color:rgba(124,140,255,.3);border-top-color:var(--rs-run);color:var(--rs-run)}
-.rs-step.running small,.rs-step.waiting small{color:var(--rs-run)}
+.rs-step.running i{border-color:rgba(124,140,255,.3);border-top-color:var(--rs-run);color:var(--rs-run)}
+.rs-step.running small{color:var(--rs-run)}
 .rs-step.error i{background:var(--rs-err);border-color:transparent;color:#fff}.rs-step.error small{color:var(--rs-err)}
-.rs-step.stale i,.rs-step.paused i{background:rgba(245,184,65,.16);border-color:transparent;color:var(--rs-stale)}
-.rs-step.stale small,.rs-step.paused small{color:var(--rs-stale)}
 .rs-step.ready i{border-color:rgba(255,79,135,.5);color:#FF8FB1}
 .rs-step.optional i{border-style:dashed}
 
@@ -265,7 +263,11 @@ header[data-testid="stHeader"] [data-testid="stToolbar"],header[data-testid="stH
 .vstats span{color:var(--rs-muted)}.vstats b{font-weight:600;color:#C9CCD6}
 .vchk-h{font-size:.86rem;color:var(--rs-muted);font-weight:600}.vchk-old{color:var(--rs-stale);font-weight:500;margin-left:.3rem}
 .vchk{display:grid;grid-template-columns:1fr 1fr;gap:.2rem .8rem;font-size:.84rem}
-.vchk-i{display:flex;align-items:center;gap:.4rem;color:#C9CCD6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vchk-i{display:flex;align-items:center;gap:.4rem;color:#C9CCD6;line-height:1.25}
+.vchk-tips{display:flex;flex-direction:column;gap:.35rem;margin:.2rem 0 .4rem}
+.vchk-t{display:grid;grid-template-columns:1.1rem 1fr;column-gap:.45rem;font-size:.84rem;line-height:1.3}
+.vchk-t i{grid-row:span 2;font-style:normal;width:1.1rem;height:1.1rem;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:.7rem;font-weight:800;background:rgba(245,184,65,.16);color:var(--rs-stale);margin-top:.1rem}
+.vchk-t b{color:var(--rs-text);font-weight:600}.vchk-t span{color:var(--rs-muted)}
 .vchk-i i{font-style:normal;width:1.1rem;height:1.1rem;border-radius:50%;display:inline-flex;align-items:center;
   justify-content:center;font-size:.72rem;font-weight:700;flex:none;background:var(--rs-surface2);color:var(--rs-muted)}
 .vchk-i.s-pass i{background:rgba(52,211,153,.16);color:var(--rs-done)}
@@ -358,3 +360,9 @@ div[data-testid="stSegmentedControl"] button{font-weight:600}
 .snd-wave i.in u{background:var(--rs-pink)}
 .snd-wave b.keep{position:absolute;top:0;bottom:0;background:rgba(255,79,135,.10);pointer-events:none}
 [class*="st-key-snd_row_"] [data-testid="stAudio"],[class*="st-key-snd_draft_"] [data-testid="stAudio"]{min-height:0}
+
+/* Edit lines: room above the table for its tool icons */
+.rs-tblh{min-height:2.6rem;display:flex;align-items:flex-end;font-size:.86rem;font-weight:600;color:var(--rs-muted);padding-bottom:.2rem}
+/* Sounds > This reel: column names above each shot's sound rows (same widths as sfx_row's columns) */
+.snd-cols{display:grid;grid-template-columns:2.4fr 1fr 1.6fr 1.8fr 1.4fr;gap:1rem;font-size:.72rem;color:var(--rs-dim);
+  text-transform:uppercase;letter-spacing:.05em;font-weight:700}

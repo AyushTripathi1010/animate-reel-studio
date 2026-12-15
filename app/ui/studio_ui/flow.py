@@ -17,7 +17,8 @@ SECTIONS = [("setup", "Fix setup"), ("episode", "Story"), ("cast", "Cast & voice
 TITLES = dict(SECTIONS)
 NUM = {"episode": 1, "cast": 2, "record": 3, "process": 4, "sounds": 5, "render": 6, "publish": 7}
 STEPS = [k for k, _t in SECTIONS if k in NUM]
-PILL = {"ready": "Ready", "next": "Your turn", "done": "Done", "running": "Working", "waiting": "Starting",
+# the label on the right of a card's header (docs/UI_GUIDE.md lists every one; a locked card says "After step N")
+PILL = {"ready": "Can start", "next": "Your turn", "done": "Done", "running": "Working", "waiting": "Starting",
         "stale": "Out of date", "error": "Needs you", "locked": "Waiting", "paused": "Paused", "optional": "Optional"}
 NEXT_STATES = ("ready", "error", "stale", "paused")
 # one plain line under each open card: what the step does and what happens after it
@@ -32,8 +33,79 @@ HINTS = {
                "Listen to any line below.",
     "sounds": "Optional. Add hits, whooshes and ambience to any shot. They go into the next video you make.",
     "render": "Made by itself once every line is voiced. Watch it with sound, then download it.",
-    "publish": "Edit the caption and hashtags (they save by themselves), copy them, then post the video.",
+    "publish": "Download the video, edit the caption and hashtags (they save by themselves), copy them, then post.",
 }
+# the hint of steps 4 and 6 follows the step's state, so it never tells you to press a button that is not there
+STATE_HINTS = {
+    "episode": {"done": "The story is ready. Edit lines or Paste a script to change it; a changed line is recorded "
+                        "and voiced again."},
+    "cast": {"done": "Every speaking character has a locked voice, the same in every reel. To change one, press "
+                     "Unlock voice on its row."},
+    "record": {"done": "Every line is recorded. Press a line number to listen to it or record it again."},
+    "process": {
+        "running": "Working now: removing room noise from your takes and turning them into each character's "
+                   "voice. You can keep recording; the video is made after this.",
+        "waiting": "Starts by itself in a few seconds (Autopilot is on). Press Start now to skip the wait.",
+        "ready": "Press Clean & voice below: it removes room noise from your takes and turns them into each "
+                 "character's voice.",
+        "stale": "Some lines changed after they were voiced. Press Redo below to voice them again.",
+        "paused": "Paused. Press Resume below to carry on.",
+        "error": "Some lines failed. Press Try again below; the message above says what went wrong.",
+        "done": "Every line is in the character's voice. Listen to any line below. Next: the video.",
+    },
+    "render": {
+        "running": "Making the video now. You can keep working; it appears here when it is ready.",
+        "waiting": "The video starts by itself in a moment (Autopilot is on).",
+        "ready": "Every line is voiced. Press Make video.",
+        "stale": "Something changed after this video was made. Press Update video to make it again.",
+        "paused": "Paused. Press Resume to carry on.",
+        "error": "The video failed. Press Try again; the message above says what went wrong.",
+        "done": "Your video is ready. Watch it with sound, then press Download video (MP4). Next: step 7 Post.",
+    },
+}
+
+
+def step_hint(name: str, state: str, auto: bool) -> str:
+    """The hint under an open card for this state (STATE_HINTS), else the general one (HINTS)."""
+    t = (STATE_HINTS.get(name) or {}).get(state)
+    if t and state == "ready" and auto:
+        return "Starts by itself (Autopilot is on), or press the button below to start now."
+    return t or HINTS.get(name, "")
+
+
+def line_names(P: dict) -> dict[str, str]:
+    """Line id -> 'Line 2 · Pappu' (the owner never sees ids like 03_pappu)."""
+    names = {c.get("id"): c.get("name") or c.get("id") for c in sec(P, "cast").get("chars") or []
+             if isinstance(c, dict)}
+    out: dict[str, str] = {}
+    pl = sec(P, "process").get("lines") or {}
+    rl = sec(P, "record").get("lines")
+    order = list(pl) if pl else [x.get("id") for x in rl or [] if isinstance(x, dict)]
+    spk = {x.get("id"): x.get("speaker") for x in rl or [] if isinstance(x, dict)}
+    for i, lid in enumerate(order, 1):
+        meta = pl.get(lid) if isinstance(pl.get(lid), dict) else {}
+        n = meta.get("n") or i
+        who = meta.get("speaker") or spk.get(lid) or (str(lid).split("_", 1)[1] if "_" in str(lid) else "")
+        out[lid] = f"Line {n} · {names.get(who) or str(who).replace('_', ' ').title()}" if who else f"Line {n}"
+    return out
+
+
+def line_label(P: dict, lid: str) -> str:
+    return line_names(P).get(lid) or str(lid)
+
+
+def humanize(P: dict, msg) -> str:
+    """A job message in the owner's words: line ids become 'Line 2 · Pappu', 'Converting' becomes 'Voicing'
+    (step 4 is called Clean & voice everywhere)."""
+    import re
+    t = str(msg or "")
+    if not t:
+        return t
+    names = line_names(P)
+    for lid in sorted(names, key=len, reverse=True):
+        t = re.sub(rf"(?<![\w]){re.escape(str(lid))}(?![\w])", names[lid], t)
+    t = re.sub(r"\bConverting\b", "Voicing", t)
+    return t.replace("direction checklist", "quality check").replace("uncensored: ", "")
 HIDDEN_SETUP = (None, "", "ok", "done", "hidden", "ready_ok")
 
 CSS = (Path(__file__).with_name("theme.css")).read_text()
@@ -223,17 +295,18 @@ def activity(P: dict) -> tuple[str, bool]:
     pr, rd, su = sec(P, "process"), sec(P, "render"), sec(P, "setup")
     busy = any(state_of(P, k) in ("running", "waiting") for k in ("setup", "cast", "process", "render"))
     if P.get("activity"):
-        return str(P["activity"]), True
+        return humanize(P, P["activity"]), True
     if su.get("state") == "running":
         return su.get("message") or "Installing", True
     if pr.get("state") == "running":
-        return pr.get("message") or "Cleaning + converting", True
+        return humanize(P, pr.get("message")) or "Clean & voice", True
     if pr.get("state") == "waiting":
         s = pr.get("starts_in_s")
-        return (f"Voices start in {int(s)} s" if s is not None else "Voices start soon"), True
+        return (f"Clean & voice starts in {int(s)} s" if s is not None else "Clean & voice starts soon"), True
     if rd.get("state") == "running":
         p = rd.get("progress")
-        return (rd.get("message") or "Rendering") + (f" · {int(p * 100)}%" if isinstance(p, (int, float)) else ""), True
+        pct = f" · {int(p * 100)}%" if isinstance(p, (int, float)) else ""
+        return (humanize(P, rd.get("message")) or "Making the video") + pct, True
     if busy:
         return "Working", True
     ap = P.get("autopilot") or {}
@@ -260,8 +333,20 @@ def next_html(P: dict) -> str:
             f'<span>{esc(label)}</span>{right}</div>')
 
 
-STEP_WORD = {"done": "done", "next": "your turn", "running": "working", "waiting": "starting", "error": "needs you",
-             "stale": "out of date", "paused": "paused", "ready": "ready", "locked": "not yet", "optional": "optional"}
+# the progress bar uses exactly these 7 words (docs/UI_GUIDE.md lists the same 7: a test keeps them in step)
+STEP_WORD = {"done": "done", "next": "your turn", "running": "working", "error": "needs you",
+             "ready": "can start", "locked": "not yet", "optional": "optional"}
+STEP_MEANING = {
+    "done": "finished (open it to see or change it)",
+    "your turn": "the one step to do now",
+    "working": "the app is doing this step by itself; wait or keep working",
+    "needs you": "something went wrong: open the step to see what",
+    "can start": "you may already do this step, but finish the 'your turn' step first",
+    "not yet": "waits for an earlier step",
+    "optional": "you can skip it",
+}
+# card states folded into the stepper's 7 words
+STEP_FOLD = {"waiting": "running", "stale": "ready", "paused": "ready"}
 
 
 def step_class(P: dict, name: str, nxt: str | None) -> str:
@@ -270,6 +355,7 @@ def step_class(P: dict, name: str, nxt: str | None) -> str:
         return "next"
     if name == "sounds" and s == "optional" and (sec(P, "sounds").get("count") or st.session_state.get("_snd_now")):
         return "done"
+    s = STEP_FOLD.get(s, s)
     return s if s in STEP_WORD else "ready"
 
 
@@ -283,9 +369,10 @@ def stepper_html(P: dict) -> str:
     for k in STEPS:
         c = step_class(P, k, nxt)
         mark = "&#10003;" if c == "done" else "!" if c == "error" else str(NUM[k])
+        w = STEP_WORD.get(c, c)
         items.append(f'<button type="button" class="rs-step {c}" data-card="{k}" title="Step {NUM[k]}: {esc(TITLES[k])}'
-                     f' ({STEP_WORD.get(c, c)}). Click to go there."><i>{mark}</i><span>{esc(TITLES[k])}</span>'
-                     f'<small>{STEP_WORD.get(c, c)}</small></button>')
+                     f' ({w}: {esc(STEP_MEANING.get(w, ""))}). Click to go there."><i>{mark}</i>'
+                     f'<span>{esc(TITLES[k])}</span><small>{w}</small></button>')
     return (f'<div class="rs-steps" aria-label="Progress: {done} of {total} steps done">{"".join(items)}</div>')
 
 

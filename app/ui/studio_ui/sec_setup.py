@@ -55,7 +55,7 @@ def render(P: dict, ep, state: str, nxt, prev):
             row = flow.head("setup", st_, f"{first} missing{more}" if items else "", nxt,
                             pill="Installing" if jobs else "Fix needed")
             with row:
-                with st.popover("Details", type="tertiary", icon=":material/info:",
+                with st.popover("Setup details", type="tertiary", icon=":material/info:",
                                 help="What is missing, and the install log while it runs"):
                     for i in items:
                         st.markdown(f"**{i.get('label')}**  \n`{i.get('detail') or i.get('key') or ''}`")

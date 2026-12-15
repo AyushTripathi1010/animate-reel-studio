@@ -180,7 +180,9 @@ def test_episode_card_button_opens_this_reel(snd):
     assert d["name"] == "sounds" and d["view"] == "reel" and d["ep"] == "demo"
     assert at.session_state["snd_view"] == "This reel"
     assert "snd_shot_01" in keys(at._tree)
-    assert '01 · Pappu: &quot;Arre yaar&quot;' in html(at) or '01 · Pappu: "Arre yaar"' in html(at)
+    h = html(at)
+    assert 'Shot 1 · Pappu: &quot;Arre yaar&quot;' in h or 'Shot 1 · Pappu: "Arre yaar"' in h
+    assert "snd-shot\">01 " not in h          # never the internal shot id
     # + Add sound -> Library with the shot preset
     button(at, "snd_addto_02").click().run()
     ok(at)

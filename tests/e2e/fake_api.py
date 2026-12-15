@@ -244,7 +244,9 @@ class Fake:
                 "current": self.voice_of.get(cid) == lid}
 
     def usage(self, cid: str) -> list[dict]:
-        return [{"id": e, "title": self.episodes[e].get("title"), "converted": self.converted.get((e, cid), 0)}
+        ap = getattr(self, "ap_other", {})
+        return [{"id": e, "title": self.episodes[e].get("title"), "converted": self.converted.get((e, cid), 0),
+                 "autopilot": bool(ap.get(e, False))}
                 for e in self.reels_using(cid)]
 
     # ------------------------------------------------------------------ pipeline
@@ -947,6 +949,12 @@ def make_app(fake: Fake) -> FastAPI:
         fake.voice_of[cid] = lid
         c["has_voice"] = True
         return {"ok": True, "affected": aff, "warnings": []}
+
+    @app.get("/api/pack-kit/{name}")
+    def pack_kit(name: str):
+        text = ("# Reel pack writer\n\nYou turn my script or idea into a reel pack. " + "A long line of the prompt " * 12
+                + "\n%% REELPACK BEGIN v3 %%\n...")
+        return {"name": name, "file": f"pack_kit/{name}.md", "text": ("SHORT " if name == "short" else "") + text}
 
     @app.get("/api/characters/{cid}/usage")
     def usage(cid: str):

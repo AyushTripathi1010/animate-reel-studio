@@ -171,6 +171,8 @@ def lines_dialog(ep: str):
         flow.muted("One row per shot. Click a cell to change it; the last row adds a shot. A shot with speaker "
                    f"{SILENT} has no line. Style: whisper or loud uses that voice of the character.")
         title = st.text_input("Title", data.get("title") or "", key=f"dl_title_{ep}")
+        # a row of its own above the table: the table's tool icons (add row, search, download) sit at its right
+        st.html('<div class="rs-tblh">Lines</div>')
         try:
             known = [c["id"] for c in all_characters()]
         except api.ApiError:
@@ -314,8 +316,10 @@ def paste_dialog(ep: str, has_lines: bool = False):
 # ------------------------------------------------------------------ import pack
 @st.dialog("Import pack file", on_dismiss=_dismiss)
 def pack_dialog(ep: str, has_lines: bool = False):
-    """Fill this reel from a pack (new_id = this reel)."""
+    """Fill this reel from a pack (new_id = this reel; a v3 pack is checked into this reel too)."""
     with flow.guard("Pack"):
+        st.html('<div class="rs-okl">&#10140;&nbsp;The pack fills this reel</div>')
+        flow.muted("To make a NEW reel from a pack, close this and press New reel > From AI.")
         f = st.file_uploader("Reel pack (.zip)", type=["zip"], key="pk_file",
                              help="A pack .zip from an AI chat or from Export for AI")
         replace = st.checkbox("Replace the lines this reel already has", key="pk_over",
@@ -336,8 +340,9 @@ def pack_dialog(ep: str, has_lines: bool = False):
         except api.ApiError as e:
             flow.err(str(e), e.errors)
             return
-        if prev.get("v3"):  # a reel pack v3 zip: checked, applied as new reels
-            done = dialogs_pack.result_panel("pk3", prev)
+        if prev.get("v3"):  # a reel pack v3 zip: checked into this reel (import-pack with new_id)
+            done = dialogs_pack.result_panel("pk3", prev, ep, "" if replace else
+                                             "This reel already has lines: tick Replace the lines above.")
             if done:
                 st.session_state["_select_ep"] = done[0]
                 for k in ("pk_file", "pk_over", "pk_chars"):
@@ -590,10 +595,10 @@ def _confirm_row(ep: str | None, cid: str):
     with st.container(key=f"vl_confirm_box_{cid}", horizontal=True, vertical_alignment="center", gap="small"):
         st.html(f'<div class="rs-warnl">&#9888;&nbsp;{flow.esc(reels_)}</div>')
         st.space("stretch")
-        label = f"Change · {n} line{'s' if n != 1 else ''} re-convert" if n else "Change"
+        label = f"Change the voice · {n} line{'s' if n != 1 else ''} voiced again" if n else "Change the voice"
         if st.button(label, key=f"vl_ok_{cid}", type="primary"):
             _use_voice(ep, cid, c["lid"], c["style"], confirmed=True)
-        if st.button("Cancel", key=f"vl_no_{cid}", type="tertiary"):
+        if st.button("Keep the old voice", key=f"vl_no_{cid}", type="tertiary"):
             st.session_state.pop(f"vl_confirm_{cid}", None)
             st.rerun(scope="fragment")
 
@@ -626,10 +631,10 @@ def _library_rows(ep: str | None, cid: str, rows: list[dict], status: dict, styl
                     st.html(f'<div class="rs-muted">{flow.esc("Used by " + ", ".join(who[:3]) if who else "Free")}'
                             '</div>', width="content")
                 elif s.get("current") and style == "normal":
-                    st.button("Current", key=f"vl_use_{cid}_{v['id']}", disabled=True)
+                    st.button("In use now", key=f"vl_use_{cid}_{v['id']}", disabled=True)
                 elif blocked:
                     st.button(f"{s['blocked_by'][0]['name']}'s", key=f"vl_use_{cid}_{v['id']}", disabled=True)
-                elif st.button("Use", key=f"vl_use_{cid}_{v['id']}", type="secondary"):
+                elif st.button("Use this voice", key=f"vl_use_{cid}_{v['id']}", type="secondary"):
                     _use_voice(ep, cid, v["id"], style)
 
 
@@ -667,7 +672,7 @@ def tweak_tab(cid: str, char: dict, meta: dict):
         with st.container(horizontal=True, vertical_alignment="center", gap="small"):
             st.html(f'<div class="rs-okl">&#10003; Effect · {flow.esc(label)}</div>')
             st.space("stretch")
-            if st.button("Remove", key=f"vt_fxoff_{cid}", type="tertiary", icon=":material/close:"):
+            if st.button("Remove the tweak", key=f"vt_fxoff_{cid}", type="tertiary", icon=":material/close:"):
                 try:
                     api.put(f"/api/characters/{cid}/fx", json=None)
                 except api.ApiDown:
@@ -709,7 +714,7 @@ def tweak_tab(cid: str, char: dict, meta: dict):
         prev = st.session_state.get(pkey)
         if isinstance(prev, dict) and prev.get("style") == style and prev.get("spec") == spec:
             st.audio(prev["audio"], format="audio/wav")
-        elif st.button("Preview", key=f"vt_go_{cid}", icon=":material/play_arrow:", disabled=not has_voice):
+        elif st.button("Preview the tweak", key=f"vt_go_{cid}", icon=":material/play_arrow:", disabled=not has_voice):
             try:
                 audio = api.post(f"/api/characters/{cid}/voice/fx-preview", json={**spec, "style": style}, timeout=120)
                 st.session_state[pkey] = {"style": style, "spec": spec, "audio": audio}
@@ -743,7 +748,7 @@ def tweak_tab(cid: str, char: dict, meta: dict):
         st.space("stretch")
         with st.popover("Save as new", icon=":material/person_add:", type="tertiary", disabled=not has_voice or is_line):
             to = st.text_input("Character id", key=f"vt_to_{cid}", placeholder="chanakya")
-            if st.button("Save", key=f"vt_to_go_{cid}", type="primary", disabled=not (to or "").strip()):
+            if st.button("Save as new character", key=f"vt_to_go_{cid}", type="primary", disabled=not (to or "").strip()):
                 try:
                     api.post(f"/api/characters/{cid}/voice/fx-apply",
                              json={**spec, "style": style, "to": slugify(to.strip(), "voice"), "new": True},
@@ -830,7 +835,7 @@ def voice_dialog(ep: str | None, cid: str, char: dict):
                                    key=f"vg_spk_{cid}") if speakers else None
             lang = "english" if (speaker or "").startswith("English") else "hindi"
             text = st.text_area("Text", (sp.get("default_text") or {}).get(lang, ""), key=f"vg_text_{cid}", height=90)
-            if st.button("Generate", type="primary", icon=":material/auto_awesome:", key=f"vg_go_{cid}",
+            if st.button("Generate the voice", type="primary", icon=":material/auto_awesome:", key=f"vg_go_{cid}",
                          disabled=not speaker or len((text or "").strip()) < 2):
                 try:
                     api.post(f"/api/characters/{cid}/voice/generate",
@@ -895,7 +900,7 @@ def voice_dialog(ep: str | None, cid: str, char: dict):
             cur_q = next((k for k, v in QUALITY.items() if v == opts.get("steps")), "Normal")
             q = st.segmented_control("Quality", list(QUALITY), default=cur_q, key=f"ve_q_{cid}", required=True)
             chosen = next((e for e in engines if e["id"] == eng), {})
-            if st.button("Save", type="primary", icon=":material/save:", key=f"ve_go_{cid}",
+            if st.button("Save the engine", type="primary", icon=":material/save:", key=f"ve_go_{cid}",
                          disabled=chosen.get("installed", True) is False):
                 try:
                     api.put(f"/api/characters/{cid}/voice/engine",

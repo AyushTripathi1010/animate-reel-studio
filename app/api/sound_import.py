@@ -143,12 +143,14 @@ def _guess_kind(path: Path) -> str:
 
 
 def fmt_time(x: float) -> str:
-    """12.0 -> "12.0 s", 72.5 -> "1:12.5" (how the owner types Start at)."""
+    """12.0 -> "12.0 s", 72.5 -> "1:12.5" (how the owner types Start at). Two decimals when one would round a
+    value the owner typed (8.38 -> "8.38 s", so it never looks equal to an 8.4 s sound)."""
     x = max(0.0, float(x))
+    nd = 1 if abs(round(x, 1) - x) < 0.005 else 2
     if x < 60:
-        return f"{x:.1f} s"
+        return f"{x:.{nd}f} s"
     m, sec = divmod(x, 60)
-    return f"{int(m)}:{sec:04.1f}"
+    return f"{int(m)}:{sec:0{3 + nd}.{nd}f}"
 
 
 def decode(path: Path, info: dict, work: Path, offset: float = 0.0) -> Path:

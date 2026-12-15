@@ -93,7 +93,7 @@ REPORT = {"pending_id": "0123456789abcdef", "pack_id": "mini", "title": "Mini", 
           "already_imported": False, "counts": {"E": 1, "F": 1, "W": 1, "I": 0}}
 
 
-def test_paste_pack_dialog_checks_and_applies_n_of_m(monkeypatch):
+def _pack_app(monkeypatch, report=None):
     from streamlit.testing.v1 import AppTest
 
     from studio_ui import api
@@ -105,7 +105,7 @@ def test_paste_pack_dialog_checks_and_applies_n_of_m(monkeypatch):
     def transport(method, path, *, timeout=60, **kw):
         calls.append((method, path, kw.get("json")))
         if path == "/api/packs/check":
-            return 200, "application/json", json.dumps(REPORT).encode()
+            return 200, "application/json", json.dumps(report or REPORT).encode()
         if path == "/api/packs/apply":
             return 200, "application/json", json.dumps({"ok": True, "episodes": ["a"], "warnings": []}).encode()
         if path.startswith("/api/pack-kit/"):
@@ -114,17 +114,50 @@ def test_paste_pack_dialog_checks_and_applies_n_of_m(monkeypatch):
     monkeypatch.setattr(api, "transport", transport)
     at = AppTest.from_file(str(ROOT / "app" / "ui" / "Home.py"), default_timeout=30)
     at.run()
-    at.session_state["dialog"] = {"name": "ai_pack", "ep": "demo"}
+    return at, calls
+
+
+def test_new_reel_from_ai_checks_and_creates_n_of_m(monkeypatch):
+    at, calls = _pack_app(monkeypatch)
+    at.session_state["dialog"] = {"name": "new_reel"}
     at.run()
     assert not at.exception, [e.value for e in at.exception]
-    at.text_area(key="ap_text").set_value("%% REELPACK BEGIN v3 %%\n...")
-    next(b for b in at.button if b.key == "ap_go").click()
+    go = next(b for b in at.button if b.key == "nrai_go")
+    assert go.label == "Check the pack" and not go.disabled
+    go.click()                                               # nothing pasted yet: it says what to do
+    at.run()
+    assert "Paste the AI&#x27;s answer into the box first" in "".join(
+        str(getattr(h.proto, "body", "")) for h in at.get("html"))
+    at.text_area(key="nrai_text").set_value("%% REELPACK BEGIN v3 %%\n...")
+    next(b for b in at.button if b.key == "nrai_go").click()
     at.run()
     assert not at.exception, [e.value for e in at.exception]
-    apply_btn = next(b for b in at.button if b.key == "ap_apply")
-    assert apply_btn.label == "Apply 1 of 2"
+    assert next(j for m, p, j in calls if p == "/api/packs/check").get("into") is None   # a NEW reel
+    assert next(b for b in at.button if b.key == "nrai_new").label == "Start over"       # verb + object, not "New"
+    apply_btn = next(b for b in at.button if b.key == "nrai_apply")
+    assert apply_btn.label == "Create 1 of 2 reels"
     apply_btn.click()
     at.run()
     body = next(j for m, p, j in calls if p == "/api/packs/apply")
     assert body == {"pending_id": "0123456789abcdef", "mode": "new", "reels": ["a"]}
     assert "dialog" not in at.session_state
+
+
+def test_story_card_paste_ai_pack_fills_this_reel(monkeypatch):
+    one = {**REPORT, "status": "ok", "reels": [{"key": "a", "ids": ["demo"], "status": "ok"}], "items": [],
+           "counts": {"E": 0, "F": 0, "W": 0, "I": 0}}
+    at, calls = _pack_app(monkeypatch, one)
+    at.session_state["dialog"] = {"name": "ai_pack", "ep": "demo", "has_lines": True, "title": "Class Group Disaster"}
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    h = "".join(str(getattr(x.proto, "body", "")) for x in at.get("html"))
+    assert "The pack fills this reel: Class Group Disaster" in h and "New reel &gt; From AI" in h
+    assert not any(k == "ap_into" for k in at.session_state)          # no hidden "Into this reel" toggle
+    at.text_area(key="ap_text").set_value("%% REELPACK BEGIN v3 %%\n...")
+    next(b for b in at.button if b.key == "ap_go").click()
+    at.run()
+    assert next(j for m, p, j in calls if p == "/api/packs/check")["into"] == "demo"
+    apply_btn = next(b for b in at.button if b.key == "ap_apply")
+    assert apply_btn.label == "Fill this reel with the pack" and apply_btn.disabled   # it has lines: tick first
+    at.checkbox(key="ap_replace").check().run()
+    assert not next(b for b in at.button if b.key == "ap_apply").disabled

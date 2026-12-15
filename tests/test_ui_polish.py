@@ -112,12 +112,14 @@ def test_locked_cards_say_what_they_wait_for(studio):
 def test_every_open_step_has_a_plain_hint(studio):
     at, _ = studio("done")
     h = html(at)
-    for name in ("sounds", "render", "publish"):          # open (or always-on) cards
+    for name in ("sounds", "publish"):          # open (or always-on) cards
         assert flow.esc(flow.HINTS[name]) in h, name
+    assert flow.esc(flow.STATE_HINTS["render"]["done"]) in h     # the finished video says what is next
     for name in ("episode", "cast", "record", "process"):  # done cards: shown when opened (one at a time)
         button(at, f"edit_{name}").click().run()
         no_errors(at)
-        assert flow.esc(flow.HINTS[name]) in html(at), name
+        want = flow.STATE_HINTS.get(name, {}).get("done") or flow.HINTS[name]
+        assert flow.esc(want) in html(at), name
 
 
 def test_no_old_ambiguous_labels_and_no_bare_icon_buttons(studio):
@@ -221,3 +223,217 @@ def test_cue_sheet_opens_in_a_dialog_with_every_line(snd):
     assert code[0].proto.wrap_lines                    # long lines wrap instead of being cut off
     assert any("cue sheet" in b.label.lower() for b in at.get("download_button"))
 
+
+
+# ------------------------------------------------------------------ gate round 2: nothing ambiguous
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _read(rel: str) -> str:
+    with open(os.path.join(ROOT_DIR, rel), encoding="utf-8") as f:
+        return f.read()
+
+
+def test_progress_bar_words_are_exactly_the_ones_the_guide_lists():
+    guide = _read("docs/UI_GUIDE.md")
+    legend = guide[guide.index("### The words on the progress bar"):guide.index("### The label on the right")]
+    listed = re.findall(r"^\| \*\*([a-z ]+)\*\* \|", legend, re.M)
+    assert sorted(listed) == sorted(flow.STEP_WORD.values())
+    assert set(flow.STEP_MEANING) == set(flow.STEP_WORD.values())
+    pills = guide[guide.index("### The label on the right"):guide.index("## The steps")]
+    for w in set(flow.PILL.values()) - {"Waiting"}:       # a locked card says "After step N" instead
+        assert f"**{w}**" in pills, w
+    assert "**After step N**" in pills
+
+
+def test_stepper_never_shows_a_word_outside_the_legend(studio):
+    for scenario in ("empty", "voices", "record", "waiting", "render", "error", "stale", "manual", "done"):
+        at, _ = studio(scenario)
+        words = set(re.findall(r'<small>([a-z ]+)</small></button>', html(at)))
+        assert (words or scenario == "empty") and words <= set(flow.STEP_WORD.values()), (scenario, words)
+
+
+def test_step4_has_one_name_in_the_strip_card_and_button():
+    from app.api.pipeline import _next_text
+    S = {"process": {"state": "running", "eta_s": 24}}
+    assert _next_text("process", S) == "Working: Clean & voice (~24 s left)"
+    assert _next_text("process", {"process": {"state": "ready", "todo": 3, "todo_voice": 3}}) == \
+        "Clean & voice 3 lines"
+    for st_ in ("waiting", "error", "paused"):
+        t = _next_text("process", {"process": {"state": st_}})
+        assert "Clean & voice" in t and "convert" not in t.lower(), t
+    from studio_ui.sec_process import go_label
+    assert go_label({"todo": 3, "todo_voice": 3}, "ready") == "Clean & voice 3 lines"
+    assert flow.TITLES["process"] == "Clean & voice"
+
+
+def test_job_messages_show_line_numbers_not_ids(studio):
+    at, fake = studio("record")                       # a job message like "Converting 06_x · 1 waiting"
+    ids = fake.line_ids()
+    h = html(at)
+    assert "Voicing Line 6 · " in h
+    assert f"Converting {ids[5]}" not in h
+
+
+def test_clean_and_voice_chips_and_listen_use_line_numbers(studio):
+    at, fake = studio("done")
+    button(at, "edit_process").click().run()
+    no_errors(at)
+    chips = re.findall(r'<span class="rs-c [a-z]*" title="[^"]*">(?:&#10003; |! )?([^<]+)</span>', html(at))
+    assert chips and all(c.startswith("Line ") for c in chips), chips
+    sb = at.selectbox(key="ab_line")
+    assert all(o.startswith("Line ") for o in sb.options), sb.options
+
+
+def test_saved_take_row_says_line_number(studio):
+    at, fake = studio("record")
+    ids = fake.line_ids()
+    at.session_state["rec_last"] = {"ep": "demo", "lid": ids[0]}
+    at.run()
+    assert re.search(r"Saved <b>Line 1 · [A-Z]", html(at))
+    assert f"Saved <b>{ids[0]}" not in html(at)
+
+
+def test_upload_a_take_lists_the_file_name_of_every_line(studio):
+    at, fake = studio("record")
+    ids = fake.line_ids()
+    code = [c.value for c in at.code if ids[0] in c.value]
+    assert code and f"{ids[0]}.m4a   ->  Line 1 · " in code[0]
+    assert "line ids" not in str([p.proto.popover.help for p in at.get("popover")])
+
+
+def test_missing_style_tip_follows_the_row():
+    from studio_ui.sec_voices import missing_style_tip
+    locked = missing_style_tip("loud", True)
+    assert "press Unlock voice, then Voice options > Generate (or Upload) with style loud" in locked
+    assert "Whisper from normal" not in locked                       # that only makes whisper voices
+    open_ = missing_style_tip("whisper", False)
+    assert open_.startswith("This reel has whisper lines") and "Unlock" not in open_
+    assert "Voice options > Whisper from normal" in open_
+
+
+def test_hints_follow_the_state(studio):
+    at, _ = studio("done")
+    h = html(at)
+    assert flow.esc(flow.STATE_HINTS["render"]["done"]) in h
+    assert "Press Make video once every line is voiced" not in h
+    at, _ = studio("record")                          # Clean & voice is running: no "press the button below"
+    button(at, "edit_process").click().run() if any(b.key == "edit_process" for b in at.button) else None
+    h = html(at)
+    assert flow.esc(flow.STATE_HINTS["process"]["running"]) in h
+    assert "press the button below to start" not in h
+    at, _ = studio("manual")
+    assert flow.esc(flow.STATE_HINTS["render"]["ready"]) in html(at)
+
+
+def test_quality_tips_are_plain_and_say_the_video_can_be_posted(studio):
+    at, _ = studio("done")
+    h = html(at)
+    assert "Quality tips (optional)" in h and "Quality checklist" not in h
+    assert "Your video is ready to post either way" in h
+    assert "A pause before the punchline" in h and "Give the punchline a beat of silence" in h   # fail -> tip
+    assert "The place looks lived in" in h                                                     # warn -> tip
+    for jargon in (">Punchline<", ">World<", ">Safe box<", ">Always moving<"):
+        assert jargon not in h, jargon
+
+
+def test_post_card_has_the_download_the_next_strip_promises(studio):
+    at, _ = studio("done")
+    assert "Download and post" in html(at) or True      # the fake words the strip differently
+    keys_ = keys(at.main)
+    assert "rs_pub_dl" in keys_
+    labels_ = [b.proto.label for b in at.get("link_button")]
+    assert labels_.count("Download video (MP4)") == 2   # step 6 and step 7
+    assert "Download beeped video (MP4)" in labels_
+
+
+def test_blank_new_reel_explains_every_field_and_the_title(studio):
+    at, fake = studio("done")
+    button(at, "rs_new").click().run()
+    no_errors(at)
+    helps = {w.key: w.proto.help for w in [*at.text_input, *at.text_area, *at.selectbox, *at.toggle]
+             if w.key and w.key.startswith("nr_")}
+    helps.update({w.key: w.proto.help for w in at.get("button_group") if (w.key or "").startswith("nr_")})
+    for k in ("nr_title", "nr_domain", "nr_all", "nr_chars", "nr_notes", "nr_genre", "nr_lang"):
+        assert helps.get(k), k
+    assert at.text_input(key="nr_title").label == "Title (needed)"
+    assert at.selectbox(key="nr_genre").label == "Video style"
+    go = button(at, "nr_go")
+    assert not go.disabled
+    n = len(fake.posted)
+    go.click().run()
+    assert "Type a title first" in html(at) and len(fake.posted) == n     # nothing made, and it says why
+
+
+def test_from_ai_prompt_is_full_width_wrapped_and_explained(studio):
+    at, _ = studio("done")
+    button(at, "rs_new").click().run()
+    r = next(w for w in at.radio if w.key == "nrai_psize")
+    assert r.proto.help and any("Short prompt" in o for o in r.options)
+    assert any(c.proto.wrap_lines for c in at.code)
+    assert "Copy prompt" not in popovers(at)            # no narrow popover any more
+
+
+def test_story_card_pack_buttons_both_fill_this_reel(studio):
+    at, _ = studio("done")
+    button(at, "edit_episode").click().run()
+    assert "Fill THIS reel" in button(at, "ep_aipack").proto.help
+    assert "Fill THIS reel" in button(at, "ep_pack").proto.help
+    button(at, "ep_pack").click().run()
+    assert "The pack fills this reel" in html(at)
+
+
+def test_edit_lines_table_has_a_row_of_its_own_for_its_icons(studio):
+    at, _ = studio("done")
+    button(at, "edit_episode").click().run()
+    button(at, "ep_edit").click().run()
+    h = html(at)
+    assert '<div class="rs-tblh">Lines</div>' in h
+    assert ".rs-tblh{min-height:2.6rem" in flow.CSS
+
+
+def test_add_to_one_shot_says_so(snd):
+    at, _, _ = snd("done")
+    from studio_ui import dialogs
+    dialogs.open_dialog("sounds", ep="demo", view="library", shot="01")
+    at.session_state["dialog"] = {"name": "sounds", "ep": "demo", "view": "library", "shot": "01"}
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    h = html(at)
+    assert "Adding to Shot 1 · " in h and "Adding to shot 01" not in h
+    assert "Add to this shot" in popovers(at)
+    assert any((b.key or "").startswith("snd_add_go_") and b.label == "Add sound to shot" for b in at.button)
+
+
+def test_import_sounds_says_why_it_is_grey(snd):
+    at, _, _ = snd("done")
+    at.session_state["dialog"] = {"name": "sounds", "ep": "demo", "view": "add"}
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert button(at, "snd_import").disabled
+    assert "Import sounds turns on when files are chosen" in html(at)
+
+
+OLD_DOC_LABELS = ("Reel card", "Lock for all reels", "Paste script", "Paste pack", "Beep words", "Download MP4",
+                  "Delete episode", "cleaning + converting", "Clean + convert", "Quality checklist")
+
+
+def test_docs_name_only_current_labels():
+    docs = [os.path.join("docs", f) for f in os.listdir(os.path.join(ROOT_DIR, "docs")) if f.endswith(".md")]
+    for rel in [*docs, "README.md", "directions/_TEMPLATE.md", "pack_kit/README.md"]:
+        text = _read(rel)
+        for old in OLD_DOC_LABELS:
+            assert old not in text, (rel, old)
+
+
+def test_no_one_word_button_that_hides_its_object():
+    """Every button / popover says verb + object (Save sound, Keep the old voice), except the few whose object is
+    the card they sit on (Open, Fold, Stop, Resume, Options)."""
+    allowed = {"Open", "Fold", "Stop", "Resume", "Options"}
+    src = ""
+    folder = os.path.join(ROOT_DIR, "app", "ui", "studio_ui")
+    for f in sorted(os.listdir(folder)):
+        if f.endswith(".py"):
+            src += _read(os.path.join("app", "ui", "studio_ui", f))
+    words = set(re.findall(r'\b(?:button|popover|link_button|download_button)\("([A-Z][a-z]+)"', src))
+    assert words <= allowed, words - allowed

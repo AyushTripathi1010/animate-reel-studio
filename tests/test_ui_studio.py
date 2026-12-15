@@ -706,7 +706,12 @@ def test_new_reel_twin_for_a_two_language_domain(studio):
     at.text_input(key="nr_title").set_value("Patience").run()
     widget(at, "nr_domain").set_value("chanakya_motivation").run()
     lang = widget(at, "nr_lang")
-    assert "Hindi + English" in lang.options and lang.value == "Hindi + English"
+    # offered, never picked by itself (it makes two reels): the owner picks it on purpose
+    assert "Hindi + English (2 reels)" in lang.options and lang.value != "Hindi + English"
+    assert button(at, "nr_go").label == "Create reel"
+    lang.set_value("Hindi + English").run()
+    assert button(at, "nr_go").label == "Create 2 reels"
+    assert "makes two reels" in html(at)
     button(at, "nr_go").click().run()
     body = fake.posted[-1][1]
     assert body["languages"] == ["hindi", "english"] and "language" not in body
@@ -742,7 +747,7 @@ def test_pick_that_reconverts_lines_asks_first(studio):
     at.selectbox(key="cast_v_sir").set_value("nivedita_young").run()
     assert at.session_state["dialog"]["name"] == "voice_confirm"
     assert fake.voice_of["sir"] == "siddhant_anchor_polished"
-    assert "2 lines re-convert" in html(at)
+    assert "2 lines voiced again" in html(at)
     button(at, "vc_go").click().run()
     assert fake.voice_of["sir"] == "nivedita_young"
     assert fake.posted[-1][1].get("episode") == "demo" and not fake.posted[-1][1].get("dry_run")
@@ -759,9 +764,20 @@ def test_unlock_asks_for_confirmation(studio):
     at, fake = studio("cast")
     button(at, "cast_unlock_bunty").click().run()
     assert at.session_state["dialog"]["name"] == "unlock_confirm" and fake.chars["bunty"]["locked"]
-    assert "Autopilot turns off in: Class Group Disaster" in html(at)
+    h = html(at)
+    assert "Unlocking lets you change" in h and "Nothing changes until you do" in h
+    # Autopilot is off in every reel here, so the confirm does not claim it turns off
+    assert "Autopilot turns off" not in h
+    assert button(at, "uc_cancel").label == "Keep it locked"
     button(at, "uc_go").click().run()
     assert fake.chars["bunty"]["locked"] is False
+
+
+def test_unlock_confirm_names_only_reels_with_autopilot_on(studio):
+    at, fake = studio("cast")
+    fake.ap_other = {"demo": True}
+    button(at, "cast_unlock_bunty").click().run()
+    assert "Autopilot turns off in: Class Group Disaster" in html(at)
 
 
 def test_lock_for_all_reels_posts_the_lock(studio):

@@ -115,7 +115,7 @@ def test_part_recorded_and_warned_take(client, fake_workers):
     assert client.post("/api/episodes/ep1/recordings/02_pappu/keep").status_code == 200
     p, s = P(client)
     assert s["record"] == "done" and p["sections"]["process"]["lines"]["02_pappu"]["raw"] == "accepted"
-    assert p["next"]["section"] == "process" and p["next"]["text"] == "Clean + convert 2 lines"
+    assert p["next"]["section"] == "process" and p["next"]["text"] == "Clean & voice 2 lines"
 
 
 def test_all_fresh_then_render_then_publish(client, fake_workers):

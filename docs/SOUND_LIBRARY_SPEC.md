@@ -653,7 +653,7 @@ ep=ep, view=..., shot=...)`.
 | Place | Control | Opens |
 |---|---|---|
 | Top bar (`page._run`, `rs_top`, after "New reel") | button **Sounds** (`key="rs_sounds"`, `:material/library_music:`) | `view="library"` |
-| Episode card button row (`sec_episode.render`, after "Import pack") | button **Sounds** (`key="ep_sounds"`) | `view="reel"` |
+| Step 5 Sounds card (`sec_sounds.render`) | button **Add sounds to this reel** (`key="ep_sounds"`); **Upload or record a sound** | `view="reel"` / `view="add"` |
 | Video card (`sec_render.player`, under the stats) when the last render has cues or credits | "**2 sounds to add in the app**" warn line + popover (`key="vid_cues"`) with `st.code(cues_text)`; "Credits" popover with `st.code(credits_text)` | - (data from `GET /api/episodes/{ep}/cues`) |
 
 ### 7.2 Sounds dialog (`@st.dialog("Sounds", width="large")`)
@@ -670,9 +670,9 @@ comes from the dialog args. An **Edit** sub-view replaces the content while a dr
   `st.audio(url)`.
 * Row actions (popover `⋯`): **Add to reel** (inline: shot select labelled `03 · Pappu: "Arre yaar…"`, At (s,
   step 0.1, negative = from the end), Volume slider -24..+12 dB (default = the sound's `gain_db`), Add -> POST 4.4,
-  then a toast). The others are for library sounds only: **Details** (inline form: name, category, tags, genres,
+  then a toast). The others are for library sounds only: **Name and tags** (inline form: name, category, tags, genres,
   description, has voice, origin fields, rights override + note, "Show in AI catalog", default volume -> PATCH),
-  **Edit sound** (POST reedit -> Edit view) and **Delete** (opens `sound_delete`: "Used in: reel A (shots 03, 07),
+  **Edit sound** (POST reedit -> Edit view) and **Delete sound** (opens `sound_delete`: "Used in: reel A (shots 03, 07),
   reel B. Deleting breaks those reels until you remove it or restore it." Buttons **Delete anyway** / Cancel; when
   unused: "Move to trash").
 * When a target shot came in through the dialog args (from This reel's "+ Add sound"), the Add row is preselected
@@ -692,7 +692,7 @@ comes from the dialog args. An **Edit** sub-view replaces the content while a dr
   Fade out (ms); slider **Volume** (-24..+12 dB); segmented **Noise reduction** Off · Light · Strong (help: "for
   sounds recorded from a phone speaker"); button **Speech cleanup (AI)** (only when available; help: "only for
   spoken meme lines: it removes non-speech sounds"). It starts the job, shows progress, then a "Use cleaned version"
-  toggle. **Preview** button -> `st.audio` of the preview with its loudness and warnings.
+  toggle. **Preview the edit** button -> `st.audio` of the preview with its loudness and warnings.
 * **Details form**: name, category, tags (`st.multiselect(accept_new_options=True)` from existing tags), genres,
   one-line description, has voice.
 * **Where is it from?** (radio): *My own recording* · *Free sound library* · *Copied from a video, film or someone's
@@ -703,7 +703,7 @@ comes from the dialog args. An **Edit** sub-view replaces the content while a dr
   * Copied: "Where from?" text, an info box ("Kept out of your videos. When you use it, the render lists the exact
     time so you can add it in Instagram or YouTube."), checkbox **I have the rights to use this sound in my
     videos**, and a required note ("who gave permission / where you bought it").
-* **Save** (and, with a reel open, **Save and add to reel**, which goes to Library with the Add row open). A 409
+* **Save sound** (and, with a reel open, **Save and add to reel**, which goes to Library with the Add row open). A 409
   duplicate shows "Keep both" (`allow_duplicate`).
 
 **This reel view**

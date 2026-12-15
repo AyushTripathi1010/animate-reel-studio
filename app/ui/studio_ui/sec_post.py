@@ -1,4 +1,4 @@
-"""Card 6: Post. Caption + hashtags (saved as you type), one Copy button."""
+"""Step 7: Post. Download the video, caption + hashtags (saved as you type), one Copy button."""
 from __future__ import annotations
 
 import streamlit as st
@@ -29,6 +29,24 @@ def _reset(ep: str):
         api.invalidate(f"publish:{ep}")
 
 
+def downloads(P: dict, ep: str):
+    """The finished video, right where the Next strip says 'Download and post'."""
+    from .sec_render import exists
+    vids = flow.sec(P, "render").get("videos") or {}
+    have = [k for k in ("uncensored", "clean") if exists(vids.get(k))]
+    if not have:
+        return
+    with st.container(key="rs_pub_dl", horizontal=True, gap="small", vertical_alignment="center"):
+        for k in have:
+            meta = vids.get(k) if isinstance(vids.get(k), dict) else {}
+            bust = meta.get("mtime") or meta.get("sha") or ""
+            st.link_button("Download video (MP4)" if k == "uncensored" else "Download beeped video (MP4)",
+                           api.media_url(f"/api/episodes/{ep}/video/{k}?download=true", bust),
+                           type="primary" if k == have[0] else "secondary", icon=":material/download:",
+                           help="Saves the video file to Downloads" + (": the words you beeped are covered"
+                                                                         if k == "clean" else ""))
+
+
 def render(P: dict, ep, state: str, nxt, prev):
     if state == "locked":
         flow.locked_row("publish")
@@ -43,6 +61,7 @@ def render(P: dict, ep, state: str, nxt, prev):
                 st.html('<div class="rs-warnl">Replace your caption and hashtags with the suggested ones?</div>')
                 st.button("Yes, reset caption", key="pub_reset", type="primary", on_click=_reset, args=(ep,))
         flow.hint("publish")
+        downloads(P, ep)
         with st.container(key="rs_cap"):
             cap = st.text_area("Caption", kit.get("caption", ""), height=140, key=f"cap_{ep}_{ver}",
                                on_change=_save, args=(ep, ver), help="Saved by itself when you click outside the box")

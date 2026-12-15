@@ -101,8 +101,8 @@ One call per full page run. `lite=1` (for the 1.5 s fragments) drops only the bu
 first `running` / `waiting` card; otherwise `publish`. Exactly one card is next. `next.text` is the short label for the
 Next strip, e.g. `New reel`, `Paste the script`, `Make a voice for Bunty`, `Pick another voice for Bunty or Pappu`,
 `Lock the voices`, `Record line 3 of 11`, `Check line 2: too loud`,
-`Converting starts in 12 s`, `Clean 11 takes`, `Working: cleaning + converting (~40 s)`, `Some lines failed: try again`,
-`Paused: resume cleaning + converting`, `Update the video (2 lines changed)`, `Download and post`.
+`Clean & voice starts in 12 s`, `Clean 11 takes`, `Clean & voice 11 lines`, `Working: Clean & voice (~40 s left)`, `Clean & voice failed on some lines: try again`,
+`Paused: resume Clean & voice`, `Update the video (2 lines changed)`, `Download and post`.
 
 ## Actions
 
@@ -126,7 +126,7 @@ Next strip, e.g. `New reel`, `Paste the script`, `Make a voice for Bunty`, `Pick
 | POST `/api/characters/{cid}/voice/upload?style=` | multipart `file`, form `permission=true` | meta + `quality` + `remade`; 409 locked / busy. A new **normal** voice removes a whisper made from the old one ("Make whisper from normal"; backup kept) and makes it again (`remade: ["whisper"]`); uploaded / generated style voices are kept. Same for `voice/generate` |
 | POST `/api/characters/{cid}/voice/whisperize` | — | job (audio queue): makes `<cid>__whisper.wav` from the normal voice |
 | DELETE `/api/characters/{cid}/voice?style=whisper\|loud` | — | removes that style (lines fall back to normal) |
-| POST `/api/characters/{cid}/voice/lock` | `{locked}` | meta ("Lock for all reels": one global voice per character); unlocking adds `autopilot_off: [ep]` (Autopilot switched off in every reel that uses the character). **409** `{detail: {message, conflict}}` when locking a voice another cast member of a shared reel has. The lock covers every style. |
+| POST `/api/characters/{cid}/voice/lock` | `{locked}` | meta (the **Lock voice** button: one global voice per character); unlocking adds `autopilot_off: [ep]` (Autopilot switched off in every reel that uses the character). **409** `{detail: {message, conflict}}` when locking a voice another cast member of a shared reel has. The lock covers every style. |
 | PUT `/api/characters/{cid}/voice/engine` | `{engine, opts: {steps?, cfg?}}` | meta; 409 while locked, 400 unknown / not installed |
 | GET `/api/voice-fx/presets`, POST `/api/characters/{cid}/voice/fx-preview` / `fx-apply`, PUT `/api/characters/{cid}/fx`, GET `/api/voice-library`, GET `/api/voice-library/{id}.wav`, POST `/api/characters/{cid}/voice/from-library` | see docs/VOICE_FX.md | voice tweaks, line effect, voice library. The voice meta has `fx` (`{preset, params}` or null) and `fx_hash`; `cast.chars[]` has `fx` |
 | GET `/api/health` | — | `{ok, api_version, ...}`; the UI shows "Engine room updated · restart run.sh" when `api_version` is older than it needs |

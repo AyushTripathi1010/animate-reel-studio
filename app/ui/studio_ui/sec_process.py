@@ -79,8 +79,9 @@ def _listen(ep: str, pr: dict, P: dict):
         if sel not in have:
             st.session_state["ab_line"] = next((x for x in have if lines[x].get("voice") == "fresh"), have[0])
         st.html('<div class="rs-rowl">Listen</div>', width="content")
-        lid = st.selectbox("Line", have, key="ab_line", label_visibility="collapsed", width=170,
-                           help="Which line to listen to")
+        names = flow.line_names(P)
+        lid = st.selectbox("Line", have, key="ab_line", label_visibility="collapsed", width=190,
+                           format_func=lambda x: names.get(x, x), help="Which line to listen to")
         if st.session_state.get("ab_kind") not in KINDS:
             st.session_state["ab_kind"] = "Character voice"
         kind_label = st.segmented_control("Version", list(KINDS), key="ab_kind", label_visibility="collapsed",
@@ -88,7 +89,7 @@ def _listen(ep: str, pr: dict, P: dict):
                                                               "Character voice: what goes in the video.")
         flow.action_button("Redo this line", "ab_redo", "POST", f"/api/episodes/{ep}/pipeline/run",
                            json={"stage": "process", "lines": [lid], "force": True}, type="tertiary",
-                           icon=":material/refresh:", ok="Redoing", help="Clean and convert this line again")
+                           icon=":material/refresh:", ok="Redoing", help="Clean & voice this line again")
     l = lines.get(lid) or {}
     kind = KINDS.get(kind_label or "Character voice", "converted")
     ready = {"raw": l.get("raw") not in (None, "missing"), "clean": l.get("clean") in ("fresh", "stale"),
@@ -123,11 +124,11 @@ def render(P: dict, ep, state: str, nxt, prev):
         ap = P1.get("autopilot") or {}
         with flow.card("process", s, n1):
             if s == "running":
-                sub = pr.get("message") or "Working"
+                sub = flow.humanize(P1, pr.get("message")) or "Working"
             elif s == "waiting":
                 sec_left = pr.get("starts_in_s")
                 sub = (f"Starts in {int(round(sec_left))} s" if isinstance(sec_left, (int, float)) else
-                       "Waiting for takes" if fresh >= total else "Starting soon")
+                       "Waits for the rest of the takes" if fresh >= total else "Starting soon")
             elif s == "paused":
                 sub = "Paused"
             elif s == "error":
@@ -143,7 +144,7 @@ def render(P: dict, ep, state: str, nxt, prev):
                 if s in ("running", "waiting"):
                     flow.action_button("Stop", "proc_stop", "POST", f"/api/episodes/{ep}/pipeline/stop",
                                        json={"stage": "process"}, ok="Stopped", type="tertiary", icon=":material/stop_circle:",
-                                       help="Stop cleaning and converting. Finished lines are kept.")
+                                       help="Stop Clean & voice. Finished lines are kept.")
                 with st.popover("Options", icon=":material/settings:", type="tertiary",
                                 help="Run by itself, or redo every line"):
                     st.session_state["auto_process"] = bool(ap.get("process", ap.get("on")))
@@ -152,28 +153,28 @@ def render(P: dict, ep, state: str, nxt, prev):
                               help="Part of Autopilot (top right): turn Autopilot on first" if not ap.get("on") else
                               "Off: this step waits for you to press its button")
                     st.html('<div class="rs-warnl">Redo all lines</div>')
-                    flow.muted("Cleans and converts every line again. The current character voices are replaced.")
+                    flow.muted("Cleans and voices every line again. The current character voices of these lines are "
+                               "replaced.")
                     sure = st.checkbox("Yes, redo every line", key="proc_redo_sure")
                     if st.button("Redo all lines", key="proc_redo_all", icon=":material/replay:", disabled=not sure):
                         st.session_state.pop("proc_redo_sure", None)
                         _run(ep, None, True)
                         st.rerun(scope="app")
-            flow.hint("process", None if ap.get("on") and ap.get("process", True) else
-                      "Removes room noise from your takes and turns them into each character's voice. Autopilot is "
-                      "off, so press the button below to start. Listen to any line below.")
+            flow.hint("process", flow.step_hint("process", s, bool(ap.get("on") and ap.get("process", True))))
             if s in ("running", "waiting", "ready", "stale", "paused", "error") and total:
                 prog = pr.get("progress")
                 frac = prog if isinstance(prog, (int, float)) else fresh / max(total, 1)
                 flow.bar(frac, f"{fresh} of {total}", eta_txt(pr.get("eta_s")) if s == "running" else "")
             if lines:
                 chips = []
+                names = flow.line_names(P1)
                 for lid, l in lines.items():
                     if not isinstance(l, dict):
                         continue
                     cls = chip_class(l)
                     mark = "&#10003; " if cls == "ok" else "! " if cls == "err" else ""
                     chips.append(f'<span class="rs-c {cls}" title="{flow.esc(l.get("error") or "")}">{mark}'
-                                 f'{flow.esc(lid)}</span>')
+                                 f'{flow.esc(names.get(lid, lid))}</span>')
                 st.html(f'<div class="rs-chips">{"".join(chips)}</div>'
                         '<div class="rs-legend"><span class="rs-rowl">Key</span><span class="rs-c ok">&#10003; voiced</span>'
                         '<span class="rs-c cleaned">cleaned</span><span class="rs-c run">working</span>'

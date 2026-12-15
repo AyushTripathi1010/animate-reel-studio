@@ -751,8 +751,8 @@ def _sections(A: dict, lite: bool) -> dict:
                     "error": (failed[0]["error"] or "Failed") if failed else None,
                     "lines": {l["id"]: {"raw": l["raw"], "clean": l["clean"], "voice": l["voice"],
                                         "error": l["error"], "style": l["style"], "voice_style": l["voice_style"],
-                                        "audio": _audio_tags(ep, l)}
-                              for l in lines},
+                                        "n": i, "speaker": l["speaker"], "audio": _audio_tags(ep, l)}
+                              for i, l in enumerate(lines, 1)},
                     "summary": f"{_plural(fresh, 'line')} in character voice" if pstate == "done" else None}
 
     # render
@@ -851,20 +851,20 @@ def _next_text(name: str, S: dict) -> str:
         todo = s.get("todo") or 0
         if state == "running":
             eta = s.get("eta_s")
-            return "Working: cleaning + converting" + (f" (~{eta} s)" if eta else "")
+            return "Working: Clean & voice" + (f" (~{eta} s left)" if eta else "")
         if state == "waiting":
             if s.get("starts_in_s") is not None:
-                return f"Converting starts in {int(round(s['starts_in_s']))} s"
-            return "Waiting for takes"
+                return f"Clean & voice starts in {int(round(s['starts_in_s']))} s"
+            return "Clean & voice waits for the rest of the takes"
         if state == "error":
-            return "Some lines failed: try again"
+            return "Clean & voice failed on some lines: try again"
         if state == "paused":
-            return "Paused: resume cleaning + converting"
+            return "Paused: resume Clean & voice"
         if state == "stale":
             return f"Redo {_plural(s.get('todo_voice') or todo, 'changed line')}"
         if not s.get("todo_voice", todo):  # voices already fresh (e.g. converted before the clean step)
             return f"Clean {_plural(todo, 'take')}"
-        return f"Clean + convert {_plural(todo, 'line')}"
+        return f"Clean & voice {_plural(todo, 'line')}"
     if name == "render":
         if state == "running":
             return "Working: making the video"

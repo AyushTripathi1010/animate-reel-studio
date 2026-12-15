@@ -702,7 +702,9 @@ def voice_from_library(cid: str, req: FromLibraryReq):
 def character_usage(cid: str):
     """Reels that use the character (speaks / in shots / added) and how many of its lines are converted."""
     check_slug(cid, "character id")
-    return {"locked": bool(store.voice_meta(cid).get("locked")), "reels": reels.usage(cid)}
+    st = records.load_state()
+    rows = [{**r, "autopilot": records.autopilot(r["id"], st)["on"]} for r in reels.usage(cid)]
+    return {"locked": bool(store.voice_meta(cid).get("locked")), "reels": rows}
 
 
 # ------------------------------------------------------------------ roster
@@ -889,6 +891,8 @@ async def import_episode(file: UploadFile = File(...), new_id: str = Form(""), o
 @app.post("/api/episodes/import-pack")
 async def import_pack(file: UploadFile = File(...), new_id: str = Form(""), overwrite: bool = Form(False),
                       overwrite_characters: bool = Form(False), dry_run: bool = Form(False)):
+    """A pack .zip. With new_id (an existing reel): a v3 pack is checked to fill THAT reel (like Paste AI pack on
+    the Story card), so both importers on one card send the pack to the same place."""
     upload_ext(file.filename, {".zip"})
     if new_id:
         check_slug(new_id, "episode id")
@@ -897,6 +901,8 @@ async def import_pack(file: UploadFile = File(...), new_id: str = Form(""), over
         src = await save_upload(file, work / "pack.zip", config.MAX_ZIP_UPLOAD)
         if await run_in_threadpool(is_v3_zip, src):  # a reel pack v3: checked, nothing written until Apply
             rep = await run_in_threadpool(pack_v3.submit_zip, src, None)
+            if new_id and store.episode_file(new_id):
+                rep = await run_in_threadpool(lambda: pack_v3.check_pending(rep["pending_id"], into=new_id))
             return {**rep, "v3": True}
         rep = await run_in_threadpool(lambda: packs.import_pack(
             src, ep_id=new_id or None, overwrite=overwrite, overwrite_characters=overwrite_characters,
@@ -946,12 +952,19 @@ def packs_check(req: PackText):
 
 
 @app.post("/api/packs/check-zip")
-async def packs_check_zip(file: UploadFile = File(...), pending_id: str = Form("")):
+async def packs_check_zip(file: UploadFile = File(...), pending_id: str = Form(""), into: str = Form("")):
     upload_ext(file.filename, {".zip"})
+    if into:
+        check_slug(into, "episode id")
+        if not store.episode_file(into):
+            raise store.NotFound(f"Episode '{into}' not found")
     work = tmpdir("pk3_")
     try:
         src = await save_upload(file, work / "pack.zip", config.MAX_ZIP_UPLOAD)
-        return await run_in_threadpool(pack_v3.submit_zip, src, pending_id or None)
+        rep = await run_in_threadpool(pack_v3.submit_zip, src, pending_id or None)
+        if into:
+            rep = await run_in_threadpool(lambda: pack_v3.check_pending(rep["pending_id"], into=into))
+        return rep
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

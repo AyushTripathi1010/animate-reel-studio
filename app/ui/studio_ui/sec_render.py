@@ -112,6 +112,35 @@ def beep_popover(P: dict, ep: str):
 
 
 CHK_MARK = {"pass": "✓", "fail": "✕", "warn": "!", "manual": "○", "not-checked": "–", "info": "·"}
+# plain-English name and what to do, per checklist item (the engine's labels are short jargon)
+CHK_PLAIN = {
+    "frame1": ("The first second grabs attention", "The opening frame is still or has no clear subject. Ask the AI "
+               "to open on an action or a face."),
+    "shots_differ": ("Each shot looks different", "Two shots in a row look alike. Ask the AI for a new angle or "
+                     "place in one of them."),
+    "always_moving": ("Something always moves", "The picture stands still for over a second somewhere. Ask the AI "
+                      "for a small action there (a nod, a prop, a camera move)."),
+    "eyelines": ("Characters look at each other", "Someone looks the wrong way or swaps sides between shots."),
+    "world": ("The place looks lived in", "A shot has an empty background. Ask the AI for a location with more "
+              "detail."),
+    "contact": ("Hands really touch things", "A hand and an object do not quite meet. Usually small: check it in "
+                "the video."),
+    "emotion": ("Faces show the feeling", "A face stays blank where the line has a feeling. Add a direction like "
+                "(angry) to that line."),
+    "punchline": ("A pause before the punchline", "Give the punchline a beat of silence before it and a reaction "
+                  "after it."),
+    "ending": ("The ending makes people want more", "Ask the AI for a twist or a hook in the last shot."),
+    "safe_box": ("Nothing hides under the app's buttons", "A face or text is close to the edges where the phone "
+                 "app puts its buttons. Watch the start and the end."),
+    "text_size": ("Text is big enough to read", "Some text on screen is small. Shorten it."),
+    "sound": ("Voices are the loudest sound", "A sound covers a voice, or an action has no sound."),
+    "format": ("Right video size and format", "Press Make video again in Options."),
+    "watched": ("You watched it with sound", "Tick the box below after watching."),
+}
+
+
+def chk_plain(g: dict) -> tuple[str, str]:
+    return CHK_PLAIN.get(g.get("id"), (g.get("label") or g.get("id") or "", g.get("title") or ""))
 
 
 def _checklist_data(ep: str, variant: str) -> dict:
@@ -141,20 +170,32 @@ def checklist_block(ep: str, variant: str):
     groups = rep.get("checklist") or []
     with st.container(key=f"rs_chk_{ep}"):
         with st.container(horizontal=True, gap="small", vertical_alignment="center"):
-            st.html('<div class="vchk-h">Quality checklist'
+            st.html('<div class="vchk-h">Quality tips (optional)'
                     + (' <span class="vchk-old">from an older video</span>' if d.get("state") == "stale" else "")
                     + "</div>")
             if st.button("Check again", key=f"chk_run_{ep}_{variant}", icon=":material/refresh:", type="tertiary",
-                         help="Run the checklist on this video (takes a few seconds). Hover an item to see what "
-                              "it checks."):
+                         help="Run the automatic check on this video again (takes a few seconds)"):
                 with st.spinner(""):
                     _run_checklist(ep, variant)
                 st.rerun(scope="app")
         if groups:
-            st.html('<div class="vchk">' + "".join(
-                f'<div class="vchk-i s-{flow.esc(g["status"])}" title="{flow.esc(g.get("title", ""))}">'
-                f'<i>{CHK_MARK.get(g["status"], "·")}</i>{flow.esc(g["label"])}</div>'
-                for g in groups if g["id"] != "watched") + "</div>")
+            items = [g for g in groups if g["id"] != "watched"]
+            bad = [g for g in items if g.get("status") in ("fail", "warn")]
+            flow.muted(("Your video is ready to post either way. An automatic check found "
+                        f"{len(bad)} thing{'s' if len(bad) != 1 else ''} that could look better: tips for this reel "
+                        "(change the story or ask the AI for a better pack) or for the next one." if bad else
+                        "Your video is ready to post. The automatic check found nothing to improve."))
+            if bad:
+                st.html('<div class="vchk-tips">' + "".join(
+                    f'<div class="vchk-t"><i>!</i>'
+                    f'<b>{flow.esc(chk_plain(g)[0])}</b><span>{flow.esc(chk_plain(g)[1])}</span></div>'
+                    for g in bad) + "</div>")
+            ok = [g for g in items if g not in bad]
+            if ok:
+                st.html('<div class="vchk">' + "".join(
+                    f'<div class="vchk-i s-{flow.esc(g["status"])}" title="{flow.esc(g.get("title", ""))}">'
+                    f'<i>{CHK_MARK.get(g["status"], "·")}</i>{flow.esc(chk_plain(g)[0])}</div>'
+                    for g in ok) + "</div>")
             if d.get("variant"):
                 st.session_state[f"chk_watched_{ep}_{variant}"] = bool(rep.get("watched"))
                 st.checkbox("I watched it start to end with sound", key=f"chk_watched_{ep}_{variant}",
@@ -180,7 +221,8 @@ def player(P: dict, ep: str, rd: dict, s: str, ap: dict):
             bust = meta.get("mtime") or meta.get("sha") or ""
             if s == "running":
                 p = rd.get("progress")
-                flow.bar(p if isinstance(p, (int, float)) else 0.05, rd.get("message") or "Rendering",
+                flow.bar(p if isinstance(p, (int, float)) else 0.05,
+                         flow.humanize(P, rd.get("message")) or "Making the video",
                          f"{int(p * 100)}%" if isinstance(p, (int, float)) else "")
             elif s == "stale":
                 ch = rd.get("changed") or []
@@ -253,7 +295,7 @@ def render(P: dict, ep, state: str, nxt, prev):
         vids = rd.get("videos") or {}
         with flow.card("render", s, n1):
             if s == "running":
-                sub = "Rendering"
+                sub = "Making the video"
             elif s == "waiting":
                 sub = "Starts in a moment"
             elif s == "paused":
@@ -278,15 +320,14 @@ def render(P: dict, ep, state: str, nxt, prev):
                     flow.action_button("Make video again", "vid_again", "POST", f"/api/episodes/{ep}/pipeline/run",
                                        json={"stage": "render", "force": True}, icon=":material/replay:",
                                        help="Render again even if nothing changed (the old video is replaced)")
-            flow.hint("render", None if ap.get("on") and ap.get("render", True) else
-                      "Press Make video once every line is voiced (Autopilot is off). Watch it with sound, then "
-                      "download it.")
+            flow.hint("render", flow.step_hint("render", s, bool(ap.get("on") and ap.get("render", True))))
             if any(exists(vids.get(k)) for k in ("uncensored", "clean")) or s in ("done", "stale"):
                 player(P1, ep, rd, s, ap)
             else:
                 if s == "running":
                     p = rd.get("progress")
-                    flow.bar(p if isinstance(p, (int, float)) else 0.05, rd.get("message") or "Rendering",
+                    flow.bar(p if isinstance(p, (int, float)) else 0.05,
+                         flow.humanize(P, rd.get("message")) or "Making the video",
                              f"{int(p * 100)}%" if isinstance(p, (int, float)) else "")
                 elif s == "error":
                     flow.err(str(rd.get("error") or rd.get("message") or "Render failed"))

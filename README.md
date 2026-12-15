@@ -43,7 +43,7 @@ Both listen on 127.0.0.1 only. Press Ctrl+C in that Terminal window to stop. Fro
 There is no sidebar and there are no separate pages. The **top bar** holds the three libraries (**Characters**,
 **Voices**, **Sounds**); under it the **reel bar** picks the open reel and has **New reel**. Then a 7-step
 **progress bar** (it stays at the top while you scroll; click a step to jump to it) and the "Next" strip, which
-always says what comes next (`Next: Record line 3 of 11`, `Working: cleaning + converting (~40 s)`). Each step is
+always says what comes next (`Next: Record line 3 of 11`, `Working: Clean & voice (~40 s left)`). Each step is
 a card with a one-line hint; exactly one card is marked **Your turn**, and the page scrolls to it. Finished cards
 fold into one row with an **Open** button. Where everything is: [`docs/UI_GUIDE.md`](docs/UI_GUIDE.md).
 
@@ -120,7 +120,7 @@ style with Svara, upload one, or **Make whisper from normal** (`workers/whisperi
 ### Voice library and tweaks
 
 **Voice options → Library** lists ready reference voices (urban, educated Hindi / Hinglish / English: young, professional,
-anchor, narrator, calm sage) from `voices/library/`; **Use** makes one the character's voice. Fill the library with
+anchor, narrator, calm sage) from `voices/library/`; **Use this voice** makes one the character's voice. Fill the library with
 `app-env/bin/python tools/seed_voice_library.py`. **Voice options → Tweak** reshapes a voice (pitch, voice size, warmth,
 reverb and presets such as Deeper, Younger, Calm sage, Polished urban): **Save as voice** makes a new reference,
 **Apply as effect** colours every converted line of the character (room, hall, temple, phone, radio, ghost, ...).

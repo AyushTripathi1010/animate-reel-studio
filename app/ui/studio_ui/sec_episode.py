@@ -137,7 +137,7 @@ def render(P: dict, ep, state: str, nxt, prev):
                 dialogs.open_dialog("new_reel")
             flow.flash_errors()
             return
-        flow.hint("episode")
+        flow.hint("episode", flow.step_hint("episode", state, False))
         empty = not e.get("lines")
         with st.container(key="ep_lines_row", horizontal=True, gap="small", vertical_alignment="center"):
             row_label("Lines")
@@ -152,10 +152,11 @@ def render(P: dict, ep, state: str, nxt, prev):
         with st.container(key="ep_pack_row", horizontal=True, gap="small", vertical_alignment="center"):
             row_label("AI pack")
             if st.button("Paste AI pack", icon=":material/smart_toy:", key="ep_aipack",
-                         help="Paste the text an AI chat wrote from the pack kit: story, shots, props, sounds"):
-                dialogs.open_dialog("ai_pack", ep=ep)
+                         help="Fill THIS reel from the text an AI chat wrote (story, shots, props, sounds). "
+                              "For a new reel use New reel > From AI."):
+                dialogs.open_dialog("ai_pack", ep=ep, has_lines=not empty, title=e.get("title") or "")
             if st.button("Import pack file", icon=":material/folder_zip:", key="ep_pack",
-                         help="Load a pack saved as a .zip file"):
+                         help="Fill THIS reel from a pack saved as a .zip file"):
                 dialogs.open_dialog("pack", ep=ep, has_lines=not empty)
             export_popover(ep)
         with flow.guard("Pack"):

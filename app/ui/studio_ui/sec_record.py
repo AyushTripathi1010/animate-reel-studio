@@ -148,7 +148,7 @@ def render(P: dict, ep, state: str, nxt, prev):
                         nxt)
         with row:
             flow.close_button("record")
-        flow.hint("record")
+        flow.hint("record", flow.step_hint("record", state, False))
         if not lines:
             flow.muted("No lines to record yet: add them in step 1 Story.")
             return
@@ -211,11 +211,16 @@ def render(P: dict, ep, state: str, nxt, prev):
                       on_click=_step, args=(ep, ids, cur, -1), disabled=ids.index(cur) == 0)
             with st.container(horizontal=True, width="content", gap="small"):
                 with st.popover("Upload a take", icon=":material/upload:", type="tertiary",
-                                help="Recorded on your phone? Upload the file for this line, or a .zip with all "
-                                     "lines (files named like the line ids)"):
-                    flow.muted("One file for this line, or a .zip with a file per line.")
+                                help="Recorded on your phone? Upload the file for this line, or a .zip with a file "
+                                     "for every line"):
+                    names = flow.line_names(P)
+                    flow.muted(f"One audio file is saved as {names.get(cur, 'this line')}. A .zip fills every line "
+                               "its files are named after (list below).")
                     f = st.file_uploader("Take or zip", type=["wav", "m4a", "mp3", "webm", "ogg", "zip"],
                                          key=f"upl_{ep}_{cur}_{take_no}", label_visibility="collapsed")
+                    flow.muted("File names for a .zip (any audio type):")
+                    st.code("\n".join(f"{lid}.m4a   ->  {names.get(lid, lid)}" for lid in ids[:60]),
+                            language=None, wrap_lines=True, height=150 if len(ids) > 5 else "content")
                     if f is not None:
                         if f.name.lower().endswith(".zip"):
                             r = flow.act("POST", f"/api/episodes/{ep}/recordings-zip",
@@ -244,7 +249,7 @@ def render(P: dict, ep, state: str, nxt, prev):
         last = st.session_state.get("rec_last")
         if last and last.get("ep") == ep and last.get("lid") != cur and last.get("lid") in ids:
             with st.container(key="rs_last", horizontal=True, vertical_alignment="center"):
-                st.html(f'<div class="rs-muted">Saved <b>{flow.esc(last["lid"])}</b> '
+                st.html(f'<div class="rs-muted">Saved <b>{flow.esc(flow.line_label(P, last["lid"]))}</b> '
                         f'<span class="rs-okl">&#10003;</span></div>')
                 prev_take = next((l.get("has_prev") for l in lines if l["id"] == last["lid"]), True)
                 if prev_take is not False:  # Undo puts the previous take back

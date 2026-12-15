@@ -757,8 +757,9 @@ def report(plan: Plan, st: dict, pending_id: str) -> dict:
     clash = None
     already = False
     if prev:
-        if prev.get("hash") == plan.hash:
-            already = True
+        into = st.get("into") if isinstance(st, dict) else None
+        if prev.get("hash") == plan.hash and (not into or into in (prev.get("episodes") or [])):
+            already = True      # the same pack into the same reels (into ANOTHER reel it is a new import)
         elif prev.get("title") != plan.manifest.get("title") or sorted(prev.get("keys") or []) != sorted(
                 r.key for r in plan.reels):
             clash = {"pack_id": pid, "title": prev.get("title"), "keys": prev.get("keys") or [],

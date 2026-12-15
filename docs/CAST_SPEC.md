@@ -15,7 +15,7 @@ Read with: `docs/STUDIO_SPEC.md` (page, cards, Director), `docs/PIPELINE_API.md`
 | # | Decision | Why |
 |---|---|---|
 | D1 | **One global voice per character**: `voices/<cid>.wav`. No per-reel overrides. | A recurring character must sound the same in every reel. Seed-VC copies only the timbre (the language comes from the user's own recording), so even the Hindi and English Chanakya twins can share one voice. No case in the user's scenarios needs an override. |
-| D2 | **"Lock" means "Lock for all reels".** The existing lock flag is already global. It is relabelled, and it keeps gating Process (a speaker's voice must be locked before its lines are converted). | This is the same flag and the same gate, so there is no new state. |
+| D2 | **"Lock" (the **Lock voice** button) means locked for all reels.** The existing lock flag is already global. It is relabelled, and it keeps gating Process (a speaker's voice must be locked before its lines are converted). | This is the same flag and the same gate, so there is no new state. |
 | D3 | **A reel's cast is derived:** speakers, then characters placed in shots, then extras the user added. The episode's own `characters:` list is **ignored** for the cast. | `engine.schema.normalize_episode` merges speakers and cast into `characters`, and `PUT /api/episodes` writes the merged list back. So the stored list cannot tell extras apart and never shrinks when a speaker leaves the script. |
 | D4 | **Uniqueness is a hard rule wherever two characters share a reel** (every reel, not only the open one). Same persona means a warning. Sharing a voice with a character who never appears in the same reel means a warning. | Covers R3. It also stays true when the same pair later meets in another reel. |
 | D5 | **New data lives in new files or in gitignored user data**: `roster/roster.yaml` (tracked), `directions/*.md` (tracked), `episodes/<ep>.reel.yaml` and `episodes/<ep>.direction.md` (tracked, like `.publish.yaml`), `voices/_my_voices.json` and `voices/_cast_seed.json` (gitignored). `characters/*.yaml` are read-only. | Respects the concurrency constraints. A leading `_` can never collide with a character id (`SLUG_RE` needs `[a-z0-9]` first), so `voices/_*.json` is never a character's voice meta. |
@@ -353,7 +353,7 @@ render (cached 30 s, invalidated after every voice change).
   text consider **speakers only**: no voice, not locked, engine missing, or `same_voice` with another speaker. Voice jobs are
   fetched whenever the cast is non-empty (extras can have voice jobs too).
 * `cstate`: `locked` when the episode is missing or has script errors. With zero lines it is **`ready`** (R#3), so the user can
-  open the card and pre-pick voices while the Reel card (earlier in the order) stays the next step. A speaker `same_voice`
+  open the card and pre-pick voices while the Story card (earlier in the order) stays the next step. A speaker `same_voice`
   conflict gives `error`, and `sections.cast.shared` lists the name pairs.
 * `shared_with` was dropped: cross-reel information comes from `GET /api/voice-library?for=` and `/usage`.
 * `sections.episode` gains `domain`, `domain_label`, `domain_guessed`, `has_notes`, `brief` (id or null).
@@ -409,8 +409,8 @@ confirms (`voice_confirm`, `unlock_confirm`) are dialogs opened from the card. `
  Office friends · 14 lines · comedy                               Autopilot ( o)
 ```
 * The switcher is `pick_episode` (key `ep_pick`), `format_func = "Title · Domain label"`, sorted newest first (`mtime`).
-* **New reel** (`rs_new`) is always visible and always `secondary`; with no reels the Reel card carries the primary New reel
-  (`ep_new`). On success: `_select_ep = id`, close; the Reel card is the next step ("Paste the script").
+* **New reel** (`rs_new`) is always visible and always `secondary`; with no reels the Story card carries the primary New reel
+  (`ep_new`). On success: `_select_ep = id`, close; the Story card is the next step ("Paste the script").
 * When `GET /api/health` (cached 2 min) has no `api_version` or an older one than the page needs (`api.API_VERSION = 2`), a
   banner says "Engine room updated · restart run.sh" (R#1).
 
@@ -439,7 +439,7 @@ confirms (`voice_confirm`, `unlock_confirm`) are dialogs opened from the card. `
 ```
 +-- 1  Reel ---------------------------------------------- done --+
 | Uno Night · 14 lines · Office friends                           |
-| ( Edit lines ) ( Paste script ) ( Import pack ) ( Export v )    |
+| ( Edit lines ) ( Paste a script ) ( Paste AI pack ) ( Import pack file ) ( Export for AI )    |
 | > Direction · notes · Office friends                            |
 |   [ Domain: Office friends v ]                                  |
 |   [ Bunty loses every round; boss walks in at the end ...     ] |
@@ -447,8 +447,8 @@ confirms (`voice_confirm`, `unlock_confirm`) are dialogs opened from the card. `
 +-----------------------------------------------------------------+
 ```
 * With no reels, the card only shows **New reel** (primary, `ep_new`).
-* **Paste script** (`ep_paste`) and **Import pack** (`ep_pack`) fill **this** reel. Paste posts the parsed text to
-  `POST /api/episodes/{ep}/script`; the title and genre fields are gone. Import pack sends `new_id = ep`, `overwrite = true`.
+* **Paste a script** (`ep_paste`), **Paste AI pack** (`ep_aipack`) and **Import pack file** (`ep_pack`) fill **this** reel. Paste posts the parsed text to
+  `POST /api/episodes/{ep}/script`; the title and genre fields are gone. Import pack file sends `new_id = ep`, `overwrite = true`.
   When the reel already has lines, both dialogs show a "Replace lines" checkbox that must be ticked first.
 * **Export** is a popover with one `st.download_button` "Pack for Claude (.zip)" (`ep_zip`); its data is a callable, so the
   zip is built only when clicked.
@@ -462,7 +462,7 @@ confirms (`voice_confirm`, `unlock_confirm`) are dialogs opened from the card. `
 +-- 2  Voices ------------------------------------------ 1 to lock --+
 | [av] Bunty  (speaks 6)                                               |
 |      Student school comedy  office friends                           |
-|      [ Abhay · young                         v ]  (>)  (tune) ( Lock for all reels ) |
+|      [ Abhay · young                         v ]  (>)  (tune) ( Lock voice ) |
 | [av] Pappu  (speaks 5)                                               |
 |      Shaunak · young   (>)   * Locked   ( Unlock )                   |
 | [av] Riya  (added)                                         ( x )     |
@@ -474,7 +474,7 @@ confirms (`voice_confirm`, `unlock_confirm`) are dialogs opened from the card. `
 * Row (`tile__{cid}__{status}`): avatar, name, source chip ("speaks n", "in shots", "added"), role and tag chips (two plus
   "+n"), style marks. Second line (`cast_ctl_{cid}`):
   * unlocked: voice selectbox `cast_v_{cid}` (§5.3), play, tune icon `vchange_{cid}` (Voice dialog: Library, Generate, Upload,
-    Tweak, Whisper from normal, Engine), **Lock for all reels** `cast_lock_{cid}` (when there is a voice);
+    Tweak, Whisper from normal, Engine), **Lock voice** `cast_lock_{cid}` (when there is a voice);
   * locked: the voice name, play, "Locked", **Unlock** `cast_unlock_{cid}` which opens `unlock_confirm` ("Autopilot turns off
     in: Part 1, Uno Night", buttons Unlock / Cancel).
   * **x** `cast_rm_{cid}` on "added" rows removes the extra.
@@ -656,11 +656,11 @@ shortlist only when missing (and `--force-shortlist`); `--dry-run` writes nothin
 with `voices/` unchanged; the `--api` busy check.
 
 **`tests/test_ui_studio.py`** (AppTest; 15 new, 4 updated): api_version banner; switcher label with the domain and New reel
-secondary; New reel dialog (domain filter, picks, notes, genre, create selects it, the Reel card is next); twin option for a
+secondary; New reel dialog (domain filter, picks, notes, genre, create selects it, the Story card is next); twin option for a
 two-language domain; cast rows (sources, roles, Unlock / Lock / remove, "used by" labels, Browse); a taken pick makes no API
-call; a pick that re-converts asks first; a pick without affected reels applies at once; Unlock asks; Lock for all reels
+call; a pick that re-converts asks first; a pick without affected reels applies at once; Unlock voice asks; Lock voice
 posts; Voice dialog has no lock toggle, My voices before All library, owner-labelled disabled Use, star; Characters dialog
-filter / Add / tag save; Direction save and the Export download button; Paste script fills the current reel via `/script`;
+filter / Add / tag save; Direction save and the Export download button; Paste a script fills the current reel via `/script`;
 real-API picker blocks and applies. The existing checks (single page, exactly one next card, one pipeline call per run under
 0.6 s) still hold.
 
@@ -668,14 +668,14 @@ real-API picker blocks and applies. The existing checks (single page, exactly on
 
 ## 11. Docs to update
 
-* `docs/STUDIO_SPEC.md`: new §2 rows (New reel, switcher, Reel card, Voices rows, dialogs); §4.5 DFN defaults and fallback;
+* `docs/STUDIO_SPEC.md`: new §2 rows (New reel, switcher, Story card, Voices rows, dialogs); §4.5 DFN defaults and fallback;
   §8 API additions table (link to this file).
 * `docs/ARCHITECTURE.md`: folder layout (`roster/`, `directions/`, `episodes/<ep>.reel.yaml|.direction.md`,
   `voices/_my_voices.json`, `voices/_cast_seed.json`), the cast derivation, one global voice, and the "Studio never writes characters/" rule.
 * `docs/PIPELINE_API.md`: `sections.cast.chars[]` new fields, conflict blocker, `sections.episode` domain fields, new routes.
 * `docs/VOICE_FX.md`: `persona`, star API, svara entries and their licence.
 * `README.md`: a short section "Reels, cast and voices" (New reel → pick domain and characters → paste script → pick voices
-  → Lock for all reels; Export for Claude; briefs in `directions/`).
+  → Lock voice; Export for AI; briefs in `directions/`).
 
 ---
 
@@ -684,7 +684,7 @@ real-API picker blocks and applies. The existing checks (single page, exactly on
 1. Store fixes (D6 lock precedence, no yaml writes) and their tests. 2. `cast.py` (library persona, My voices, voice key,
 roster) and routes. 3. `reels.py` (sidecars, cast derivation, New reel, extras, direction, script-into-reel, export,
 briefs) and routes. 4. Uniqueness and style follow in the voice routes. 5. Pipeline cast section and blockers. 6. DFN clean
-engine. 7. UI: top bar, New reel, Reel card, Voices rows, Library tab, Roster, confirms. 8. `directions/*.md`,
+engine. 7. UI: top bar, New reel, Story card, Voices rows, Library tab, Roster, confirms. 8. `directions/*.md`,
 `roster/roster.yaml`. 9. `tools/seed_cast.py`. 10. Docs. 11. Rollout per §3 (with the user's go-ahead, because it re-converts part1).
 
 ---
@@ -726,13 +726,13 @@ engine. 7. UI: top bar, New reel, Reel card, Voices rows, Library tab, Roster, c
 * dfn cleaning runs on the gpu queue and waits behind conversions.
 * `roster/roster.yaml`, the reel sidecars and direction notes are tracked files the app writes: tag, extras and notes edits
   show up as git diffs (intended, they are project data).
-* Paste script into a reel with lines needs "Replace lines"; there is no line-level merge.
+* Paste a script into a reel with lines needs "Replace lines"; there is no line-level merge.
 * Engine schema does not know `domain` / `extras`; they live only in sidecars (§13.2).
 
 ### 14.1 Verification fixes (adversarial pass, 2026-12-15)
 
 * **Empty reel with the real engine.** `engine/schema.py` refuses `shots: []` ("'shots' must be a non-empty list"), so a
-  new reel loaded as an error: the Reel card said "Fix the script (1 problem)", the Voices card was locked with no rows and
+  new reel loaded as an error: the Story card said "Fix the script (1 problem)", the Voices card was locked with no rows and
   `GET /api/episodes/{ep}` answered 400. The Studio now treats that one error on a reel without shots as "no lines yet":
   `store.load_episode` returns the engine's normalised form with `shots: []` (`normalize_episode`), and
   `store.validate(..., allow_empty=True)` drops that error for the pipeline, `GET /api/episodes/{ep}`, the validate
@@ -746,7 +746,7 @@ engine. 7. UI: top bar, New reel, Reel card, Voices rows, Library tab, Roster, c
   a filled gold star (key `vl_starred_<id>`, CSS `FILL 1`). The library rows also keep the name column wide (the star
   button had taken the growing first column).
 * BRIEF.md says "(1 line)" instead of "(1 lines)".
-* **Domain brief in the Reel card.** `GET /api/reels/{ep}` returns the brief itself (`{id, label, genre, languages,
+* **Domain brief in the Story card.** `GET /api/reels/{ep}` returns the brief itself (`{id, label, genre, languages,
   text}`); the Direction expander used it as a domain id and asked for `/api/directions/<the dict>`, so the brief
   popover showed a 400 "Invalid domain" error instead of the brief. The UI now shows the returned text (and fetches only
   when it gets an id); the fake API returns the same shape as the real one.

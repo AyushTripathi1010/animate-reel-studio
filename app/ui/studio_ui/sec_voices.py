@@ -90,6 +90,21 @@ def status_of(c: dict, job: dict | None) -> tuple[str, str]:
     return "open", "Unlocked"
 
 
+def missing_style_tip(style: str, locked: bool) -> str:
+    """What a 'no loud' / 'no whisper' pill means and the real way to add that voice (a locked row has no Voice
+    options button, so it says Unlock voice first)."""
+    how = ("Generate (or Upload) with style loud" if style == "loud" else
+           "Whisper from normal (or Generate / Upload with style whisper)")
+    pre = "press Unlock voice, then Voice options > " if locked else "Voice options > "
+    return (f"This reel has {style} lines but no {style} voice yet, so the normal voice says them (fine to keep). "
+            f"To add one: {pre}{how}.")
+
+
+def missing_styles(c: dict) -> list[str]:
+    have = styles_of(c)
+    return [x for x in needed_styles(c) if x != "normal" and not have.get(x)] if c.get("has_voice") else []
+
+
 def style_marks(c: dict) -> str:
     have, need = styles_of(c), needed_styles(c)
     if not c.get("has_voice"):  # "No voice" says it already
@@ -101,8 +116,8 @@ def style_marks(c: dict) -> str:
         if have.get(s):
             spans.append(f'<span class="on">{s}</span>')
         elif s in need:
-            spans.append(f'<span class="miss" title="This reel has {s} lines but no {s} voice yet: the normal '
-                         f'voice is used. Make one in Voice options.">no {s}</span>')
+            spans.append(f'<span class="miss" title="{flow.esc(missing_style_tip(s, bool(c.get("locked"))))}">'
+                         f'no {s}</span>')
     return f'<div class="vs">{"".join(spans)}</div>'
 
 
@@ -305,17 +320,16 @@ def render(P: dict, ep, state: str, nxt, prev):
             row_ = flow.head("cast", "running" if busy and state != "done" else state, sub, nxt)
             with row_:
                 flow.close_button("cast")
-            flow.hint("cast")
+            flow.hint("cast", flow.step_hint("cast", state, False))
             if not chars:
                 flow.muted("No characters yet: add one below, or write lines in step 1.")
             with st.container(key="rs_tiles", gap="small"):
                 for j, c in enumerate(chars):
                     with flow.guard(c.get("name") or c["id"]):
                         row(ep, c, j, js, P, lib)
-            if any(set(needed_styles(c)) - {"normal"} - {k for k, v in styles_of(c).items() if v}
-                   for c in chars if c.get("has_voice")):
-                flow.muted("\"no whisper\" or \"no loud\": this reel has such lines but the character has no such "
-                           "voice yet, so the normal voice is used. Make one in Voice options (Whisper from normal).")
+            for c in chars:
+                for sty in missing_styles(c):
+                    flow.muted(f"{c.get('name') or c['id']} · no {sty}: " + missing_style_tip(sty, bool(c.get("locked"))))
             for kind, text in probs:
                 flow.err(text) if kind == "err" else flow.warn_line(text)
             with st.container(horizontal=True, vertical_alignment="center", gap="small"):
