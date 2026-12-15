@@ -280,13 +280,37 @@ def build_audio(R, audio_dir, censor, tmp, levels=True):
             durs.append(shot_length(s, preset, fps=fps))
     v2 = bool(R.get("v2"))
     from . import transitions as trn
+    grid, snapped = None, []
     if v2:        # S14: sound leads and smash-cut quiets move the cuts (engine/transitions.py retime)
+        from . import sound
+        natural = list(durs)
         durs = trn.retime(R, durs, fps)
+        S = sound.settings(R)
+        durs = sound.retime(R, durs, fps, S)          # G11: the silence before a climax holds the shot before it
+        grid = sound.beat_grid(R, sum(durs) + 2.0)
+        durs, snapped = sound.snap_cuts(R, durs, fps, grid, S, natural)    # G11: cuts on the beat (opt-in)
     shifts = [trn.audio_shift(R, i) for i in range(len(shots))]
     starts, t0 = [], 0.0
     for d in durs:
         starts.append(t0); t0 += d
     total = t0
+    if v2:        # G11 (engine/sound.py): stems, ducking, ambience, action sounds, climax silence, master
+        R["_durs"] = list(durs)
+        events = []
+        for i, s in enumerate(shots):
+            if s.get("speaker"):
+                at = starts[i] + float(s.get("lead_in", preset["pacing"]["lead_in"])) - shifts[i]
+                events.append({"kind": "line", "shot": i, "name": s["id"], "at": round(at, 4)})
+        snd = sound.build(R, clips, starts, durs, total, events, fps, levels, grid, snapped)
+        lip = None
+        if lip_lines:
+            from . import lipsync
+            lip = lipsync.analyze_lines(lip_lines, fps)
+        return {"clips": mouth_clips, "durs": durs, "starts": starts, "total": total, "mix": snd["mix"],
+                "loudness": snd["loudness"], "shifts": shifts, "events": events,
+                "quiet": [[round(a, 4), round(b, 4)] for a, b in snd["quiet"]],
+                "styles": {s["id"]: s.get("style", "normal") for s in shots if s.get("speaker")}, "lipsync": lip,
+                "stems": snd["stems"], "sound": snd["info"]}
     mix = audio.Mix(total)
     pc = preset["pacing"]
     events = []
@@ -594,6 +618,10 @@ def render_episode(episode, audio_dir, out_mp4, *, censor=True, progress=None, r
             if R.get("v2"):
                 tel_data["audio_events"] = A.get("events") or []
                 tel_data["audio_quiet"] = A.get("quiet") or []
+                if A.get("sound"):
+                    from . import sound as sound_mod
+                    tel_data["sound"] = sound_mod._jsonable({k: v for k, v in A["sound"].items()
+                                                             if k not in ("settings",)})
             if A.get("lipsync"):
                 from . import lipsync
                 tel_data["lipsync"] = lipsync.tel_block(R, A)
@@ -656,6 +684,11 @@ def render_episode(episode, audio_dir, out_mp4, *, censor=True, progress=None, r
     if A.get("lipsync"):
         from . import lipsync
         lip_path = lipsync.write_episode(out_mp4, R, A)
+    stems_dir = sound_json = None
+    if A.get("stems") is not None:
+        from . import sound as sound_mod
+        if sound_mod.settings(R)["stems"]:
+            stems_dir, sound_json = sound_mod.write_stems(out_mp4, A, R)
     prog(1.0, "done")
     return {"duration": round(A["total"], 3), "shots": [round(d, 3) for d in A["durs"]], "out": str(out_mp4),
             "starts": [round(x, 3) for x in A["starts"]], "render_seconds": round(time.time() - t_start, 2),
@@ -663,7 +696,8 @@ def render_episode(episode, audio_dir, out_mp4, *, censor=True, progress=None, r
             "fps": spec.fps, "format": 2 if spec.v2 else 1, "frames": nframes, "workers": nw,
             "serial_fallback": stats["serial_fallback"],
             "telemetry": tel_path, "matte": str(matte_path) if matte_path else None,
-            "lipsync": str(lip_path) if lip_path else None}
+            "lipsync": str(lip_path) if lip_path else None,
+            "stems": str(stems_dir) if stems_dir else None, "sound": str(sound_json) if sound_json else None}
 
 
 def preview_lengths(R):

@@ -247,7 +247,7 @@ It comes at the very end of this message, after the catalog.
 
 ---
 
-# Catalog (short, version 3ebd14)
+# Catalog (short, version 913941)
 
 characters: arjun (Runner); bunty (Student); chintu (Kid); chudail (Ghost); dadi (Grandmother); mummy (Mother); narrator (Host); pappu (Student); principal (Principal); riya (Student); sir (Teacher); tommy (Dog); chanakya (Acharya (teacher), planned)
 genres: comedy (sfx boing, boom, click, deflate, ding, heartbeat, phone-ping, pop, ring, sad-trombone, slam, soul-rise, swoosh-up, thud, whoosh); drama (sfx bell, ding, heartbeat, phone-ping, slam, sting, thud, whoosh); facts (sfx click, ding, pop, riser, swoosh-up, thud, whoosh); horror (sfx bell, boom, creak, ding, glitch, heartbeat, phone-ping, riser, slam, sting, thud, thunder, whisper, whoosh, wind); kids (sfx boing, ding, phone-ping, pop, slide-down, sparkle, thud, whoosh); motivational (sfx boom, ding, footsteps, heartbeat, impact, riser, sparkle, thud, whoosh); mythology (sfx bell, boom, conch, ding, sting, thud, whoosh); romance (sfx ding, heartbeat, phone-ping, pop, sparkle, thud, whoosh); thriller (sfx boom, ding, glitch, heartbeat, hit, phone-ping, riser, slam, thud, tick, whoosh)
@@ -275,7 +275,7 @@ tops: tshirt, shirt-tie, shirt, kurta, saree, hoodie, blazer, uniform, dress, su
 bottoms: jeans, trousers, shorts, pyjama, track, skirt, saree, none
 shoes: sneakers, formal, sandals, running, school, none
 accessories: glasses, round-glasses, sunglasses, moustache, beard, bindi, earrings, nose-ring, cap, tie, necklace, dupatta, tilak, lanyard, collar
-ambience: classroom, office, home, street, metro, train, station, market, forest, jungle, temple, ashram, river, rain, night, wind, crowd, cafe, hospital, rooftop
+ambience: classroom, office, home, street, metro, train, station, market, forest, jungle, temple, ashram, river, rain, night, wind, crowd, cafe, hospital, rooftop, drone
 two_handed: akimbo, arms-crossed, belly, clap, cower, hands-low, hands-up, namaste, open-arms, pray, shrug, snatch, texting
 background_people: generic, office, students, commuters, devotees
 colours: quoted hex "rrggbb" or red, dark-red, maroon, orange, saffron, yellow, gold, mustard, green, dark-green, olive, teal, cyan, sky-blue, blue, navy, purple, lavender, pink, magenta, brown, tan, beige, cream, white, grey, light-grey, dark-grey, charcoal, black

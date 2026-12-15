@@ -82,6 +82,7 @@ Only these folders and file types are used. Paths inside the YAML are **relative
 | `music` | no | `false` (no music), a file `music/bed.mp3`, or a mapping overriding the preset music (see Music) |
 | `shots` | yes | list of shots (below) |
 | `end` | no | format 2: `fade-black` fades the last shot out to black (time passes, or the end); default a hard end |
+| `sound` | no | format 2: sound settings for the whole episode (see Sound, format 2): `{snap: [cuts, sfx], climax: 09_bunty, duck_db: 10, ambience: true, events: true, stems: true}` |
 
 ## Shot fields
 
@@ -107,6 +108,7 @@ Only these folders and file types are used. Paths inside the YAML are **relative
 | `props` | props: `[{name: candle, x: 600, y: 1100}, ...]` |
 | `effects` | visual or voice effects: `[{name: tint, color: "334d99", alpha: 0.25, start: 0.4}]` |
 | `music` | `false` mutes the music bed during this shot |
+| `sound` | format 2: `{ambience: street, climax: true, snap: beat, events: false}` (see Sound, format 2) |
 | `phases` | sub-shots inside one shot (see Phases) |
 | `captions` | per-shot override of the episode `captions` |
 | `pass` | format 2: hand an object from one cast member to another: `{item: phone, from: pappu, to: bunty, at: "0.5s", dur: 1.0}`. An alias of the `give` action (see Contact actions) |
@@ -334,6 +336,44 @@ shots:
   - {id: 08_mummy, ..., transition: {type: smash-cut, quiet: 0.6}, camera: {move: static, shake: {at: 0.2s, dur: 0.3}}}
   - {id: 09_bunty, ..., transition: {type: object-wipe, object: person, frames: 8}}
 ```
+
+## Sound (format 2)
+
+A format-2 render mixes five **stems** and writes them next to the video: `<video>.stems/voice.wav`, `music.wav`,
+`ambience.wav`, `sfx.wav`, `foley.wav` (they add up to the final mix exactly), plus the sound plan
+`<video>.sound.json` (line windows, ambience per shot, every sound event with its frame, beat grid, silences).
+Everything is generated in code; nothing is copied.
+
+- **Voice is loudest.** Music and ambience duck 10 dB under every line (`duck_db`, 6-12), then any sound still too
+  loud under a line (an sfx, a footstep) is lowered until the voice is at least **6 LU** above everything else.
+- **Ambience per location.** Each location has a generated bed: `classroom`, `office`, `home`, `street`, `metro`, `train`, `station`, `market`, `forest`, `jungle`, `temple`, `ashram`, `river`, `rain`, `night`, `wind`, `crowd`, `cafe`, `hospital`, `rooftop`, `drone`. The location file's
+  `ambience:` picks it (location-file names like `classroom-murmur` work too), else the location's tags. Override on a
+  shot with `sound: {ambience: rain}` or `sound: {ambience: none}`. A sound lead brings the next place's air in early.
+- **A sound for every visible action** (automatic; `sound: {events: false}` on a shot turns them off): a footstep on
+  every foot plant of a `walk:` (wood, tile, metal, soft ground or carpet from the location's floor), the contact
+  actions (tap, pats, plop, creak), a `door` prop whose `open` animates (creak, or a thud when it shuts), a `phone`
+  prop with `buzz:` (vibrate until that time), a hit on every camera `shake`, thunder on `lightning`. Each lands on the
+  first frame that shows the action.
+- **Silence before the biggest moment.** Mark the climax shot with `sound: {climax: true}` (or episode
+  `sound: {climax: <shot id>}`): the shot before it holds 0.7 s longer in near silence (`{climax: {quiet: 0.6, hit:
+  boom}}`: 0.4-1 s, an optional sfx on the cut).
+- **On the beat.** `sound: {snap: [cuts, sfx]}` moves cuts (by whole frames, never cutting a line short) and sfx
+  onto the music's beat (the synth bed's grid, or librosa beat tracking of a `music:` file) when one is within
+  0.25 s. Per shot: `sound: {snap: beat}` (this shot's cut) and per sfx: `{name: boing, at: 1.1, snap: beat}`.
+- The master is normalised to **-14 LUFS**, true peak <= -1.5 dBTP; the same gain is applied to every stem.
+- Genre defaults live in the preset: `direction: {sound: {duck_db: 10, ambience_lu: 20, climax_quiet: 0.7}}`.
+
+```yaml
+sound: {snap: [cuts, sfx]}
+shots:
+  - {id: 01_bunty, ..., location: street, cast: [{who: bunty, walk: {from: off-left}}]}    # footsteps, street air
+  - {id: s03_door, ..., props: [{name: door, open: {from: 0, to: 0.9, start: 0.25s, end: 1.0s}}]}   # creak
+  - {id: 07_bunty, ..., sound: {climax: {quiet: 0.7, hit: boom}}}                           # silence, then the hit
+```
+
+Check a render: `app-env/bin/python tools/sound_gate.py videos/x.mp4` (voice >= others + 6 LU, footsteps within
+1 frame of the drawn plants, the quiet window, -14 LUFS) and `tools/sound_plan.py videos/x.mp4` (a picture of the
+stems).
 
 ## Time specs and animations
 

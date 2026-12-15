@@ -19,3 +19,6 @@ scipy>=1.11
 praat-parselmouth>=0.4.3
 pyworld>=0.3.4
 setuptools<81
+# G11 sound: beat tracking of a user music file for snapping cuts / sfx (engine/sound.py; ISC licence; pulls numba,
+# scikit-learn, soxr). Optional: without it a numpy onset tracker is used.
+librosa>=0.10

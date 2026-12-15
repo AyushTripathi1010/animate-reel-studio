@@ -433,14 +433,15 @@ def _oversample(x, over):
     return np.fft.irfft(X, m * over)[:n * over] * over
 
 
-def _tp_limit(x, ceiling, attack=.005, release=.08, over=4):
+def _tp_limit(x, ceiling, attack=.005, release=.08, over=4, want_gain=False):
     """Look-ahead true-peak limiter: gain <= ceiling / oversampled peak around every sample, smooth attack,
-    exponential release. x is in file scale. Returns (limited x, min gain)."""
+    exponential release. x is in file scale. Returns (limited x, min gain), plus the per-sample gain curve
+    when want_gain (G11: the same curve is applied to every stem so the stems still sum to the mix)."""
     n = len(x)
     env = np.abs(_oversample(x, over)).reshape(n, over).max(axis=1)
     need = np.minimum(1.0, ceiling / np.maximum(env, 1e-12))
     if need.min() >= 1.0:
-        return x, 1.0
+        return (x, 1.0, np.ones(n)) if want_gain else (x, 1.0)
     w = max(1, int(attack * SR))
     # min over +-w, then a moving average of width w: every peak sample keeps gain <= need
     pad = np.concatenate([np.ones(w), need, np.ones(w)])
@@ -460,13 +461,16 @@ def _tp_limit(x, ceiling, attack=.005, release=.08, over=4):
         cur = min(bmin[k], cur + (1 - cur) * alpha)
         rel[k] = cur
     g = np.minimum(g, np.interp(np.arange(n), np.arange(nb) * blk + blk / 2, rel))
+    if want_gain:
+        return x * g, float(g.min()), g
     return x * g, float(g.min())
 
 
-def normalize_loudness(a, lufs=-14.0, true_peak_db=-1.5, max_gain_db=20.0):
+def normalize_loudness(a, lufs=-14.0, true_peak_db=-1.5, max_gain_db=20.0, want_gain=False):
     """Final-mix loudness: one linear gain to `lufs` integrated (EBU R128), then a look-ahead true-peak limiter so
     the peak stays <= `true_peak_db` dBTP. Dynamics between lines (whisper vs shout) are kept: it is one gain for the
-    whole mix, plus limiting of the few peaks that would go over. Returns (audio, info)."""
+    whole mix, plus limiting of the few peaks that would go over. Returns (audio, info). want_gain: info["_gain"] is
+    the per-sample linear gain that was applied (float32), for stems (G11)."""
     a = np.asarray(a, np.float32)
     m = measure_loudness(a)
     tp_in = true_peak(a)
@@ -474,27 +478,39 @@ def normalize_loudness(a, lufs=-14.0, true_peak_db=-1.5, max_gain_db=20.0):
             "target_tp": float(true_peak_db), "gain_db": 0.0, "limited_db": 0.0}
     if not np.isfinite(m["i"]) or m["i"] <= -70:
         info.update(output_i=m["i"], output_tp=info["input_tp"])
+        if want_gain:
+            info["_gain"] = np.ones(len(a), np.float32)
         return a, info
     ceiling = 10 ** (float(true_peak_db) / 20)
     x0 = a.astype(np.float64) * WAV_SCALE
     gain_db = min(float(lufs) - m["i"], float(max_gain_db))
     out, gmin, got = x0, 1.0, m["i"]
+    gc = None                                   # the limiter's gain curve (want_gain)
     for _ in range(3):                          # limiting lowers the loudness a little: correct and redo
         g = 10 ** (gain_db / 20)
         if tp_in * g <= ceiling:                # no peak goes over: plain linear gain
             out, gmin, got = x0 * g, 1.0, m["i"] + gain_db
+            gc = None
             break
-        out, gmin = _tp_limit(x0 * g, ceiling)
+        if want_gain:
+            out, gmin, gc = _tp_limit(x0 * g, ceiling, want_gain=True)
+        else:
+            out, gmin = _tp_limit(x0 * g, ceiling)
         got = measure_loudness(out / WAV_SCALE)["i"]
         if not np.isfinite(got) or abs(got - float(lufs)) < .15 or gain_db >= max_gain_db:
             break
         gain_db = min(gain_db + (float(lufs) - got), float(max_gain_db))
     tp = float(np.abs(_oversample(out, 4)).max())
+    safety = 1.0
     if tp > ceiling:                            # safety: never over the ceiling
-        out = out * (ceiling / tp)
+        safety = ceiling / tp
+        out = out * safety
         got += 20 * math.log10(ceiling / tp)
         tp = ceiling
     y = (out / WAV_SCALE).astype(np.float32)
+    if want_gain:
+        g = 10 ** (gain_db / 20) * safety
+        info["_gain"] = (np.full(len(a), g) if gc is None else gc * g).astype(np.float32)
     info.update(gain_db=round(gain_db, 2), limited_db=round(-20 * math.log10(max(gmin, 1e-9)), 2),
                 output_i=round(got, 1), output_tp=round(20 * math.log10(max(tp, 1e-12)), 2))
     return y, info

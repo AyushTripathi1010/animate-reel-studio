@@ -2239,3 +2239,183 @@ every 6 frames). Warm single-frame preview at 1080x1920: v2_contact max 0.101 s,
 - **Lipsync:** the check fails on the synthetic proof voices.
 - **`RENDERER_VERSION`:** it was not bumped. v2 output changed, because the zoom punch is now off by default,
   but format 1 output is identical. Bump it if cached v2 renders must be invalidated.
+
+## G11: sound (S16)
+
+### What was built
+
+- **`engine/sound.py` (new): the format-2 sound engine.** `render.build_audio` (v2 branch) calls it. Format 1
+  keeps the earlier audio path: the bits are identical.
+  - **Five stems:** `voice`, `music`, `ambience`, `sfx` and `foley`. They sum exactly to the mix, because the
+    master gain curve (`audio.normalize_loudness(..., want_gain=True)`, which now returns the per-sample gain
+    including the true-peak limiter) is applied to every stem. They are written to `<video>.stems/*.wav`, and
+    the plan is written to `<video>.sound.json` (lines, events, beats, snaps, quiet windows, priority cuts and
+    loudness).
+  - **Settings:** the defaults are merged with preset `direction.sound` and then the episode `sound:` value,
+    with clamps. Keys: `duck_db` 10, attack 0.04 s, hold 0.3 s, release 0.35 s, `voice_lu` 6 (+1.5 margin),
+    `ambience_lu` 20, `climax_quiet` 0.7 s, `quiet_db` −40, `snap` [] (`cuts`, `sfx`), `snap_window` 0.25 s,
+    `xfade` 0.08 s, `foley_gain` 1, and the switches ambience, events, footsteps and stems. Shots can set
+    `sound: {ambience, climax, snap, events}`.
+  - **Ducking:** music and ambience are pulled down under every voiced line with a sidechain envelope (look-ahead
+    attack, hold, release).
+  - **Voice priority pass:** for each line window, the K-weighted loudness of the voice is compared with the sum
+    of the other stems. When it is under `voice_lu` + margin, the others are lowered inside that window (up to 3
+    passes).
+  - **Ambience generated in code (no samples):** 21 beds: the 20 catalog ids plus `drone`. Each is built from
+    parts:
+    - room tone, 50 Hz hum, fan flutter
+    - babble (sawtooth "voices" with random syllable envelopes)
+    - traffic with horns and pass-bys
+    - water, rain, wind gusts
+    - birds, crickets, bells, cup clinks, keys, chimes, keyboard clacks, a pressure-cooker whistle
+    - tanpura and a drone, a hospital monitor
+    Location files resolve through `AMBIENCE_ALIASES` (for example `metro-coach` → `metro`, `chai-stall` →
+    `market`, `horror-wind` → `wind`). The location's tags are the fallback, then the legacy background map.
+    The beds are normalised to voice LUFS − `ambience_lu` and crossfade with equal power at cuts. A sound-lead
+    J-cut brings the next bed in early, and split panes mix both beds.
+  - **Action sound events:**
+    - **Footsteps:** taken from the real walk plans. `stage2._walks` appends each plan to `R["_walk_probe"]`
+      while the shots are probed on a 1x1 surface, and `walk.events` gives the foot plants, including shuffle
+      steps after arriving. The surface comes from the floor piece (`wood`, `tile`, `metal`, `soft`, `carpet`),
+      and the weight from the rig height.
+    - **Door open/shut:** from the sampled `open` value of a door prop.
+    - **Phone buzz:** from a phone prop's `buzz:`.
+    - **Hits:** a hit on each camera shake start, plus lightning thunder. Contact sfx (G5) go to the foley stem.
+    Every event is quantised to the first frame that shows the action, using the same float test as the walk.
+  - **Beat grid:** the synth bed has an analytic step grid. A music file uses `librosa.beat.beat_track`, or a
+    numpy onset/autocorrelation fallback. Half or double tempo is folded into 80-160 BPM, beats are refined to
+    onsets, and the tempo is the median beat spacing. `snap: [cuts, sfx]` moves cuts and sfx (sfx `snap: beat`)
+    to the nearest beat within `snap_window`. A speaking shot is never made shorter than its line, and a silent
+    shot keeps at least 0.5 s.
+  - **Climax silence:** shot `sound: {climax: true | {quiet, hit}}` or episode `sound: {climax: <shot id>}`
+    lengthens the previous shot by the quiet time. Every stem is at −40 dB in the window, then the optional hit
+    lands on the cut.
+  - **Master:** −14 LUFS integrated, ≤ −1.5 dBTP (the preset `mix`).
+  - **Schema:** `check_shot` and `check_episode` cover the `sound:` keys. Ambience ids are validated against the
+    aliases.
+- **Small changes elsewhere:**
+  - `engine/render.py` (v2 build_audio: retime, beat grid, snap, then `sound.build`; `render_episode` writes the
+    stems and `tel["sound"]`)
+  - `engine/audio.py` (`want_gain`; legacy numerics identical)
+  - `engine/stage2.py` (walk probe hook)
+  - `engine/schema.py` (`sound` keys, sfx `snap`)
+  - `engine/direction_check.py`: the PENDING `voice_loudest` item is replaced by `sound_checks`, which adds four
+    items: `voice_loudest`, `action_sounds`, `climax_silence` (warns when no climax is marked) and `ambience`.
+  - `engine/camera.py`: `(1-u)**1.5` became complex on the last shake frame (u = 1+2e-16) and crashed cairo; it
+    is now clamped (a G10 bug).
+  - `engine/props.py`: in a format-2 shot, a small phone scales its screen inset, shake and buzz lines with its
+    height (k = h/220). Format 1 has k = 1, the same drawing.
+  - `app/api/pack_vocab.py` and `pack_model.py`: the ambience vocab comes from `engine/sound.AMBIENCE` and now
+    includes `drone`. The G11 "planned" row is gone, and location ambience resolves aliases.
+  - `pack_kit/` and `EPISODE_FORMAT.md` are regenerated (new section "Sound (format 2)").
+  - `app/requirements.txt` adds `librosa>=0.10`. librosa 0.11.0 was installed with numba and llvmlite.
+- **Gate: `engine/sound_gate.py` + `tools/sound_gate.py`.** It measures only from the files: the decoded mp4,
+  the stems, the telemetry and the plan.
+  - `voice_priority`: per line, voice LUFS − others LUFS ≥ 6 LU.
+  - `footsteps`: telemetry foot plants (the planted flag goes False → True), compared with 1 ms onsets in the
+    foley stem, ±1 frame, plus a stray check.
+  - `climax`: window LUFS ≤ −40, ≥ 25 LU under the programme, voice peak ≤ −50 dB, length ≥ 0.4 s, jump ≥ 12 LU.
+  - `loudness`: −14 ±1 LUFS and true peak ≤ −1.45 dBTP (−1.5 with a 0.05 tolerance).
+  - Extras:
+    - `impacts`: hit, door and buzz on their frame
+    - `beats`: the snapped cuts and sfx are on a beat, and the detected tempo of the music stem is within 2 %
+    - `ambience_floor`: −45 to −30 LUFS in the gaps
+    - `stems_sum`: correlation ≥ 0.99
+- **`tools/sound_plan.py`:** a PNG of the stem envelopes with the lines, quiet windows, foot plants vs foley
+  onsets, events and beats.
+- **Proof episode `samples/v2_sound.yaml`** ("Result Day", comedy, 8 shots):
+  - a street walk-in (track)
+  - a phone buzzing on the chai counter
+  - a classroom door opening
+  - Sir walking in with a shake hit
+  - a two-walker track with an sfx snapped to a beat
+  - a silent board shot
+  - the 0.7 s climax quiet then a boom on 07
+  - home
+
+### Gate results
+
+`videos/v2_proofs/G11/sound_gate.json` (v2_sound, 19.5 s): ALL PASS.
+
+| Gate | Result |
+|---|---|
+| Voice ≥ others + 6 LU | min **13.78 LU** over 6 lines (01 24.6, 02 17.4, 04 19.2, 05 13.8, 07 30.3, 08 29.9) |
+| Footsteps ±1 frame | **24/24** plants with an onset, max **0.026 f**, mean 0.014 f, 24 step sounds, 0 stray |
+| Quiet pre-climax | 07_bunty: **0.7 s at −73.4 LUFS**, 59.3 LU under the programme, voice silent, jump **59.4 LU** |
+| Loudness | **−14.1 LUFS**, true peak **−4.5 dBTP** (master: input −10.9 → −14.0, limiter 0.6 dB) |
+| Impacts | phone-buzz +0.001 f, door-open −0.013 f, hit +0.012 f |
+| Beats | cuts snapped to 3.5 / 8.0 / 15.5 s (0.0 f), boing sfx 11.5 s (−0.004 f); librosa on the music stem 119.79 BPM (ratio 0.998), 81 % of beats on the grid |
+| Ambience floor | −33.7 and −35.0 LUFS-S in the 2 gaps |
+| Stems sum | correlation 0.9976 (AAC vs WAV stems) |
+
+- **Ducking (measured on the stems):** music −51.2 dB inside lines vs −40.9 between, **10.3 dB**. Ambience
+  −41.4 vs −34.0, 7.5 dB.
+- **Stem loudness:** voice −14.0, music −44.8, ambience −38.9, sfx −21.2, foley −32.7 LUFS.
+- **Part 1 as format 2** (`part1_v2_sound.mp4`): the 12 Part 1 shots with the user's real converted lines,
+  read-only from `converted/part1`, 30.5 s. ALL PASS.
+  - Voice priority min **6.99 LU** over 11 lines. The priority pass lowered the others by 1.33 / 5.9 / 6.27 dB
+    under 05_bunty / 07_bunty / 11_sir.
+  - −14.1 LUFS, −4.5 dBTP, and the phone buzz lands on its frame (+0.005 f).
+  - Footsteps and climax are n/a (no walks or climax marked). Stems sum correlation 1.0.
+- **Direction check (`direction_report.json`):** 29 pass, 2 fail, 1 warn. All four new sound items pass. The
+  fails are known and not about sound: `lipsync` on the synthetic proof voices, and `layers` must_show (01
+  lamp_post, s03 clock: the G9 framing). `set_lines` warns.
+- **Legacy SSIM vs G0:** part1 732/732, horror 434/434, motivational 464/464 frames at SSIM **1.0**. The audio is
+  bit-identical, max diff 0 (`legacy_ssim_gate.json`). This was re-run after the props.py change.
+- **Tests:** **1141 passed, 2 skipped** (baseline 1077). There are 64 new tests in
+  `tests/test_engine_v2_sound.py`:
+  - settings merge, every location resolving, aliases, the pack catalog equal to the engine list
+  - each ambience finite and deterministic
+  - footstep and action onsets
+  - the meter vs ffmpeg ebur128 (≤ 0.3 LU)
+  - beat detection at 100/128/150 BPM, tempo folding, the numpy fallback
+  - cut snap that never shortens a line
+  - duck gain, the priority pass, the climax retime and windows
+  - schema accept/reject/warn
+  - a 720x1280 three-shot render through the sound gate and direction check
+  - format 1 has no stems
+
+### Timings (`videos/v2_proofs/G11/timings.json`)
+
+- Full render, 6 workers, matte every 6: v2_sound 19.5 s in 9.84 s (**0.50 s per second of video**, the walk and
+  matte heavy proof). part1_v2_sound 30.5 s in 10.78 s (**0.35 s/s**).
+- v2 audio build: 1.58 s (v2_sound) and 1.46 s (part1 v2). Legacy: 0.68 s.
+- Ambience generation: 0.06-0.9 s per 30 s bed.
+- librosa runs only for user music files: about 1.2-1.6 s including the import.
+- Single-frame preview at 1080x1920: warm max **0.051 s**, mean 0.024 s. The preview has no audio, so it is
+  unchanged.
+- The sound gate takes 1.6-1.7 s.
+
+### Proofs (`videos/v2_proofs/G11/`)
+
+- `v2_sound.mp4`, plus its `.sound.json`, `.stems/` (5 WAVs), `.direction.json`, `.lipsync.json` and
+  `.matte.npz`.
+- `sound_gate.json`, `direction_report.json`/`.txt`, `timings.json` and `legacy_ssim_gate.json`.
+- `v2_sound_soundplan.png`: the stems over time. The foot plant ticks sit on the foley onsets, the grey quiet
+  band is before 07, and the boom is on the cut.
+- `v2_sound_strip.png`, `v2_sound_shots.png`, `keys/` and `keys_sheet.png`. The keys cover the walk, the phone
+  buzzing on the counter, the door before and after opening, Sir, the beat-snapped two-shot, the quiet board shot,
+  the climax close-up and home.
+- `part1_v2_sound.mp4` with its sidecars, `part1_v2_sound_gate.json` and `part1_v2_sound_soundplan.png`.
+- `ambience_spectrograms.png`: one spectrogram per generated bed.
+
+### Known issues
+
+- **Synthetic audio not judged by ear:** the ambience, babble, foley and stingers are generated and were checked
+  only by meters and spectrograms, never by listening. A person should listen to `v2_sound.mp4` (the
+  direction-check `watched` item).
+- **Music does not change with the beat:** there are no cues per beat or section. Only cuts and sfx snap to the
+  grid. The built-in bed is quiet: about −41 LUFS between lines (preset volume 0.09).
+- **Packs cannot mark a climax:** the pack importer does not set `sound.climax`. The direction-check `punchline`
+  item (pause before a punchline or scare) is still not automated. A `beat: punchline` tag could reuse
+  `climax_windows`.
+- **Phone buzz needs a phone prop:** a phone held through a `hold:` contact cannot buzz.
+- **Glide walkers have no footsteps:** a dog or a wheel glide has no foot plants.
+- **Mono mix:** the mix has no stereo panning. The encoder upmixes to the AAC stereo spec.
+- **Priority pass can bury an sfx:** it can lower a loud sfx that was meant to sit under a line (it is reported in
+  `sound.json` `priority`).
+- **librosa is a heavy dependency** (numba and llvmlite). Without it, the numpy fallback is used.
+- **`RENDERER_VERSION` not bumped:** v2 audio changed, but bumping it would make the app re-render the user's
+  existing videos. Bump it when cached v2 renders must pick up the new sound.
+- **Stale stems:** the app does not clean up old `.stems/` directories when a video is deleted.
+- **G10 code touched:** the camera shake clamp fixes a crash that this proof found.

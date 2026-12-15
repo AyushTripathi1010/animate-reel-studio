@@ -30,12 +30,12 @@ _LOUD_RE = re.compile(r"\b(shout(s|ed|ing)?|scream(s|ed|ing)?|yell(s|ed|ing)?|lo
 EPISODE_KEYS = {"format", "id", "title", "series", "part", "genre", "language", "target_seconds", "captions",
                 "characters", "character_defs", "shots", "music", "description", "notes", "publish", "created",
                 "updated", "tags", "cliffhanger", "next", "fps", "resolution", "renderer", "background_people",
-                "end"}
+                "end", "sound"}
 SHOT_KEYS = {"id", "speaker", "dialogue", "direction", "type", "background", "bg", "cast", "camera", "transition",
              "min_seconds", "lead_in", "tail", "sfx", "beep", "props", "effects", "music", "phases", "captions",
              "zoom_punch", "notes", "caption", "style", "pass", "light", "rim",
              "size", "angle", "focus", "pov", "split", "over", "cross", "action", "react",
-             "location", "grade", "background_people"}
+             "location", "grade", "background_people", "sound"}
 # S5 (format 2): shot grammar keys framed by the camera (engine/framing.py)
 V2_SHOT_KEYS = {"size", "angle", "focus", "pov", "split", "over"}
 PANE_KEYS = {"cast", "background", "bg", "props", "focus", "angle", "size", "over", "location"}
@@ -49,7 +49,7 @@ WALK_KEYS = {"from", "to", "start", "end", "pace", "dir", "facing", "phase", "le
 HELD_ITEMS = ["phone", "report-card", "paper", "tiffin", "note", "key", "cup"]
 PHASE_KEYS = {"start", "background", "bg", "cast", "props", "effects", "camera", "type", "location"}
 SFX_KEYS = {"name", "at", "file", "repeat", "every", "gain", "vol", "type", "freq", "dur", "decay", "f0", "f1",
-            "freqs", "parts", "seed", "smooth"}
+            "freqs", "parts", "seed", "smooth", "snap"}
 BEEP_KEYS = {"word", "start", "end", "occurrence"}
 
 
@@ -668,6 +668,8 @@ def check_episode(data, root=ROOT):
             errs.append("episode: end needs format: 2")
         elif transitions_mod.type_of(data["end"]) not in ("cut", "fade-black"):
             errs.append("episode: end must be cut or fade-black")
+    from . import sound as sound_mod       # G11 episode `sound:` (stems, snap, climax, levels)
+    sound_mod.check_episode(data, _is_v2(data), errs, warns)
     m = data.get("music")
     if m is not None and not isinstance(m, (bool, str, dict)):
         errs.append("episode: music must be false, a file path (music/bed.mp3) or a mapping of music settings")
@@ -811,6 +813,8 @@ def check_episode(data, root=ROOT):
             for k in x:
                 if k not in SFX_KEYS:
                     warns.append(f"{where}: sfx '{n}': unknown key '{k}' (ignored)")
+            if x.get("snap") not in (None, False, "beat"):
+                errs.append(f"{where}: sfx '{n}': snap must be beat (or false)")
         for b in s["beep"]:
             if "word" in b:
                 if not spk:
@@ -825,6 +829,9 @@ def check_episode(data, root=ROOT):
                 errs.append(f"{where}: beep entries need {{word: ...}} or {{start: s, end: s}}")
         if not isinstance(s.get("music", True), bool):
             errs.append(f"{where}: music must be true or false")
+        if s.get("sound") is not None:       # G11 shot `sound:` (ambience, climax, snap, events)
+            from . import sound as sound_mod
+            sound_mod.check_shot(where, s.get("sound"), _is_v2(data), errs, warns)
         if "cross" in s:
             if not isinstance(s["cross"], bool):
                 errs.append(f"{where}: cross must be true or false")

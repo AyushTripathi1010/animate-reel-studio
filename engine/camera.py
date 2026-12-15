@@ -152,7 +152,7 @@ def _shake(a, du, s, t, si, fps, salt=0):
     if a <= 0 or t < s or t > s + du:
         return 0.0, 0.0
     u = (t - s) / max(du, 1e-6)
-    env = (1 - u) ** 1.5
+    env = max(0.0, 1 - u) ** 1.5         # (t - s) / du can round to 1 + 2e-16 on the last frame
     rng = random.Random(int(round(t * fps)) * 7919 + si * 104729 + salt)
     ph = 2 * math.pi * SHAKE_HZ * (t - s)
     sx = a * env * (math.sin(ph) * .75 + rng.uniform(-1, 1) * .25)

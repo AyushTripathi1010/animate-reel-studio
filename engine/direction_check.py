@@ -38,7 +38,6 @@ DEFAULT_DIRECTION = {
 PENDING = [
     ("punchline", "Punchline or scare preceded by a pause and followed by a reaction", "S13/S16"),
     ("ending", "Ending makes the viewer want the next part (cliffhanger beat, ends <= 1 s after last event)", "S17"),
-    ("voice_loudest", "Voice at least 6 LU above music and effects", "S16"),
 ]
 MANUAL = [("watched", "Watch the full video with sound, then check the frame strip (a person must tick this)")]
 
@@ -1175,6 +1174,56 @@ def check_loudness(video, ds):
                  {"lufs": i, "true_peak_dbtp": tp}, f"{i} LUFS, true peak {tp} dBTP")
 
 
+def sound_checks(video):
+    """G11 / S16 (engine/sound_gate.py, measured from <video>.stems/, <video>.sound.json and the MP4): voice loudest,
+    a sound on every visible action, silence before the climax, ambience per location."""
+    T = {"voice_loudest": "Voice at least 6 LU above music, ambience and effects (every line)",
+         "action_sounds": "A sound for every visible action (footsteps on plants, hits, door, buzz: +-1 frame)",
+         "climax_silence": "Silence before the biggest moment (quiet window before the climax cut)",
+         "ambience": "Ambience per location (a bed under every place; floor -45..-30 LUFS-S between lines)"}
+    from . import sound as sound_mod
+    if not video or not sound_mod.sound_path(video)[0].exists():
+        why = "no video given" if not video else "no stems / sound plan (format 1 or an older render)"
+        return [_item(k, t, "not-checked", detail=why) for k, t in T.items()]
+    from . import sound_gate
+    try:
+        rep = sound_gate.measure(video)
+    except Exception as e:        # noqa: BLE001 - a broken sidecar is reported, never a crash
+        return [_item(k, t, "not-checked", detail=f"sound gate failed: {e}") for k, t in T.items()]
+    out = []
+    vp = rep["voice_priority"]
+    out.append(_item("voice_loudest", T["voice_loudest"], "pass" if vp["ok"] else "fail", vp["min_diff_lu"],
+                     f"min voice - others {vp['min_diff_lu']} LU over {len(vp['lines'])} line(s) (need >= "
+                     f"{vp['need_lu']})", [r for r in vp["lines"] if not r["ok"]]))
+    fs, im = rep["footsteps"], rep["impacts"]
+    ok = fs.get("ok", False) and im["ok"]
+    out.append(_item("action_sounds", T["action_sounds"], "pass" if ok else "fail",
+                     {"plants": fs.get("plants"), "max_offset_frames": fs.get("max_offset_frames"),
+                      "impacts": len(im["events"])},
+                     f"{fs.get('matched')}/{fs.get('plants')} foot plants with a step within 1 frame, "
+                     f"{len(fs.get('stray') or [])} stray steps; {sum(r['ok'] for r in im['events'])}/"
+                     f"{len(im['events'])} hits / doors / buzzes on their frame",
+                     (fs.get("bad") or []) + (fs.get("stray") or []) + [r for r in im["events"] if not r["ok"]]))
+    cl = rep["climax"]
+    if cl.get("na"):
+        out.append(_item("climax_silence", T["climax_silence"], "warn", None,
+                         "no climax marked: add sound: {climax: true} to the shot of the biggest moment"))
+    else:
+        out.append(_item("climax_silence", T["climax_silence"], "pass" if cl["ok"] else "fail",
+                         [c["window_lufs"] for c in cl["climaxes"]],
+                         "; ".join(f"{c['shot']}: {c['length_s']} s at {c['window_lufs']} LUFS, jump {c['jump_lu']} LU"
+                                   for c in cl["climaxes"]), [c for c in cl["climaxes"] if not c["ok"]]))
+    af = rep["ambience_floor"]
+    plan = sound_mod.load_plan(video)
+    amb = plan.get("ambience") or []
+    covered = {a["shot"] for a in amb}
+    out.append(_item("ambience", T["ambience"], "pass" if af["ok"] and amb else "warn",
+                     sorted({a["id"] for a in amb}),
+                     f"{len(covered)} shot(s) with ambience ({', '.join(sorted({a['id'] for a in amb})) or 'none'}); "
+                     f"floor in {len(af['gaps'])} gap(s)", [g for g in af["gaps"] if not g["ok"]]))
+    return out
+
+
 def _small_frames(video, idx=None):
     return metrics.iter_video_gray(video, size=(270, 480))
 
@@ -1281,6 +1330,7 @@ def check(episode, video=None, telemetry=None, root=ROOT, audio_dir=None):
         check_frame1_motion(video, ds),
         check_still_windows(video, tel["fps"], ds),
         check_loudness(video, ds),
+        *sound_checks(video),
     ]
     for cid, q, stage in PENDING:
         checks.append(_item(cid, q, "not-checked", detail=f"automated in stage {stage}"))

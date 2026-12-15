@@ -30,13 +30,17 @@ def phone(c, t, d, p, ctx):
     x0, y0 = x - w / 2, y - h / 2
     bx = 0
     buzz = p.get("buzz")
+    # G11: in a format-2 (flat) shot a small phone (on a counter) keeps its proportions: inset, shake and buzz lines
+    # scale with its height. Format 1 draws exactly as before (k = 1).
+    k_ = min(1.0, h / 220) if (ctx or {}).get("flat") else 1.0
     if buzz is not None and t < tsec(buzz, d):
-        bx = 8 * math.sin(t * 60)
-    rrect(c, x0 + bx, y0, w, h, V(p, "r", t, d, 24), p.get("color", "121218"), V(p, "line", t, d, 8))
+        bx = 8 * k_ * math.sin(t * 60)
+    rrect(c, x0 + bx, y0, w, h, V(p, "r", t, d, 24 * k_), p.get("color", "121218"), V(p, "line", t, d, 8 * max(.5, k_)))
     if p.get("screen"):
-        rrect(c, x0 + 16 + bx, y0 + 22, w - 32, h - 44, 10, p["screen"], 0)
+        rrect(c, x0 + 16 * k_ + bx, y0 + 22 * k_, w - 32 * k_, h - 44 * k_, 10 * k_, p["screen"], 0)
     if buzz is not None and t < tsec(buzz, d) + .1:
-        for k in range(3): stroke(c, [(x0 + w + 30 + k * 18, y0 + 40 - k * 20), (x0 + w + 30 + k * 18, y0 + 170 + k * 20)], "ffffff", 9)
+        for k in range(3): stroke(c, [(x0 + w + (30 + k * 18) * k_, y0 + (40 - k * 20) * k_),
+                                      (x0 + w + (30 + k * 18) * k_, y0 + (170 + k * 20) * k_)], "ffffff", 9 * max(.5, k_))
     st = p.get("streaks")
     if st is not None and t > tsec(st, d):
         for k in range(3): stroke(c, [(x0 + 20 + k * 40, y0 + 240), (x0 + 20 + k * 40, y0 + 370)], "ffffff", 12)

@@ -1038,7 +1038,13 @@ def norm_location(raw: dict, stem: str, ctx: Ctx, src: str, genre: str, _renamed
     amb = raw.get("ambience")
     if amb not in (None, "none"):
         a = str(amb).strip().lower()
-        if a not in V.AMBIENCE:
+        if a not in ctx.voc.allowed("ambience"):
+            snd = V._engine("sound")            # G11: location-file names and spellings (horror-drone -> drone)
+            try:
+                a = (snd.resolve_ambience(a) if snd is not None else None) or a
+            except Exception:  # noqa: BLE001
+                pass
+        if a not in ctx.voc.allowed("ambience"):
             ctx.add("W", "S04", f"ambience '{amb}' is not in the catalog (dropped)", where)
             amb = None
         else:

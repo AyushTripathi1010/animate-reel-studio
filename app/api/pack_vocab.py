@@ -133,12 +133,12 @@ PLANNED = [
     ("focus", "<piece name>", "G9", "size wide", "focus on a named piece of a pack location"),
     ("prop_text", "text on held items, props and pieces", "G9/G15", "shown as that shot's caption", ""),
     ("background_people", "crowd / passerby", "G9", None, "faceless background people (dropped until then)"),
-    ("ambience", "*", "G11", "none", "location ambience"),
     ("locations", "pack locations (pieces / images)", "G9", "the location's fallback", ""),
     ("characters", "chanakya", "G15", "inline stand-in look (kurta, pyjama, sandals, bald, tilak)", ""),
 ]
+# G11: the engine's generated ambience beds (engine/sound.py AMBIENCE; read live, this is the snapshot)
 AMBIENCE = ["classroom", "office", "home", "street", "metro", "train", "station", "market", "forest", "jungle",
-            "temple", "ashram", "river", "rain", "night", "wind", "crowd", "cafe", "hospital", "rooftop"]
+            "temple", "ashram", "river", "rain", "night", "wind", "crowd", "cafe", "hospital", "rooftop", "drone"]
 RESERVED = {
     "characters": {"chanakya": "G15"},
     "locations": {"metro_platform": ("G9", "street"), "hospital": ("G9", "office"),
@@ -496,6 +496,8 @@ class Vocab:
                 pass
         take(props, "NAMES", "props")
         take(bgs, "NAMES", "backgrounds")
+        v["ambience"] = list(AMBIENCE)
+        take(_engine("sound"), "AMBIENCE", "ambience")
         try:
             v["details"] = {k: sorted(d) for k, d in bg2.DETAILS.items()}
         except Exception:  # noqa: BLE001
@@ -683,7 +685,7 @@ class Vocab:
             "effects": v["effects"], "styles": v["styles"], "languages": v["languages"], "genres": self.genres,
             "kinds": v["kinds"], "ages": v["ages"], "genders": v["genders"], "instruments": v["instruments"],
             "poses": [], "backgrounds": v["backgrounds"], "skin_tones": list(v["skin_tones"]), "pieces": list(self.pieces), "life": list(self.life),
-            "zones": ZONES, "zone_sizes": ZONE_SIZES, "ambience": AMBIENCE,
+            "zones": ZONES, "zone_sizes": ZONE_SIZES, "ambience": v.get("ambience", AMBIENCE),
         }.get(field, [])
 
     def match(self, field: str, value, default=None, planned_section: str | None = None) -> Match:

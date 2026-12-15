@@ -1,0 +1,109 @@
+# Engine v2 (G11 / S16) proof: sound. Ambience per location (street traffic and desi horns, a chai stall, a
+# classroom murmur under a ceiling fan, a home with a fan), music ducked under every line, footsteps on every foot
+# plant (a walk-in on the street, a teacher on a wooden floor, two friends walking together out of step), a door
+# that creaks open, a phone on vibrate, a hit on an impact shake, cuts and an sfx snapped onto the music's beat,
+# silence before the climax, the master at -14 LUFS / -1.5 dBTP. Stems are written next to the video.
+# Original story and art.
+format: 2
+id: v2_sound
+title: "Result Day"
+series: "Engine v2 proofs"
+part: 1
+genre: comedy
+language: hinglish
+target_seconds: 28
+captions: false
+characters: [bunty, pappu, sir, riya]
+sound: {snap: [cuts, sfx]}
+shots:
+  - id: 01_bunty
+    speaker: bunty
+    dialogue: "Aaj result aayega. Dil dhak dhak kar raha hai!"
+    direction: "Nervous, walking fast"
+    background: street
+    size: full
+    camera: {move: track, who: bunty}
+    cast:
+      - {who: bunty, mood: scared, walk: {dir: right, pace: 1.1}}
+    min_seconds: 3.4
+
+  - id: 02_pappu
+    speaker: pappu
+    dialogue: "Bhai, tera phone baj raha hai! Result aa gaya!"
+    direction: "Excited, chai in hand"
+    background: chai_tapri
+    size: full
+    angle: low
+    props:
+      - {name: phone, x: 402, y: 842, w: 40, h: 72, screen: "8fd3ff", buzz: 1.3s}   # stands on the counter
+    cast:
+      - {who: pappu, mood: shocked, gesture: point, position: left}
+    min_seconds: 2.8
+
+  - id: s03_door
+    background: classroom
+    size: wide
+    props:
+      - {name: door, x: 470, y: 330, w: 210, h: 560, open: {from: 0, to: 0.9, start: 0.25s, end: 1.0s}}
+    cast:
+      - {who: riya, mood: shocked, position: left}
+    min_seconds: 1.6
+
+  - id: 04_sir
+    speaker: sir
+    dialogue: "Khamosh! Result board pe laga hai!"
+    direction: "Slams the desk"
+    style: loud
+    background: classroom
+    size: wide
+    angle: low
+    camera: {move: static, shake: {at: 1.5s, dur: 0.3, amount: 9}}
+    cast:
+      - {who: sir, mood: angry, gesture: fist, walk: {from: off-right, start: 0.0s, end: 1.3s}}
+    min_seconds: 2.6
+
+  - id: 05_pappu
+    speaker: pappu
+    dialogue: "Chal chal chal, jaldi dekhte hain!"
+    direction: "Rushing, walking together"
+    background: classroom
+    size: two-shot
+    camera: {move: track, who: bunty}
+    cast:
+      - {who: bunty, mood: scared, walk: {dir: right}}
+      - {who: pappu, mood: happy, walk: {dir: right}}
+    sfx:
+      - {name: boing, at: 1.1, snap: beat}
+    min_seconds: 3.0
+
+  - id: s06_board
+    background: classroom
+    size: two-shot
+    angle: high
+    camera: {move: slow-push, amount: 0.1}
+    cast:
+      - {who: bunty, mood: scared}
+      - {who: pappu, mood: scared}
+    min_seconds: 1.4
+
+  - id: 07_bunty
+    speaker: bunty
+    dialogue: "PASS! Main pass ho gaya!"
+    direction: "Explodes with joy after a dead silence"
+    style: loud
+    background: classroom
+    size: close-up
+    sound: {climax: {quiet: 0.7, hit: boom}}
+    cast:
+      - {who: bunty, mood: happy, gesture: hands-up}
+    min_seconds: 2.0
+
+  - id: 08_pappu
+    speaker: pappu
+    dialogue: "Aur main? Main bhi?!"
+    direction: "Tiny voice, hopeful"
+    background: home
+    size: medium
+    cast:
+      - {who: pappu, mood: sad}
+    min_seconds: 2.0

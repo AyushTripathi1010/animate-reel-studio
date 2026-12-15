@@ -747,6 +747,8 @@ def _walks(out, shot, R, t, d, walk_off=None):
         if not P:
             continue
         P["f_rest"] = st["f"]
+        if R.get("_walk_probe") is not None:      # G11: engine/sound.footfalls collects the plans (footstep sounds)
+            R["_walk_probe"].append((st["who"], st["i"], P))
         S = walk_mod.state(P, t, C)
         dx = S["x"] - mark
         st["root"][0] += dx

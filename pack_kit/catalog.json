@@ -1,6 +1,6 @@
 {
  "catalog": 1,
- "version": "3ebd14",
+ "version": "913941",
  "reelpack": 3,
  "limits": {
   "reels": 12,
@@ -1130,7 +1130,8 @@
    "crowd",
    "cafe",
    "hospital",
-   "rooftop"
+   "rooftop",
+   "drone"
   ],
   "two_handed": [
    "akimbo",
@@ -2401,13 +2402,6 @@
    "stage": "later",
    "fallback": "ghost",
    "note": "drawn as a ghost for now"
-  },
-  {
-   "section": "ambience",
-   "value": "*",
-   "stage": "G11",
-   "fallback": "none",
-   "note": "location ambience"
   },
   {
    "section": "characters",

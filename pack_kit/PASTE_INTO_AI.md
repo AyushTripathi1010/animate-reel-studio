@@ -254,7 +254,7 @@ It comes at the very end of this message, after the catalog.
 
 ---
 
-# Reel Studio catalog (version 3ebd14)
+# Reel Studio catalog (version 913941)
 
 Use only these values. Anything else is replaced by the nearest value or dropped. Values marked *planned* are accepted and drawn with a fallback until that engine stage.
 
@@ -346,7 +346,7 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - languages: `hindi`, `hinglish`, `english`
 - effects: `dark-overlay`, `tint`, `vignette`, `flash-pulse`, `desaturate`, `grain`, `red-pulse`, `speaker-echo`, `phone-voice`, `reverb`, `robot-voice`
 - instruments: `pluck`, `piano`, `pad`, `drone`, `pulse`, `none`
-- ambience: `classroom`, `office`, `home`, `street`, `metro`, `train`, `station`, `market`, `forest`, `jungle`, `temple`, `ashram`, `river`, `rain`, `night`, `wind`, `crowd`, `cafe`, `hospital`, `rooftop`
+- ambience: `classroom`, `office`, `home`, `street`, `metro`, `train`, `station`, `market`, `forest`, `jungle`, `temple`, `ashram`, `river`, `rain`, `night`, `wind`, `crowd`, `cafe`, `hospital`, `rooftop`, `drone`
 - two-hand gestures (they hide a `held` item; with `held` use a one-hand gesture): `akimbo`, `arms-crossed`, `belly`, `clap`, `cower`, `hands-low`, `hands-up`, `namaste`, `open-arms`, `pray`, `shrug`, `snatch`, `texting`
 - background_people kind: `generic`, `office`, `students`, `commuters`, `devotees`; pose: `standing`, `seated`, `walking`
 
@@ -501,7 +501,6 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - species_creature `robot` (later) -> ghost
 - species_creature `alien` (later) -> ghost
 - species_creature `demon` (later) -> ghost
-- ambience `*` (G11) -> none
 - characters `chanakya` (G15) -> inline stand-in look (kurta, pyjama, sandals, bald, tilak)
 - reserved_locations `ashram` (G15) -> temple
 - reserved_locations `jungle_clearing` (G15) -> forest
