@@ -254,7 +254,7 @@ def main(job_path):
                 lb.move_to([xs[i], base - lab_px / ppu * .8, 0])
                 vl = T(it.get("text", fmt_num(float(it.get("value", 0)), int(spec.get("decimals", 0)),
                                              spec.get("grouping", "indian")) + str(spec.get("unit", ""))),
-                       lab_px * .9, MUTED, "NORMAL")
+                       lab_px, MUTED, "NORMAL")
                 if vl.width > max(slot * .95, 2 * r):
                     vl.scale_to_fit_width(max(slot * .95, 2 * r))
                 vl.move_to([xs[i], base - lab_px / ppu * 1.95, 0])
@@ -277,7 +277,7 @@ def main(job_path):
             evs = spec.get("events") or []
             ne = max(1, len(evs))
             yr_px, tx_px = SZ["year"], SZ["text"]
-            y = (top + bot) / 2 + .1
+            y = (top + bot) / 2 + .1 + (tx_px * .6 / ppu if ne >= 3 else 0.0)    # room for the staggered row
             x0, x1 = -FW * .44, FW * .44
             ln = Line([x0, y, 0], [x1, y, 0], color=TXT, stroke_width=6)
             if ttl is not None:
@@ -295,9 +295,12 @@ def main(job_path):
                     yr.scale_to_fit_width(step * .98)
                 yr.move_to([x, y + (30 * ppu_k + yr_px * .4) / ppu, 0])
                 tx = T(e.get("text", ""), tx_px, TXT, "NORMAL")
-                if tx.width > step * .96:
-                    tx.scale_to_fit_width(step * .96)
-                tx.move_to([x, y - (32 * ppu_k + tx_px * .5) / ppu, 0])
+                stag = ne >= 3             # S17: texts >= 56 px in two staggered rows (same as the native card)
+                tw = step * (1.9 if stag else .96)
+                if tx.width > tw:
+                    tx.scale_to_fit_width(tw)
+                dy = tx_px * 1.15 if stag and i % 2 else 0.0
+                tx.move_to([x, y - (32 * ppu_k + tx_px * .5 + dy) / ppu, 0])
                 self.play_k(k, GrowFromCenter(dot), FadeIn(yr, shift=DOWN * .2), FadeIn(tx, shift=UP * .2))
             self.play_k(b_hold)
 

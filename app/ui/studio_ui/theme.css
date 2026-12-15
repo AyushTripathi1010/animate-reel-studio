@@ -209,6 +209,14 @@ header[data-testid="stHeader"]{background:transparent;height:2.4rem}
 .rs-copy.ok{background:linear-gradient(90deg,#22B07D,#34D399)!important}
 .vstats{display:grid;grid-template-columns:auto 1fr;gap:.35rem .9rem;font-size:.86rem;margin-top:.2rem}
 .vstats span{color:var(--rs-muted)}.vstats b{font-weight:600;color:#C9CCD6}
+.vchk-h{font-size:.86rem;color:var(--rs-muted);font-weight:600}.vchk-old{color:var(--rs-stale);font-weight:500;margin-left:.3rem}
+.vchk{display:grid;grid-template-columns:1fr 1fr;gap:.2rem .8rem;font-size:.84rem}
+.vchk-i{display:flex;align-items:center;gap:.4rem;color:#C9CCD6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vchk-i i{font-style:normal;width:1.1rem;height:1.1rem;border-radius:50%;display:inline-flex;align-items:center;
+  justify-content:center;font-size:.72rem;font-weight:700;flex:none;background:var(--rs-surface2);color:var(--rs-muted)}
+.vchk-i.s-pass i{background:rgba(52,211,153,.16);color:var(--rs-done)}
+.vchk-i.s-fail i{background:rgba(242,85,90,.18);color:var(--rs-err)}
+.vchk-i.s-warn i{background:rgba(245,184,65,.16);color:var(--rs-stale)}
 [class*="st-key-tile__"] button{min-height:32px;padding:.1rem .6rem;white-space:nowrap}
 [class*="st-key-vl_row_"]{background:var(--rs-surface2);border:1px solid var(--rs-line);border-radius:12px;
   padding:.35rem .5rem .35rem .7rem;flex-wrap:nowrap!important}

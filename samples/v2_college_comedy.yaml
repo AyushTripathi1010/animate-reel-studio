@@ -1,0 +1,103 @@
+# Engine v2 (G13 / S17) example: the complete format-2 episode that EPISODE_FORMAT.md shows. A desi college comedy
+# with the permanent characters: Bunty asks Pappu for a proxy, Pappu answers the roll call in Bunty's voice while
+# Bunty sits right there. Beats on every shot (hook, setup, trouble, escalation, punchline, reaction, cliffhanger),
+# a pause before the punchline (lead_in), the class reacting in a wave right after it, a hand-off, a walk-in, and an
+# ending that stops on the cliffhanger. Original story and art.
+format: 2
+id: v2_college_comedy
+title: "Proxy Ka Jugaad"
+series: "College Ke Kaand"
+part: 1
+genre: comedy
+language: hinglish
+target_seconds: 20
+captions: false
+characters: [bunty, pappu, sir, riya, principal]
+shots:
+  - id: 01_bunty
+    beat: hook
+    speaker: bunty
+    dialogue: "Pappu! Aaj meri proxy laga dena, main canteen ja raha hoon!"
+    direction: "Urgent, already half out of the bench"
+    location: classroom
+    size: close-up
+    camera: {move: push-in, amount: 0.08}
+    cast:
+      - {who: bunty, mood: [{t: 0, mood: secretive}, {t: "55%", mood: happy}], gesture: point, look: camera}
+    min_seconds: 2.6
+
+  - id: 02_pappu
+    beat: setup
+    speaker: pappu
+    dialogue: "Bhai, pakka. Bas samosa mera."
+    direction: "Cool, deal-making"
+    location: classroom
+    size: two-shot
+    cast:
+      - {who: pappu, mood: smug, position: left}
+      - {who: bunty, mood: happy, position: right, held: tiffin}
+    action:
+      - {give: {from: bunty, to: pappu, item: tiffin}, at: "0.4s", dur: "1.1s"}
+    min_seconds: 2.4
+
+  - id: 03_sir
+    beat: trouble
+    speaker: sir
+    dialogue: "Attendance! Roll number baarah, Bunty?"
+    direction: "Booming, walks to the desk"
+    style: loud
+    location: classroom
+    size: wide
+    cast:
+      - {who: sir, mood: suspicious, walk: {from: off-right, start: "0s", end: "1.2s"}}
+    min_seconds: 2.8
+
+  - id: 04_pappu
+    beat: escalation
+    speaker: pappu
+    dialogue: "Yes sirrr!"
+    direction: "In a fake deep Bunty voice, hiding his face"
+    location: classroom
+    size: close-up
+    camera: zoom-punch
+    cast:
+      - {who: pappu, mood: scared, gesture: facepalm}
+    min_seconds: 1.4
+
+  - id: 05_sir
+    beat: punchline
+    speaker: sir
+    dialogue: "Bunty... tum toh mere saamne baithe ho."
+    direction: "Slow, deadpan"
+    location: classroom
+    size: two-shot
+    sound: {climax: true}
+    cast:
+      - {who: bunty, mood: shocked, position: left, held: tiffin}
+      - {who: sir, mood: smug, position: right, look: "at:bunty"}
+    min_seconds: 2.4
+
+  - id: s06_class
+    beat: reaction
+    location: classroom
+    size: wide
+    cast:
+      - {who: pappu, mood: scared, position: left}
+      - {who: riya, mood: idle, position: center}
+      - {who: bunty, mood: shocked, position: right}
+    react: {at: "0.1s", mood: laugh, who: [riya, pappu], leader: riya}
+    sfx:
+      - {name: boing, at: 0.15}     # sfx at: seconds
+    min_seconds: 1.4
+
+  - id: 07_principal
+    beat: cliffhanger
+    speaker: principal
+    dialogue: "Aur Pappu... tumhari attendance kisne lagayi?"
+    direction: "Cold, from the door"
+    location: classroom
+    size: medium
+    angle: low
+    camera: {move: slow-push, amount: 0.08}
+    cast:
+      - {who: principal, mood: angry, gesture: arms-crossed}

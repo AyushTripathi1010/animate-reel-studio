@@ -2542,3 +2542,109 @@ pymunk (a small built-in integrator). Format 1 ignores the new keys with a warni
 - **Rig-item sizes** are measured from `rig.draw_item` at import time (a few ms).
 - **`RENDERER_VERSION` not bumped**, for the same reason as G11.
 - **The physics bake is per shot:** bodies do not carry across a cut. s02 restages the landing.
+
+## G13: direction checklist, shot list, format doc, catalog (S17)
+
+### What was built
+
+- **Direction checker complete** (`engine/direction_check.py`). Every §17 item is now automated or manual
+  (`PENDING` is empty). New checks:
+  - `punchline`: a `beat: punchline|scare` (or climax) shot has 0.4-1 s without voice and with a still camera and
+    faces before the hit, and a reaction within 1 s after it (a listener's mood change, a silent / `beat: reaction`
+    shot, or a `react:` wave).
+  - `ending`: the last beat is a peak (or `cliffhanger:`), the video stops within 1 s of the last voice or sound,
+    part 2+ opens with a recap of at most 2 s, and `loop: true` matches frame 1 (SSIM >= 0.6).
+  - `frame1_subject`: a face >= 18 % of the height or an object / insert >= 15 % of the frame.
+  - `text_safe_box`, `text_size`: every readable text (caption, insert card, `pow` word) inside the platform safe
+    box and at least 56 px. The new text telemetry (`engine/textlog.py`) records each text's ink box and font size
+    in output px; captions, insert cards (cairo and the Manim replay) and fx words report to it.
+  - `key_action_safe`: held objects and the insert card inside the safe box.
+  - All numbers are in `DEFAULT_DIRECTION`; a preset's `direction:` block overrides them.
+  - `CHECKLIST` groups the checks into the 14 lines the Studio shows (Frame 1, Shots differ, Always moving,
+    Eyelines, World, Contact, Emotion, Punchline, Ending, Safe box, Text size, Sound, Format, Watched). A group takes
+    the worst status of its checks.
+- **Schema**: shot keys `beat` (14 story beats), `time`, `cut`, `shotlist`; episode key `loop`. A v2 punchline /
+  scare shot without `lead_in` gets the pause (preset `direction.punch_pause`, default 0.5 s).
+- **Captions in format 2** are wrapped and placed inside the safe box (format 1 unchanged). Insert text sizes were
+  raised to 56 px minimum: scale_compare values at label size, timeline labels in two staggered rows. The insert
+  bake key now includes the Manim template's hash, so a template edit re-bakes (G12 cache bug).
+- **API** (`app/api/checklist.py`, routes in `app/api/main.py`):
+  - `GET /api/episodes/{ep}/checklist?variant=`: the stored report with state `fresh | stale | missing`. It is stored
+    as `videos/<ep>/<variant>.checklist.json`, keyed to the video mtime and the episode file hash.
+  - `POST /api/episodes/{ep}/checklist` `{variant, wait}`: runs the checker (a job on the `audio` queue, or inline
+    with `wait: true`). It runs on the video and its telemetry sidecar, or as a dry run when there is no video.
+  - `PUT /api/episodes/{ep}/checklist/watched`: the manual tick, kept until the video changes.
+  - The render job runs the checklist on every new video; a failure there never fails the render.
+  - `GET /api/episodes/{ep}/shotlist` gives the text; `POST` `{text, save}` parses it against the raw episode,
+    validates it, and saves it only when there are no errors.
+- **UI** (`app/ui/studio_ui/sec_render.py`): the Video card's right column has a compact two-column list with one
+  icon and a short label per item, a refresh button and a "Watched with sound" checkbox. There is no explanatory
+  text; the question is in the hover title. The fake API (`tests/e2e/fake_api.py`) serves the three routes.
+- **Shot list** (`engine/shotlist.py`, CLI `tools/shotlist.py export|import`): skill §14 text <-> episode YAML.
+  - Each field codec is checked against its reverse.
+  - An `Extra:` flow-YAML line holds what has no text form.
+  - A per-line memory (`shotlist:` key) keeps hand-written phrases, so text -> YAML -> text is identical.
+  - Unknown actions, moods and sounds are kept as text and reported as warnings.
+- **EPISODE_FORMAT.md rewritten for format 2** (`tools/gen_format_doc.py`). Generated blocks:
+  - RULES: the skill rules with the checker's numbers;
+  - SAFEBOX;
+  - CHECKLIST;
+  - SCHEMA: every key set, including camera, sound, insert, physics and fx keys;
+  - OPTIONS: format 1 and format 2 lists, plus the presets' direction keys;
+  - SHOTLIST: the example as text;
+  - EXAMPLE: the new `samples/v2_college_comedy.yaml`.
+
+  New hand-written parts: how to write an episode, the time-string rule of PACK_V3_SPEC 11.6, `location`, the
+  missing keys, and the shot-list grammar. The old "a new shot every 2-3 s" wording is gone.
+- **Catalog** (`tools/export_catalog.py`): the output shape is kept.
+  - New section `engine` with format, safe box, text minimum, beats, shot (sizes, angles, focus parts, pov masks,
+    split, lenses, light, grades, size bands), camera moves and defaults, transitions, cast (emotions, aliases,
+    gestures, two-hand, held, chairs, looks, positions), contact actions with keys, fx accents, inserts, physics,
+    sound (automatic events, ambience, surfaces, impact materials, stems, synth, instruments), presets (pacing and
+    direction blocks), the direction defaults and checklist, every key set, and the shot-list lines.
+  - `pieces` and `life` now come from the live engine registry (4 pieces were missing: bin, light_patch, marker,
+    pot).
+  - CATALOG.md has a new section "Engine (format 2)". PASTE_SHORT is unchanged in size (20 KB).
+- **Example episode** `samples/v2_college_comedy.yaml` ("Proxy Ka Jugaad", 7 shots, permanent characters):
+  - beats hook to cliffhanger;
+  - a give contact;
+  - a walk-in;
+  - a zoom punch;
+  - punchline with a pause;
+  - a laugh wave in a silent reaction shot;
+  - climax silence;
+  - it ends on the cliffhanger.
+
+### Gate
+
+| Gate | Result |
+|---|---|
+| text -> yaml -> text identical | PASS. A hand-written skill-style list (with free phrases and an unknown sfx) comes back identical, with 0 schema errors and warnings. All 14 samples plus part1 pass yaml -> text -> yaml (semantic equal) -> text (identical), and canonical text needs no memory. |
+| Checker runs via the API | PASS. With the real engine: POST wait (dry run, state fresh, 14 groups); the job route on the audio queue; stale after an episode edit; video state and the watched tick (kept on a re-run, dropped for a new video). Shot list GET / POST save round trip. |
+| EPISODE_FORMAT doc test | PASS. The generated blocks are up to date. Every key of 9 schema key sets is listed, and every catalog value and location is listed. Safe box, checklist, example and its shot list are included, and the doc agrees with PACK_V3_SPEC (format 2, `location`, time strings, safe box in du). |
+| UI shows the checklist | PASS. AppTest: 13 labels with pass/warn/fail icons, the watched checkbox reaches the API, and the refresh runs the check. Screenshot from Playwright: `videos/v2_proofs/G13/ui_video_card_checklist.png`. |
+| Catalog complete and fresh | PASS. 30 engine lists are all in catalog.json, and `--check` exits 1 on a stale file. |
+| Example proof render | `v2_college_comedy.mp4`, 19.3 s. Frame 1, Shots differ, Always moving, Eyelines, Contact, Punchline (pause 1.85 s, reaction shot), Ending (tail 0.24 s), Safe box, Text size, Sound (-14.1 LUFS, climax silence 0.7 s) and Format all pass. World is a warning (set lines near close-up faces). Emotion fails on lipsync with synthetic voices (known). |
+| Facts proof (G12 sample re-rendered) | text_size PASS (20 items, min 56.1 px), text_safe_box PASS, key_action_safe PASS, extras gate all pass. |
+| Legacy SSIM >= 0.99 vs G0 | PASS. part1, horror and motivational SSIM min **1.0**. |
+| Tests | **1215 passed, 2 skipped** (baseline 1180; 35 new in `tests/test_engine_v2_checklist.py`, 1 updated expectation in `tests/test_engine_v2_harness.py`: punchline / ending are no longer pending). |
+
+### Timings
+
+- Example render: 7.6-8.1 s for 19.3 s of video on 6 workers, about 0.42 s per second of video.
+- Facts render (with Manim re-bakes): 7.4-14.2 s for 12.8 s.
+- Checker with a video: 3.1 s for 19.3 s. A dry run: 1.7 s.
+- Single-frame preview at 1080x1920: 0.075 s warm, 0.115 s cold.
+
+### Known issues
+
+- The punchline pause can be longer than the skill's 1 s when climax silence stacks on the lead-in (1.85 s in the
+  example). The check only enforces the minimum.
+- `shot_sizes` on the facts sample: medium shots under a top card have a face share of 0.21 against the 0.24 band.
+  This was already the case at G12.
+- The bar chart bars are short in the 0.52 card.
+- Lipsync fails on synthetic proof voices.
+- `RENDERER_VERSION` was not bumped. Format 2 captions and insert text changed, but format 1 is identical, and
+  earlier v2 stages did not bump it either.
+- The Manim text telemetry replays the native layout, not Manim's own glyphs.
+- Cut detection for reference reels (skill §16) was not built.

@@ -132,6 +132,8 @@ class Fake:
         self.render_mode: str | None = None
         self.videos: set[str] = set()
         self.video_stale = False
+        self.watched = False
+        self.checklist_runs = 0
         self.changed: list[str] = []
         self.publish = {"caption": "College Comedy - Part 1: Class Group Disaster\n\nFollow for the next part!",
                         "hashtags": "#comedy #hindicomedy #collegelife #animation #reels #funny #desi"}
@@ -652,6 +654,37 @@ def make_app(fake: Fake) -> FastAPI:
         if variant not in fake.videos or not video_path or not Path(video_path).exists():
             raise HTTPException(404, "Not rendered yet")
         return FileResponse(video_path, media_type="video/mp4", filename=f"{ep}_{variant}.mp4" if download else None)
+
+    # ---------------------------------------------------------------- direction checklist (S17)
+    def _checklist(variant):
+        if variant not in fake.videos:
+            return {"state": "missing", "variant": None, "report": None}
+        st_ = {"frame1": "pass", "shots_differ": "pass", "always_moving": "pass", "eyelines": "pass",
+               "world": "warn", "contact": "pass", "emotion": "pass", "punchline": "fail", "ending": "pass",
+               "safe_box": "pass", "text_size": "pass", "sound": "pass", "format": "pass",
+               "watched": "pass" if fake.watched else "manual"}
+        labels = {"frame1": "Frame 1", "shots_differ": "Shots differ", "always_moving": "Always moving",
+                  "eyelines": "Eyelines", "world": "World", "contact": "Contact", "emotion": "Emotion",
+                  "punchline": "Punchline", "ending": "Ending", "safe_box": "Safe box", "text_size": "Text size",
+                  "sound": "Sound", "format": "Format", "watched": "Watched"}
+        groups = [{"id": k, "label": labels[k], "title": labels[k] + "?", "status": v, "checks": []}
+                  for k, v in st_.items()]
+        return {"state": "fresh", "variant": variant,
+                "report": {"checklist": groups, "watched": fake.watched, "summary": {"pass": 11, "warn": 1, "fail": 1}}}
+
+    @app.get("/api/episodes/{ep}/checklist")
+    def get_checklist(ep: str, variant: str = "uncensored"):
+        return _checklist(variant)
+
+    @app.post("/api/episodes/{ep}/checklist")
+    def run_checklist(ep: str, body: dict | None = Body(None)):
+        fake.checklist_runs += 1
+        return _checklist((body or {}).get("variant", "uncensored"))
+
+    @app.put("/api/episodes/{ep}/checklist/watched")
+    def put_watched(ep: str, variant: str = Body("uncensored", embed=True), watched: bool = Body(True, embed=True)):
+        fake.watched = bool(watched)
+        return _checklist(variant)
 
     # ---------------------------------------------------------------- beep + publish
     @app.get("/api/episodes/{ep}/beep/{lid}")

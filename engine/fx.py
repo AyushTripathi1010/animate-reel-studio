@@ -177,6 +177,8 @@ def pow_(c, tl, life, p, s, seed, frame_t):
     if wdt > R * 1.5:
         fs *= R * 1.5 / wdt
     _shaped_text(c, text, fs, "Arial Rounded MT Bold")
+    from . import textlog
+    textlog.record(c, "fx", text, fs)
     src(c, INK); c.set_line_width(11); c.set_line_join(cairo.LINE_JOIN_ROUND); c.stroke_preserve()
     src(c, "ffffff"); c.fill()
     c.restore()

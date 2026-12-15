@@ -7,6 +7,7 @@ import random
 import cairo
 import numpy as np
 
+from . import textlog
 from . import W, H
 from .anim import val, tsec, step, active
 from .draw import rgb, rgba, parse_color, INK
@@ -447,7 +448,11 @@ def wrap_text(c, text, max_w, fs=52):
     return lines
 
 
-def draw_caption(c, text, style):
+# S17: format-2 captions stay inside the platform safe box (docs/PLATFORM_SPECS.md, design px of 720x1280)
+SAFE_DESIGN = (65 / 1.5, 269 / 1.5, 950 / 1.5, 1248 / 1.5)
+
+
+def draw_caption(c, text, style, safe=False):
     if not text:
         return
     c.save(); to_design_space(c)
@@ -462,24 +467,33 @@ def draw_caption(c, text, style):
     c.set_font_size(fs)
     if style.get("uppercase"):
         text = text.upper()
-    lines = wrap_text(c, text, W - 100, fs)
+    sx0, sy0, sx1, sy1 = SAFE_DESIGN if safe else (50, 0, W - 50, H)
+    lines = wrap_text(c, text, (sx1 - sx0 - 20) if safe else W - 100, fs)
     lh = fs * 1.3
     total = lh * len(lines)
     pos = style.get("position", "bottom")
-    y0 = {"top": 150, "middle": H / 2 - total / 2, "bottom": H - 190 - total}.get(pos, H - 190 - total)
+    if safe:
+        y0 = {"top": sy0 + 12, "middle": (sy0 + sy1) / 2 - total / 2}.get(pos, sy1 - 12 - total)
+    else:
+        y0 = {"top": 150, "middle": H / 2 - total / 2, "bottom": H - 190 - total}.get(pos, H - 190 - total)
+    cx = (sx0 + sx1) / 2 if safe else W / 2
     if style.get("box"):
         bc = parse_color(style["box"])
         c.set_source_rgba(bc[0], bc[1], bc[2], bc[3] if len(bc) > 3 else .55)
-        c.rectangle(30, y0 - 12, W - 60, total + 24); c.fill()
+        if safe:
+            c.rectangle(sx0, y0 - 12, sx1 - sx0, total + 24); c.fill()
+        else:
+            c.rectangle(30, y0 - 12, W - 60, total + 24); c.fill()
     for i, ln in enumerate(lines):
         sh = _shape(c, ln, fs)
         wdt = sh[1] if sh else c.text_extents(ln).x_advance
-        x = (W - wdt) / 2
+        x = cx - wdt / 2
         y = y0 + lh * (i + .8)
         if sh:
             c.glyph_path([cairo.Glyph(g, x + gx, y + gy) for g, gx, gy in sh[0]])
         else:
             c.move_to(x, y); c.text_path(ln)
+        textlog.record(c, "caption", ln, fs)
         rgb(c, style.get("outline", INK)); c.set_line_width(float(style.get("outline_width", 8)))
         c.set_line_join(cairo.LINE_JOIN_ROUND); c.stroke_preserve()
         rgb(c, style.get("color", "ffffff")); c.fill()

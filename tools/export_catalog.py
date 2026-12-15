@@ -120,10 +120,11 @@ def build(root: Path, voices_path: Path | None, design_dir: Path) -> dict[str, s
                    "text_chars": 300, "target_seconds": [10, 90]},
         "genres": genres, "domains": domains, "characters": chars,
         "voices": voices, "values": vals, "locations": locations,
-        "props": sorted(set(voc.allowed("props"))), "pieces": {k: V.PIECES[k] for k in sorted(V.PIECES)},
-        "life": {k: V.LIFE[k] for k in sorted(V.LIFE)}, "colours": V.COLOURS, "planned": planned,
+        "props": sorted(set(voc.allowed("props"))), "pieces": _pieces(voc.pieces or V.PIECES),
+        "life": {k: {"params": dict((voc.life or V.LIFE)[k].get("params") or {})} for k in sorted(voc.life or V.LIFE)}, "colours": V.COLOURS, "planned": planned,
         "chanakya": {"emotions": V.CHANAKYA_EMOTIONS, "poses": V.CHANAKYA_POSES, "default_pose": "standing-scroll",
                      "default_held": "scroll", "stage": "G15"},
+        "engine": engine_capabilities(root, voc),
     }
     import hashlib
     catalog["version"] = hashlib.sha256(json.dumps(catalog, ensure_ascii=False, sort_keys=True).encode(
@@ -139,6 +140,98 @@ def build(root: Path, voices_path: Path | None, design_dir: Path) -> dict[str, s
     files["PASTE_INTO_AI.md"] = paste_full(prompt, files["CATALOG.md"], pages)
     files["PASTE_SHORT.md"] = paste_short(prompt, catalog)
     return files
+
+
+# S17 (G13): every engine capability an episode can name, read from the live engine (format 2). Shape:
+# {format, safe_box, text_min_px, beats, shot{...}, camera{...}, transitions{...}, cast{...}, actions{...},
+#  fx_accents{...}, inserts{...}, physics{...}, sound{...}, presets{...}, direction{...}, keys{...}}
+SOUND_EVENTS = [
+    ("footstep", "every foot plant of a cast `walk:` (surface from the location floor)"),
+    ("contact", "contact actions: contact-tap (give), contact-pat (hug), contact-plop (sit), contact-creak (chair)"),
+    ("door-open", "a `door` prop whose `open` animates (creak)"),
+    ("door-shut", "a `door` prop that closes (thud)"),
+    ("phone-buzz", "a `phone` prop with `buzz:` (vibrate until that time)"),
+    ("thunder", "a `lightning` prop flash"),
+    ("hit", "a camera `shake` (and fx `pow` / `impact-star`)"),
+    ("poof", "fx `dust-cloud`"),
+    ("impact", "a physics body landing (sound by material)"),
+    ("transition", "whip-pan whoosh, smash-cut hit (preset `direction.transition_sfx`)"),
+    ("climax-hit", "the optional hit after the climax silence (`sound: {climax: {hit: ...}}`)"),
+    ("sfx", "a written `sfx:` entry"),
+]
+
+
+def _pieces(src: dict) -> dict:
+    """Every location piece the engine draws (live registry, G13), in the catalog shape of 10.1: family, params, and
+    the seat / full_width flags when set."""
+    out = {}
+    for k in sorted(src):
+        m = src[k]
+        e = {"family": m.get("family"), "params": dict(m.get("params") or {})}
+        for f in ("seat", "full_width"):
+            if m.get(f):
+                e[f] = True
+        out[k] = e
+    return out
+
+
+def engine_capabilities(root: Path, voc) -> dict:
+    from engine import (camera, contact, direction_check as dc, framing, fx, inserts, physics, presets, rig, schema,
+                        sound, transitions)
+    from engine import locations as L
+    D = dc.DEFAULT_DIRECTION
+    pre = {}
+    for g in presets.list_presets(root):
+        p = presets.load_preset(g, root)
+        pre[g] = {"description": p.get("description") or "", "pacing": p.get("pacing") or {},
+                  "direction": p.get("direction") or {}, "sfx": sorted(p.get("sfx") or {}),
+                  "transitions": p.get("transitions"), "zoom_punch": p.get("zoom_punch")}
+    return {
+        "format": 2, "resolution": "1080x1920", "fps": [24, 30, 60], "design_space": [720, 1280],
+        "safe_box": {"px": [round(v * 1.5) for v in L.SAFE_DU], "du": [round(v, 1) for v in L.SAFE_DU]},
+        "text_min_px": D["text_min_px"],
+        "beats": list(schema.BEATS),
+        "shot": {"sizes": list(framing.SIZES), "angles": list(framing.ANGLES), "focus_parts": list(framing.PARTS),
+                 "pov_masks": list(framing.POV_MASKS), "split_layouts": list(framing.SPLIT_LAYOUTS),
+                 "lenses": list(framing.LENSES), "light": list(L.LIGHT_DIRS), "light_times": list(L.LIGHT_TIMES),
+                 "size_bands": {k: {kk: list(vv) if isinstance(vv, tuple) else vv for kk, vv in b.items()}
+                                for k, b in framing.BANDS.items()},
+                 "grades": ["day", "dawn", "dusk", "night"]},
+        "camera": {"moves": list(dict.fromkeys(["static", *camera.MAIN_MOVES, "shake", "whip-pan"])),
+                   "defaults": camera.DEFAULTS, "keys": sorted(camera.KEYS)},
+        "transitions": {"names": list(voc.allowed("transitions")), "v2": sorted(transitions.V2_TRANSITIONS),
+                        "avoid": sorted(transitions.AVOID), "wipe_objects": list(transitions.WIPE_OBJECTS)},
+        "cast": {"emotions": list(rig.EXPR), "emotion_alias": dict(rig.MOOD_ALIAS), "gestures": list(rig.GESTURES),
+                 "two_handed": sorted(contact.TWO_HANDED), "held": list(contact.ITEM_NAMES),
+                 "chairs": list(contact.CHAIRS), "looks": [x for x in schema.OPTIONS.get("looks") or [] if not x.startswith("at:")],
+                 "positions": list(schema.OPTIONS.get("positions") or []), "walk_keys": sorted(schema.WALK_KEYS),
+                 "react_keys": sorted(schema.REACT_KEYS)},
+        "actions": {"verbs": list(contact.KINDS),
+                    "keys": {"give": ["from", "to", "item", "at", "dur"],
+                             "handshake": ["offer", "at", "hesitate", "bounces", "hold"],
+                             "hug": ["at", "dur"], "sit": ["at", "dur", "chair"], "stand": ["at", "dur"],
+                             "all": ["since", "sfx"]}},
+        "fx_accents": {"ids": list(fx.LIFE), "parts": list(fx.PARTS), "sounds": dict(fx.SOUND),
+                       "keys": sorted(fx.FX_KEYS)},
+        "inserts": {"kinds": list(inserts.KINDS), "boxes": list(inserts.BOXES), "renderers": list(inserts.RENDERERS),
+                    "keys": sorted(inserts.INSERT_KEYS)},
+        "physics": {"items": list(physics.ITEMS), "keys": sorted(physics.PHYS_KEYS),
+                    "body_keys": sorted(physics.BODY_KEYS)},
+        "sound": {"events": [{"kind": k, "from": d} for k, d in SOUND_EVENTS], "ambience": list(sound.AMBIENCE),
+                  "surfaces": list(sound.SURFACES), "impact_materials": list(sound.IMPACT_TONE),
+                  "stems": list(sound.STEMS), "snap": list(sound.SNAP_KINDS),
+                  "shot_keys": sorted(sound.SHOT_SOUND_KEYS), "episode_keys": sorted(sound.EP_SOUND_KEYS),
+                  "synth": list(schema.OPTIONS.get("sfx_types") or []),
+                  "instruments": list(schema.OPTIONS.get("instruments") or [])},
+        "presets": pre,
+        "direction": {"defaults": dict(D), "checklist": [{"id": c, "label": lab, "question": q, "checks": list(ids)}
+                                                         for c, lab, q, ids in dc.CHECKLIST]},
+        "keys": {"episode": sorted(schema.EPISODE_KEYS), "shot": sorted(schema.SHOT_KEYS),
+                 "cast": sorted(schema.CAST_KEYS), "phase": sorted(schema.PHASE_KEYS),
+                 "pane": sorted(schema.PANE_KEYS), "sfx": sorted(schema.SFX_KEYS), "beep": sorted(schema.BEEP_KEYS)},
+        "shotlist": {"format": "video-direction skill §14", "lines": ["REEL", "Cast", "SHOT", "Frame", "Action",
+                                                                     "Acting", "Camera", "Audio", "Extra"]},
+    }
 
 
 def _fmt_look(v2: dict) -> list[str]:
@@ -276,6 +369,7 @@ def catalog_md(cat: dict) -> str:
     L.append("- zones: " + ", ".join(f"`{z}`" for z in v["zones"]) + "; sizes: "
              + ", ".join(f"`{z}`" for z in v["zone_sizes"]))
     L.append("- life: " + ", ".join(f"`{k}`" for k in cat["life"]))
+    L += engine_md(cat.get("engine") or {})
     L += ["", "## Voices (library ids for new characters)", ""]
     for e in cat["voices"]:
         L.append(f"- `{e['id']}`: {e.get('gender') or '-'}, {e.get('age') or '-'}, {e.get('style') or '-'}, "
@@ -286,6 +380,43 @@ def catalog_md(cat: dict) -> str:
     for p in cat["planned"]:
         L.append(f"- {p['section']} `{p['value']}` ({p['stage']}) -> {p.get('fallback') or 'left out'}")
     return "\n".join(L) + "\n"
+
+
+def engine_md(e: dict) -> list[str]:
+    if not e:
+        return []
+
+    def ls(xs):
+        return ", ".join(f"`{x}`" for x in xs)
+    sb = e["safe_box"]
+    L = ["", "## Engine (format 2: what an episode can name)", "",
+         f"- output {e['resolution']}, design space {e['design_space'][0]}x{e['design_space'][1]} (1 du = 1.5 px); "
+         f"safe box x {sb['px'][0]}-{sb['px'][2]}, y {sb['px'][1]}-{sb['px'][3]} px; text at least "
+         f"{e['text_min_px']:g} px",
+         "- beats: " + ls(e["beats"]),
+         "- sizes: " + ls(e["shot"]["sizes"]) + "; angles: " + ls(e["shot"]["angles"]),
+         "- focus parts: " + ls(e["shot"]["focus_parts"]) + "; pov masks: " + ls(e["shot"]["pov_masks"])
+         + "; split: " + ls(e["shot"]["split_layouts"]) + "; lenses: " + ls(e["shot"]["lenses"]),
+         "- light: " + ls(e["shot"]["light"]) + "; grades: " + ls(e["shot"]["grades"]),
+         "- camera moves: " + ls(e["camera"]["moves"]),
+         "- transitions: " + ls(e["transitions"]["names"]) + " (avoid " + ls(e["transitions"]["avoid"]) + ")",
+         "- emotions: " + ls(e["cast"]["emotions"]) + "; aliases: "
+         + ", ".join(f"`{k}`->`{v}`" for k, v in e["cast"]["emotion_alias"].items()),
+         "- gestures: " + ls(e["cast"]["gestures"]),
+         "- held: " + ls(e["cast"]["held"]) + "; chairs: " + ls(e["cast"]["chairs"]),
+         "- looks: " + ls(e["cast"]["looks"]) + ", `at:<id>`; positions: " + ls(e["cast"]["positions"]),
+         "- actions: " + "; ".join(f"`{v}` ({', '.join(e['actions']['keys'][v])})" for v in e["actions"]["verbs"]),
+         "- fx accents: " + ls(e["fx_accents"]["ids"]) + "; insert kinds: " + ls(e["inserts"]["kinds"])
+         + "; insert boxes: " + ls(e["inserts"]["boxes"]),
+         "- physics items: " + ls(e["physics"]["items"]),
+         "- sound events (automatic): " + "; ".join(f"`{x['kind']}` ({x['from']})" for x in e["sound"]["events"]),
+         "- ambience: " + ls(e["sound"]["ambience"]) + "; surfaces: " + ls(e["sound"]["surfaces"])
+         + "; impact materials: " + ls(e["sound"]["impact_materials"]),
+         "- synth sfx: " + ls(e["sound"]["synth"]) + "; music instruments: " + ls(e["sound"]["instruments"]),
+         "- genre presets (direction keys): " + "; ".join(f"`{g}` ({', '.join(sorted(p['direction'])) or '-'})"
+                                                        for g, p in e["presets"].items()),
+         "- direction checklist: " + "; ".join(f"{c['label']}: {c['question']}" for c in e["direction"]["checklist"])]
+    return L
 
 
 def paste_full(prompt: str, catalog: str, pages: dict) -> str:

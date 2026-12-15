@@ -30,12 +30,17 @@ _LOUD_RE = re.compile(r"\b(shout(s|ed|ing)?|scream(s|ed|ing)?|yell(s|ed|ing)?|lo
 EPISODE_KEYS = {"format", "id", "title", "series", "part", "genre", "language", "target_seconds", "captions",
                 "characters", "character_defs", "shots", "music", "description", "notes", "publish", "created",
                 "updated", "tags", "cliffhanger", "next", "fps", "resolution", "renderer", "background_people",
-                "end", "sound"}
+                "end", "sound", "loop"}
 SHOT_KEYS = {"id", "speaker", "dialogue", "direction", "type", "background", "bg", "cast", "camera", "transition",
              "min_seconds", "lead_in", "tail", "sfx", "beep", "props", "effects", "music", "phases", "captions",
              "zoom_punch", "notes", "caption", "style", "pass", "light", "rim",
              "size", "angle", "focus", "pov", "split", "over", "cross", "action", "react",
-             "location", "grade", "background_people", "sound", "insert", "physics", "fx"}
+             "location", "grade", "background_people", "sound", "insert", "physics", "fx",
+             "beat", "time", "cut", "shotlist"}
+# S17 (format 2): story beat of a shot (skill §1 beats + the checklist's punchline / ending items). Metadata for the
+# direction check and the shot-list text; `punchline` / `scare` also default the shot's lead_in to the pause
+BEATS = ["hook", "setup", "trouble", "escalation", "turn", "climax", "cliffhanger", "recap", "punchline", "scare",
+         "reaction", "fact", "clue", "gag"]
 # S5 (format 2): shot grammar keys framed by the camera (engine/framing.py)
 V2_SHOT_KEYS = {"size", "angle", "focus", "pov", "split", "over"}
 PANE_KEYS = {"cast", "background", "bg", "props", "focus", "angle", "size", "over", "location"}
@@ -106,6 +111,7 @@ def build_options(root=ROOT):
         "fx_accents": _g12("fx", "FX"),
         "insert_kinds": _g12("inserts", "KINDS"),
         "physics_items": _g12("physics", "ITEMS"),
+        "beats": list(BEATS),
     }
 
 
@@ -359,6 +365,10 @@ def normalize_shots(data, preset=None):
             else:
                 s.setdefault("transition", preset.get("transitions", {}).get("default", "cut"))
             s.setdefault("min_seconds", pc.get("min_seconds", 2.0))
+            if _is_v2(data) and spk and s.get("beat") in ("punchline", "scare") and "lead_in" not in s:
+                # S17: skill §3 "pause before the punchline: 0.4 to 1 s of stillness, then hit"
+                dr = preset.get("direction") if isinstance(preset.get("direction"), dict) else {}
+                s["lead_in"] = max(float(pc.get("lead_in", .15)), float(dr.get("punch_pause", .5)))
             s.setdefault("lead_in", pc.get("lead_in", .15) if spk else 0.0)
             s.setdefault("music", True)
         shots.append(s)
@@ -498,6 +508,31 @@ def _check_cast(where, cast, data, root, errs, warns, char_ok):
             _check_walk(cw, e["walk"], data, errs, warns)
         if "listen" in e and not isinstance(e["listen"], bool):
             errs.append(f"{cw}: 'listen' must be true or false")
+
+
+TIME_RANGE_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*s?\s*$")
+
+
+def parse_time_range(v):
+    """Planned shot time `"3.7-5.6"` / `"3.7-5.6s"` -> (3.7, 5.6) or None."""
+    m = TIME_RANGE_RE.match(str(v)) if isinstance(v, (str, int, float)) else None
+    if not m:
+        return None
+    a, b = float(m.group(1)), float(m.group(2))
+    return (a, b) if b > a else None
+
+
+def _check_meta(sw, s, warns):
+    """S17 metadata keys: beat, time (planned), cut (why the shot is cut), shotlist (the shot-list text memory)."""
+    b = s.get("beat")
+    if b is not None and b not in BEATS:
+        warns.append(f"{sw}: unknown beat {_allowed(b, BEATS)} (ignored)")
+    if s.get("time") is not None and parse_time_range(s["time"]) is None:
+        warns.append(f"{sw}: time must be a planned range like \"3.7-5.6\" (ignored)")
+    if s.get("cut") is not None and not isinstance(s["cut"], str):
+        warns.append(f"{sw}: cut must be text (why the shot is cut there; ignored)")
+    if s.get("shotlist") is not None and not isinstance(s["shotlist"], dict):
+        warns.append(f"{sw}: shotlist must be a mapping (written by the shot-list import; ignored)")
 
 
 def _check_react(sw, s, data, errs, warns):
@@ -669,6 +704,8 @@ def check_episode(data, root=ROOT):
     lang = data.get("language", "hinglish")
     if lang not in LANGUAGES:
         errs.append(f"episode: unknown language {_allowed(lang, LANGUAGES)}")
+    if "loop" in data and not isinstance(data["loop"], bool):
+        warns.append("episode: loop must be true or false (ignored)")
     if "captions" in data and not isinstance(data["captions"], bool):
         errs.append("episode: captions must be true or false")
     if data.get("end") is not None:
@@ -717,6 +754,7 @@ def check_episode(data, root=ROOT):
                         errs.append(f"{sw}: bad pass time {ps.get('at')!r}")
             if s.get("react") is not None:
                 _check_react(f"shot {i + 1} ({s.get('id', '?')})", s, data, errs, warns)
+            _check_meta(f"shot {i + 1} ({s.get('id', '?')})", s, warns)
             if s.get("action") is not None:
                 # S8/S9 contact verbs (engine/contact.py): give, handshake, hug, sit, stand
                 from . import contact

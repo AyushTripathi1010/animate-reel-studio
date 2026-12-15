@@ -32,14 +32,51 @@ DEFAULT_DIRECTION = {
     "neighbour_face_ratio": 1.3,    # §3 / S5: same size and angle across a cut needs this face-height change
     "neighbour_ssim": 0.7,          # S5: SSIM across a cut must stay below this (270x480 grey)
     "flat_roll_deg": 0.5,           # S5: a non-dutch angle keeps the horizon level (except a shake)
+    # S17 checklist (skill §3, §13, §17; docs/PLATFORM_SPECS.md; docs/REPO_EVAL.md 4c)
+    "punch_pause_min": 0.4,         # §3: 0.4-1 s of stillness (no voice) before the punchline / scare hits
+    "punch_still_zoom": 0.004,      # stillness: camera zoom change per frame at most this (relative)
+    "punch_still_px": 4.0,          # stillness: camera / face centre move per frame at most this (output px)
+    "reaction_window": 1.0,         # §3: a reaction within this many seconds after the punchline
+    "end_tail_s": 1.0,              # §13: stop within 1 s after the last event
+    "recap_max_s": 2.0,             # §13: part 2+ opens with a recap of at most 2 s
+    "loop_ssim": 0.6,               # §13: loop ending: last frame like the first
+    "text_min_px": 56.0,            # readable text: font size (em) at least this many output px
+    "frame1_face": 0.18,            # §2 / gap analysis: frame 1 shows a face >= 18 % of the height ...
+    "frame1_object": 0.15,          # ... or an object / insert >= 15 % of the frame area
 }
+PUNCH_BEATS = ("punchline", "scare")
+PEAK_BEATS = ("climax", "cliffhanger", "punchline", "scare", "gag", "fact", "turn")
+READABLE_TEXT = ("caption", "insert", "fx", "prop")
 
-# §17 items that later stages automate (id, question, stage)
-PENDING = [
-    ("punchline", "Punchline or scare preceded by a pause and followed by a reaction", "S13/S16"),
-    ("ending", "Ending makes the viewer want the next part (cliffhanger beat, ends <= 1 s after last event)", "S17"),
-]
+# §17 items that later stages automate (id, question, stage); S17 automated the last two
+PENDING = []
 MANUAL = [("watched", "Watch the full video with sound, then check the frame strip (a person must tick this)")]
+# The skill's §17 checklist (plus the platform items) as the Studio shows it: (id, short label, question, check ids)
+CHECKLIST = [
+    ("frame1", "Frame 1", "Does frame 1 stop a scroll with sound off?", ["frame1_motion", "frame1_subject"]),
+    ("shots_differ", "Shots differ", "Is every shot different from the one before?",
+     ["neighbour_shots", "shot_sizes", "angles", "zoom_punch", "camera_moves", "transitions"]),
+    ("always_moving", "Always moving", "Any frame with nothing happening for more than 1 second?",
+     ["no_still_second", "acting"]),
+    ("eyelines", "Eyelines", "Do characters look at each other correctly and keep their sides?",
+     ["eyelines", "head_turn", "cast_visibility"]),
+    ("world", "World", "Are location, background life and foreground present?",
+     ["layers", "set_clear", "set_lines", "track"]),
+    ("contact", "Contact", "Do hands and objects actually touch?",
+     ["contact", "feet_on_floor", "feet_on_ground", "foot_slide", "walk", "limbs_attached", "height_ratio"]),
+    ("emotion", "Emotion", "Does emotion show without dialogue?", ["emotion", "lipsync"]),
+    ("punchline", "Punchline", "Is the punchline or scare preceded by a pause and followed by a reaction?",
+     ["punchline", "climax_silence"]),
+    ("ending", "Ending", "Does the ending make the viewer want the next part?", ["ending"]),
+    ("safe_box", "Safe box", "Faces, key action and text inside the platform safe box?",
+     ["safe_zone_skill", "safe_zone_platform", "key_action_safe", "text_safe_box"]),
+    ("text_size", "Text size", "Readable text at least 56 px, no captions unless asked?", ["text_size", "captions"]),
+    ("sound", "Sound", "Voice loudest, a sound for every action, -14 LUFS?",
+     ["loudness", "voice_loudest", "action_sounds", "ambience"]),
+    ("format", "Format", "1080x1920, H.264 High + AAC 48 kHz stereo?", ["output_format"]),
+    ("watched", "Watched", "Watched in full with sound, frame strip checked?", ["watched"]),
+]
+STATUS_RANK = {"fail": 5, "warn": 4, "pass": 3, "info": 2, "not-checked": 1, "manual": 0}
 
 
 def _item(cid, title, status, value=None, detail="", items=None):
@@ -1271,6 +1308,379 @@ def check_still_windows(video, fps, ds):
                  [{"from": round(a, 2), "to": round(b, 2)} for a, b in bad])
 
 
+# ------------------------------------------------------------------ S17: frame 1, punchline, ending, text, key action
+def _fps(tel):
+    return float(tel["fps"])
+
+
+def _shot_span(tel, i):
+    sh = tel["shots"][i]
+    return sh["start_frame"] / _fps(tel), (sh["start_frame"] + sh["frames"]) / _fps(tel)
+
+
+def voice_windows(tel, ep, video=None):
+    """-> [(t0, t1, shot index)] absolute seconds of every spoken line: the render's sound plan, else lead-in to
+    tail of each spoken shot (dry run)."""
+    if video:
+        try:
+            from . import sound as sound_mod
+            if sound_mod.sound_path(video)[0].exists():
+                plan = sound_mod.load_plan(video)
+                return [(float(r["t0"]), float(r["t1"]), int(r["shot"])) for r in plan.get("lines") or []]
+        except Exception:       # noqa: BLE001 - fall back to the shot layout
+            pass
+    shots = ep.get("shots") or []
+    out = []
+    for i, tsh in enumerate(tel["shots"]):
+        s = shots[i] if i < len(shots) else {}
+        if not tsh.get("speaker"):
+            continue
+        a, b = _shot_span(tel, i)
+        t0 = a + float(s.get("lead_in", .15) or 0)
+        t1 = max(t0, b - float(s.get("tail", .25) or 0))
+        out.append((t0, t1, i))
+    return out
+
+
+def _sound_events(tel, ep, video):
+    """Onsets (s) of sfx / foley / transition sounds: the sound plan, else the episode's sfx times."""
+    if video:
+        try:
+            from . import sound as sound_mod
+            if sound_mod.sound_path(video)[0].exists():
+                plan = sound_mod.load_plan(video)
+                return sorted(float(e["at"]) for e in plan.get("events") or [] if e.get("kind") != "line"
+                              and e.get("at") is not None)
+        except Exception:       # noqa: BLE001
+            pass
+    out = []
+    for i, s in enumerate(ep.get("shots") or []):
+        if i >= len(tel["shots"]):
+            break
+        a, b = _shot_span(tel, i)
+        for x in s.get("sfx") or []:
+            try:
+                at = float(x.get("at", 0) or 0)
+            except (TypeError, ValueError):
+                continue
+            out.append(b + at if at < 0 else a + at)
+    return sorted(out)
+
+
+def _beat_of(tel, ep, i):
+    b = tel["shots"][i].get("beat")
+    if b is None and i < len(ep.get("shots") or []):
+        b = (ep["shots"][i] or {}).get("beat")
+    return b
+
+
+def _climax_shots(tel, ep):
+    out = set()
+    snd = ep.get("sound") if isinstance(ep.get("sound"), dict) else {}
+    ids = [sh["id"] for sh in tel["shots"]]
+    if isinstance(snd.get("climax"), str) and snd["climax"] in ids:
+        out.add(ids.index(snd["climax"]))
+    for i, s in enumerate(ep.get("shots") or []):
+        if i < len(ids) and isinstance(s.get("sound"), dict) and s["sound"].get("climax"):
+            out.add(i)
+    return out
+
+
+def _still_frames(tel, t0, t1, ds):
+    """Max camera / face motion per frame between t0 and t1 (frame pairs across a cut are skipped)."""
+    fps = _fps(tel)
+    frames = tel["frames"]
+    f0, f1 = max(0, int(math.floor(t0 * fps))), min(len(frames) - 1, int(math.ceil(t1 * fps)))
+    zmax = pmax = 0.0
+    sc = float(tel.get("scale", 1.5))
+    for f in range(f0 + 1, f1 + 1):
+        a, b = frames[f - 1], frames[f]
+        if a["s"] != b["s"]:
+            continue
+        ca, cb = a.get("cam") or {}, b.get("cam") or {}
+        if ca.get("zoom") and cb.get("zoom"):
+            zmax = max(zmax, abs(cb["zoom"] / ca["zoom"] - 1))
+            pmax = max(pmax, math.hypot(cb.get("cx", 0) - ca.get("cx", 0), cb.get("cy", 0) - ca.get("cy", 0)) * sc
+                       * cb["zoom"])
+        fa = {c["id"]: c for c in a.get("chars", [])}
+        for c in b.get("chars", []):
+            o = fa.get(c["id"])
+            if o is None or not c.get("face") or not o.get("face"):
+                continue
+            ax, ay = (o["face"][0] + o["face"][2]) / 2, (o["face"][1] + o["face"][3]) / 2
+            bx, by = (c["face"][0] + c["face"][2]) / 2, (c["face"][1] + c["face"][3]) / 2
+            pmax = max(pmax, math.hypot(bx - ax, by - ay))
+    ok = zmax <= float(ds["punch_still_zoom"]) and pmax <= float(ds["punch_still_px"])
+    return ok, round(zmax, 5), round(pmax, 2)
+
+
+def _moods_at(tel, t, exclude=None):
+    fps = _fps(tel)
+    f = max(0, min(len(tel["frames"]) - 1, int(round(t * fps))))
+    fr = tel["frames"][f]
+    return fr["s"], {c["id"]: c.get("mood") for c in fr.get("chars", []) if c["id"] != exclude}
+
+
+def check_punchline(tel, ep, ds, video=None):
+    """§3 / §17: every punchline or scare beat (`beat: punchline|scare`, or the climax shot) has 0.4-1 s of stillness
+    without voice before its hit, and a reaction within 1 s after it (a listener's mood changes, or the next shot
+    is a reaction: `beat: reaction`, a silent shot or a `react:` wave)."""
+    title = "Punchline or scare preceded by a pause and followed by a reaction (skill §3)"
+    targets = sorted({i for i in range(len(tel["shots"])) if _beat_of(tel, ep, i) in PUNCH_BEATS}
+                     | _climax_shots(tel, ep))
+    if not targets:
+        genre = str(ep.get("genre", ""))
+        st = "warn" if genre in ("comedy", "horror", "thriller", "drama", "romance", "kids") else "info"
+        return _item("punchline", title, st, None, "no punchline / scare marked: add beat: punchline (or scare) "
+                                                   "to the shot that hits")
+    lines = voice_windows(tel, ep, video)
+    eshots = ep.get("shots") or []
+    items, bad = [], 0
+    win = float(ds["reaction_window"])
+    for i in targets:
+        a, b = _shot_span(tel, i)
+        own = [w for w in lines if w[2] == i]
+        hit = own[0][0] if own else a
+        end = own[-1][1] if own else b
+        before = [w[1] for w in lines if w[1] <= hit + 1e-3 and w[2] != i]
+        gap = hit - max(before) if before else hit
+        pause_ok = gap >= float(ds["punch_pause_min"]) - 1e-3
+        still_ok, zmax, pmax = _still_frames(tel, max(0.0, hit - float(ds["punch_pause_min"])), hit, ds)
+        spk = tel["shots"][i].get("speaker")
+        s0, m0 = _moods_at(tel, end - .05, spk)
+        react = None
+        fps = _fps(tel)
+        f_end = int(round(end * fps))
+        for f in range(f_end, min(len(tel["frames"]), int(round((end + win) * fps)) + 1)):
+            fr = tel["frames"][f]
+            if fr["s"] != s0:
+                nxt = eshots[fr["s"]] if fr["s"] < len(eshots) else {}
+                if _beat_of(tel, ep, fr["s"]) == "reaction" or not tel["shots"][fr["s"]].get("speaker") or \
+                        nxt.get("react") is not None:
+                    react = f"shot {tel['shots'][fr['s']]['id']}"
+                    break
+                s0, m0 = fr["s"], {c["id"]: c.get("mood") for c in fr.get("chars", []) if c["id"] != spk}
+                continue
+            for c in fr.get("chars", []):
+                if c["id"] != spk and c["id"] in m0 and c.get("mood") != m0[c["id"]]:
+                    react = f"{c['id']} {m0[c['id']]} -> {c.get('mood')}"
+                    break
+            if react:
+                break
+        if react is None and i < len(eshots) and eshots[i].get("react") is not None:
+            react = "react wave in the shot"
+        ok = pause_ok and still_ok and react is not None
+        bad += not ok
+        items.append({"shot": tel["shots"][i]["id"], "beat": _beat_of(tel, ep, i) or "climax",
+                      "pause_s": round(gap, 2), "still": still_ok, "zoom_step": zmax, "move_px": pmax,
+                      "reaction": react, "ok": ok})
+    return _item("punchline", title, "pass" if not bad else "fail", {"beats": len(items), "bad": bad},
+                 "; ".join(f"{it['shot']}: pause {it['pause_s']} s{'' if it['still'] else ' (moving)'}, "
+                           f"reaction {it['reaction'] or 'none'}" for it in items), [it for it in items if not it["ok"]])
+
+
+def check_ending(tel, ep, ds, video=None):
+    """§13 / §17: the reel ends on its peak (the last shot, or the last two when the last is the reaction, carries a
+    climax / cliffhanger / punchline / scare / gag / fact / turn beat, or the episode marks `cliffhanger:`), stops
+    within 1 s after the last event (voice end, sound onset), part 2+ opens with a recap of at most 2 s, and a
+    `loop: true` ending matches the first frame (SSIM >= 0.6)."""
+    title = "Ending on the peak, stops within 1 s, recap for part 2+, loop (skill §13)"
+    n = len(tel["shots"])
+    if not n:
+        return _item("ending", title, "not-checked", detail="no shots")
+    beats = [_beat_of(tel, ep, i) for i in range(n)]
+    tail_beats = [beats[-1]] + ([beats[-2]] if n > 1 and beats[-1] == "reaction" else [])
+    clim = _climax_shots(tel, ep)
+    peak = any(b in PEAK_BEATS for b in tail_beats) or bool(ep.get("cliffhanger")) or \
+        bool(clim & {n - 1, n - 2})
+    marked = any(beats) or bool(ep.get("cliffhanger")) or bool(clim)
+    dur = len(tel["frames"]) / _fps(tel)
+    lines = voice_windows(tel, ep, video)
+    evs = _sound_events(tel, ep, video)
+    last = max([w[1] for w in lines] + [e for e in evs if e <= dur] + [0.0])
+    fade = 0.0
+    end = ep.get("end")
+    if (end == "fade-black" or (isinstance(end, dict) and end.get("type") == "fade-black")):
+        fade = float((end if isinstance(end, dict) else {}).get("out", .3) or .3)
+    tail = dur - last
+    tail_ok = tail <= float(ds["end_tail_s"]) + fade + 1e-3
+    bits, st = [], "pass"
+    if not marked:
+        st = "warn"
+        bits.append("no beats marked (add beat: climax / cliffhanger / punchline to the last shot)")
+    elif not peak:
+        st = "fail"
+        bits.append(f"last beat {beats[-1] or 'none'} is not a peak ({', '.join(PEAK_BEATS)})")
+    else:
+        bits.append(f"ends on {'/'.join(b for b in tail_beats if b) or 'cliffhanger'}")
+    bits.append(f"last event at {last:.2f} s, video {dur:.2f} s (tail {tail:.2f} s)")
+    if not tail_ok:
+        st = "fail"
+    part = ep.get("part")
+    recap = None
+    if isinstance(part, int) and part > 1:
+        a, b = _shot_span(tel, 0)
+        recap = beats[0] == "recap" and (b - a) <= float(ds["recap_max_s"]) + .1
+        bits.append(f"part {part}: recap {'ok' if recap else 'missing (first shot beat: recap, <= 2 s)'}")
+        if not recap and st == "pass":
+            st = "warn"
+    loop = None
+    if ep.get("loop") is True:
+        if video:
+            fr = list(metrics.iter_video_gray(video, size=(270, 480)))
+            loop = round(float(metrics.ssim(fr[0].astype(np.float32), fr[-1].astype(np.float32))), 3) if fr else None
+            bits.append(f"loop SSIM {loop}")
+            if loop is None or loop < float(ds["loop_ssim"]):
+                st = "fail"
+        else:
+            bits.append("loop: not checked (no video)")
+    return _item("ending", title, st, {"peak": peak, "tail_s": round(tail, 2), "recap": recap, "loop_ssim": loop},
+                 "; ".join(bits))
+
+
+def check_frame1_subject(tel, ds):
+    """§2: frame 1 shows a face at least 18 % of the height, or a framed object / insert card at least 15 % of the
+    frame (an ECU / insert key, a held object, the data card)."""
+    title = "Frame 1 shows a big face or a striking object (skill §2)"
+    if not tel["frames"]:
+        return _item("frame1_subject", title, "not-checked", detail="no frames")
+    fr = tel["frames"][0]
+    W_, H_ = float(tel["width"]), float(tel["height"])
+    face = 0.0
+    obj = 0.0
+    for c in fr.get("chars", []):
+        if c.get("opacity", 1) <= .05 or c.get("offscreen") or c.get("back"):
+            continue
+        f = c.get("face")
+        if f:
+            face = max(face, (min(f[3], H_) - max(f[1], 0)) / H_)
+        k = c.get("key")
+        if k:
+            obj = max(obj, max(0, min(k[2], W_) - max(k[0], 0)) * max(0, min(k[3], H_) - max(k[1], 0)) / (W_ * H_))
+    for o in fr.get("objs", []):
+        b = o["box"]
+        obj = max(obj, max(0, min(b[2], W_) - max(b[0], 0)) * max(0, min(b[3], H_) - max(b[1], 0)) / (W_ * H_))
+    ins = (fr.get("extras") or {}).get("insert")
+    if ins:
+        b = ins["box"]
+        obj = max(obj, (b[2] - b[0]) * (b[3] - b[1]) / (W_ * H_))
+    ok = face >= float(ds["frame1_face"]) or obj >= float(ds["frame1_object"])
+    return _item("frame1_subject", title, "pass" if ok else "warn", {"face_h": round(face, 3), "object": round(obj, 3)},
+                 f"biggest face {face:.0%} of the height, biggest object {obj:.0%} of the frame (need a face >= "
+                 f"{ds['frame1_face']:.0%} or an object >= {ds['frame1_object']:.0%})")
+
+
+def _texts(tel):
+    if not any("texts" in fr for fr in tel["frames"]):
+        return None
+    out = {}
+    for fr in tel["frames"]:
+        for tx in fr.get("texts") or []:
+            if tx.get("src") not in READABLE_TEXT:
+                continue
+            key = (fr["s"], tx["src"], re.sub(r"\d", "#", tx.get("text", "")))    # a counting number is one text
+            out.setdefault(key, []).append((fr["f"], tx))
+    return out
+
+
+def check_text_safe_box(tel, ds):
+    """PLATFORM_SPECS: every readable on-screen text (captions, insert cards, FX words, prop text) inside the safe
+    box (x 65-950, y 269-1248 at 1080x1920) on every frame it shows, beyond safe_zone_frames frames."""
+    title = "On-screen text inside the platform safe box"
+    tx = _texts(tel)
+    if tx is None:
+        return _item("text_safe_box", title, "not-checked", detail="telemetry has no text records (older render or "
+                                                                   "dry run)")
+    sb = tel.get("safe_box") or _zone_px(tel_mod.SAFE_BOX_FRAC, tel["width"], tel["height"])
+    bad = []
+    for (s, src, text), recs in sorted(tx.items(), key=lambda kv: (kv[0][0], kv[0][1], kv[0][2])):
+        out = [f for f, r in recs if _outside(r["box"], sb)]
+        if len(out) > int(ds["safe_zone_frames"]):
+            bad.append({"shot": tel["shots"][s]["id"], "src": src, "text": text, "frames": len(out),
+                        "box": recs[len(recs) // 2][1]["box"]})
+    return _item("text_safe_box", title, "pass" if not bad else "fail", {"texts": len(tx), "outside": len(bad)},
+                 f"{len(tx)} text item(s), {len(bad)} outside the safe box", bad[:20])
+
+
+def check_text_size(tel, ds):
+    """docs/REPO_EVAL.md 4c: readable text is at least 56 px (font size in output px at 1080x1920, measured on the
+    frames it shows, at its settled size: the biggest size it reaches)."""
+    lim = float(ds["text_min_px"])
+    title = f"Readable text at least {lim:.0f} px"
+    tx = _texts(tel)
+    if tx is None:
+        return _item("text_size", title, "not-checked", detail="telemetry has no text records (older render or "
+                                                               "dry run)")
+    k = float(tel["width"]) / 1080.0
+    small = []
+    sizes = []
+    for (s, src, text), recs in sorted(tx.items(), key=lambda kv: (kv[0][0], kv[0][1], kv[0][2])):
+        px = max(r["px"] for _, r in recs) / k
+        sizes.append(px)
+        if px < lim - .05:
+            small.append({"shot": tel["shots"][s]["id"], "src": src, "text": text, "px": round(px, 1)})
+    return _item("text_size", title, "pass" if not small else "fail",
+                 {"texts": len(sizes), "min_px": round(min(sizes), 1) if sizes else None},
+                 (f"{len(sizes)} text item(s), smallest {min(sizes):.1f} px" if sizes else "no on-screen text")
+                 + (f", {len(small)} below {lim:.0f} px" if small else ""), small[:20])
+
+
+def check_key_action_safe(tel, ds):
+    """PLATFORM_SPECS: key action inside the safe box: held objects and the data card (beyond safe_zone_frames
+    frames per shot; an object thrown by physics may leave the frame)."""
+    title = "Key action (held objects, insert card) inside the platform safe box"
+    sb = tel.get("safe_box") or _zone_px(tel_mod.SAFE_BOX_FRAC, tel["width"], tel["height"])
+    counts = {}
+    n = 0
+    for fr in tel["frames"]:
+        if (fr.get("cam") or {}).get("snap"):
+            continue
+        for o in fr.get("objs", []):
+            if o.get("kind") != "held" or not o.get("holder"):
+                continue
+            n += 1
+            if _outside(o["box"], sb):
+                counts.setdefault((fr["s"], f"{o['holder']}:{o['id']}"), []).append(fr["f"])
+        ins = (fr.get("extras") or {}).get("insert")
+        if ins:
+            n += 1
+            if _outside(ins["box"], sb):
+                counts.setdefault((fr["s"], f"insert:{ins['kind']}"), []).append(fr["f"])
+    bad = {k: v for k, v in counts.items() if len(v) > int(ds["safe_zone_frames"])}
+    items = [{"shot": tel["shots"][s]["id"], "what": w, "frames": len(v)} for (s, w), v in sorted(bad.items())]
+    if not n:
+        return _item("key_action_safe", title, "info", 0, "no held objects or insert cards")
+    return _item("key_action_safe", title, "pass" if not bad else "fail", {"outside": len(bad)},
+                 f"{len(bad)} held object / card run(s) outside the safe box", items)
+
+
+def checklist(checks):
+    """Group the checks into the skill's §17 questions (CHECKLIST) -> [{id, label, title, status, checks}]."""
+    by = {c["id"]: c for c in checks}
+    out = []
+    for cid, label, q, ids in CHECKLIST:
+        sts = [by[i]["status"] for i in ids if i in by]
+        if not sts:
+            st = "not-checked"
+        elif "manual" in sts:
+            st = "manual"
+        elif "fail" in sts:
+            st = "fail"
+        elif "warn" in sts:
+            st = "warn"
+        elif "not-checked" in sts:
+            st = "not-checked"      # say what could not be checked (skill §17, last line)
+        elif "pass" in sts:
+            st = "pass"
+        elif "info" in sts:
+            st = "info"
+        else:
+            st = "not-checked"
+        out.append({"id": cid, "label": label, "title": q, "status": st,
+                    "checks": [{"id": i, "status": by[i]["status"]} for i in ids if i in by]})
+    return out
+
+
 def check(episode, video=None, telemetry=None, root=ROOT, audio_dir=None):
     """-> report dict. episode: path or dict; video: MP4 path; telemetry: sidecar path, dict, or None (sidecar of
     the video if present, else a dry run)."""
@@ -1328,7 +1738,13 @@ def check(episode, video=None, telemetry=None, root=ROOT, audio_dir=None):
         check_transitions(tel, ds, video),
         check_captions(tel, ep),
         check_frame1_motion(video, ds),
+        check_frame1_subject(tel, ds),
         check_still_windows(video, tel["fps"], ds),
+        check_punchline(tel, ep, ds, video),
+        check_ending(tel, ep, ds, video),
+        check_key_action_safe(tel, ds),
+        check_text_safe_box(tel, ds),
+        check_text_size(tel, ds),
         check_loudness(video, ds),
         *sound_checks(video),
     ]
@@ -1341,7 +1757,8 @@ def check(episode, video=None, telemetry=None, root=ROOT, audio_dir=None):
         summary[c["status"]] = summary.get(c["status"], 0) + 1
     return {"episode": ep["id"], "format": tel.get("format"), "video": str(video) if video else None,
             "telemetry": source, "width": tel["width"], "height": tel["height"], "fps": tel["fps"],
-            "frames": len(tel["frames"]), "direction": ds, "checks": checks, "summary": summary}
+            "frames": len(tel["frames"]), "direction": ds, "checks": checks, "summary": summary,
+            "checklist": checklist(checks)}
 
 
 def format_report(rep):
@@ -1352,4 +1769,6 @@ def format_report(rep):
         for it in c["items"][:12]:
             lines.append(f"                {it}")
     lines.append("  summary: " + ", ".join(f"{k} {v}" for k, v in sorted(rep["summary"].items())))
+    if rep.get("checklist"):
+        lines.append("  checklist: " + "  ".join(f"{c['label']}={c['status']}" for c in rep["checklist"]))
     return "\n".join(lines)

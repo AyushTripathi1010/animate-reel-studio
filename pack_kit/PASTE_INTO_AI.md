@@ -254,7 +254,7 @@ It comes at the very end of this message, after the catalog.
 
 ---
 
-# Reel Studio catalog (version 913941)
+# Reel Studio catalog (version 7ef023)
 
 Use only these values. Anything else is replaced by the nearest value or dropped. Values marked *planned* are accepted and drawn with a fallback until that engine stage.
 
@@ -370,39 +370,42 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 
 - `arch` (built)
 - `bed` (furniture)
-- `bench` (furniture) seat
+- `bench` (furniture) seat: back: bool
+- `bin` (fixtures)
 - `board` (built): kind: black/white/notice, text: text60, scribbles: bool
 - `building` (built): floors: 1/12, lit: 0/1, style: house/shop/office/haveli/tower
 - `bush` (nature): count: 1/12
-- `cabinet` (furniture)
+- `cabinet` (furniture): style: almirah/showcase/filing
 - `calendar` (fixtures)
-- `ceiling` (built) full width: lights: tube/panel/bulb/none
+- `ceiling` (built) full width: lights: tube/panel/bulb/none, cornice: bool
 - `chair` (furniture) seat: style: plastic/wooden/stool/office
-- `clock` (fixtures)
+- `clock` (fixtures): dead: bool
 - `cloud` (nature): puffs: 2/5
 - `cobweb` (horror)
 - `cooler` (fixtures)
 - `counter` (furniture)
-- `crowd` (people): count: 1/20, pose: standing/seated/walking
+- `crowd` (people): count: 1/20, pose: standing/seated/walking, kind: generic/office/students/commuters/devotees, acts: list, xs: list, desks: bool
 - `cupboard` (furniture)
 - `curtain` (fixtures)
 - `debris` (horror)
-- `desk` (furniture): monitor: bool
+- `desk` (furniture): monitor: bool, kind: office/teacher/student
 - `display` (built): text: text40, scroll: bool
-- `door` (built): style: wood/metal/glass/sliding/gate/curtain, open: 0/1
+- `door` (built): style: wood/metal/glass/sliding/gate/curtain, open: 0/1, garland: bool
 - `fan` (fixtures): kind: ceiling/table/wall
 - `fence` (built): style: wood/bamboo/iron/wire
 - `fire` (nature): kind: campfire/yajna_kund/diya/torch, size: 0.5/2
 - `floor` (built) full width: surface: tiles/wood/stone/carpet/mud/metal/marble, lines: bool
 - `flowers` (nature): count: 1/12
-- `frame` (fixtures)
+- `frame` (fixtures): kind: photo/plate/mirror/painting, garland: bool
 - `grass` (nature): count: 1/12
-- `ground` (nature) full width: surface: grass/dirt/sand/stone/mud/road
+- `ground` (nature) full width: surface: grass/dirt/sand/stone/mud/road/track
 - `handrail` (fixtures): straps: 0/10
 - `hills` (nature) full width: ridges: 1/4
 - `hut` (built): style: tile/tin/thatch
 - `lamp` (fixtures): kind: street/ceiling/table/lantern/tube/bulb, on: bool
+- `light_patch` (fixtures): strength: 0/1
 - `map` (built): kind: route/city/world
+- `marker` (meta)
 - `mat` (furniture) seat: kind: dari/chatai/rug
 - `monitor` (fixtures): on: bool
 - `moon` (nature): phase: full/half/crescent
@@ -411,13 +414,14 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - `pillar` (built): style: round/square/carved
 - `plant` (fixtures)
 - `pole` (fixtures)
-- `poster` (built): text: text24, shape: rect/round/arrow
+- `poster` (built): text: text24, shape: rect/round/arrow, art: none/picture/planets/abstract
+- `pot` (fixtures): kind: lota/matka/kalash/flowerpot
 - `printer` (fixtures)
 - `railing` (built)
 - `rock` (nature) seat: shape: round/flat/boulder
 - `roof` (built): style: tile/tin/thatch
 - `seat_row` (furniture) seat: count: 2/8, style: metro/bus/waiting
-- `shelf` (furniture): items: books/bottles/files/pots
+- `shelf` (furniture): items: books/bottles/files/pots/shoes
 - `shrine` (built)
 - `sign` (built): text: text24, shape: rect/round/arrow
 - `sky` (nature) full width: time: day/dawn/dusk/night, clouds: 0/6, stars: bool
@@ -428,9 +432,9 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - `table` (furniture): kind: office/dining/card/tea/chowki, cloth: bool
 - `tree` (nature): kind: neem/peepal/banyan/palm/pine/mango/bare, sway: bool
 - `tulsi` (fixtures)
-- `tv` (fixtures): on: bool
+- `tv` (fixtures): on: bool, cover: bool
 - `vehicle` (transport): kind: scooter/bike/car/auto/bus/metro/cycle/cart
-- `wall` (built) full width: pattern: plain/tiles/bricks/panels/stone/cracked, skirting: bool
+- `wall` (built) full width: pattern: plain/tiles/bricks/panels/stone/cracked/stripes, skirting: bool, dado: 0/1280, cornice: bool
 - `water` (nature) full width: kind: river/lake/pond/sea, flow: bool
 - `well` (built)
 - `window` (built): panes: 1/6, view: sky/city/trees/night/tunnel/none, curtains: none/plain/pattern, bars: bool, broken: bool
@@ -438,6 +442,28 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - `seat: true` only on pieces marked seat; a line sits there with `seated: true, chair: seat`
 - zones: `back-wall`, `floor`, `ceiling`, `left`, `right`, `center`, `far-left`, `far-right`, `foreground-left`, `foreground-right`, `foreground-bottom`; sizes: `small`, `medium`, `large`, `full`
 - life: `birds`, `blink`, `clock_tick`, `crowd_bob`, `dust`, `fan_spin`, `fireflies`, `flame`, `flicker`, `leaves`, `passerby`, `rain`, `shake`, `smoke`, `steam`, `students`, `sway`, `water_flow`, `window_scroll`
+
+## Engine (format 2: what an episode can name)
+
+- output 1080x1920, design space 720x1280 (1 du = 1.5 px); safe box x 65-950, y 269-1248 px; text at least 56 px
+- beats: `hook`, `setup`, `trouble`, `escalation`, `turn`, `climax`, `cliffhanger`, `recap`, `punchline`, `scare`, `reaction`, `fact`, `clue`, `gag`
+- sizes: `wide`, `full`, `medium`, `close-up`, `ecu`, `insert`, `two-shot`, `ots`, `pov`, `split`; angles: `eye`, `low`, `high`, `dutch`, `top`
+- focus parts: `face`, `eyes`, `mouth`, `hand`, `item`; pov masks: `phone`, `peephole`, `doorway`, `binoculars`, `keyhole`, `none`; split: `rows`, `cols`; lenses: `dolly`, `zoom`
+- light: `upper-left`, `left`, `right`, `upper-right`, `top`; grades: `day`, `dawn`, `dusk`, `night`
+- camera moves: `static`, `push-in`, `slow-push`, `slow-zoom`, `pull-out`, `punch-in`, `snap-zoom-out`, `zoom-punch`, `pan`, `pan-left`, `pan-right`, `track`, `shake`, `whip-pan`
+- transitions: `cut`, `whoosh-cut`, `flash`, `fade-black`, `glitch`, `iris`, `whip-pan`, `match-cut`, `object-wipe`, `smash-cut`, `sound-lead` (avoid `flash`, `glitch`, `iris`)
+- emotions: `idle`, `happy`, `angry`, `scared`, `shocked`, `smug`, `sad`, `cry`, `love`, `determined`, `confused`, `suspicious`, `evil`, `laugh`, `embarrassed`, `secretive`, `dead`; aliases: `grin`->`happy`, `shock`->`shocked`, `thinking`->`confused`, `shy`->`embarrassed`
+- gestures: `none`, `point`, `point-up`, `hands-up`, `wave`, `facepalm`, `fist`, `shrug`, `thumbs-up`, `phone`, `texting`, `namaste`, `pray`, `clap`, `snatch`, `chin`, `akimbo`, `salute`, `cower`, `belly`, `arms-crossed`, `scratch-head`, `hand-on-neck`, `open-arms`, `hold`, `hands-low`, `hold-rail`
+- held: `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup`; chairs: `plastic`, `stool`, `wooden`, `seat`
+- looks: `center`, `camera`, `left`, `right`, `up`, `down`, `up-left`, `up-right`, `down-left`, `down-right`, `auto`, `at:<id>`; positions: `center`, `left`, `right`, `far-left`, `far-right`, `front`, `back`, `back-left`, `back-right`
+- actions: `give` (from, to, item, at, dur); `handshake` (offer, at, hesitate, bounces, hold); `hug` (at, dur); `sit` (at, dur, chair); `stand` (at, dur)
+- fx accents: `pow`, `impact-star`, `dust-cloud`, `sweat`, `rain`, `fog`, `fireflies`, `sparkles`, `hearts`; insert kinds: `bar_chart`, `count_up`, `scale_compare`, `timeline`; insert boxes: `top`, `middle`, `bottom`, `full`
+- physics items: `phone`, `paper`, `note`, `tiffin`, `key`, `cup`, `report-card`, `book`, `ball`, `chalk`, `slipper`, `box`, `brick`, `debris`
+- sound events (automatic): `footstep` (every foot plant of a cast `walk:` (surface from the location floor)); `contact` (contact actions: contact-tap (give), contact-pat (hug), contact-plop (sit), contact-creak (chair)); `door-open` (a `door` prop whose `open` animates (creak)); `door-shut` (a `door` prop that closes (thud)); `phone-buzz` (a `phone` prop with `buzz:` (vibrate until that time)); `thunder` (a `lightning` prop flash); `hit` (a camera `shake` (and fx `pow` / `impact-star`)); `poof` (fx `dust-cloud`); `impact` (a physics body landing (sound by material)); `transition` (whip-pan whoosh, smash-cut hit (preset `direction.transition_sfx`)); `climax-hit` (the optional hit after the climax silence (`sound: {climax: {hit: ...}}`)); `sfx` (a written `sfx:` entry)
+- ambience: `classroom`, `office`, `home`, `street`, `metro`, `train`, `station`, `market`, `forest`, `jungle`, `temple`, `ashram`, `river`, `rain`, `night`, `wind`, `crowd`, `cafe`, `hospital`, `rooftop`, `drone`; surfaces: `wood`, `tile`, `metal`, `soft`, `carpet`; impact materials: `plastic`, `metal`, `wood`, `soft`, `clay`, `rubber`, `chalk`, `stone`
+- synth sfx: `tone`, `slide`, `thud`, `whoosh`, `noise`, `riser`, `chord`, `heartbeat`, `beep`, `bell`, `glitch`, `wind`, `sub-drop`, `hit`, `file`; music instruments: `pluck`, `piano`, `pad`, `drone`, `pulse`, `none`
+- genre presets (direction keys): `comedy` (light, mood_palette, rim_color); `drama` (mood_palette); `facts` (light, mood_palette, rim_color); `horror` (light, mood_palette, rim_color); `kids` (mood_palette); `motivational` (mood_palette); `mythology` (light, mood_palette, rim_color); `romance` (light, mood_palette, rim_color); `thriller` (mood_palette)
+- direction checklist: Frame 1: Does frame 1 stop a scroll with sound off?; Shots differ: Is every shot different from the one before?; Always moving: Any frame with nothing happening for more than 1 second?; Eyelines: Do characters look at each other correctly and keep their sides?; World: Are location, background life and foreground present?; Contact: Do hands and objects actually touch?; Emotion: Does emotion show without dialogue?; Punchline: Is the punchline or scare preceded by a pause and followed by a reaction?; Ending: Does the ending make the viewer want the next part?; Safe box: Faces, key action and text inside the platform safe box?; Text size: Readable text at least 56 px, no captions unless asked?; Sound: Voice loudest, a sound for every action, -14 LUFS?; Format: 1080x1920, H.264 High + AAC 48 kHz stereo?; Watched: Watched in full with sound, frame strip checked?
 
 ## Voices (library ids for new characters)
 

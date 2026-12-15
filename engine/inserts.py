@@ -48,7 +48,8 @@ def box_of(spec):
     """-> (x0, y0, x1, y1) design px, always inside the safe box."""
     x0, y0, x1, y1 = SAFE[0] + PAD, SAFE[1] + PAD, SAFE[2] - PAD, SAFE[3] - PAD
     b = spec.get("box", "top")
-    hh = (y1 - y0) * .52
+    # S17: text >= 56 px; a scale comparison with a caption has four text rows plus its shapes: a taller card
+    hh = (y1 - y0) * (.70 if spec.get("kind") == "scale_compare" and spec.get("caption") else .52)
     if b == "full":
         return (x0, y0, x1, y1)
     if b == "middle":
@@ -80,9 +81,9 @@ def free_region(S, spec):
     b = box_of(spec)
     x0, y0, x1, y1 = S
     top_room, bot_room = (y1 - (b[3] + GAP)), ((b[1] - GAP) - y0)
-    if b[1] - y0 <= 40 and top_room >= (y1 - y0) * .3:
+    if b[1] - y0 <= 40 and top_room >= (y1 - y0) * .2:      # S17: a tall card still leaves a face row
         return (x0, b[3] + GAP, x1, y1)
-    if y1 - b[3] <= 40 and bot_room >= (y1 - y0) * .3:
+    if y1 - b[3] <= 40 and bot_room >= (y1 - y0) * .2:
         return (x0, y0, x1, b[1] - GAP)
     return S
 
@@ -104,9 +105,14 @@ def text_sizes(box):
     """Em heights (design px) of every text role for a card of this size. Shared by both renderers: the Manim job
     gets them in output px. At 1080 wide a design px is 1.5 output px (title 69 px, labels 48 px)."""
     h = box[3] - box[1]
-    return {"title": min(46.0, h * .12), "label": min(32.0, h * .085), "value": min(34.0, h * .09),
-            "number": min(104.0, h * .3), "sub": min(36.0, h * .095), "caption": min(38.0, h * .1),
-            "year": min(40.0, h * .105), "text": min(31.0, h * .085)}
+    ts = {"title": min(48.0, h * .12), "label": min(32.0, h * .085), "value": min(34.0, h * .09),
+          "number": min(104.0, h * .3), "sub": min(36.0, h * .095), "caption": min(38.0, h * .1),
+          "year": min(40.0, h * .105), "text": min(31.0, h * .085)}
+    # S17: readable text is at least 56 output px (font size = 0.8 em; 1 design px = 1.5 output px at 1080 wide)
+    return {k: max(MIN_EM, v) for k, v in ts.items()}
+
+
+MIN_EM = 56.0 / 1.5 / 0.8 + 0.05     # 46.72 design px em box -> 56.06 px font size
 
 
 def n_items(spec):
@@ -197,7 +203,17 @@ def job_for(spec, preset, n, fps, out_w):
     k = w / (box[2] - box[0])
     return {"spec": content, "n": int(n), "fps": int(fps), "w": w, "h": h, "beats": beats(spec, n),
             "sizes": {r: round(v * k, 2) for r, v in text_sizes(box).items()}, "box_w": round(box[2] - box[0], 3),
-            "palette": palette(spec, preset), "font": spec.get("font", FONT), "version": VERSION, "pin": MANIM_PIN}
+            "palette": palette(spec, preset), "font": spec.get("font", FONT), "version": VERSION, "pin": MANIM_PIN,
+            "template": _template_sha()}
+
+
+def _template_sha():
+    """The Manim template's content hash: a template edit re-bakes the cached cards (S17 fix)."""
+    p = Path(__file__).resolve().parent.parent / "tools" / "manim" / "insert_scene.py"
+    try:
+        return hashlib.sha1(p.read_bytes()).hexdigest()[:12]
+    except OSError:
+        return None
 
 
 def cache_key(job):
@@ -369,6 +385,13 @@ def draw(c, R, si, t, d, st=None):
         c.get_source().set_filter(cairo.FILTER_GOOD)
         c.paint()
         c.restore()
+        from . import textlog
+        if textlog.active():
+            # S17 text telemetry: the Manim card has the native card's layout and text sizes (text_sizes); replay
+            # the native layout on a recording surface with the same matrix so the frame lists its text
+            rc = cairo.Context(cairo.RecordingSurface(cairo.CONTENT_COLOR_ALPHA, None))
+            rc.set_matrix(c.get_matrix())
+            native(rc, spec, fi, n, (x0, y0, x1, y1), pal)
     else:
         native(c, spec, fi, n, (x0, y0, x1, y1), pal)
     c.pop_group_to_source()
@@ -399,6 +422,8 @@ def _text(c, s, x, y, px, col, anchor="c", max_w=None, bold=True):
         c.glyph_path([cairo.Glyph(g, xx + gx, yy + gy) for g, gx, gy in sh[0]])
     else:
         c.move_to(xx, yy); c.text_path(s)
+    from . import textlog
+    textlog.record(c, "insert", s, fs)
     src(c, col); c.fill()
     return wdt
 
@@ -508,7 +533,7 @@ def native(c, spec, fi, n, box, pal):
             if u > 0:
                 _text(c, it.get("label", ""), x, base + lab_px * .8, lab_px, pal["text"], max_w=max(slot * .95, 2 * radii[i]))
                 _text(c, it.get("text", fmt_num(float(it.get("value", 0)), dec, grouping) + str(spec.get("unit", ""))),
-                      x, base + lab_px * 1.95, lab_px * .9, pal["muted"], max_w=max(slot * .95, 2 * radii[i]), bold=False)
+                      x, base + lab_px * 1.95, lab_px, pal["muted"], max_w=max(slot * .95, 2 * radii[i]), bold=False)
             x += radii[i]
         if spec.get("caption"):
             u = _phase(B, fi, 1 + m)
@@ -521,7 +546,7 @@ def native(c, spec, fi, n, box, pal):
     elif kind == "timeline":
         evs = spec.get("events") or []
         m = max(1, len(evs))
-        y = (top + y1) / 2 + 4
+        y = (top + y1) / 2 + 4 - (TS["text"] * .6 if m >= 3 else 0.0)      # S17: room for the staggered row
         lx0, lx1 = x0 + w * .06, x1 - w * .06
         u = _phase(B, fi, 1)
         line(c, [(lx0, y), (lx0 + (lx1 - lx0) * u, y)], pal["text"], 4.0)
@@ -538,7 +563,11 @@ def native(c, spec, fi, n, box, pal):
             _text(c, e.get("label", e.get("year", "")), x, y - 30 - yr_px * .4, yr_px, pal["accent"], max_w=step * .98)
             c.restore()
             c.save(); c.translate(0, (1 - ue) * 10)
-            _text(c, e.get("text", ""), x, y + 32 + tx_px * .5, tx_px, pal["text"], max_w=step * .96, bold=False)
+            # S17: texts >= 56 px; with 3+ events the texts take two staggered rows, so each may be ~2 steps wide
+            stag = m >= 3
+            dy = tx_px * 1.15 if stag and i % 2 else 0.0
+            _text(c, e.get("text", ""), x, y + 32 + tx_px * .5 + dy, tx_px, pal["text"],
+                  max_w=step * (1.9 if stag else .96), bold=False)
             c.restore()
 
 

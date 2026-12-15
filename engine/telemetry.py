@@ -138,6 +138,10 @@ def header(R, spec, durs, starts=None):
                       "camera": cam if isinstance(cam, str) else (cam or {}).get("move", "static"),
                       "transition": s.get("transition"), "speaker": s.get("speaker"),
                       "zoom_punch": bool(s.get("zoom_punch", True))})
+        if s.get("beat") is not None:          # S17: story beat and planned time (checklist punchline / ending)
+            shots[-1]["beat"] = s.get("beat")
+        if s.get("time") is not None:
+            shots[-1]["time"] = str(s.get("time"))
         # S5 shot grammar: size and angle (format 1 and staged format-2 shots: the old type's alias)
         from . import framing
         fs = framing.spec(s)

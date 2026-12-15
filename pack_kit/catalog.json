@@ -1,6 +1,6 @@
 {
  "catalog": 1,
- "version": "913941",
+ "version": "7ef023",
  "reelpack": 3,
  "limits": {
   "reels": 12,
@@ -1428,7 +1428,13 @@
   },
   "bench": {
    "family": "furniture",
-   "seat": true,
+   "params": {
+    "back": "bool"
+   },
+   "seat": true
+  },
+  "bin": {
+   "family": "fixtures",
    "params": {}
   },
   "board": {
@@ -1474,7 +1480,13 @@
   },
   "cabinet": {
    "family": "furniture",
-   "params": {}
+   "params": {
+    "style": [
+     "almirah",
+     "showcase",
+     "filing"
+    ]
+   }
   },
   "calendar": {
    "family": "fixtures",
@@ -1482,19 +1494,19 @@
   },
   "ceiling": {
    "family": "built",
-   "full_width": true,
    "params": {
     "lights": [
      "tube",
      "panel",
      "bulb",
      "none"
-    ]
-   }
+    ],
+    "cornice": "bool"
+   },
+   "full_width": true
   },
   "chair": {
    "family": "furniture",
-   "seat": true,
    "params": {
     "style": [
      "plastic",
@@ -1502,11 +1514,14 @@
      "stool",
      "office"
     ]
-   }
+   },
+   "seat": true
   },
   "clock": {
    "family": "fixtures",
-   "params": {}
+   "params": {
+    "dead": "bool"
+   }
   },
   "cloud": {
    "family": "nature",
@@ -1540,7 +1555,17 @@
      "standing",
      "seated",
      "walking"
-    ]
+    ],
+    "kind": [
+     "generic",
+     "office",
+     "students",
+     "commuters",
+     "devotees"
+    ],
+    "acts": "list",
+    "xs": "list",
+    "desks": "bool"
    }
   },
   "cupboard": {
@@ -1558,7 +1583,12 @@
   "desk": {
    "family": "furniture",
    "params": {
-    "monitor": "bool"
+    "monitor": "bool",
+    "kind": [
+     "office",
+     "teacher",
+     "student"
+    ]
    }
   },
   "display": {
@@ -1582,7 +1612,8 @@
     "open": [
      0,
      1
-    ]
+    ],
+    "garland": "bool"
    }
   },
   "fan": {
@@ -1623,7 +1654,6 @@
   },
   "floor": {
    "family": "built",
-   "full_width": true,
    "params": {
     "surface": [
      "tiles",
@@ -1635,7 +1665,8 @@
      "marble"
     ],
     "lines": "bool"
-   }
+   },
+   "full_width": true
   },
   "flowers": {
    "family": "nature",
@@ -1648,7 +1679,15 @@
   },
   "frame": {
    "family": "fixtures",
-   "params": {}
+   "params": {
+    "kind": [
+     "photo",
+     "plate",
+     "mirror",
+     "painting"
+    ],
+    "garland": "bool"
+   }
   },
   "grass": {
    "family": "nature",
@@ -1661,7 +1700,6 @@
   },
   "ground": {
    "family": "nature",
-   "full_width": true,
    "params": {
     "surface": [
      "grass",
@@ -1669,9 +1707,11 @@
      "sand",
      "stone",
      "mud",
-     "road"
+     "road",
+     "track"
     ]
-   }
+   },
+   "full_width": true
   },
   "handrail": {
    "family": "fixtures",
@@ -1684,13 +1724,13 @@
   },
   "hills": {
    "family": "nature",
-   "full_width": true,
    "params": {
     "ridges": [
      1,
      4
     ]
-   }
+   },
+   "full_width": true
   },
   "hut": {
    "family": "built",
@@ -1716,6 +1756,15 @@
     "on": "bool"
    }
   },
+  "light_patch": {
+   "family": "fixtures",
+   "params": {
+    "strength": [
+     0,
+     1
+    ]
+   }
+  },
   "map": {
    "family": "built",
    "params": {
@@ -1726,16 +1775,20 @@
     ]
    }
   },
+  "marker": {
+   "family": "meta",
+   "params": {}
+  },
   "mat": {
    "family": "furniture",
-   "seat": true,
    "params": {
     "kind": [
      "dari",
      "chatai",
      "rug"
     ]
-   }
+   },
+   "seat": true
   },
   "monitor": {
    "family": "fixtures",
@@ -1755,14 +1808,14 @@
   },
   "mountains": {
    "family": "nature",
-   "full_width": true,
    "params": {
     "ridges": [
      1,
      4
     ],
     "snow": "bool"
-   }
+   },
+   "full_width": true
   },
   "path": {
    "family": "nature",
@@ -1800,6 +1853,23 @@
      "rect",
      "round",
      "arrow"
+    ],
+    "art": [
+     "none",
+     "picture",
+     "planets",
+     "abstract"
+    ]
+   }
+  },
+  "pot": {
+   "family": "fixtures",
+   "params": {
+    "kind": [
+     "lota",
+     "matka",
+     "kalash",
+     "flowerpot"
     ]
    }
   },
@@ -1813,14 +1883,14 @@
   },
   "rock": {
    "family": "nature",
-   "seat": true,
    "params": {
     "shape": [
      "round",
      "flat",
      "boulder"
     ]
-   }
+   },
+   "seat": true
   },
   "roof": {
    "family": "built",
@@ -1834,7 +1904,6 @@
   },
   "seat_row": {
    "family": "furniture",
-   "seat": true,
    "params": {
     "count": [
      2,
@@ -1845,7 +1914,8 @@
      "bus",
      "waiting"
     ]
-   }
+   },
+   "seat": true
   },
   "shelf": {
    "family": "furniture",
@@ -1854,7 +1924,8 @@
      "books",
      "bottles",
      "files",
-     "pots"
+     "pots",
+     "shoes"
     ]
    }
   },
@@ -1875,7 +1946,6 @@
   },
   "sky": {
    "family": "nature",
-   "full_width": true,
    "params": {
     "time": [
      "day",
@@ -1888,12 +1958,13 @@
      6
     ],
     "stars": "bool"
-   }
+   },
+   "full_width": true
   },
   "sofa": {
    "family": "furniture",
-   "seat": true,
-   "params": {}
+   "params": {},
+   "seat": true
   },
   "stairs": {
    "family": "built",
@@ -1958,7 +2029,8 @@
   "tv": {
    "family": "fixtures",
    "params": {
-    "on": "bool"
+    "on": "bool",
+    "cover": "bool"
    }
   },
   "vehicle": {
@@ -1978,7 +2050,6 @@
   },
   "wall": {
    "family": "built",
-   "full_width": true,
    "params": {
     "pattern": [
      "plain",
@@ -1986,14 +2057,20 @@
      "bricks",
      "panels",
      "stone",
-     "cracked"
+     "cracked",
+     "stripes"
     ],
-    "skirting": "bool"
-   }
+    "skirting": "bool",
+    "dado": [
+     0,
+     1280
+    ],
+    "cornice": "bool"
+   },
+   "full_width": true
   },
   "water": {
    "family": "nature",
-   "full_width": true,
    "params": {
     "kind": [
      "river",
@@ -2002,7 +2079,8 @@
      "sea"
     ],
     "flow": "bool"
-   }
+   },
+   "full_width": true
   },
   "well": {
    "family": "built",
@@ -2105,6 +2183,10 @@
     "layer": [
      "bg",
      "mg"
+    ],
+    "y": [
+     200,
+     1400
     ],
     "kind": [
      "person",
@@ -2450,5 +2532,1478 @@
   "default_pose": "standing-scroll",
   "default_held": "scroll",
   "stage": "G15"
+ },
+ "engine": {
+  "format": 2,
+  "resolution": "1080x1920",
+  "fps": [
+   24,
+   30,
+   60
+  ],
+  "design_space": [
+   720,
+   1280
+  ],
+  "safe_box": {
+   "px": [
+    65,
+    269,
+    950,
+    1248
+   ],
+   "du": [
+    43.3,
+    179.3,
+    633.3,
+    832.0
+   ]
+  },
+  "text_min_px": 56.0,
+  "beats": [
+   "hook",
+   "setup",
+   "trouble",
+   "escalation",
+   "turn",
+   "climax",
+   "cliffhanger",
+   "recap",
+   "punchline",
+   "scare",
+   "reaction",
+   "fact",
+   "clue",
+   "gag"
+  ],
+  "shot": {
+   "sizes": [
+    "wide",
+    "full",
+    "medium",
+    "close-up",
+    "ecu",
+    "insert",
+    "two-shot",
+    "ots",
+    "pov",
+    "split"
+   ],
+   "angles": [
+    "eye",
+    "low",
+    "high",
+    "dutch",
+    "top"
+   ],
+   "focus_parts": [
+    "face",
+    "eyes",
+    "mouth",
+    "hand",
+    "item"
+   ],
+   "pov_masks": [
+    "phone",
+    "peephole",
+    "doorway",
+    "binoculars",
+    "keyhole",
+    "none"
+   ],
+   "split_layouts": [
+    "rows",
+    "cols"
+   ],
+   "lenses": [
+    "dolly",
+    "zoom"
+   ],
+   "light": [
+    "upper-left",
+    "left",
+    "right",
+    "upper-right",
+    "top"
+   ],
+   "light_times": [
+    "day",
+    "dawn",
+    "dusk",
+    "night",
+    "indoor-day",
+    "indoor-night"
+   ],
+   "size_bands": {
+    "wide": {
+     "fig_max": 0.45
+    },
+    "full": {
+     "face": [
+      0.1,
+      0.25
+     ]
+    },
+    "medium": {
+     "face": [
+      0.24,
+      0.38
+     ]
+    },
+    "close-up": {
+     "face": [
+      0.38,
+      0.58
+     ]
+    },
+    "ecu": {
+     "feature_w": 0.4
+    },
+    "insert": {
+     "obj": 0.3,
+     "face_max": 0.1
+    },
+    "two-shot": {
+     "face": [
+      0.08,
+      0.3
+     ]
+    },
+    "ots": {
+     "fg_w": [
+      0.18,
+      0.42
+     ],
+     "face": [
+      0.18,
+      0.4
+     ]
+    },
+    "pov": {},
+    "split": {
+     "face_safe": 0.4
+    }
+   },
+   "grades": [
+    "day",
+    "dawn",
+    "dusk",
+    "night"
+   ]
+  },
+  "camera": {
+   "moves": [
+    "static",
+    "push-in",
+    "slow-push",
+    "slow-zoom",
+    "pull-out",
+    "punch-in",
+    "snap-zoom-out",
+    "zoom-punch",
+    "pan",
+    "pan-left",
+    "pan-right",
+    "track",
+    "shake",
+    "whip-pan"
+   ],
+   "defaults": {
+    "push-in": {
+     "amount": 0.1
+    },
+    "slow-push": {
+     "amount": 0.08
+    },
+    "slow-zoom": {
+     "amount": 0.06
+    },
+    "pull-out": {
+     "amount": 0.1
+    },
+    "punch-in": {
+     "amount": 0.2,
+     "frames": 4,
+     "at": 0.3
+    },
+    "snap-zoom-out": {
+     "amount": 0.4,
+     "frames": 5,
+     "at": 0.3
+    },
+    "pan": {
+     "amount": 50.0,
+     "dur": 0.6,
+     "dir": "left"
+    },
+    "pan-left": {
+     "amount": 50.0,
+     "dur": 0.6
+    },
+    "pan-right": {
+     "amount": 50.0,
+     "dur": 0.6
+    },
+    "shake": {
+     "amount": 10.0,
+     "dur": 0.3,
+     "at": 0.0
+    },
+    "zoom-punch": {
+     "amount": 0.2
+    }
+   },
+   "keys": [
+    "amount",
+    "at",
+    "dir",
+    "dur",
+    "follow_voice",
+    "frames",
+    "lens",
+    "move",
+    "shake",
+    "who"
+   ]
+  },
+  "transitions": {
+   "names": [
+    "cut",
+    "whoosh-cut",
+    "flash",
+    "fade-black",
+    "glitch",
+    "iris",
+    "whip-pan",
+    "match-cut",
+    "object-wipe",
+    "smash-cut",
+    "sound-lead"
+   ],
+   "v2": [
+    "match-cut",
+    "object-wipe",
+    "smash-cut",
+    "sound-lead",
+    "whip-pan"
+   ],
+   "avoid": [
+    "flash",
+    "glitch",
+    "iris"
+   ],
+   "wipe_objects": [
+    "person",
+    "pillar",
+    "dark"
+   ]
+  },
+  "cast": {
+   "emotions": [
+    "idle",
+    "happy",
+    "angry",
+    "scared",
+    "shocked",
+    "smug",
+    "sad",
+    "cry",
+    "love",
+    "determined",
+    "confused",
+    "suspicious",
+    "evil",
+    "laugh",
+    "embarrassed",
+    "secretive",
+    "dead"
+   ],
+   "emotion_alias": {
+    "grin": "happy",
+    "shock": "shocked",
+    "thinking": "confused",
+    "shy": "embarrassed"
+   },
+   "gestures": [
+    "none",
+    "point",
+    "point-up",
+    "hands-up",
+    "wave",
+    "facepalm",
+    "fist",
+    "shrug",
+    "thumbs-up",
+    "phone",
+    "texting",
+    "namaste",
+    "pray",
+    "clap",
+    "snatch",
+    "chin",
+    "akimbo",
+    "salute",
+    "cower",
+    "belly",
+    "arms-crossed",
+    "scratch-head",
+    "hand-on-neck",
+    "open-arms",
+    "hold",
+    "hands-low",
+    "hold-rail"
+   ],
+   "two_handed": [
+    "akimbo",
+    "arms-crossed",
+    "belly",
+    "clap",
+    "cower",
+    "hands-low",
+    "hands-up",
+    "namaste",
+    "open-arms",
+    "pray",
+    "shrug",
+    "snatch",
+    "texting"
+   ],
+   "held": [
+    "phone",
+    "report-card",
+    "paper",
+    "tiffin",
+    "note",
+    "key",
+    "cup"
+   ],
+   "chairs": [
+    "plastic",
+    "stool",
+    "wooden",
+    "seat"
+   ],
+   "looks": [
+    "center",
+    "camera",
+    "left",
+    "right",
+    "up",
+    "down",
+    "up-left",
+    "up-right",
+    "down-left",
+    "down-right",
+    "auto"
+   ],
+   "positions": [
+    "center",
+    "left",
+    "right",
+    "far-left",
+    "far-right",
+    "front",
+    "back",
+    "back-left",
+    "back-right"
+   ],
+   "walk_keys": [
+    "at",
+    "dir",
+    "end",
+    "facing",
+    "from",
+    "lead",
+    "pace",
+    "phase",
+    "start",
+    "steps",
+    "to"
+   ],
+   "react_keys": [
+    "at",
+    "except",
+    "gap",
+    "gesture",
+    "leader",
+    "mood",
+    "who"
+   ]
+  },
+  "actions": {
+   "verbs": [
+    "give",
+    "handshake",
+    "hug",
+    "sit",
+    "stand"
+   ],
+   "keys": {
+    "give": [
+     "from",
+     "to",
+     "item",
+     "at",
+     "dur"
+    ],
+    "handshake": [
+     "offer",
+     "at",
+     "hesitate",
+     "bounces",
+     "hold"
+    ],
+    "hug": [
+     "at",
+     "dur"
+    ],
+    "sit": [
+     "at",
+     "dur",
+     "chair"
+    ],
+    "stand": [
+     "at",
+     "dur"
+    ],
+    "all": [
+     "since",
+     "sfx"
+    ]
+   }
+  },
+  "fx_accents": {
+   "ids": [
+    "pow",
+    "impact-star",
+    "dust-cloud",
+    "sweat",
+    "rain",
+    "fog",
+    "fireflies",
+    "sparkles",
+    "hearts"
+   ],
+   "parts": [
+    "face",
+    "head",
+    "hand",
+    "body",
+    "feet"
+   ],
+   "sounds": {
+    "pow": "hit",
+    "impact-star": "hit",
+    "dust-cloud": "poof"
+   },
+   "keys": [
+    "alpha",
+    "area",
+    "at",
+    "body",
+    "color",
+    "colors",
+    "count",
+    "dir",
+    "dur",
+    "dx",
+    "dy",
+    "end",
+    "ground",
+    "hand",
+    "hit",
+    "id",
+    "intensity",
+    "layer",
+    "of",
+    "part",
+    "scale",
+    "seed",
+    "sound",
+    "space",
+    "text",
+    "wind",
+    "x",
+    "y"
+   ]
+  },
+  "inserts": {
+   "kinds": [
+    "bar_chart",
+    "count_up",
+    "scale_compare",
+    "timeline"
+   ],
+   "boxes": [
+    "top",
+    "middle",
+    "bottom",
+    "full"
+   ],
+   "renderers": [
+    "auto",
+    "manim",
+    "native"
+   ],
+   "keys": [
+    "bars",
+    "box",
+    "caption",
+    "card",
+    "decimals",
+    "end",
+    "events",
+    "font",
+    "from",
+    "grouping",
+    "items",
+    "kind",
+    "label",
+    "max",
+    "notes",
+    "palette",
+    "prefix",
+    "renderer",
+    "shape",
+    "source",
+    "start",
+    "suffix",
+    "title",
+    "to",
+    "unit"
+   ]
+  },
+  "physics": {
+   "items": [
+    "phone",
+    "paper",
+    "note",
+    "tiffin",
+    "key",
+    "cup",
+    "report-card",
+    "book",
+    "ball",
+    "chalk",
+    "slipper",
+    "box",
+    "brick",
+    "debris"
+   ],
+   "keys": [
+    "bodies",
+    "floor",
+    "gravity",
+    "heads",
+    "seed",
+    "sound",
+    "substeps",
+    "surfaces",
+    "walls"
+   ],
+   "body_keys": [
+    "angle",
+    "at",
+    "bounce",
+    "color",
+    "count",
+    "friction",
+    "from",
+    "hand",
+    "id",
+    "item",
+    "layer",
+    "mass",
+    "release",
+    "scale",
+    "size",
+    "sound",
+    "speed",
+    "spin",
+    "spread",
+    "v",
+    "x",
+    "y"
+   ]
+  },
+  "sound": {
+   "events": [
+    {
+     "kind": "footstep",
+     "from": "every foot plant of a cast `walk:` (surface from the location floor)"
+    },
+    {
+     "kind": "contact",
+     "from": "contact actions: contact-tap (give), contact-pat (hug), contact-plop (sit), contact-creak (chair)"
+    },
+    {
+     "kind": "door-open",
+     "from": "a `door` prop whose `open` animates (creak)"
+    },
+    {
+     "kind": "door-shut",
+     "from": "a `door` prop that closes (thud)"
+    },
+    {
+     "kind": "phone-buzz",
+     "from": "a `phone` prop with `buzz:` (vibrate until that time)"
+    },
+    {
+     "kind": "thunder",
+     "from": "a `lightning` prop flash"
+    },
+    {
+     "kind": "hit",
+     "from": "a camera `shake` (and fx `pow` / `impact-star`)"
+    },
+    {
+     "kind": "poof",
+     "from": "fx `dust-cloud`"
+    },
+    {
+     "kind": "impact",
+     "from": "a physics body landing (sound by material)"
+    },
+    {
+     "kind": "transition",
+     "from": "whip-pan whoosh, smash-cut hit (preset `direction.transition_sfx`)"
+    },
+    {
+     "kind": "climax-hit",
+     "from": "the optional hit after the climax silence (`sound: {climax: {hit: ...}}`)"
+    },
+    {
+     "kind": "sfx",
+     "from": "a written `sfx:` entry"
+    }
+   ],
+   "ambience": [
+    "classroom",
+    "office",
+    "home",
+    "street",
+    "metro",
+    "train",
+    "station",
+    "market",
+    "forest",
+    "jungle",
+    "temple",
+    "ashram",
+    "river",
+    "rain",
+    "night",
+    "wind",
+    "crowd",
+    "cafe",
+    "hospital",
+    "rooftop",
+    "drone"
+   ],
+   "surfaces": [
+    "wood",
+    "tile",
+    "metal",
+    "soft",
+    "carpet"
+   ],
+   "impact_materials": [
+    "plastic",
+    "metal",
+    "wood",
+    "soft",
+    "clay",
+    "rubber",
+    "chalk",
+    "stone"
+   ],
+   "stems": [
+    "voice",
+    "music",
+    "ambience",
+    "sfx",
+    "foley"
+   ],
+   "snap": [
+    "cuts",
+    "sfx"
+   ],
+   "shot_keys": [
+    "ambience",
+    "climax",
+    "events",
+    "snap"
+   ],
+   "episode_keys": [
+    "ambience",
+    "ambience_lu",
+    "climax",
+    "climax_quiet",
+    "duck_attack",
+    "duck_db",
+    "duck_hold",
+    "duck_release",
+    "events",
+    "foley_gain",
+    "footsteps",
+    "quiet_db",
+    "snap",
+    "snap_window",
+    "stems",
+    "voice_lu",
+    "voice_margin",
+    "xfade"
+   ],
+   "synth": [
+    "tone",
+    "slide",
+    "thud",
+    "whoosh",
+    "noise",
+    "riser",
+    "chord",
+    "heartbeat",
+    "beep",
+    "bell",
+    "glitch",
+    "wind",
+    "sub-drop",
+    "hit",
+    "file"
+   ],
+   "instruments": [
+    "pluck",
+    "piano",
+    "pad",
+    "drone",
+    "pulse",
+    "none"
+   ]
+  },
+  "presets": {
+   "comedy": {
+    "description": "Bright, warm, punchy. Ray-burst backgrounds, pluck music bed, whoosh on every cut.",
+    "pacing": {
+     "min_seconds": 2.0,
+     "max_seconds": 3.0,
+     "lead_in": 0.15,
+     "tail": 0.25
+    },
+    "direction": {
+     "light": "upper-left",
+     "rim_color": "fff1d0",
+     "mood_palette": {
+      "background": "f9c86b",
+      "main": "2f7fd6",
+      "accent": "e8483a"
+     }
+    },
+    "sfx": [
+     "boing",
+     "boom",
+     "click",
+     "deflate",
+     "ding",
+     "heartbeat",
+     "phone-ping",
+     "pop",
+     "ring",
+     "sad-trombone",
+     "slam",
+     "soul-rise",
+     "swoosh-up",
+     "thud",
+     "whoosh"
+    ],
+    "transitions": {
+     "default": "whoosh-cut",
+     "sfx": {
+      "whoosh-cut": "whoosh",
+      "flash": "ding",
+      "glitch": "click"
+     },
+     "sfx_offset": -0.1
+    },
+    "zoom_punch": {
+     "strength": 0.12,
+     "duration": 0.18,
+     "drift": 0.012
+    }
+   },
+   "drama": {
+    "description": "Emotional, warm-muted tones. Soft piano, gentle fades, slower pacing.",
+    "pacing": {
+     "min_seconds": 2.4,
+     "max_seconds": 3.2,
+     "lead_in": 0.3,
+     "tail": 0.4
+    },
+    "direction": {
+     "mood_palette": {
+      "background": "3b3a4f",
+      "main": "8c7a6b",
+      "accent": "e2b77a"
+     }
+    },
+    "sfx": [
+     "bell",
+     "ding",
+     "heartbeat",
+     "phone-ping",
+     "slam",
+     "sting",
+     "thud",
+     "whoosh"
+    ],
+    "transitions": {
+     "default": "cut",
+     "sfx": {
+      "whoosh-cut": "whoosh"
+     },
+     "sfx_offset": -0.1
+    },
+    "zoom_punch": {
+     "strength": 0.03,
+     "duration": 0.3,
+     "drift": 0.01
+    }
+   },
+   "facts": {
+    "description": "Clear and curious. Deep navy and teal with a bright yellow accent, quick pops and dings, steady pace.",
+    "pacing": {
+     "min_seconds": 2.2,
+     "max_seconds": 3.0,
+     "lead_in": 0.15,
+     "tail": 0.3
+    },
+    "direction": {
+     "light": "upper-left",
+     "rim_color": "e8f6ff",
+     "mood_palette": {
+      "background": "10243e",
+      "main": "1fa3a3",
+      "accent": "ffd23f"
+     }
+    },
+    "sfx": [
+     "click",
+     "ding",
+     "pop",
+     "riser",
+     "swoosh-up",
+     "thud",
+     "whoosh"
+    ],
+    "transitions": {
+     "default": "whoosh-cut",
+     "sfx": {
+      "whoosh-cut": "whoosh",
+      "flash": "ding"
+     },
+     "sfx_offset": -0.1
+    },
+    "zoom_punch": {
+     "strength": 0.06,
+     "duration": 0.2,
+     "drift": 0.01
+    }
+   },
+   "horror": {
+    "description": "Dark, cold, desaturated. Slow creeping zoom, low drone, sudden stingers, flickering lights.",
+    "pacing": {
+     "min_seconds": 2.2,
+     "max_seconds": 3.4,
+     "lead_in": 0.25,
+     "tail": 0.35
+    },
+    "direction": {
+     "light": "top",
+     "rim_color": "b9c8ff",
+     "mood_palette": {
+      "background": "0e1424",
+      "main": "3a4a5e",
+      "accent": "b3202a"
+     }
+    },
+    "sfx": [
+     "bell",
+     "boom",
+     "creak",
+     "ding",
+     "glitch",
+     "heartbeat",
+     "phone-ping",
+     "riser",
+     "slam",
+     "sting",
+     "thud",
+     "thunder",
+     "whisper",
+     "whoosh",
+     "wind"
+    ],
+    "transitions": {
+     "default": "cut",
+     "sfx": {
+      "whoosh-cut": "whoosh",
+      "flash": "thunder",
+      "glitch": "glitch"
+     },
+     "sfx_offset": -0.05
+    },
+    "zoom_punch": {
+     "strength": 0.04,
+     "duration": 0.3,
+     "drift": 0.02
+    }
+   },
+   "kids": {
+    "description": "Bright primary colours, bouncy piano, playful sounds. No swearing, gentle scares only.",
+    "pacing": {
+     "min_seconds": 2.0,
+     "max_seconds": 3.0,
+     "lead_in": 0.15,
+     "tail": 0.3
+    },
+    "direction": {
+     "mood_palette": {
+      "background": "bdebff",
+      "main": "6ccb5f",
+      "accent": "ff8a3d"
+     }
+    },
+    "sfx": [
+     "boing",
+     "ding",
+     "phone-ping",
+     "pop",
+     "slide-down",
+     "sparkle",
+     "thud",
+     "whoosh"
+    ],
+    "transitions": {
+     "default": "whoosh-cut",
+     "sfx": {
+      "whoosh-cut": "whoosh",
+      "flash": "sparkle",
+      "iris": "pop"
+     },
+     "sfx_offset": -0.1
+    },
+    "zoom_punch": {
+     "strength": 0.1,
+     "duration": 0.2,
+     "drift": 0.01
+    }
+   },
+   "motivational": {
+    "description": "Bright and warm. Sunrise golds, rising pulse, punchy zooms, sparkles and sun rays.",
+    "pacing": {
+     "min_seconds": 2.0,
+     "max_seconds": 2.8,
+     "lead_in": 0.12,
+     "tail": 0.25
+    },
+    "direction": {
+     "mood_palette": {
+      "background": "1b1f3b",
+      "main": "f26b38",
+      "accent": "ffe08a"
+     }
+    },
+    "sfx": [
+     "boom",
+     "ding",
+     "footsteps",
+     "heartbeat",
+     "impact",
+     "riser",
+     "sparkle",
+     "thud",
+     "whoosh"
+    ],
+    "transitions": {
+     "default": "whoosh-cut",
+     "sfx": {
+      "whoosh-cut": "whoosh",
+      "flash": "impact"
+     },
+     "sfx_offset": -0.1
+    },
+    "zoom_punch": {
+     "strength": 0.1,
+     "duration": 0.2,
+     "drift": 0.015
+    }
+   },
+   "mythology": {
+    "description": "Warm and reverent. Sandstone, saffron and gold, bells and drones, slow pushes and held shots.",
+    "pacing": {
+     "min_seconds": 2.6,
+     "max_seconds": 3.6,
+     "lead_in": 0.3,
+     "tail": 0.5
+    },
+    "direction": {
+     "light": "upper-right",
+     "rim_color": "ffe2a8",
+     "mood_palette": {
+      "background": "f3d9a4",
+      "main": "b5542a",
+      "accent": "e8b83a"
+     }
+    },
+    "sfx": [
+     "bell",
+     "boom",
+     "conch",
+     "ding",
+     "sting",
+     "thud",
+     "whoosh"
+    ],
+    "transitions": {
+     "default": "cut",
+     "sfx": {
+      "whoosh-cut": "whoosh",
+      "flash": "bell"
+     },
+     "sfx_offset": -0.1
+    },
+    "zoom_punch": {
+     "strength": 0.03,
+     "duration": 0.3,
+     "drift": 0.01
+    }
+   },
+   "romance": {
+    "description": "Soft pinks and golden light, pad bed, hearts and sparkles, gentle pacing.",
+    "pacing": {
+     "min_seconds": 2.2,
+     "max_seconds": 3.2,
+     "lead_in": 0.2,
+     "tail": 0.35
+    },
+    "direction": {
+     "light": "upper-right",
+     "rim_color": "ffd6c2",
+     "mood_palette": {
+      "background": "ffd6c9",
+      "main": "c85c7a",
+      "accent": "ffb347"
+     }
+    },
+    "sfx": [
+     "ding",
+     "heartbeat",
+     "phone-ping",
+     "pop",
+     "sparkle",
+     "thud",
+     "whoosh"
+    ],
+    "transitions": {
+     "default": "cut",
+     "sfx": {
+      "whoosh-cut": "whoosh",
+      "flash": "sparkle"
+     },
+     "sfx_offset": -0.1
+    },
+    "zoom_punch": {
+     "strength": 0.05,
+     "duration": 0.25,
+     "drift": 0.01
+    }
+   },
+   "thriller": {
+    "description": "Tense and cool. Teal/amber grade, pulse bed, hard cuts and glitches.",
+    "pacing": {
+     "min_seconds": 1.8,
+     "max_seconds": 2.8,
+     "lead_in": 0.12,
+     "tail": 0.2
+    },
+    "direction": {
+     "mood_palette": {
+      "background": "101820",
+      "main": "2f6f7e",
+      "accent": "f2a93b"
+     }
+    },
+    "sfx": [
+     "boom",
+     "ding",
+     "glitch",
+     "heartbeat",
+     "hit",
+     "phone-ping",
+     "riser",
+     "slam",
+     "thud",
+     "tick",
+     "whoosh"
+    ],
+    "transitions": {
+     "default": "cut",
+     "sfx": {
+      "whoosh-cut": "whoosh",
+      "glitch": "glitch",
+      "flash": "hit"
+     },
+     "sfx_offset": -0.05
+    },
+    "zoom_punch": {
+     "strength": 0.08,
+     "duration": 0.15,
+     "drift": 0.015
+    }
+   }
+  },
+  "direction": {
+   "defaults": {
+    "punch_share": 0.3,
+    "safe_zone_frames": 3,
+    "frame1_motion": 1.5,
+    "still_window_s": 1.0,
+    "still_diff": 0.25,
+    "lufs": -14.0,
+    "lufs_tol": 1.0,
+    "true_peak": -1.5,
+    "neighbour_face_ratio": 1.3,
+    "neighbour_ssim": 0.7,
+    "flat_roll_deg": 0.5,
+    "punch_pause_min": 0.4,
+    "punch_still_zoom": 0.004,
+    "punch_still_px": 4.0,
+    "reaction_window": 1.0,
+    "end_tail_s": 1.0,
+    "recap_max_s": 2.0,
+    "loop_ssim": 0.6,
+    "text_min_px": 56.0,
+    "frame1_face": 0.18,
+    "frame1_object": 0.15
+   },
+   "checklist": [
+    {
+     "id": "frame1",
+     "label": "Frame 1",
+     "question": "Does frame 1 stop a scroll with sound off?",
+     "checks": [
+      "frame1_motion",
+      "frame1_subject"
+     ]
+    },
+    {
+     "id": "shots_differ",
+     "label": "Shots differ",
+     "question": "Is every shot different from the one before?",
+     "checks": [
+      "neighbour_shots",
+      "shot_sizes",
+      "angles",
+      "zoom_punch",
+      "camera_moves",
+      "transitions"
+     ]
+    },
+    {
+     "id": "always_moving",
+     "label": "Always moving",
+     "question": "Any frame with nothing happening for more than 1 second?",
+     "checks": [
+      "no_still_second",
+      "acting"
+     ]
+    },
+    {
+     "id": "eyelines",
+     "label": "Eyelines",
+     "question": "Do characters look at each other correctly and keep their sides?",
+     "checks": [
+      "eyelines",
+      "head_turn",
+      "cast_visibility"
+     ]
+    },
+    {
+     "id": "world",
+     "label": "World",
+     "question": "Are location, background life and foreground present?",
+     "checks": [
+      "layers",
+      "set_clear",
+      "set_lines",
+      "track"
+     ]
+    },
+    {
+     "id": "contact",
+     "label": "Contact",
+     "question": "Do hands and objects actually touch?",
+     "checks": [
+      "contact",
+      "feet_on_floor",
+      "feet_on_ground",
+      "foot_slide",
+      "walk",
+      "limbs_attached",
+      "height_ratio"
+     ]
+    },
+    {
+     "id": "emotion",
+     "label": "Emotion",
+     "question": "Does emotion show without dialogue?",
+     "checks": [
+      "emotion",
+      "lipsync"
+     ]
+    },
+    {
+     "id": "punchline",
+     "label": "Punchline",
+     "question": "Is the punchline or scare preceded by a pause and followed by a reaction?",
+     "checks": [
+      "punchline",
+      "climax_silence"
+     ]
+    },
+    {
+     "id": "ending",
+     "label": "Ending",
+     "question": "Does the ending make the viewer want the next part?",
+     "checks": [
+      "ending"
+     ]
+    },
+    {
+     "id": "safe_box",
+     "label": "Safe box",
+     "question": "Faces, key action and text inside the platform safe box?",
+     "checks": [
+      "safe_zone_skill",
+      "safe_zone_platform",
+      "key_action_safe",
+      "text_safe_box"
+     ]
+    },
+    {
+     "id": "text_size",
+     "label": "Text size",
+     "question": "Readable text at least 56 px, no captions unless asked?",
+     "checks": [
+      "text_size",
+      "captions"
+     ]
+    },
+    {
+     "id": "sound",
+     "label": "Sound",
+     "question": "Voice loudest, a sound for every action, -14 LUFS?",
+     "checks": [
+      "loudness",
+      "voice_loudest",
+      "action_sounds",
+      "ambience"
+     ]
+    },
+    {
+     "id": "format",
+     "label": "Format",
+     "question": "1080x1920, H.264 High + AAC 48 kHz stereo?",
+     "checks": [
+      "output_format"
+     ]
+    },
+    {
+     "id": "watched",
+     "label": "Watched",
+     "question": "Watched in full with sound, frame strip checked?",
+     "checks": [
+      "watched"
+     ]
+    }
+   ]
+  },
+  "keys": {
+   "episode": [
+    "background_people",
+    "captions",
+    "character_defs",
+    "characters",
+    "cliffhanger",
+    "created",
+    "description",
+    "end",
+    "format",
+    "fps",
+    "genre",
+    "id",
+    "language",
+    "loop",
+    "music",
+    "next",
+    "notes",
+    "part",
+    "publish",
+    "renderer",
+    "resolution",
+    "series",
+    "shots",
+    "sound",
+    "tags",
+    "target_seconds",
+    "title",
+    "updated"
+   ],
+   "shot": [
+    "action",
+    "angle",
+    "background",
+    "background_people",
+    "beat",
+    "beep",
+    "bg",
+    "camera",
+    "caption",
+    "captions",
+    "cast",
+    "cross",
+    "cut",
+    "dialogue",
+    "direction",
+    "effects",
+    "focus",
+    "fx",
+    "grade",
+    "id",
+    "insert",
+    "lead_in",
+    "light",
+    "location",
+    "min_seconds",
+    "music",
+    "notes",
+    "over",
+    "pass",
+    "phases",
+    "physics",
+    "pov",
+    "props",
+    "react",
+    "rim",
+    "sfx",
+    "shotlist",
+    "size",
+    "sound",
+    "speaker",
+    "split",
+    "style",
+    "tail",
+    "time",
+    "transition",
+    "type",
+    "zoom_punch"
+   ],
+   "cast": [
+    "chair",
+    "crouch",
+    "enter",
+    "exit",
+    "facing",
+    "flip",
+    "floor",
+    "gesture",
+    "gesture_side",
+    "ground",
+    "held",
+    "hide",
+    "listen",
+    "look",
+    "mood",
+    "move",
+    "opacity",
+    "position",
+    "safe",
+    "scale",
+    "seated",
+    "shadow",
+    "show",
+    "still",
+    "talking",
+    "tilt",
+    "time_offset",
+    "walk",
+    "weight",
+    "who",
+    "x",
+    "y",
+    "z"
+   ],
+   "phase": [
+    "background",
+    "bg",
+    "camera",
+    "cast",
+    "effects",
+    "location",
+    "props",
+    "start",
+    "type"
+   ],
+   "pane": [
+    "angle",
+    "background",
+    "bg",
+    "cast",
+    "focus",
+    "location",
+    "over",
+    "props",
+    "size"
+   ],
+   "sfx": [
+    "at",
+    "decay",
+    "dur",
+    "every",
+    "f0",
+    "f1",
+    "file",
+    "freq",
+    "freqs",
+    "gain",
+    "name",
+    "parts",
+    "repeat",
+    "seed",
+    "smooth",
+    "snap",
+    "type",
+    "vol"
+   ],
+   "beep": [
+    "end",
+    "occurrence",
+    "start",
+    "word"
+   ]
+  },
+  "shotlist": {
+   "format": "video-direction skill §14",
+   "lines": [
+    "REEL",
+    "Cast",
+    "SHOT",
+    "Frame",
+    "Action",
+    "Acting",
+    "Camera",
+    "Audio",
+    "Extra"
+   ]
+  }
  }
 }

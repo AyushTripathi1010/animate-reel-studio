@@ -108,6 +108,54 @@ def beep_popover(P: dict, ep: str):
                 flow.muted(f"+ {len(ranges)} time range{'s' if len(ranges) != 1 else ''}")
 
 
+CHK_MARK = {"pass": "✓", "fail": "✕", "warn": "!", "manual": "○", "not-checked": "–", "info": "·"}
+
+
+def _checklist_data(ep: str, variant: str) -> dict:
+    return api.cached(f"chk:{ep}:{variant}", 10.0,
+                      lambda: api.get(f"/api/episodes/{ep}/checklist", params={"variant": variant}))
+
+
+def _run_checklist(ep: str, variant: str):
+    if flow.act("POST", f"/api/episodes/{ep}/checklist", json={"variant": variant, "wait": True},
+                timeout=300) is not None:
+        api.invalidate(f"chk:{ep}:")
+
+
+def _set_watched(ep: str, variant: str):
+    on = bool(st.session_state.get(f"chk_watched_{ep}_{variant}"))
+    if flow.act("PUT", f"/api/episodes/{ep}/checklist/watched", json={"variant": variant, "watched": on}) is not None:
+        api.invalidate(f"chk:{ep}:")
+
+
+def checklist_block(ep: str, variant: str):
+    """S17: the direction checklist (skill §17) as a compact pass / fail list."""
+    try:
+        d = _checklist_data(ep, variant)
+    except api.ApiError:
+        return
+    rep = d.get("report") or {}
+    groups = rep.get("checklist") or []
+    with st.container(key=f"rs_chk_{ep}"):
+        with st.container(horizontal=True, gap="small", vertical_alignment="center"):
+            st.html('<div class="vchk-h">Checklist'
+                    + (' <span class="vchk-old">old</span>' if d.get("state") == "stale" else "") + "</div>")
+            if st.button("", key=f"chk_run_{ep}_{variant}", icon=":material/refresh:", type="tertiary",
+                         help="Run the checklist"):
+                with st.spinner(""):
+                    _run_checklist(ep, variant)
+                st.rerun(scope="app")
+        if groups:
+            st.html('<div class="vchk">' + "".join(
+                f'<div class="vchk-i s-{flow.esc(g["status"])}" title="{flow.esc(g.get("title", ""))}">'
+                f'<i>{CHK_MARK.get(g["status"], "·")}</i>{flow.esc(g["label"])}</div>'
+                for g in groups if g["id"] != "watched") + "</div>")
+            if d.get("variant"):
+                st.session_state[f"chk_watched_{ep}_{variant}"] = bool(rep.get("watched"))
+                st.checkbox("Watched with sound", key=f"chk_watched_{ep}_{variant}", on_change=_set_watched,
+                            args=(ep, variant))
+
+
 def player(P: dict, ep: str, rd: dict, s: str, ap: dict):
     vids = rd.get("videos") or {}
     have = [k for k in ("uncensored", "clean") if exists(vids.get(k))]
@@ -163,6 +211,8 @@ def player(P: dict, ep: str, rd: dict, s: str, ap: dict):
             if stats:
                 st.html('<div class="vstats">' + "".join(f"<span>{flow.esc(a)}</span><b>{flow.esc(b)}</b>"
                                                          for a, b in stats) + "</div>")
+            if choice in have and s != "running":
+                checklist_block(ep, choice)
     with left:
         with st.container(key="rs_phone"):
             if choice in have:

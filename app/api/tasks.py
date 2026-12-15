@@ -492,8 +492,28 @@ def render_job(ep_id: str, variants: list[str], audio: str = "converted", force:
         finally:
             shutil.rmtree(work, ignore_errors=True)
         made = [v for v, o in outputs.items() if not o.get("skipped")]
+        for v in made:  # S17: the direction checklist of the new video (never fails the render)
+            try:
+                job.progress(0.995, f"{v}: direction checklist")
+                from . import checklist
+                rep = checklist.run(ep_id, v)
+                outputs[v]["checklist"] = rep.get("summary")
+            except Exception as e:  # noqa: BLE001
+                job.log(f"{v}: checklist not run: {type(e).__name__}: {e}")
         msg = f"Video ready ({', '.join(made)})" if made else "Video already up to date"
         return {"message": msg, "outputs": outputs}
+    return run
+
+
+# ------------------------------------------------------------------ direction checklist (S17)
+def checklist_job(ep_id: str, variant: str | None):
+    def run(job: Job):
+        from . import checklist
+        job.progress(0.05, "Checking the video against the direction checklist")
+        rep = checklist.run(ep_id, variant)
+        s = rep.get("summary") or {}
+        return {"message": f"Checklist: {s.get('fail', 0)} fail, {s.get('warn', 0)} warn, {s.get('pass', 0)} pass",
+                "summary": s, "variant": rep.get("variant")}
     return run
 
 

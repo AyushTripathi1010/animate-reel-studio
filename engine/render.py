@@ -379,7 +379,21 @@ def mouth_level(a, peak, t, lead, fps=FPS):
 
 def draw_full_frame(surf, R, si, t, d, m, frame_no, tel=None):
     """Draw one finished frame on `surf` (any size; the 720x1280 design space is scaled to fit its width).
-    tel: dict to fill with the frame's telemetry record, or None."""
+    tel: dict to fill with the frame's telemetry record, or None (S17: the record also lists the frame's readable
+    text, `texts`, engine/textlog.py)."""
+    if tel is None:
+        return _draw_full_frame(surf, R, si, t, d, m, frame_no, None)
+    from . import textlog
+    textlog.start()
+    try:
+        view = _draw_full_frame(surf, R, si, t, d, m, frame_no, tel)
+    finally:
+        texts = textlog.stop()
+    tel["texts"] = texts
+    return view
+
+
+def _draw_full_frame(surf, R, si, t, d, m, frame_no, tel=None):
     c = cairo.Context(surf)
     k = surf.get_width() / W
     if k != 1.0:
@@ -430,7 +444,8 @@ def draw_full_frame(surf, R, si, t, d, m, frame_no, tel=None):
     cap = shot.get("captions", R["ep"].get("captions", False))
     show_cap = bool(cap and shot.get("speaker") and t >= lead - .05)
     if show_cap:
-        shots_mod.draw_caption(cairo.Context(surf), shot.get("caption") or shot.get("dialogue"), R["preset"]["captions"])
+        shots_mod.draw_caption(cairo.Context(surf), shot.get("caption") or shot.get("dialogue"), R["preset"]["captions"],
+                               safe=bool(R.get("v2")))
     if tel is not None:
         tel["tr"] = [tr_in, tr_out]
         tel["caption"] = show_cap

@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from . import cast, config, director, packs, pipeline, records, reels, runtime, setup_status, store, tasks, vc_engines
-from . import pack_apply, pack_v3, voicefx
+from . import checklist, pack_apply, pack_v3, voicefx
 from . import engine_bridge as eng
 from .pack_parse import is_v3_zip
 from .config import settings
@@ -1504,6 +1504,67 @@ def get_video(ep: str, variant: str, download: bool = False):
     name = f"{ep}_{variant}.mp4"
     return FileResponse(p, media_type="video/mp4", filename=name if download else None,
                         headers={"Cache-Control": "no-store"})
+
+
+# ------------------------------------------------------------------ direction checklist + shot list (S17)
+@app.get("/api/episodes/{ep}/checklist")
+def get_checklist(ep: str, variant: str = "uncensored"):
+    """The stored checklist of the video (state: fresh | stale | missing)."""
+    if not store.episode_file(ep):
+        raise HTTPException(404, f"Episode '{ep}' not found")
+    return checklist.state(ep, variant)
+
+
+class ChecklistReq(BaseModel):
+    variant: str | None = "uncensored"
+    wait: bool = False
+
+
+@app.post("/api/episodes/{ep}/checklist")
+def run_checklist(ep: str, req: ChecklistReq | None = None):
+    """Run the direction checklist on the video (or on the episode alone when it has no video yet).
+    wait=true runs it in the request and returns the report; else it is a job on the audio queue."""
+    req = req or ChecklistReq()
+    if not store.episode_file(ep):
+        raise HTTPException(404, f"Episode '{ep}' not found")
+    if req.variant not in (None, *store.VARIANTS):
+        raise HTTPException(400, "variant must be clean, uncensored or null")
+    if req.wait:
+        checklist.run(ep, req.variant)
+        return checklist.state(ep, req.variant)
+    job = submit_or_409("checklist", tasks.checklist_job(ep, req.variant), queue_name="audio",
+                        title=f"Checklist {ep}", episode=ep, params={"variant": req.variant})
+    return {"job": job}
+
+
+@app.put("/api/episodes/{ep}/checklist/watched")
+def put_watched(ep: str, variant: str = Body("uncensored", embed=True), watched: bool = Body(True, embed=True)):
+    if variant not in store.VARIANTS:
+        raise HTTPException(400, "variant must be clean or uncensored")
+    return checklist.set_watched(ep, variant, watched)
+
+
+@app.get("/api/episodes/{ep}/shotlist")
+def get_shotlist(ep: str):
+    """The episode as shot-list text (video-direction skill §14)."""
+    return {"text": checklist.export_text(ep)}
+
+
+class ShotlistReq(BaseModel):
+    text: str = Field(..., max_length=400_000)
+    save: bool = False
+
+
+@app.post("/api/episodes/{ep}/shotlist")
+def post_shotlist(ep: str, req: ShotlistReq):
+    """Shot-list text -> episode. save=false: parse and check only. Nothing is written while it has errors."""
+    try:
+        out = checklist.import_text(ep, req.text, save=req.save)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if out["saved"]:
+        director.kick(ep)
+    return out
 
 
 # ------------------------------------------------------------------ publish kit
