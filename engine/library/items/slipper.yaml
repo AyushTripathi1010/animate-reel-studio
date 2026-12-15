@@ -1,0 +1,12 @@
+id: slipper
+aliases: [chappal, hawai-chappal, flip-flop]
+family: thrown
+holdable: false
+summary: a hawai chappal, flat sole and a V strap (physics; the mummy-throws-chappal gag)
+params: {color: 2f7fd6}
+physics: {shape: box, w: 4.4, h: 1.5, density: .7, bounce: .3, friction: .8, material: soft, order: 11}
+draw:
+  shapes:
+    - {rrect: [{w: -.5}, {h: -.5}, {w: 1}, {h: 1}, {h: .48}], fill: f2f0ea, ink: 1}
+    - {rrect: [{w: -.5, r: .2}, {h: -.5, r: .35}, {w: 1, r: -.4}, {h: .35}, {h: .2}], fill: param:color}
+    - {line: [[{w: -.05}, {h: -.45}], [{w: -.3}, {h: -.95}], [{w: .15}, {h: -.95}]], stroke: param:color, width: 1.4}

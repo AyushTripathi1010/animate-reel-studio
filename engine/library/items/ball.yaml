@@ -1,0 +1,15 @@
+id: ball
+aliases: [cricket-ball, football]
+family: thrown
+holdable: false
+summary: a rubber ball (physics; colour param)
+params: {color: e8483a}
+physics: {shape: circle, w: 2.6, h: 2.6, density: .6, bounce: .72, friction: .5, material: rubber, order: 9}
+draw:
+  shapes:
+    - {ellipse: [0, 0, {w: .5}, {w: .5}], fill: param:color, ink: 1}
+    - group:
+        - {ellipse: [{w: .12}, {w: .12}, {w: .5}, {w: .5}], fill: {of: param:color, darker: .82}}
+        - {ellipse: [{w: -.05}, {w: -.05}, {w: .42}, {w: .42}], fill: param:color}
+      clip: {ellipse: [0, 0, {w: .5}, {w: .5}]}
+    - {arc: [0, 0, {w: .32}, -.6, 1.2], stroke: ffffff, width: .8}

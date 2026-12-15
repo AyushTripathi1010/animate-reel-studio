@@ -1,0 +1,19 @@
+id: plate
+aliases: [thali, steel-plate]
+family: held
+summary: a steel thali with rice, dal and sabzi; carried in both hands or placed on a table
+sort: 220
+hold: [0, -.2]
+box: [-3.4, -1.2, 3.4, 1.2]
+grips2: [[-3.2, .1], [3.2, .1]]
+two_hand: {at: [0, .68], angle: 0, grips: [[-3.1, .15], [3.1, .15]]}
+params: {rice: f7f3e6, dal: e8b33a, sabzi: 6aa84f}
+physics: {shape: box, w: 6.6, h: 1.2, density: 1.4, bounce: .3, friction: .5, material: metal, order: 24}
+draw:
+  shapes:
+    - {ellipse: [0, 0, 3.3, 1.15], fill: c4c9d0, ink: 1}
+    - {ellipse: [0, -.06, 2.7, .85], fill: e3e6ea}
+    - {ellipse: [-1.1, -.15, 1.1, .45], fill: param:rice, ink: .5}
+    - {ellipse: [.7, -.3, .68, .32], fill: param:dal, ink: .5}
+    - {ellipse: [1.1, .25, .72, .3], fill: param:sabzi, ink: .5}
+    - {arc: [0, -.06, 2.7, 3.5, 4.4], stroke: white, width: .7}

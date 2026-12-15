@@ -1,0 +1,18 @@
+id: cricket-bat
+aliases: [bat, cricket]
+family: held
+summary: a plain willow cricket bat, no sticker or brand; both hands on the handle
+sort: 210
+hold: [0, -3.4]
+box: [-1.0, -4.8, 1.0, 7.2]
+grips2: [[-.6, -3.4], [.6, -3.4]]
+two_hand: {at: [.3, .95], angle: .2, grips: [[0, -4.1], [0, -2.6]]}
+params: {color: e6c48a, grip: 2a2a33}
+physics: {shape: box, w: 2.0, h: 12.0, density: .7, bounce: .35, friction: .6, material: wood, order: 23}
+draw:
+  shapes:
+    - {rrect: [-.85, -1.2, 1.7, 8.3, .45], fill: param:color, ink: 1}
+    - {line: [[0, -.6], [0, 6.4]], stroke: {of: param:color, darker: .85}, width: .7}
+    - {rrect: [-.36, -4.8, .72, 3.9, .3], fill: param:grip, ink: 1}
+    - {line: [[-.36, -4.0], [.36, -3.7]], stroke: {of: param:grip, lighter: .3}, width: .6}
+    - {line: [[-.36, -3.0], [.36, -2.7]], stroke: {of: param:grip, lighter: .3}, width: .6}

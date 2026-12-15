@@ -913,9 +913,12 @@ def draw(c, C, J, pose, lw, light, rim_col=None, parts=("far", "body", "near"), 
     back = [s for s in "RL" if J["depth"][s] > .15]
     front = [s for s in "RL" if J["depth"][s] <= .15]
     lotus = bool(pose.get("lotus"))
+    worn = pose.get("worn")
     if "far" in parts:
         if "body" in parts or "torso" in parts:
             draw_shikha(c, C, J, pose, lw)
+        if worn:
+            rig._items.draw_worn(c, C, J, pose, lw, "back")
         for s_ in back:
             rig.draw_arm(c, C, J, pose, s_, lw, light)
     if "body" in parts or "torso" in parts:
@@ -933,9 +936,17 @@ def draw(c, C, J, pose, lw, light, rim_col=None, parts=("far", "body", "near"), 
         draw_torso(c, C, J, pose, lw, light, rim_col)
         if not lotus:
             draw_end_front(c, C, J, pose, lw, light)
+        if worn:
+            rig._items.draw_worn(c, C, J, pose, lw, "torso")
     if "body" in parts or "head" in parts:
+        if worn:
+            rig._items.draw_worn(c, C, J, pose, lw, "head-far")
         rig.draw_head(c, C, J, pose, lw, light, rim_col=rim_col)
+        if worn:
+            rig._items.draw_worn(c, C, J, pose, lw, "head")
     if "near" in parts:
+        if pose.get("two_hand"):
+            rig._items.draw_two_hand(c, C, J, pose, lw)
         if pose.get("gesture") == "scroll-read" and pose.get("scroll") is not None:
             # the scroll is held out in front: the arms go behind the paper, the palms behind the rollers and the
             # fingers wrap round the rollers in front

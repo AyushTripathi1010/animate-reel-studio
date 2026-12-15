@@ -205,6 +205,24 @@ def _pieces(src: dict) -> dict:
     return out
 
 
+def _items_caps() -> dict:
+    """Stage 0a item registry (engine/library/items): what a cast can hold, wear and a shot can place."""
+    from engine import items, library
+    ent = items.load()
+    return {"held": items.held_all(), "two_hand": items.two_hand_ids(),
+            "worn": {i: ent[i]["attach"] for i in items.worn_ids()},
+            "placed": [i for i in items.ids() if ent[i]["family"] == "placed"],
+            "params": {i: dict(ent[i]["params"]) for i in items.ids() if ent[i]["params"]},
+            "aliases": {i: list(ent[i]["aliases"]) for i in items.ids() if ent[i]["aliases"]},
+            "summary": {i: ent[i]["summary"] for i in items.ids()},
+            "syntax": {"held": "held: bottle | held: {right: bottle, left: phone} | held: {item: mic, hand: left}",
+                       "wear": "wear: [headphones, {item: cap, color: 1f6fd1}, {item: watch, hand: right}]",
+                       "place": "props: [{name: matka, surface: table, at: -0.5}] or [{name: matka, x: 600, "
+                                "y: 1000, scale: 1.2}]",
+                       "piece": "location piece {piece: item, params: {item: matka, scale: 1}}"},
+            "status": {i: ent[i]["status"] for i in items.ids()}, "registry": len(library.load("items"))}
+
+
 def engine_capabilities(root: Path, voc) -> dict:
     from engine import (camera, contact, direction_check as dc, framing, fx, inserts, physics, presets, rig, schema,
                         sound, transitions)
@@ -247,6 +265,7 @@ def engine_capabilities(root: Path, voc) -> dict:
                     "keys": sorted(inserts.INSERT_KEYS)},
         "physics": {"items": list(physics.ITEMS), "keys": sorted(physics.PHYS_KEYS),
                     "body_keys": sorted(physics.BODY_KEYS)},
+        "items": _items_caps(),
         "sound": {"events": [{"kind": k, "from": d} for k, d in SOUND_EVENTS], "ambience": list(sound.AMBIENCE),
                   "surfaces": list(sound.SURFACES), "impact_materials": list(sound.IMPACT_TONE),
                   "stems": list(sound.STEMS), "snap": list(sound.SNAP_KINDS),
@@ -439,6 +458,17 @@ def my_sounds_md(rows: list[dict]) -> list[str]:
     return L
 
 
+def _items_md(it: dict, ls) -> list[str]:
+    if not it:
+        return []
+    return ["- held items (one per hand: `held: {right: .., left: ..}`): " + ls(it["held"])
+            + "; carried in both hands: " + ls(it["two_hand"]),
+            "- worn items (`wear: [..]` per shot): " + ", ".join(f"`{i}` ({a})" for i, a in it["worn"].items()),
+            "- placed items (shot `props: [{name, surface: <piece>, at}]` or `{name, x, y}`): any item; only placed: "
+            + ls(it["placed"]),
+            "- item aliases: " + "; ".join(f"`{i}`: {', '.join(a)}" for i, a in it["aliases"].items())]
+
+
 def engine_md(e: dict) -> list[str]:
     if not e:
         return []
@@ -466,6 +496,7 @@ def engine_md(e: dict) -> list[str]:
          "- fx accents: " + ls(e["fx_accents"]["ids"]) + "; insert kinds: " + ls(e["inserts"]["kinds"])
          + "; insert boxes: " + ls(e["inserts"]["boxes"]),
          "- physics items: " + ls(e["physics"]["items"]),
+         *_items_md(e.get("items") or {}, ls),
          "- sound events (automatic): " + "; ".join(f"`{x['kind']}` ({x['from']})" for x in e["sound"]["events"]),
          "- ambience: " + ls(e["sound"]["ambience"]) + "; surfaces: " + ls(e["sound"]["surfaces"])
          + "; impact materials: " + ls(e["sound"]["impact_materials"]),

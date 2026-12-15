@@ -1,0 +1,11 @@
+id: note
+aliases: [chit, letter]
+family: held
+summary: a folded chit with a pencil heart
+legacy: true
+sort: 50
+hold: [0, -1.0]
+box: [-1.2, -.85, 1.2, .85]
+grips2: [[-1.4, .1], [1.4, .1]]
+physics: {shape: box, w: 2.3, h: 1.6, density: .25, bounce: .05, friction: .9, material: soft, order: 3}
+draw: {code: note}

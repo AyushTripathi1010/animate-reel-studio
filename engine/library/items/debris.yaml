@@ -1,0 +1,7 @@
+# physics only: a random stone chip (its outline is made per body by engine/physics.py)
+id: debris
+family: thrown
+holdable: false
+summary: stone or plaster chips (physics only)
+physics: {shape: poly, w: 1.2, h: 1.2, density: 1.5, bounce: .25, friction: .8, material: stone, order: 14}
+draw: {code: debris}

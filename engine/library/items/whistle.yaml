@@ -1,0 +1,13 @@
+# mouth frame: origin at the mouth centre, x towards the side the head faces. mw: the mouth's half width.
+id: whistle
+aliases: [seeti, pt-whistle, referee-whistle]
+family: worn
+attach: mouth
+views: [front, side]
+summary: a whistle at the corner of the mouth (police, PT teacher, referee)
+params: {color: c0c6cf}
+draw:
+  shapes:
+    - {rrect: [{mw: .55}, -.07, .26, .13, .04], fill: param:color, ink: .8}
+    - {circle: [{mw: .55, rx: .3}, .03, .1], fill: param:color, ink: .8}
+    - {circle: [{mw: .55, rx: .3}, .03, .04], fill: {of: param:color, darker: .6}}

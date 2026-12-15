@@ -14,6 +14,7 @@ from . import presets as presets_mod
 from . import characters as chars_mod
 from . import figures, backgrounds, props as props_mod, shots as shots_mod, audio as audio_mod
 from . import output as output_mod
+from . import items as items_mod
 from . import camera as camera_mod, transitions as transitions_mod
 from . import camera as camera_mod, transitions as transitions_mod
 from .anim import is_anim, valid_tspec, EASES
@@ -47,10 +48,10 @@ PANE_KEYS = {"cast", "background", "bg", "props", "focus", "angle", "size", "ove
 CAST_KEYS = {"who", "mood", "gesture", "gesture_side", "look", "position", "x", "y", "scale", "tilt", "flip", "move",
              "enter", "exit", "talking", "time_offset", "still", "opacity", "show", "hide", "z", "safe", "facing",
              "held", "floor", "ground", "crouch", "weight", "shadow", "walk", "seated", "chair", "listen",
-             "scroll", "pose", "lotus"}
+             "scroll", "pose", "lotus", "wear"}
 # G15 (format 2): held items drawn only by the v2 rig (not passable, no legacy art); a `held:` mapping
 # {item: scroll, text: ...} carries the scroll's text
-V2_HELD_ITEMS = ["scroll"]
+V2_HELD_ITEMS = items_mod.held_v2()      # the scroll and every newer registry item (engine/library/items)
 # G15 (format 2): cast `scroll:` keys (engine/scroll.py) and body poses
 SCROLL_KEYS = {"text", "at", "dur", "close", "reveal", "every", "hold", "open"}
 CAST_POSES = ["stand", "padmasana"]
@@ -58,7 +59,7 @@ CAST_POSES = ["stand", "padmasana"]
 REACT_KEYS = {"at", "mood", "gesture", "who", "except", "leader", "gap"}
 # S6 (format 2): cast `walk:` keys (engine/walk.py)
 WALK_KEYS = {"from", "to", "start", "end", "pace", "dir", "facing", "phase", "lead", "steps", "at"}
-HELD_ITEMS = ["phone", "report-card", "paper", "tiffin", "note", "key", "cup"]
+HELD_ITEMS = items_mod.held_legacy()     # items format 1 (legacy art) can hold: a view of the item registry
 PHASE_KEYS = {"start", "background", "bg", "cast", "props", "effects", "camera", "type", "location"}
 SFX_KEYS = {"name", "at", "file", "repeat", "every", "gain", "vol", "type", "freq", "dur", "decay", "f0", "f1",
             "freqs", "parts", "seed", "smooth", "snap", "sound", "gain_db"}
@@ -482,12 +483,51 @@ def _check_cast(where, cast, data, root, errs, warns, char_ok):
             if k in e and not isinstance(e[k], bool):
                 errs.append(f"{cw}: '{k}' must be true or false")
         held = e.get("held")
-        if isinstance(held, dict):
+        sides = items_mod.held_sides(held)
+        if sides is not None:
+            # one item per hand: {right: cup, left: phone} or {item: bottle, hand: left} (format 2)
+            if not _is_v2(data):
+                errs.append(f"{cw}: 'held' with a hand ({{right: .., left: ..}}) needs format 2")
+            for hk, hv in sides.items():
+                hand_ = "right" if hk == "R" else "left"
+                ni, how = items_mod.resolve(hv, items_mod.held_all())
+                if ni is None:
+                    warns.append(f"{cw}: unknown held item '{hv}' in the {hand_} hand (not drawn; held items: "
+                                 f"{', '.join(items_mod.held_all())})")
+                elif how == "nearest":
+                    warns.append(f"{cw}: held item '{hv}' in the {hand_} hand read as '{ni}'")
+            held = None
+        elif isinstance(held, dict):
             held = held.get("item", "scroll")
             if not _is_v2(data):
                 errs.append(f"{cw}: a 'held' mapping (scroll text) needs format 2")
         if held in V2_HELD_ITEMS and _is_v2(data):
             held = None
+        elif isinstance(held, str) and _is_v2(data) and held not in HELD_ITEMS and items_mod.get(held) is not None \
+                and items_mod.get(held)["holdable"]:
+            held = None                       # an alias of a registry item (mobile -> phone)
+        if "wear" in e:
+            if not _is_v2(data):
+                errs.append(f"{cw}: 'wear' needs format 2")
+            elif not isinstance(e["wear"], (str, list)):
+                errs.append(f"{cw}: 'wear' must be an item name or a list ([headphones, {{item: cap, color: 2255aa}}])")
+            else:
+                worn_ok = set(items_mod.worn_ids())
+                seen_at = {}
+                for nm, prm in items_mod.parse_wear(e["wear"]):
+                    wi, how = items_mod.resolve(nm, worn_ok)
+                    if wi is None:
+                        warns.append(f"{cw}: unknown worn item '{nm}' (not drawn; worn items: "
+                                     f"{', '.join(sorted(worn_ok))})")
+                        continue
+                    if how == "nearest":
+                        warns.append(f"{cw}: worn item '{nm}' read as '{wi}'")
+                    at = items_mod.get(wi)["attach"]
+                    if at == "wrist":
+                        at = "wrist-" + str(prm.get("hand", "left")).lower()
+                    if at in seen_at and at not in ("neck",):
+                        warns.append(f"{cw}: '{wi}' and '{seen_at[at]}' both go on the {at} (both drawn)")
+                    seen_at.setdefault(at, wi)
         sc = e.get("scroll")
         if sc is not None:
             if not _is_v2(data):
@@ -517,9 +557,13 @@ def _check_cast(where, cast, data, root, errs, warns, char_ok):
             if _is_v2(data):
                 from . import locations
                 pd = locations.prop_def(held) if isinstance(held, str) else None
-                if pd is None or pd.get("held_like") not in HELD_ITEMS:
-                    warns.append(f"{cw}: unknown held item '{held}' (not drawn; held items: {', '.join(HELD_ITEMS)} "
-                                 f"or a props/<id>.yaml with held_like)")
+                ni, _how = items_mod.resolve(held, items_mod.held_all()) if isinstance(held, str) else (None, None)
+                if ni is not None and (pd is None or pd.get("held_like") not in HELD_ITEMS):
+                    warns.append(f"{cw}: held item '{held}' read as '{ni}'")
+                elif pd is None or pd.get("held_like") not in HELD_ITEMS:
+                    warns.append(f"{cw}: unknown held item '{held}' (not drawn; held items: "
+                                 f"{', '.join(items_mod.held_all())} or a props/<id>.yaml with held_like)"
+                                 f"{items_mod.suggest(held, items_mod.held_all())}")
             else:
                 errs.append(f"{cw}: unknown held item {_allowed(held, HELD_ITEMS)}")
         if e.get("gesture_side", "right") not in shots_mod.GESTURE_SIDES:
@@ -707,7 +751,11 @@ def _check_props(where, plist, errs, warns, key="props", v2=False):
         if n not in allowed:
             if v2 and key == "props":
                 from . import locations
-                if locations.prop_def(n) is None:
+                ni, how = items_mod.resolve(n) if isinstance(n, str) else (None, None)
+                if ni is not None and locations.prop_def(n) is None:
+                    if how == "nearest":
+                        warns.append(f"{where}: prop '{n}' read as the item '{ni}'")
+                elif locations.prop_def(n) is None:
                     warns.append(f"{where}: unknown prop '{n}' (not drawn; add props/{n}.yaml or pick one of: "
                                  f"{', '.join(allowed)})")
                 continue

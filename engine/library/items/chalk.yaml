@@ -1,0 +1,9 @@
+id: chalk
+family: thrown
+holdable: false
+summary: a stick of chalk (physics; colour param)
+params: {color: f6f4ee}
+physics: {shape: box, w: 2.2, h: .6, density: 1.2, bounce: .25, friction: .5, material: chalk, order: 10}
+draw:
+  shapes:
+    - {rrect: [{w: -.5}, {h: -.5}, {w: 1}, {h: 1}, {h: .5}], fill: param:color, ink: .8}

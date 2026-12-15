@@ -393,7 +393,8 @@ Each item is one beat. Spoken items need `speaker` + `text`; a silent beat has `
 | `shot` | str | no | auto (4.4) | from catalog: `shot.sizes` | size hint for this line's shot |
 | `angle` | str | no | `eye` | from catalog: `shot.angles` | — |
 | `gesture` | str | no | from the emotion (engine default pose) | from catalog: `gestures` | the speaker's gesture |
-| `held` | str | no | — | from catalog: `held_items` | the speaker holds it |
+| `held` | str or map | no | — | from catalog: `held_items`; one item per hand `{right: bottle, left: phone}` or `{item, hand}` | the speaker holds it (Stage 0a: names by alias or nearest match, F `S04`) |
+| `wear` | list | no | — | from catalog `items.worn`: names or `{item, <param>: value}` (`color`, the watch's `hand`) | the speaker wears them in this line's shot (engine cast `wear`) |
 | `action` | map | no | — | one contact verb (catalog `actions`); `from` defaults to the speaker; times as strings | engine `action: [...]` |
 | `sfx` | list | no | — | `[{name, at: "0.2s"}]` from catalog `sound.sfx` | engine `sfx` |
 | `reaction` | map | no | — | `{<listener id>: <emotion>}` | listeners' moods; reaction shot mood |
@@ -419,6 +420,9 @@ allowed key sets are read from the **live** engine, so keys added by later stage
 | `emotion` (shot level) | Alias: the speaker's cast `mood` when the speaker's entry has none (F). |
 | cast `emotion` | Alias of `mood` (F). |
 | cast `pose` | `planned` values only (catalog `poses`, e.g. `padmasana`, `seated-stone`): fallback per catalog + upgrade. |
+| cast `held` with hands | `{right: <item>, left: <item>}` or `{item: <item>, hand: right|left}` (Stage 0a): one item per hand, each matched against `held_items` (alias / nearest match → F `S04`, unknown → W `R03`, dropped). |
+| cast / line `wear` | A name or a list of names / `{item, <param>: value}` from catalog `items.worn` (Stage 0a; alias / nearest match → F `S04`, unknown → W `R03`, dropped). |
+| `props` item | Any name of the item registry (catalog `items`) is a placed prop: `{name: matka, x, y, scale}` on the floor or `{name: matka, surface: <location piece name>, at: -1..1}` on a piece's top (`surface`, not `on`: `on` means `of`). Alias / nearest match → F `R03`. A location piece `{piece: item, params: {item: <id>}}` matches its `item` param the same way. |
 | cast `held` as map | `{item: scroll, text: [...] or {hindi: [...], english: [...]}, open: {at, dur}}` (planned G15). Prop text is per-reel data (A2): a plain list is the same in both twins; a map gives each twin its own lines (the Hindi twin in Devanagari, the English twin in English, optionally the Sanskrit first); a twin missing a language is E `S06`. Until G15: fallback `held: paper` + the text as this shot's `caption` with `captions: true` + upgrade. |
 | `lang`, `say` | Line meta (as in 4.2), moved to the sidecar. |
 | times | Strings with units (2.6). The importer writes the engine form (numbers in seconds for `lead_in`, `tail`, `min_seconds`, `sfx.at`; time specs elsewhere). |
@@ -1845,3 +1849,20 @@ original notes follow for history.
 5. Characters drawn from an uploaded reference image are out of scope (parts only). A pack's `ref_note` and any image
    the user gives are design notes for a human or a later engine stage.
 6. `lines` mode cannot express split screens, POV masks, phases or walks beyond `action`; those need `shots` mode.
+
+
+## Stage 0a: items (held, worn, thrown, placed)
+
+One registry, `engine/library/items/<id>.yaml`, holds every object (the 7 legacy held items, the scroll, the 14
+physics bodies and the new items); `tools/export_catalog.py` lists it in `catalog.json` `engine.items` (held, two_hand,
+worn with their attach point, placed, params, aliases, summary) and in CATALOG.md. Importer rules:
+
+| Field | Accepted | Importer |
+|---|---|---|
+| line / cast `held` | a name, `{right, left}`, `{item, hand}`; `broom`, `cricket-bat`, `plate` are carried in both hands | exact → alias (the entry's `aliases`) → nearest (>= 0.85, unique) → F `S04`; unknown → W `R03` dropped |
+| line / cast `wear` | names or `{item, <param>}` of `items.worn` | same; one entry per attach point is expected (two hats are both drawn, the engine warns) |
+| shot / line `props` | catalog props, pack props (`props/<id>.yaml`, still first), then registry items | registry items keep `x`, `y`, `scale`, `flip`, `surface`, `at`, `color` |
+| location piece `item` | `params: {item: <registry id>, scale}` | `item` matched like `held` |
+
+Pack props (`props/<id>.yaml`) are read by the registry as items of family `prop` (`held_like` gives their grip);
+their drawing is unchanged.

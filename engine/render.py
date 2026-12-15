@@ -96,6 +96,8 @@ def prepare(episode, root=ROOT, fps=None, resolution=None):
         from . import rig
         R["v2"] = True
         from . import scroll as scroll_mod
+        from . import items as items_mod
+        items_mod.resolve_episode(ep)       # Stage 0a: per-hand held items, `wear:` (ids by alias / nearest match)
         scroll_mod.resolve_episode(ep)      # G15: scroll text for the episode language
         R["loc_warnings"] = resolve_locations(ep, preset)
         R["rigs"] = {cid: rig.build(d) for cid, d in chars.items()}
@@ -124,7 +126,7 @@ def resolve_locations(ep, preset):
     def fix_cast(where, cast):
         for e in cast or []:
             h = e.get("held") if isinstance(e, dict) else None
-            if isinstance(h, str) and h not in schema.HELD_ITEMS:
+            if isinstance(h, str) and h not in schema.HELD_ITEMS and h not in schema.V2_HELD_ITEMS:
                 pd = locations.prop_def(h)
                 if pd is not None and pd.get("held_like") in schema.HELD_ITEMS:
                     e["held"] = pd["held_like"]

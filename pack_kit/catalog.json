@@ -1,6 +1,6 @@
 {
  "catalog": 1,
- "version": "529077",
+ "version": "0d080a",
  "reelpack": 3,
  "limits": {
   "reels": 12,
@@ -931,7 +931,12 @@
    "tiffin",
    "note",
    "key",
-   "cup"
+   "cup",
+   "bottle",
+   "mic",
+   "broom",
+   "cricket-bat",
+   "plate"
   ],
   "chairs": [
    "plastic",
@@ -1775,6 +1780,16 @@
      "tile",
      "tin",
      "thatch"
+    ]
+   }
+  },
+  "item": {
+   "family": "object",
+   "params": {
+    "item": "item",
+    "scale": [
+     0.2,
+     6
     ]
    }
   },
@@ -2825,7 +2840,12 @@
     "tiffin",
     "note",
     "key",
-    "cup"
+    "cup",
+    "bottle",
+    "mic",
+    "broom",
+    "cricket-bat",
+    "plate"
    ],
    "chairs": [
     "plastic",
@@ -3039,7 +3059,12 @@
     "slipper",
     "box",
     "brick",
-    "debris"
+    "debris",
+    "bottle",
+    "mic",
+    "broom",
+    "cricket-bat",
+    "plate"
    ],
    "keys": [
     "bodies",
@@ -3076,6 +3101,322 @@
     "x",
     "y"
    ]
+  },
+  "items": {
+   "held": [
+    "phone",
+    "report-card",
+    "paper",
+    "tiffin",
+    "note",
+    "key",
+    "cup",
+    "scroll",
+    "bottle",
+    "mic",
+    "broom",
+    "cricket-bat",
+    "plate"
+   ],
+   "two_hand": [
+    "broom",
+    "cricket-bat",
+    "plate"
+   ],
+   "worn": {
+    "backpack": "back",
+    "cap": "head",
+    "garland": "neck",
+    "glasses": "face",
+    "headphones": "ears",
+    "lollipop": "mouth",
+    "stethoscope": "neck",
+    "sunglasses": "face",
+    "watch": "wrist",
+    "whistle": "mouth"
+   },
+   "placed": [
+    "matka"
+   ],
+   "params": {
+    "bottle": {
+     "color": "9fd8f2",
+     "cap": "2f7fd6",
+     "label": "f4f4f4"
+    },
+    "mic": {
+     "color": "2a2a33"
+    },
+    "broom": {
+     "color": "d9b56a",
+     "wrap": "c0392b"
+    },
+    "cricket-bat": {
+     "color": "e6c48a",
+     "grip": "2a2a33"
+    },
+    "plate": {
+     "rice": "f7f3e6",
+     "dal": "e8b33a",
+     "sabzi": "6aa84f"
+    },
+    "backpack": {
+     "color": "2f6fd1"
+    },
+    "ball": {
+     "color": "e8483a"
+    },
+    "book": {
+     "color": "c0392b"
+    },
+    "box": {
+     "color": "c89b62"
+    },
+    "brick": {
+     "color": "b5543a"
+    },
+    "cap": {
+     "color": "d63a3a"
+    },
+    "chalk": {
+     "color": "f6f4ee"
+    },
+    "garland": {
+     "color": "f39c12",
+     "color2": "f7c948"
+    },
+    "glasses": {
+     "color": "2b2030"
+    },
+    "headphones": {
+     "color": "2a2a33",
+     "pad": "e8483a"
+    },
+    "lollipop": {
+     "color": "e8483a"
+    },
+    "matka": {
+     "color": "c06a3e"
+    },
+    "slipper": {
+     "color": "2f7fd6"
+    },
+    "stethoscope": {
+     "color": "2a2a33"
+    },
+    "sunglasses": {
+     "color": "1b1b22"
+    },
+    "watch": {
+     "color": "2a2a33",
+     "face": "f2f2ee"
+    },
+    "whistle": {
+     "color": "c0c6cf"
+    }
+   },
+   "aliases": {
+    "phone": [
+     "mobile",
+     "cellphone",
+     "smartphone",
+     "mobile-phone"
+    ],
+    "report-card": [
+     "marksheet",
+     "result-card",
+     "exam-copy"
+    ],
+    "paper": [
+     "sheet",
+     "page",
+     "document"
+    ],
+    "tiffin": [
+     "dabba",
+     "lunchbox",
+     "tiffin-box"
+    ],
+    "note": [
+     "chit",
+     "letter"
+    ],
+    "key": [
+     "keys",
+     "house-key"
+    ],
+    "cup": [
+     "kulhad",
+     "chai",
+     "tea-cup"
+    ],
+    "scroll": [
+     "palm-leaf",
+     "manuscript"
+    ],
+    "bottle": [
+     "water-bottle",
+     "botal",
+     "pani-ki-botal"
+    ],
+    "mic": [
+     "microphone",
+     "mike"
+    ],
+    "broom": [
+     "jhaadu",
+     "jhadu",
+     "jharu"
+    ],
+    "cricket-bat": [
+     "bat",
+     "cricket"
+    ],
+    "plate": [
+     "thali",
+     "steel-plate"
+    ],
+    "backpack": [
+     "school-bag",
+     "bag",
+     "bagpack",
+     "rucksack"
+    ],
+    "ball": [
+     "cricket-ball",
+     "football"
+    ],
+    "box": [
+     "carton",
+     "parcel"
+    ],
+    "cap": [
+     "baseball-cap",
+     "topi",
+     "hat"
+    ],
+    "garland": [
+     "mala",
+     "haar",
+     "jaimala",
+     "marigold-garland"
+    ],
+    "glasses": [
+     "specs",
+     "spectacles",
+     "chashma"
+    ],
+    "headphones": [
+     "headphone",
+     "headset",
+     "earphones-big"
+    ],
+    "lollipop": [
+     "candy",
+     "lolly"
+    ],
+    "matka": [
+     "water-pot",
+     "ghada",
+     "clay-pot"
+    ],
+    "slipper": [
+     "chappal",
+     "hawai-chappal",
+     "flip-flop"
+    ],
+    "stethoscope": [
+     "doctor-stethoscope"
+    ],
+    "sunglasses": [
+     "shades",
+     "goggles",
+     "dark-glasses"
+    ],
+    "watch": [
+     "wristwatch",
+     "ghadi",
+     "smartwatch"
+    ],
+    "whistle": [
+     "seeti",
+     "pt-whistle",
+     "referee-whistle"
+    ]
+   },
+   "summary": {
+    "phone": "a phone (dark slab, blue screen)",
+    "report-card": "an exam copy with a big red score and a cross",
+    "paper": "a ruled sheet with a red circle",
+    "tiffin": "a steel tiffin carrier (three tins, handle loop)",
+    "note": "a folded chit with a pencil heart",
+    "key": "a brass house key on a ring with a red tag",
+    "cup": "a kulhad (clay cup) of chai with steam",
+    "scroll": "a rolled scroll (closed); with cast `scroll:` it opens and shows its text (engine/scroll.py)",
+    "bottle": "a plastic water bottle, plain label, no brand (colour and cap params)",
+    "mic": "a handheld microphone (school function, singing, a reporter)",
+    "broom": "a soft grass broom (jhaadu) held in both hands; drawn from data",
+    "cricket-bat": "a plain willow cricket bat, no sticker or brand; both hands on the handle",
+    "plate": "a steel thali with rice, dal and sabzi; carried in both hands or placed on a table",
+    "backpack": "a school bag on the back (straps over the shoulders; colour param)",
+    "ball": "a rubber ball (physics; colour param)",
+    "book": "a hardback book (physics; colour param)",
+    "box": "a taped cardboard box (physics; colour param)",
+    "brick": "a red brick (physics; colour param)",
+    "cap": "a plain cap with a visor (no logo; colour param)",
+    "chalk": "a stick of chalk (physics; colour param)",
+    "debris": "stone or plaster chips (physics only)",
+    "garland": "a marigold garland round the neck (weddings, welcomes, a garlanded winner)",
+    "glasses": "reading glasses for one shot (a character's permanent glasses are a look accessory)",
+    "headphones": "over-ear headphones (band over the head, a cup on each ear; colour param)",
+    "lollipop": "a lollipop stick out of the mouth corner (the smoking-free cool pose)",
+    "matka": "a clay water pot (matka); place it on the floor or a surface piece",
+    "slipper": "a hawai chappal, flat sole and a V strap (physics; the mummy-throws-chappal gag)",
+    "stethoscope": "a doctor's stethoscope draped round the neck",
+    "sunglasses": "dark sunglasses for one shot (the cool pose; no brand)",
+    "watch": "a wrist watch (the left wrist; hand: right for the right one)",
+    "whistle": "a whistle at the corner of the mouth (police, PT teacher, referee)"
+   },
+   "syntax": {
+    "held": "held: bottle | held: {right: bottle, left: phone} | held: {item: mic, hand: left}",
+    "wear": "wear: [headphones, {item: cap, color: 1f6fd1}, {item: watch, hand: right}]",
+    "place": "props: [{name: matka, surface: table, at: -0.5}] or [{name: matka, x: 600, y: 1000, scale: 1.2}]",
+    "piece": "location piece {piece: item, params: {item: matka, scale: 1}}"
+   },
+   "status": {
+    "phone": "ready",
+    "report-card": "ready",
+    "paper": "ready",
+    "tiffin": "ready",
+    "note": "ready",
+    "key": "ready",
+    "cup": "ready",
+    "scroll": "ready",
+    "bottle": "ready",
+    "mic": "ready",
+    "broom": "ready",
+    "cricket-bat": "ready",
+    "plate": "ready",
+    "backpack": "ready",
+    "ball": "ready",
+    "book": "ready",
+    "box": "ready",
+    "brick": "ready",
+    "cap": "ready",
+    "chalk": "ready",
+    "debris": "ready",
+    "garland": "ready",
+    "glasses": "ready",
+    "headphones": "ready",
+    "lollipop": "ready",
+    "matka": "ready",
+    "slipper": "ready",
+    "stethoscope": "ready",
+    "sunglasses": "ready",
+    "watch": "ready",
+    "whistle": "ready"
+   },
+   "registry": 31
   },
   "sound": {
    "events": [
@@ -3900,6 +4241,7 @@
     "tilt",
     "time_offset",
     "walk",
+    "wear",
     "weight",
     "who",
     "x",

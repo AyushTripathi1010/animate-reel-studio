@@ -227,7 +227,8 @@ at `scale: 1` the head is ~170 px tall and the body reaches 640 px below the hea
 | `still` | format 1: freeze idle animation (breathing, blinking). Format 2: a hold: gestures stop, breathing, blinks and a small idle sway go on (no character is ever frozen) |
 | `listen` | format 2: `false` turns off this character's automatic listener reactions (default: a non-speaking human nods, raises brows, smiles or squints with the mouth closed while someone speaks) |
 | `z` | draw order (higher = in front). Format 2 then draws the figure whose feet are lower in front, and someone pointing at a neighbour in front of them |
-| `held` | format 2: an object held at the chest: `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup` |
+| `held` | an object held at the chest: `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup` (formats 1 and 2); format 2 also every newer item (`bottle`, `mic`, `broom`, `cricket-bat`, `plate`, `scroll`). One item per hand: `{right: bottle, left: phone}` or `{item: mic, hand: left}`. See "Items" below |
+| `wear` | format 2: items worn for this shot: `[headphones, {item: cap, color: 1f6fd1}, {item: watch, hand: right}]`. See "Items" below |
 | `seated` | format 2: `true` seats this character on a chair for the whole shot (a later `stand` action gets up from it) |
 | `chair` | format 2, with `seated`: `plastic` (default, red), `wooden`, `stool` |
 | `safe` | format 2: `false` lets this face leave the platform safe box (default: faces, and the hand of a key-action gesture such as `point`, `thumbs-up`, `wave` or a held object, are kept inside it) |
@@ -242,6 +243,33 @@ at `scale: 1` the head is ~170 px tall and the body reaches 640 px below the hea
 Format 2 (`format: 2`) draws the full-body v2 rigs and accepts more moods (`happy`, `shocked`, `confused`,
 `suspicious`, `embarrassed`, ...) and gestures (`cower`, `belly`, `arms-crossed`, `scratch-head`,
 `hand-on-neck`, `open-arms`, `hold`). Format-1 episodes keep the list in Allowed values.
+
+## Items: held, worn, thrown and placed (format 2)
+
+Every object comes from one registry, `engine/library/items/<id>.yaml` (one small file per item; the list is in
+Allowed values). The same name works in every place an item can go, and a misspelt name or an alias is read as the
+nearest item (`jhaadu` -> `broom`, `specs` -> `glasses`; the check names what it read).
+
+- **In a hand:** `held: bottle` (at the chest, the old way). One item per hand: `held: {right: bottle, left: phone}`
+  or `held: {item: mic, hand: left}`: each hand closes round its item wherever the gesture puts it. Right and left
+  are the character's own hands (the right hand is on the screen's left when they face the camera).
+- **In both hands:** `broom`, `cricket-bat` and `plate` are carried in front of the body with each hand on its grip
+  (`held: broom`; any gesture is replaced by the carry).
+- **Worn:** `wear: [headphones, sunglasses, garland]` for one shot. Each item sits on one body part (head, ears,
+  face, mouth, neck, back, wrist) and follows it in every pose and view (front, 3/4, side, back) and on every body
+  (kid, old, heavy, saree, the detail tier). Colours are params: `{item: cap, color: 1f6fd1}`. The watch goes on
+  the left wrist unless `hand: right`. Mouth items sit at the mouth corner, so lip sync stays visible. Face and mouth
+  items are hidden in a back view; a bag shows on the back.
+- **Thrown:** `physics.bodies[].item` names any item with a physics shape (see Physics items).
+- **Placed:** in a shot, `props: [{name: matka, surface: stall, at: -0.7}]` sets the item on a named piece of the
+  location (`at`: -1 left end .. 1 right end of its top; `dx`, `dy` nudge it), drawn with the set so it stays on the
+  table when the camera moves. `props: [{name: matka, x: 600, y: 1000, scale: 1.2}]` stands it on the floor at a
+  design point. A location can do the same with a top-level `place: [{item, surface, at}]` or a piece
+  `{piece: item, params: {item: matka, scale: 1}}`. (`surface:` is used, not `on:`: in a prop `on:` already means
+  the character a prop is attached to.)
+
+A new item is one YAML file drawn with the shape language (`engine/shapes.py`: rect, rrect, circle, ellipse, poly,
+line, curve, arc, capsule, path, text, group; colours as hex, roles or `param:<name>`), so no engine code changes.
 
 ## Shot sizes and angles (format 2)
 
@@ -739,7 +767,7 @@ Every key the engine reads, set by set (any other key is reported as unknown):
 
 - **Episode (top level):** `background_people`, `captions`, `character_defs`, `characters`, `cliffhanger`, `created`, `description`, `end`, `format`, `fps`, `genre`, `id`, `language`, `loop`, `music`, `next`, `notes`, `part`, `publish`, `renderer`, `resolution`, `series`, `shots`, `sound`, `tags`, `target_seconds`, `title`, `updated`
 - **Shot (`shots[]`):** `action`, `angle`, `background`, `background_people`, `beat`, `beep`, `bg`, `camera`, `caption`, `captions`, `cast`, `cross`, `cut`, `dialogue`, `direction`, `effects`, `focus`, `fx`, `grade`, `id`, `insert`, `lead_in`, `light`, `location`, `min_seconds`, `music`, `notes`, `over`, `pass`, `phases`, `physics`, `pov`, `props`, `react`, `rim`, `sfx`, `shotlist`, `size`, `sound`, `speaker`, `split`, `style`, `tail`, `time`, `transition`, `type`, `zoom_punch`
-- **Cast entry (`shots[].cast[]`):** `chair`, `crouch`, `enter`, `exit`, `facing`, `flip`, `floor`, `gesture`, `gesture_side`, `ground`, `held`, `hide`, `listen`, `look`, `lotus`, `mood`, `move`, `opacity`, `pose`, `position`, `safe`, `scale`, `scroll`, `seated`, `shadow`, `show`, `still`, `talking`, `tilt`, `time_offset`, `walk`, `weight`, `who`, `x`, `y`, `z`
+- **Cast entry (`shots[].cast[]`):** `chair`, `crouch`, `enter`, `exit`, `facing`, `flip`, `floor`, `gesture`, `gesture_side`, `ground`, `held`, `hide`, `listen`, `look`, `lotus`, `mood`, `move`, `opacity`, `pose`, `position`, `safe`, `scale`, `scroll`, `seated`, `shadow`, `show`, `still`, `talking`, `tilt`, `time_offset`, `walk`, `wear`, `weight`, `who`, `x`, `y`, `z`
 - **Group reaction (`react:`):** `at`, `except`, `gap`, `gesture`, `leader`, `mood`, `who`
 - **Walk (`cast[].walk`):** `at`, `dir`, `end`, `facing`, `from`, `lead`, `pace`, `phase`, `start`, `steps`, `to`
 - **Phase (`phases[]`):** `background`, `bg`, `camera`, `cast`, `effects`, `location`, `props`, `start`, `type`
@@ -823,7 +851,7 @@ Every key the engine reads, set by set (any other key is reported as unknown):
 
 **Data insert kinds (`insert.kind`, format 2):** `bar_chart`, `count_up`, `scale_compare`, `timeline`
 
-**Physics items (`physics.bodies[].item`, format 2):** `phone`, `paper`, `note`, `tiffin`, `key`, `cup`, `report-card`, `book`, `ball`, `chalk`, `slipper`, `box`, `brick`, `debris`
+**Physics items (`physics.bodies[].item`, format 2):** `phone`, `paper`, `note`, `tiffin`, `key`, `cup`, `report-card`, `book`, `ball`, `chalk`, `slipper`, `box`, `brick`, `debris`, `bottle`, `mic`, `broom`, `cricket-bat`, `plate`
 
 **Story beats (`beat:`, format 2):** `hook`, `setup`, `trouble`, `escalation`, `turn`, `climax`, `cliffhanger`, `recap`, `punchline`, `scare`, `reaction`, `fact`, `clue`, `gag`
 
@@ -851,7 +879,11 @@ Every key the engine reads, set by set (any other key is reported as unknown):
 
 **Key light (`light:`):** `upper-left`, `left`, `right`, `upper-right`, `top`
 
-**Held items (`cast[].held`; `scroll` takes a mapping {item: scroll, text: ...}):** `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup`, `scroll`
+**Held items (`cast[].held`: a name, `{right: <item>, left: <item>}` for one item per hand, or `{item, hand}`; `scroll` takes a mapping {item: scroll, text: ...}; items carried in both hands: broom, cricket-bat, plate):** `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup`, `bottle`, `mic`, `broom`, `cricket-bat`, `plate`, `scroll`
+
+**Worn items (`cast[].wear`, format 2: a list of names or {item, <param>: value}; `watch` takes `hand: right`):** `backpack (back)`, `cap (head)`, `garland (neck)`, `glasses (face)`, `headphones (ears)`, `lollipop (mouth)`, `stethoscope (neck)`, `sunglasses (face)`, `watch (wrist)`, `whistle (mouth)`
+
+**Placed items (`props: [{name, surface: <piece name>, at: -1..1}]`, `{name, x, y, scale}`, shot `bg: {place: [...]}`, location `place:` or the `item` piece; any registry item):** `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup`, `scroll`, `bottle`, `mic`, `broom`, `cricket-bat`, `plate`, `backpack`, `ball`, `book`, `box`, `brick`, `cap`, `chalk`, `debris`, `garland`, `glasses`, `headphones`, `lollipop`, `matka`, `slipper`, `stethoscope`, `sunglasses`, `watch`, `whistle`
 
 **Scroll keys (`cast[].scroll`: an open scroll in both hands; text: a line, a list or {hindi: [...], english: [...]}):** `at`, `close`, `dur`, `every`, `hold`, `open`, `reveal`, `text`
 

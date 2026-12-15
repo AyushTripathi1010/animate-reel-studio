@@ -116,7 +116,12 @@ publish:
   Studio makes a clean (bleeped) and an uncensored version. In twins `beep` is per language like `text`.
 - **Hands:** a `held` item takes one hand. With `held`, use a one-hand gesture (`point`, `wave`, `facepalm`, `fist`,
   `thumbs-up`, `chin`, `scratch-head`, `salute`, `hand-on-neck`, `point-up`, `phone`); the catalog's two-hand
-  gestures hide the held item.
+  gestures hide the held item. One item in each hand: `held: {right: bottle, left: phone}`. `broom`,
+  `cricket-bat` and `plate` are carried in both hands (`held: broom`).
+- **Worn for one shot:** `wear: [headphones, sunglasses]` (catalog "worn items"); a colour as
+  `{item: cap, color: "1f6fd1"}`, the watch on the right wrist as `{item: watch, hand: right}`.
+- **Objects in the set:** `props: [{name: matka, surface: <piece of the location>, at: -0.5}]` puts a catalog item
+  on a table, counter or stall; `{name: matka, x: 600, y: 1000}` on the floor. Write `surface:`, never `on:`.
 - **Length:** speech runs about 2.6 words a second and every line adds about half a second. For `target_seconds: T`
   write about 2 x T words of dialogue in total (20 s: about 40 words; 30 s: about 60 words, 8-12 lines). The Studio
   warns when its estimate is more than 25 % off the target.
@@ -249,7 +254,7 @@ It comes at the very end of this message, after the catalog.
 
 ---
 
-# Catalog (short, version 529077)
+# Catalog (short, version 0d080a)
 
 characters: arjun (Runner); bunty (Student); chanakya (Teacher); chintu (Kid); chudail (Ghost); dadi (Grandmother); mummy (Mother); narrator (Host); pappu (Student); principal (Principal); riya (Student); sir (Teacher); tommy (Dog)
 genres: comedy (sfx boing, boom, click, deflate, ding, heartbeat, phone-ping, pop, ring, sad-trombone, slam, soul-rise, swoosh-up, thud, whoosh); drama (sfx bell, ding, heartbeat, phone-ping, slam, sting, thud, whoosh); facts (sfx click, ding, pop, riser, swoosh-up, thud, whoosh); horror (sfx bell, boom, creak, ding, glitch, heartbeat, phone-ping, riser, slam, sting, thud, thunder, whisper, whoosh, wind); kids (sfx boing, ding, phone-ping, pop, slide-down, sparkle, thud, whoosh); motivational (sfx boom, ding, footsteps, heartbeat, impact, riser, sparkle, thud, whoosh); mythology (sfx bell, boom, conch, ding, sting, thud, whoosh); romance (sfx ding, heartbeat, phone-ping, pop, sparkle, thud, whoosh); thriller (sfx boom, ding, glitch, heartbeat, hit, phone-ping, riser, slam, thud, tick, whoosh)
@@ -261,7 +266,7 @@ sizes: wide, full, medium, close-up, ecu, insert, two-shot, ots, pov, split
 angles: eye, low, high, dutch, top
 cameras: static, push-in, pull-out, pan-left, pan-right, shake, zoom-punch, slow-zoom, slow-push, punch-in, snap-zoom-out, pan, whip-pan, track
 transitions: cut, whoosh-cut, flash, fade-black, glitch, iris, whip-pan, match-cut, object-wipe, smash-cut, sound-lead
-held: phone, report-card, paper, tiffin, note, key, cup
+held: phone, report-card, paper, tiffin, note, key, cup, bottle, mic, broom, cricket-bat, plate
 chairs: plastic, stool, wooden, seat, stone
 actions: give, handshake, hug, sit, stand
 positions: center, left, right, far-left, far-right, front, back, back-left, back-right
@@ -282,7 +287,7 @@ two_handed: akimbo, arms-crossed, belly, clap, cower, hands-low, hands-up, namas
 background_people: generic, office, students, commuters, devotees
 colours: quoted hex "rrggbb" or red, dark-red, maroon, orange, saffron, yellow, gold, mustard, green, dark-green, olive, teal, cyan, sky-blue, blue, navy, purple, lavender, pink, magenta, brown, tan, beige, cream, white, grey, light-grey, dark-grey, charcoal, black
 life: birds, blink, clock_tick, crowd_bob, dust, fan_spin, fireflies, flame, flicker, leaves, passerby, rain, shake, smoke, steam, students, sway, water_flow, window_scroll
-pieces: arch, bed, bench(seat), bin, board, building, bush, cabinet, calendar, ceiling, chair(seat), clock, cloud, cobweb, cooler, counter, crowd, cupboard, curtain, debris, desk, display, door, fan, fence, fire, floor, flowers, frame, grass, ground, handrail, hills, hut, lamp, light_patch, map, marker, mat(seat), monitor, moon, mountains, path, pillar, plant, pole, poster, pot, printer, railing, rock(seat), roof, seat_row(seat), shelf, shrine, sign, sky, sofa(seat), stairs, stall, sun, table, tree, tulsi, tv, vehicle, wall, water, well, window, wires
+pieces: arch, bed, bench(seat), bin, board, building, bush, cabinet, calendar, ceiling, chair(seat), clock, cloud, cobweb, cooler, counter, crowd, cupboard, curtain, debris, desk, display, door, fan, fence, fire, floor, flowers, frame, grass, ground, handrail, hills, hut, item, lamp, light_patch, map, marker, mat(seat), monitor, moon, mountains, path, pillar, plant, pole, poster, pot, printer, railing, rock(seat), roof, seat_row(seat), shelf, shrine, sign, sky, sofa(seat), stairs, stall, sun, table, tree, tulsi, tv, vehicle, wall, water, well, window, wires
 zones: back-wall, floor, ceiling, left, right, center, far-left, far-right, foreground-left, foreground-right, foreground-bottom
 voices: abhay_young, abhay_young_polished, akshat_young, anirban_anchor, anirban_sage, anirban_sage_calm, anirban_sage_en, anirban_sage_en_calm, anirban_sage_en_xling, ishwari_professional, jahnavi_professional, malini_narrator, malini_professional, nivedita_young, nivedita_young_polished, shaunak_young, siddhant_anchor, siddhant_anchor_polished, siddhant_professional, siddhant_professional_deeper, sreekar_professional, svara_pappu_original, svara_sir_original, tanushree_young, vaidehi_narrator, vaidehi_narrator_warm, vasant_sage, vasant_sage_calm, vasant_sage_en, vrinda_young
 My sounds: none yet

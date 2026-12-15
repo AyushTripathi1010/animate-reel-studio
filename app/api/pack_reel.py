@@ -29,7 +29,7 @@ LINE_KEYS = {"speaker", "text", "dialogue", "style", "emotion", "mood", "directi
              "background", "beep", "caption", "lang", "say", "shot", "size", "angle", "gesture", "held", "action",
              "sfx", "reaction", "punch", "pause_before", "min_seconds", "silent", "voiceover", "walk", "enter",
              "exit", "seated", "chair", "pose", "camera", "focus", "transition", "background_people", "texts",
-             "position", "look", "who", "id", "props", "effects"}
+             "position", "look", "who", "id", "props", "effects", "wear"}
 
 
 @dataclass
@@ -315,6 +315,55 @@ def norm_held(v, ctx: Ctx, where: str, ups: list, entry: dict, shot: dict):
     return held
 
 
+HAND_KEYS = {"right": "right", "r": "right", "left": "left", "l": "left"}
+
+
+def is_hand_map(v) -> bool:
+    return isinstance(v, dict) and (any(str(k).lower() in HAND_KEYS for k in v)
+                                    or str(v.get("hand", "")).lower() in HAND_KEYS)
+
+
+def norm_held_hands(v: dict, ctx: Ctx, where: str):
+    """held: {right: bottle, left: phone} | {item: bottle, hand: left} -> {right: id, left: id} (one item per
+    hand; names by catalog, alias or nearest match)."""
+    voc = ctx.voc
+    pairs = [(HAND_KEYS[str(k).lower()], x) for k, x in v.items() if str(k).lower() in HAND_KEYS]
+    if not pairs and v.get("item"):
+        pairs = [(HAND_KEYS[str(v["hand"]).lower()], v["item"])]
+    out = {}
+    for hand, name in pairs:
+        m = voc.match("held", name, None)
+        if m.value is None or m.how in ("planned", "default"):
+            ctx.add("W", "R03", f"held item '{name}' ({hand} hand) is not in the catalog (dropped)", where, frm=name)
+            continue
+        if m.how in ("synonym", "fuzzy", "contains"):
+            ctx.add("F", "S04", f"held '{name}' -> '{m.value}'", where, frm=name, to=m.value)
+        out[hand] = m.value
+    return out or None
+
+
+def norm_wear(v, ctx: Ctx, where: str):
+    """wear: name | [name | {item, <param>: value}] -> the same with catalog ids (alias / nearest match)."""
+    voc = ctx.voc
+    out = []
+    for x in as_list(v):
+        prm = {}
+        if isinstance(x, dict):
+            prm = {k: y for k, y in x.items() if k not in ("item", "id", "name")}
+            x = x.get("item") or x.get("id") or x.get("name")
+        if not x:
+            continue
+        m = voc.match("worn", x, None)
+        if m.value is None or m.how in ("planned", "default"):
+            ctx.add("W", "R03", f"worn item '{x}' is not in the catalog (dropped; worn items: "
+                                f"{', '.join(voc.v.get('worn', []))})", where, frm=x)
+            continue
+        if m.how in ("synonym", "fuzzy", "contains"):
+            ctx.add("F", "S04", f"wear '{x}' -> '{m.value}'", where, frm=x, to=m.value)
+        out.append({"item": m.value, **prm} if prm else m.value)
+    return out or None
+
+
 def norm_walk(w, ctx: Ctx, where: str):
     voc = ctx.voc
     if w is True or w in ("left", "right"):
@@ -410,10 +459,18 @@ def norm_cast_entry(e, ctx: Ctx, where: str, shot: dict, domain):
             g = norm_simple("gestures", x, ctx, cw, ups, "gesture", "none")
             if g:
                 out["gesture"] = g
+        elif k == "held" and is_hand_map(x):
+            h = norm_held_hands(x, ctx, cw)
+            if h:
+                out["held"] = h
         elif k == "held":
             h = norm_held(x, ctx, cw, ups, out, shot)
             if h:
                 out["held"] = h
+        elif k == "wear":
+            w = norm_wear(x, ctx, cw)
+            if w:
+                out["wear"] = w
         elif k == "pose":
             m = voc.match("poses", x)
             pose = m.wanted if m.how == "planned" else (m.value or str(x))
@@ -719,8 +776,11 @@ def norm_props(v, ctx: Ctx, where: str, shot: dict, ups: list):
         if p.get("text") is not None:
             shot.setdefault("_prop_text", []).append(list_value(p.pop("text"), ctx, pw, 120, "prop text"))
             ctx.add("I", "R05", "prop text arrives with engine stage G9: shown as the shot's caption until then", pw)
+        im = voc.match("items", n, None) if voc.v.get("items") else None
         if n in voc.v["props"]:
             q = {"name": n}
+        elif im is not None and im.how in ("exact", "normalised", "synonym") and im.value:
+            q = {"name": im.value}              # an item of the registry (engine/library/items), placed
         elif sid in ctx.new_props or sid in voc.pack_props:
             P = ctx.new_props.get(sid) or voc.pack_props[sid]
             fb = P["fallback"]
@@ -737,6 +797,9 @@ def norm_props(v, ctx: Ctx, where: str, shot: dict, ups: list):
             if m.value and m.how != "none":
                 ctx.add("F", "R03", f"prop '{n}' -> '{m.value}'", pw, frm=n, to=m.value)
                 q = {"name": m.value}
+            elif im is not None and im.value and im.how in ("fuzzy", "contains"):
+                ctx.add("F", "R03", f"prop '{n}' -> item '{im.value}'", pw, frm=n, to=im.value)
+                q = {"name": im.value}
             elif hm.how == "planned":
                 ctx.add("I", "R05", f"prop '{n}' ({hm.wanted}) arrives with engine stage {hm.stage}: left out until "
                                     f"then", pw)
@@ -745,7 +808,7 @@ def norm_props(v, ctx: Ctx, where: str, shot: dict, ups: list):
             else:
                 ctx.add("W", "R03", f"prop '{n}' is not available (dropped)", pw, frm=n)
                 continue
-        for k in ("x", "y", "scale", "start", "end", "layer", "of", "color"):
+        for k in ("x", "y", "scale", "start", "end", "layer", "of", "color", "surface", "at", "flip"):
             if k in p:
                 q[k] = time_spec(p[k], ctx, pw, k) if k in ("start", "end") else p[k]
         out.append(q)
@@ -1362,7 +1425,7 @@ def lines_mode(lines: list, ctx: Ctx, where: str, rc: dict) -> list:
             p["_error"] = True
         apply_common(p, {k: x for k, x in L.items() if k not in ("speaker", "text", "with", "to", "reaction",
                                                                "punch", "location", "bg", "background", "silent",
-                                                               "emotion", "mood", "gesture", "held", "pose",
+                                                               "emotion", "mood", "gesture", "held", "wear", "pose",
                                                                "seated", "chair", "walk", "enter", "exit",
                                                                "position", "look", "shot", "size", "voiceover")},
                      ctx, lw, rc, idx == 0)
@@ -1458,7 +1521,7 @@ def lines_mode(lines: list, ctx: Ctx, where: str, rc: dict) -> list:
             p["over"] = addressee
         cast = []
         domain = rc["domain"]
-        sp_entry_src = {k: L[k] for k in ("gesture", "held", "pose", "seated", "chair", "walk", "enter", "exit",
+        sp_entry_src = {k: L[k] for k in ("gesture", "held", "wear", "pose", "seated", "chair", "walk", "enter", "exit",
                                           "position", "look") if k in L}
         if emo_v is not None:
             sp_entry_src["mood"] = emo_v

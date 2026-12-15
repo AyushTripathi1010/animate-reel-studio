@@ -33,6 +33,8 @@ SNAP = {
     "two_handed": ["akimbo", "arms-crossed", "belly", "clap", "cower", "hands-up", "namaste", "open-arms", "pray",
                    "shrug", "snatch", "texting"],
     "held": ["phone", "report-card", "paper", "tiffin", "note", "key", "cup"],
+    "worn": [],
+    "items": [],
     "chairs": ["plastic", "stool", "wooden"],
     "actions": ["give", "handshake", "hug", "sit", "stand"],
     "positions": ["center", "left", "right", "far-left", "far-right", "front", "back", "back-left", "back-right"],
@@ -469,6 +471,20 @@ class Vocab:
             take(rig, "BUILDS", "builds")
             take(rig, "FACE_SHAPES", "face_shapes")
             take(rig, "MOUSTACHES", "moustaches")
+        self.extra_syn: dict[str, dict[str, str]] = {}
+        items_mod = _engine("items")
+        if items_mod is not None:
+            # Stage 0a item registry (engine/library/items): worn items, every item (placing), and each entry's
+            # aliases as synonyms (jhaadu -> broom, specs -> glasses)
+            try:
+                v["worn"] = list(items_mod.worn_ids())
+                v["items"] = list(items_mod.ids())
+                for fam, pool in (("held", set(items_mod.held_all())), ("worn", set(v["worn"])),
+                                  ("items", set(v["items"]))):
+                    self.extra_syn[fam] = {a: i for a, i in items_mod.library.alias_map("items").items()
+                                           if i in pool and a != i}
+            except Exception:  # noqa: BLE001
+                pass
         if contact is not None:
             take(contact, "ITEM_NAMES", "held")
             take(contact, "CHAIRS", "chairs")
@@ -697,6 +713,7 @@ class Vocab:
             "emotions": list(dict.fromkeys(v["emotions"] + list(v["emotion_alias"]))),
             "gestures": v["gestures"], "sizes": v["sizes"], "angles": v["angles"], "cameras": v["cameras"],
             "transitions": v["transitions"], "held": v["held"], "chairs": v["chairs"], "actions": v["actions"],
+            "worn": v.get("worn", []), "items": v.get("items", []),
             "positions": list(v["positions"]), "hair": v["hair"], "tops": v["tops"], "bottoms": v["bottoms"],
             "shoes": v["shoes"], "builds": list(v["builds"]), "face_shapes": list(v["face_shapes"]),
             "moustaches": v["moustaches"], "accessories": list(v["accessories"]), "props": v["props"],
@@ -723,6 +740,8 @@ class Vocab:
         if nw in by_norm:
             return Match(by_norm[nw], "normalised")
         syn = {norm_word(k): t for k, t in SYN.get(field, {}).items()}
+        for k, t in (getattr(self, "extra_syn", {}) or {}).get(field, {}).items():
+            syn.setdefault(norm_word(k), t)
         planned = {norm_word(p["value"]): p for p in self.planned if p["section"] == psec}
         cand = syn.get(nw)
         if cand is not None:

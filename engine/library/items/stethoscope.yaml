@@ -1,0 +1,13 @@
+id: stethoscope
+aliases: [doctor-stethoscope]
+family: worn
+attach: neck
+views: [front, side]
+summary: a doctor's stethoscope draped round the neck
+params: {color: 2a2a33}
+draw:
+  shapes:
+    - {path: [[M, {tw: -.42, bx: .2}, {T: -.02}], [C, {tw: -.5, bx: .3}, {T: .25}, {tw: -.3, bx: .5}, {T: .42}, {tw: -.22, bx: .6}, {T: .5}]], stroke: param:color, width_u: .07}
+    - {path: [[M, {tw: .42, bx: .2}, {T: -.02}], [C, {tw: .5, bx: .3}, {T: .25}, {tw: .38, bx: .5}, {T: .4}, {tw: .32, bx: .6}, {T: .5}]], stroke: param:color, width_u: .07}
+    - {circle: [{tw: .32, bx: .6}, {T: .56}, .09], fill: c0c6cf, ink: .8}
+    - {circle: [{tw: -.22, bx: .6}, {T: .53}, .05], fill: c0c6cf, ink: .6}

@@ -116,7 +116,12 @@ publish:
   Studio makes a clean (bleeped) and an uncensored version. In twins `beep` is per language like `text`.
 - **Hands:** a `held` item takes one hand. With `held`, use a one-hand gesture (`point`, `wave`, `facepalm`, `fist`,
   `thumbs-up`, `chin`, `scratch-head`, `salute`, `hand-on-neck`, `point-up`, `phone`); the catalog's two-hand
-  gestures hide the held item.
+  gestures hide the held item. One item in each hand: `held: {right: bottle, left: phone}`. `broom`,
+  `cricket-bat` and `plate` are carried in both hands (`held: broom`).
+- **Worn for one shot:** `wear: [headphones, sunglasses]` (catalog "worn items"); a colour as
+  `{item: cap, color: "1f6fd1"}`, the watch on the right wrist as `{item: watch, hand: right}`.
+- **Objects in the set:** `props: [{name: matka, surface: <piece of the location>, at: -0.5}]` puts a catalog item
+  on a table, counter or stall; `{name: matka, x: 600, y: 1000}` on the floor. Write `surface:`, never `on:`.
 - **Length:** speech runs about 2.6 words a second and every line adds about half a second. For `target_seconds: T`
   write about 2 x T words of dialogue in total (20 s: about 40 words; 30 s: about 60 words, 8-12 lines). The Studio
   warns when its estimate is more than 25 % off the target.

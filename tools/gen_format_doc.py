@@ -24,6 +24,7 @@ import yaml  # noqa: E402
 from engine import (camera, contact, direction_check, framing, fx, inserts, physics, presets, rig,  # noqa: E402
                     schema, shotlist, sound)
 from engine import locations as locations_mod  # noqa: E402
+from engine import items as items_mod  # noqa: E402
 
 DOC = ROOT / "EPISODE_FORMAT.md"
 EXAMPLE = ROOT / "samples" / "v2_college_comedy.yaml"
@@ -82,8 +83,14 @@ def v2_options():
         ("Locations (`location:` / `background:`, format 2; locations/<id>.yaml)",
          list(locations_mod.list_locations(ROOT))),
         ("Key light (`light:`)", list(locations_mod.LIGHT_DIRS)),
-        ("Held items (`cast[].held`; `scroll` takes a mapping {item: scroll, text: ...})",
-         list(contact.ITEM_NAMES) + list(schema.V2_HELD_ITEMS)),
+        ("Held items (`cast[].held`: a name, `{right: <item>, left: <item>}` for one item per hand, or "
+         "`{item, hand}`; `scroll` takes a mapping {item: scroll, text: ...}; items carried in both hands: "
+         + ", ".join(items_mod.two_hand_ids()) + ")",
+         list(dict.fromkeys(list(contact.ITEM_NAMES) + list(schema.V2_HELD_ITEMS)))),
+        ("Worn items (`cast[].wear`, format 2: a list of names or {item, <param>: value}; `watch` takes "
+         "`hand: right`)", [f"{i} ({items_mod.get(i)['attach']})" for i in items_mod.worn_ids()]),
+        ("Placed items (`props: [{name, surface: <piece name>, at: -1..1}]`, `{name, x, y, scale}`, shot "
+         "`bg: {place: [...]}`, location `place:` or the `item` piece; any registry item)", list(items_mod.ids())),
         ("Scroll keys (`cast[].scroll`: an open scroll in both hands; text: a line, a list or "
          "{hindi: [...], english: [...]})", sorted(schema.SCROLL_KEYS)),
         ("Body poses (`cast[].pose`, format 2)", list(schema.CAST_POSES)),

@@ -1,0 +1,12 @@
+# Built-in (drawn by rig.draw_item code; geometry moved from contact.ITEMS, rig.HOLD_OFF and physics.SHAPES)
+id: phone
+aliases: [mobile, cellphone, smartphone, mobile-phone]
+family: held
+summary: a phone (dark slab, blue screen)
+legacy: true
+sort: 10
+hold: [0, -.9]
+box: [-.95, -1.8, .95, 1.2]
+grips2: [[-1.25, -.2], [1.25, -.2]]
+physics: {shape: box, w: 1.9, h: 3.0, density: 1.4, bounce: .28, friction: .6, material: plastic, order: 1}
+draw: {code: phone}

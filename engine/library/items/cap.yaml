@@ -1,0 +1,11 @@
+id: cap
+aliases: [baseball-cap, topi, hat]
+family: worn
+attach: head
+summary: a plain cap with a visor (no logo; colour param)
+params: {color: d63a3a}
+draw:
+  shapes:
+    - {path: [[M, {rx: -1.06}, {ry: -.36}], [C, {rx: -1.06}, {ry: -1.32}, {rx: 1.06}, {ry: -1.32}, {rx: 1.06}, {ry: -.36}], [Z]], fill: param:color, ink: 1}
+    - {ellipse: [{fx: .75}, {ry: -.4}, .82, {ry: .12}], fill: {of: param:color, darker: .8}, ink: 1, view: [front, side]}
+    - {circle: [{fx: -.1}, {ry: -1.04}, .07], fill: {of: param:color, darker: .7}}

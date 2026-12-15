@@ -1,0 +1,20 @@
+id: broom
+aliases: [jhaadu, jhadu, jharu]
+family: held
+summary: a soft grass broom (jhaadu) held in both hands; drawn from data
+sort: 200
+hold: [0, -3.0]
+box: [-1.7, -5.6, 1.7, 7.6]
+grips2: [[-.7, -3.0], [.7, -3.0]]
+two_hand: {at: [.5, 1.0], angle: -.3, grips: [[0, -3.6], [0, -1.0]]}
+params: {color: d9b56a, wrap: c0392b}
+physics: {shape: box, w: 3.2, h: 13.0, density: .3, bounce: .1, friction: .9, material: soft, order: 22}
+draw:
+  shapes:
+    - {poly: [[-.55, .6], [.55, .6], [1.7, 7.4], [-1.7, 7.4]], fill: param:color, ink: 1}
+    - {line: [[0, 1.0], [0, 7.2]], stroke: {of: param:color, darker: .75}, width: .6}
+    - {line: [[-.3, 1.0], [-1.0, 7.2]], stroke: {of: param:color, darker: .75}, width: .6}
+    - {line: [[.3, 1.0], [1.0, 7.2]], stroke: {of: param:color, darker: .75}, width: .6}
+    - {rrect: [-.55, -5.5, 1.1, 6.4, .5], fill: param:wrap, ink: 1}
+    - {line: [[-.55, -3.6], [.55, -3.2]], stroke: {of: param:wrap, lighter: .4}, width: .7}
+    - {line: [[-.55, -1.8], [.55, -1.4]], stroke: {of: param:wrap, lighter: .4}, width: .7}

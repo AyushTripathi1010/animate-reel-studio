@@ -27,28 +27,15 @@ import random
 import numpy as np
 
 from . import W, H
+from . import items as items_mod
 from .anim import tsec
 
-ITEMS = ["phone", "paper", "note", "tiffin", "key", "cup", "report-card", "book", "ball", "chalk", "slipper", "box",
-         "brick", "debris"]
-RIG_ITEMS = {"phone", "paper", "note", "tiffin", "key", "cup", "report-card"}     # drawn by rig.draw_item
+# views of the item registry (engine/library/items/*.yaml, `physics:` block): the physics bodies in their catalog
+# order, the ones drawn by rig.draw_item about the hand origin (holdable items), and
 # item -> (shape, w, h in hand radii, density, elasticity, friction, material)
-SHAPES = {
-    "phone": ("box", 1.9, 3.0, 1.4, .28, .6, "plastic"),
-    "paper": ("box", 3.4, 4.2, .25, .05, .9, "soft"),
-    "report-card": ("box", 3.4, 4.2, .25, .05, .9, "soft"),
-    "note": ("box", 2.3, 1.6, .25, .05, .9, "soft"),
-    "tiffin": ("box", 3.0, 3.6, 1.8, .2, .6, "metal"),
-    "key": ("box", 1.1, 2.6, 2.5, .3, .5, "metal"),
-    "cup": ("box", 1.8, 1.7, 1.0, .15, .7, "clay"),
-    "book": ("box", 4.0, 2.8, 1.0, .18, .8, "wood"),
-    "ball": ("circle", 2.6, 2.6, .6, .72, .5, "rubber"),
-    "chalk": ("box", 2.2, .6, 1.2, .25, .5, "chalk"),
-    "slipper": ("box", 4.4, 1.5, .7, .3, .8, "soft"),
-    "box": ("box", 4.4, 3.6, .8, .15, .8, "wood"),
-    "brick": ("box", 3.6, 1.8, 2.2, .1, .9, "stone"),
-    "debris": ("poly", 1.2, 1.2, 1.5, .25, .8, "stone"),
-}
+ITEMS = items_mod.phys_ids()
+RIG_ITEMS = {k for k in ITEMS if items_mod.get(k)["holdable"]}     # drawn by rig.draw_item
+SHAPES = items_mod.phys_table()
 DEFAULT_R = 10.0          # hand radius in design px of a body not spawned from a character (a full shot's hand)
 GRAVITY = 2600.0
 SUBSTEPS = 6
@@ -398,42 +385,14 @@ def draw_body(c, bb, x, y, a, lw):
         ox, oy = ITEM_CENTRE.get(item, (0.0, 0.0))
         c.translate(-ox * r, -oy * r)
         rig.draw_item(c, item, r, lw)
-    elif item == "book":
-        col = bb.get("color") or "c0392b"
-        rrect_path(c, -w / 2, -h / 2, w, h, r * .15); fill_ink(c, col, lw)
-        rrect_path(c, -w / 2 + r * .5, -h / 2 + r * .3, w - r * .8, h - r * .6, r * .1); src(c, "f4ecd8"); c.fill()
-        rrect_path(c, -w / 2, -h / 2, r * .7, h, r * .1); src(c, darker(col, .8)); c.fill()
-        line(c, [(-w * .1, -h * .15), (w * .3, -h * .15)], "b8ad94", lw * .6)
-    elif item == "ball":
-        col = bb.get("color") or "e8483a"
-        ell_path(c, 0, 0, w / 2, w / 2); fill_ink(c, col, lw)
-        c.save(); ell_path(c, 0, 0, w / 2, w / 2); c.clip()
-        ell_path(c, w * .12, w * .12, w / 2, w / 2); src(c, darker(col, .82)); c.fill()
-        ell_path(c, -w * .05, -w * .05, w * .42, w * .42); src(c, col); c.fill()
-        c.restore()
-        c.arc(0, 0, w * .32, -.6, 1.2); src(c, "ffffff"); c.set_line_width(lw * .8); c.stroke()
-    elif item == "chalk":
-        rrect_path(c, -w / 2, -h / 2, w, h, h / 2); fill_ink(c, bb.get("color") or "f6f4ee", lw * .8)
-    elif item == "slipper":
-        # a hawai chappal: flat sole, a V strap
-        col = bb.get("color") or "2f7fd6"
-        rrect_path(c, -w / 2, -h / 2, w, h, h * .48); fill_ink(c, "f2f0ea", lw)
-        rrect_path(c, -w / 2 + r * .2, -h / 2 + r * .35, w - r * .4, h * .35, h * .2); src(c, col); c.fill()
-        line(c, [(-w * .05, -h * .45), (-w * .3, -h * .95), (w * .15, -h * .95)], col, lw * 1.4)
-    elif item == "box":
-        col = bb.get("color") or "c89b62"
-        rrect_path(c, -w / 2, -h / 2, w, h, r * .12); fill_ink(c, col, lw)
-        rrect_path(c, -w * .08, -h / 2, w * .16, h, 0); src(c, "e8d6a6"); c.fill()
-        rrect_path(c, -w / 2, -h / 2, w, h, r * .12); src(c, INK); c.set_line_width(lw); c.stroke()
-    elif item == "brick":
-        col = bb.get("color") or "b5543a"
-        rrect_path(c, -w / 2, -h / 2, w, h, r * .1); fill_ink(c, col, lw)
-        line(c, [(-w / 2 + r * .4, -h * .1), (w / 2 - r * .4, -h * .1)], darker(col, .8), lw * .7)
     elif item == "debris":
         col = bb.get("color") or ("b8a68a" if bb.get("shade", .5) > .4 else "8f7f68")
         poly_path(c, bb["poly"]); fill_ink(c, col, lw * .8)
         poly_path(c, [(px * .45 + r * .15, py * .45 + r * .15) for px, py in bb["poly"]])
         src(c, lighter(col, .2)); c.fill()
+    else:
+        # drawn from data (engine/shapes.py): book, ball, chalk, slipper, box, brick and any new physics item
+        items_mod.draw_phys(c, item, r, w, h, lw, {"color": bb.get("color") or None})
     c.restore()
 
 

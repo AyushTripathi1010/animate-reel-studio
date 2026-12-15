@@ -1,0 +1,13 @@
+# moved from engine/physics.py draw_body (same drawing, now data). Variables: w, h (the body's size), r (hand radius)
+id: book
+family: thrown
+holdable: false
+summary: a hardback book (physics; colour param)
+params: {color: c0392b}
+physics: {shape: box, w: 4.0, h: 2.8, density: 1.0, bounce: .18, friction: .8, material: wood, order: 8}
+draw:
+  shapes:
+    - {rrect: [{w: -.5}, {h: -.5}, {w: 1}, {h: 1}, .15], fill: param:color, ink: 1}
+    - {rrect: [{w: -.5, r: .5}, {h: -.5, r: .3}, {w: 1, r: -.8}, {h: 1, r: -.6}, .1], fill: f4ecd8}
+    - {rrect: [{w: -.5}, {h: -.5}, .7, {h: 1}, .1], fill: {of: param:color, darker: .8}}
+    - {line: [[{w: -.1}, {h: -.15}], [{w: .3}, {h: -.15}]], stroke: b8ad94, width: .6}

@@ -1,0 +1,10 @@
+id: brick
+family: thrown
+holdable: false
+summary: a red brick (physics; colour param)
+params: {color: b5543a}
+physics: {shape: box, w: 3.6, h: 1.8, density: 2.2, bounce: .1, friction: .9, material: stone, order: 13}
+draw:
+  shapes:
+    - {rrect: [{w: -.5}, {h: -.5}, {w: 1}, {h: 1}, .1], fill: param:color, ink: 1}
+    - {line: [[{w: -.5, r: .4}, {h: -.1}], [{w: .5, r: -.4}, {h: -.1}]], stroke: {of: param:color, darker: .8}, width: .7}

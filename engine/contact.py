@@ -39,6 +39,7 @@ import math
 import cairo
 
 from . import rig, flat, eyeline
+from . import items as items_mod
 from .anim import tsec
 
 KINDS = ("give", "handshake", "hug", "sit", "stand")
@@ -59,15 +60,8 @@ HS_AMP = .055               # bounce amplitude, share of the mean arm length
 
 # objects: local geometry in hand radii (origin = the point the drawing is made around): the hold offset from the
 # hand when carried at the chest (rig.draw_held), the box, and the two grip points (left, right) used in a hand-off
-ITEMS = {
-    "phone": {"hold": (0.0, -.9), "box": (-.95, -1.8, .95, 1.2), "grips": ((-1.25, -.2), (1.25, -.2))},
-    "report-card": {"hold": (0.0, -1.6), "box": (-1.75, -2.25, 1.75, 2.05), "grips": ((-1.72, -.1), (1.72, -.1))},
-    "paper": {"hold": (0.0, -1.6), "box": (-1.75, -2.25, 1.75, 2.05), "grips": ((-1.72, -.1), (1.72, -.1))},
-    "tiffin": {"hold": (0.0, -.2), "box": (-1.55, -1.55, 1.55, 3.6), "grips": ((-.42, -1.05), (.42, -1.05))},
-    "note": {"hold": (0.0, -1.0), "box": (-1.2, -.85, 1.2, .85), "grips": ((-1.4, .1), (1.4, .1))},
-    "key": {"hold": (0.0, -1.05), "box": (-.75, -1.45, .75, 1.65), "grips": ((-.55, -.85), (.55, -.85))},
-    "cup": {"hold": (0.0, -1.0), "box": (-1.0, -1.1, 1.0, 1.0), "grips": ((-1.12, .05), (1.12, .05))},
-}
+# (a view of the item registry, engine/library/items/*.yaml: every holdable item with a box and two grips)
+ITEMS = items_mod.contact_geom()
 ITEM_NAMES = list(ITEMS)
 
 # generic contact sounds (a preset's sfx block may override them by name)
@@ -455,6 +449,11 @@ def apply(out, shot, t, d, R=None, framed=False):
                 pass
         if item:
             st["held_item"] = str(item)
+        e_ = st.get("entry") or {}
+        if e_.get("_held_sides"):
+            st["held_sides"] = dict(e_["_held_sides"])      # one item per hand (engine/items.py)
+        if e_.get("_worn"):
+            st["worn"] = list(e_["_worn"])
     acts = _acts(shot, d)
     by = {}
     for st in out:

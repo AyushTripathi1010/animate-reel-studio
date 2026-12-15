@@ -227,6 +227,7 @@ def parse(raw, lid, path=None):
         loc["layers"][ln] = L
     if "bg" not in loc["layers"]:
         warn.append("no bg layer: the fallback is drawn")
+    loc["place"] = place_list(raw.get("place"), warn, "place")
     # life actors
     for j, lf in enumerate(raw.get("life") or []):
         if isinstance(lf, str):
@@ -633,7 +634,64 @@ def _bands(loc):
     return top, bot
 
 
+PLACE_KEYS = {"item", "surface", "on", True, "at", "dx", "dy", "x", "y", "scale", "flip", "state"}
+
+
+def place_list(v, warn=None, where="place"):
+    """`place:` (a location's, or a shot's `bg: {place: [...]}`) -> [{item, on, at, dx, dy, x, y, scale, flip,
+    params}]: registry items (engine/library/items) set on a named surface piece (`surface: table`, `at`: -1..1
+    along its top; `on:` is read the same here) or on the floor (x, y). Unknown items are read by nearest match or
+    dropped with a warning."""
+    from . import items as items_mod
+    out = []
+    warn = warn if warn is not None else []
+    for j, r in enumerate(v if isinstance(v, list) else ([] if v is None else [v])):
+        if isinstance(r, str):
+            r = {"item": r}
+        if not isinstance(r, dict) or not r.get("item"):
+            warn.append(f"{where} #{j + 1}: needs an item")
+            continue
+        iid, how = items_mod.resolve(r["item"])
+        if iid is None:
+            warn.append(f"{where} #{j + 1}: unknown item '{r['item']}' (dropped)")
+            continue
+        if how == "nearest":
+            warn.append(f"{where} #{j + 1}: item '{r['item']}' read as '{iid}'")
+        sf = r.get("surface") or r.get("on") or r.get(True)      # YAML 1.1 reads a bare `on:` key as True
+        out.append({"item": iid, "on": str(sf) if sf else None, "at": _num(r.get("at"), 0.0, -1, 1),
+                    "dx": _num(r.get("dx"), 0.0, -400, 400), "dy": _num(r.get("dy"), 0.0, -400, 400),
+                    "x": _num(r.get("x"), 360.0, -2000, 3000), "y": r.get("y"), "scale": _num(r.get("scale"), 1.0, .2, 6),
+                    "flip": bool(r.get("flip")),
+                    "params": {k: x for k, x in r.items() if k not in PLACE_KEYS}})
+    return out
+
+
+def _placed_on(c, pc, q, places, K):
+    """Items placed on this surface piece, drawn in its own transform (parallax and camera cheats included)."""
+    from . import items as items_mod
+    for r in places:
+        if r["on"] is None or r["on"] not in (pc.get("name"), pc.get("base"), pc["piece"]):
+            continue
+        x = q["x"] + r["at"] * q["w"] / 2 + r["dx"]
+        y = P.surface_y(q) + r["dy"]
+        items_mod.draw_placed(c, r["item"], x, y, r["scale"], K.lw, r["params"], K.t, K.pal, r["flip"])
+
+
 def _draw_pieces(c, loc, pieces, K, pal, bgp, img_present):
+    places = (loc.get("place") or []) + (place_list((bgp or {}).get("place")) if (bgp or {}).get("place") else [])
+    _draw_pieces_(c, loc, pieces, K, pal, bgp, img_present, places)
+    if K.layer == "mg" and places:
+        from . import items as items_mod
+        for r in places:
+            if r["on"] is None:
+                y = _num(r["y"], loc["stand"], -2000, 3000) if r["y"] is not None else loc["stand"]
+                c.save(); c.translate(float(K.shift) * .6, 0)
+                items_mod.draw_placed(c, r["item"], r["x"] + r["dx"], y + r["dy"], r["scale"], K.lw, r["params"],
+                                      K.t, K.pal, r["flip"])
+                c.restore()
+
+
+def _draw_pieces_(c, loc, pieces, K, pal, bgp, img_present, places=()):
     hide = set((bgp or {}).get("hide") or [])
     texts = (bgp or {}).get("text") if isinstance((bgp or {}).get("text"), dict) else {}
     top, bot = _bands(loc)
@@ -659,6 +717,8 @@ def _draw_pieces(c, loc, pieces, K, pal, bgp, img_present):
         c.save()
         c.translate(_piece_dx(pc, offs, shift), 0)
         P.draw(c, q, K)
+        if places:
+            _placed_on(c, pc, q, places, K)
         c.restore()
 
 

@@ -974,6 +974,10 @@ def _pose_kw(st):
               clear=st.get("clear"))
     if st.get("hand_to"):
         kw["hand_to"] = st["hand_to"]
+    if st.get("held_sides") and st["C"]["kind"] == "human":
+        kw["held"] = dict(st["held_sides"])  # one item per hand: {R: cup, L: phone} (engine/items.py)
+    if st.get("worn") and st["C"]["kind"] == "human":
+        kw["worn"] = st["worn"]              # per-shot worn items (cast `wear:`)
     if st.get("ext_grip"):
         kw["ext_grip"] = st["ext_grip"]
     if st.get("act_sit"):
@@ -1042,7 +1046,8 @@ def posed(st):
            st.get("stance_crouch"), repr(sorted(wp.items())) if wp else None,
            tuple(sorted(st["clear"].items())) if st.get("clear") else None,
            repr((st.get("hand_to"), st.get("ext_grip"), st.get("act_gesture"),
-                 sorted((st.get("act_sit") or {}).items()), st.get("lean_add"), st.get("grips"))),
+                 sorted((st.get("act_sit") or {}).items()), st.get("lean_add"), st.get("grips"),
+                 st.get("held_sides"), st.get("worn"))),
            st.get("_acting_key"))
     hit = st.get("_posed")
     if hit is not None and hit[0] == key:

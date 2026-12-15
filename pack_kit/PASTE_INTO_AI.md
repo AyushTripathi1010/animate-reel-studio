@@ -116,7 +116,12 @@ publish:
   Studio makes a clean (bleeped) and an uncensored version. In twins `beep` is per language like `text`.
 - **Hands:** a `held` item takes one hand. With `held`, use a one-hand gesture (`point`, `wave`, `facepalm`, `fist`,
   `thumbs-up`, `chin`, `scratch-head`, `salute`, `hand-on-neck`, `point-up`, `phone`); the catalog's two-hand
-  gestures hide the held item.
+  gestures hide the held item. One item in each hand: `held: {right: bottle, left: phone}`. `broom`,
+  `cricket-bat` and `plate` are carried in both hands (`held: broom`).
+- **Worn for one shot:** `wear: [headphones, sunglasses]` (catalog "worn items"); a colour as
+  `{item: cap, color: "1f6fd1"}`, the watch on the right wrist as `{item: watch, hand: right}`.
+- **Objects in the set:** `props: [{name: matka, surface: <piece of the location>, at: -0.5}]` puts a catalog item
+  on a table, counter or stall; `{name: matka, x: 600, y: 1000}` on the floor. Write `surface:`, never `on:`.
 - **Length:** speech runs about 2.6 words a second and every line adds about half a second. For `target_seconds: T`
   write about 2 x T words of dialogue in total (20 s: about 40 words; 30 s: about 60 words, 8-12 lines). The Studio
   warns when its estimate is more than 25 % off the target.
@@ -256,7 +261,7 @@ It comes at the very end of this message, after the catalog.
 
 ---
 
-# Reel Studio catalog (version 529077)
+# Reel Studio catalog (version 0d080a)
 
 Use only these values. Anything else is replaced by the nearest value or dropped. Values marked *planned* are accepted and drawn with a fallback until that engine stage.
 
@@ -341,7 +346,7 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - angles: `eye`, `low`, `high`, `dutch`, `top`
 - cameras: `static`, `push-in`, `pull-out`, `pan-left`, `pan-right`, `shake`, `zoom-punch`, `slow-zoom`, `slow-push`, `punch-in`, `snap-zoom-out`, `pan`, `whip-pan`, `track`
 - transitions: `cut`, `whoosh-cut`, `flash`, `fade-black`, `glitch`, `iris`, `whip-pan`, `match-cut`, `object-wipe`, `smash-cut`, `sound-lead`
-- held: `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup`
+- held: `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup`, `bottle`, `mic`, `broom`, `cricket-bat`, `plate`
 - chairs: `plastic`, `stool`, `wooden`, `seat`, `stone`
 - actions: `give`, `handshake`, `hug`, `sit`, `stand`
 - positions: `center`, `left`, `right`, `far-left`, `far-right`, `front`, `back`, `back-left`, `back-right`
@@ -405,6 +410,7 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - `handrail` (fixtures): straps: 0/10
 - `hills` (nature) full width: ridges: 1/4
 - `hut` (built): style: tile/tin/thatch
+- `item` (object): item: item, scale: 0.2/6
 - `lamp` (fixtures): kind: street/ceiling/table/lantern/tube/bulb, on: bool
 - `light_patch` (fixtures): strength: 0/1
 - `map` (built): kind: route/city/world
@@ -457,11 +463,15 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - transitions: `cut`, `whoosh-cut`, `flash`, `fade-black`, `glitch`, `iris`, `whip-pan`, `match-cut`, `object-wipe`, `smash-cut`, `sound-lead` (avoid `flash`, `glitch`, `iris`)
 - emotions: `idle`, `happy`, `angry`, `scared`, `shocked`, `smug`, `sad`, `cry`, `love`, `determined`, `confused`, `suspicious`, `evil`, `laugh`, `embarrassed`, `secretive`, `dead`, `calm`, `gentle`, `smile`, `knowing`, `stern`, `meditative`; aliases: `grin`->`happy`, `shock`->`shocked`, `thinking`->`confused`, `shy`->`embarrassed`
 - gestures: `none`, `point`, `point-up`, `hands-up`, `wave`, `facepalm`, `fist`, `shrug`, `thumbs-up`, `phone`, `texting`, `namaste`, `pray`, `clap`, `snatch`, `chin`, `akimbo`, `salute`, `cower`, `belly`, `arms-crossed`, `scratch-head`, `hand-on-neck`, `open-arms`, `hold`, `hands-low`, `hold-rail`, `hand-on-hip`, `abhaya`, `gyan`, `dhyana`, `scroll-read`, `explain`
-- held: `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup`; chairs: `plastic`, `stool`, `wooden`, `seat`, `stone`
+- held: `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup`, `bottle`, `mic`, `broom`, `cricket-bat`, `plate`; chairs: `plastic`, `stool`, `wooden`, `seat`, `stone`
 - looks: `center`, `camera`, `left`, `right`, `up`, `down`, `up-left`, `up-right`, `down-left`, `down-right`, `auto`, `at:<id>`; positions: `center`, `left`, `right`, `far-left`, `far-right`, `front`, `back`, `back-left`, `back-right`
 - actions: `give` (from, to, item, at, dur); `handshake` (offer, at, hesitate, bounces, hold); `hug` (at, dur); `sit` (at, dur, chair); `stand` (at, dur)
 - fx accents: `pow`, `impact-star`, `dust-cloud`, `sweat`, `rain`, `fog`, `fireflies`, `sparkles`, `hearts`; insert kinds: `bar_chart`, `count_up`, `scale_compare`, `timeline`; insert boxes: `top`, `middle`, `bottom`, `full`
-- physics items: `phone`, `paper`, `note`, `tiffin`, `key`, `cup`, `report-card`, `book`, `ball`, `chalk`, `slipper`, `box`, `brick`, `debris`
+- physics items: `phone`, `paper`, `note`, `tiffin`, `key`, `cup`, `report-card`, `book`, `ball`, `chalk`, `slipper`, `box`, `brick`, `debris`, `bottle`, `mic`, `broom`, `cricket-bat`, `plate`
+- held items (one per hand: `held: {right: .., left: ..}`): `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup`, `scroll`, `bottle`, `mic`, `broom`, `cricket-bat`, `plate`; carried in both hands: `broom`, `cricket-bat`, `plate`
+- worn items (`wear: [..]` per shot): `backpack` (back), `cap` (head), `garland` (neck), `glasses` (face), `headphones` (ears), `lollipop` (mouth), `stethoscope` (neck), `sunglasses` (face), `watch` (wrist), `whistle` (mouth)
+- placed items (shot `props: [{name, surface: <piece>, at}]` or `{name, x, y}`): any item; only placed: `matka`
+- item aliases: `phone`: mobile, cellphone, smartphone, mobile-phone; `report-card`: marksheet, result-card, exam-copy; `paper`: sheet, page, document; `tiffin`: dabba, lunchbox, tiffin-box; `note`: chit, letter; `key`: keys, house-key; `cup`: kulhad, chai, tea-cup; `scroll`: palm-leaf, manuscript; `bottle`: water-bottle, botal, pani-ki-botal; `mic`: microphone, mike; `broom`: jhaadu, jhadu, jharu; `cricket-bat`: bat, cricket; `plate`: thali, steel-plate; `backpack`: school-bag, bag, bagpack, rucksack; `ball`: cricket-ball, football; `box`: carton, parcel; `cap`: baseball-cap, topi, hat; `garland`: mala, haar, jaimala, marigold-garland; `glasses`: specs, spectacles, chashma; `headphones`: headphone, headset, earphones-big; `lollipop`: candy, lolly; `matka`: water-pot, ghada, clay-pot; `slipper`: chappal, hawai-chappal, flip-flop; `stethoscope`: doctor-stethoscope; `sunglasses`: shades, goggles, dark-glasses; `watch`: wristwatch, ghadi, smartwatch; `whistle`: seeti, pt-whistle, referee-whistle
 - sound events (automatic): `footstep` (every foot plant of a cast `walk:` (surface from the location floor)); `contact` (contact actions: contact-tap (give), contact-pat (hug), contact-plop (sit), contact-creak (chair)); `door-open` (a `door` prop whose `open` animates (creak)); `door-shut` (a `door` prop that closes (thud)); `phone-buzz` (a `phone` prop with `buzz:` (vibrate until that time)); `thunder` (a `lightning` prop flash); `hit` (a camera `shake` (and fx `pow` / `impact-star`)); `poof` (fx `dust-cloud`); `impact` (a physics body landing (sound by material)); `transition` (whip-pan whoosh, smash-cut hit (preset `direction.transition_sfx`)); `climax-hit` (the optional hit after the climax silence (`sound: {climax: {hit: ...}}`)); `sfx` (a written `sfx:` entry)
 - ambience: `classroom`, `office`, `home`, `street`, `metro`, `train`, `station`, `market`, `forest`, `jungle`, `temple`, `ashram`, `river`, `rain`, `night`, `wind`, `crowd`, `cafe`, `hospital`, `rooftop`, `drone`; surfaces: `wood`, `tile`, `metal`, `soft`, `carpet`; impact materials: `plastic`, `metal`, `wood`, `soft`, `clay`, `rubber`, `chalk`, `stone`
 - synth sfx: `tone`, `slide`, `thud`, `whoosh`, `noise`, `riser`, `chord`, `heartbeat`, `beep`, `bell`, `glitch`, `wind`, `sub-drop`, `hit`, `file`; music instruments: `pluck`, `piano`, `pad`, `drone`, `pulse`, `none`
@@ -579,7 +589,7 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - shoes: sneakers, color #f2f0ea
 
 ## Voice
-- the character's own voice in the Studio (packs never change it) (locked)
+- the character's own voice in the Studio (packs never change it)
 
 ## Emotions and poses
 - emotions: every catalog emotion
@@ -868,7 +878,7 @@ The mouth must stay realistic in every expression: at least 8 mouth shapes with 
 - accessories: name #moustache, color #231916, name #necklace, color #e8b830
 
 ## Voice
-- the character's own voice in the Studio (packs never change it) (locked)
+- the character's own voice in the Studio (packs never change it)
 
 ## Emotions and poses
 - emotions: every catalog emotion
@@ -899,7 +909,7 @@ The mouth must stay realistic in every expression: at least 8 mouth shapes with 
 - accessories: name #moustache, color #d8d5d0, name #tie, color #8a1f2b
 
 ## Voice
-- the character's own voice in the Studio (packs never change it) (locked)
+- the character's own voice in the Studio (packs never change it)
 
 ## Emotions and poses
 - emotions: every catalog emotion
@@ -961,7 +971,7 @@ The mouth must stay realistic in every expression: at least 8 mouth shapes with 
 - accessories: name #round-glasses, color #2b2030, name #moustache, color #2a2028, name #tie, color #8a1f2b
 
 ## Voice
-- the character's own voice in the Studio (packs never change it) (locked)
+- the character's own voice in the Studio (packs never change it)
 
 ## Emotions and poses
 - emotions: every catalog emotion

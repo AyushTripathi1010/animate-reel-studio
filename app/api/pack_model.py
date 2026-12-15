@@ -1256,6 +1256,14 @@ def norm_piece(p: dict, ctx: Ctx, where: str, palette: dict, stand_y: int, horiz
                 ctx.add("W", "S02", f"piece '{pid}': {k} must be a number (ignored)", where)
         elif spec == "bool":
             pout[k] = as_bool(x)
+        elif spec == "item":
+            mi = ctx.voc.match("items", x, None)
+            if mi.value:
+                pout[k] = mi.value
+                if mi.how in ("synonym", "fuzzy", "contains"):
+                    ctx.add("F", "S04", f"piece '{pid}': item '{x}' -> '{mi.value}'", where, frm=x, to=mi.value)
+            else:
+                ctx.add("W", "S04", f"piece '{pid}': item '{x}' is not in the catalog (ignored)", where)
         elif isinstance(spec, str) and spec.startswith("text"):
             n = int(spec[4:])
             if is_lang_map(x):

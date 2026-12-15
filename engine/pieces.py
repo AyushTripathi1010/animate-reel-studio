@@ -1260,6 +1260,16 @@ def _table(c, p, K):
             rr(c, -7, -10, 7, 0, 2, ("e8483a", "2f7fd6", "f2b33a", "6cbf5a")[k], lw * .4); c.restore()
 
 
+@piece("item", "object", {"item": "item", "scale": [0.2, 6]}, {"item": "matka", "scale": 1.0},
+       color="trim")
+def _item(c, p, K):
+    """Stage 0a: any item of the registry (engine/library/items) standing on the piece's base line (y)."""
+    from . import items as items_mod
+    prm = p["prm"]
+    items_mod.draw_placed(c, str(prm.get("item") or "matka"), p["x"], p["y"], float(prm.get("scale", 1.0)),
+                          K.lw, None, K.t, K.pal)
+
+
 @piece("desk", "furniture", {"monitor": "bool", "kind": ["office", "teacher", "student"]},
        {"monitor": True, "kind": "office"}, color="wood", color2="dark")
 def _desk(c, p, K):
@@ -2084,6 +2094,18 @@ def draw(c, p, K):
             fn(c, p, K)
     finally:
         c.restore()
+
+
+# Stage 0a: where an item placed on a piece stands (share of the piece height below its box top); others: the top
+SURFACE = {"stall": .55, "counter": .0, "table": .0, "desk": .0}
+
+
+def surface_y(p):
+    """Design y of the top surface a placed item stands on (engine/items.py, a `place:` record)."""
+    y0 = p["y"] - p["h"]
+    if p["piece"] == "bench":
+        return y0 + p["h"] * (.45 if p.get("prm", {}).get("back") else 0.0)
+    return y0 + p["h"] * SURFACE.get(p["piece"], 0.0)
 
 
 def piece_box(p, ext=None):

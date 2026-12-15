@@ -1,0 +1,13 @@
+# face frame: origin between the eyes, turned with the head. ex: half the eye distance; er: the eye radius.
+# `each: true` shapes are drawn once per visible eye (foreshortened with the head turn).
+id: glasses
+aliases: [specs, spectacles, chashma]
+family: worn
+attach: face
+views: [front, side]
+summary: reading glasses for one shot (a character's permanent glasses are a look accessory)
+params: {color: 2b2030}
+draw:
+  shapes:
+    - {rrect: [{er: -2.0}, {er: -1.55}, {er: 4.0}, {er: 3.1}, {er: .8}], stroke: param:color, width: 1.3, each: true}
+    - {line: [[{ex: -1, er: 2.0}, {er: -.5}], [{ex: 1, er: -2.0}, {er: -.5}]], stroke: param:color, width: 1.2, view: front}

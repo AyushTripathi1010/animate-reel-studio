@@ -24,6 +24,7 @@ import random
 import cairo
 
 from . import flat
+from . import items as _items
 from .flat import (INK, TAU, src, ell_path, rrect_path, poly_path, smooth_path, capsule_path, fill_ink, cel, rim,
                    line, curve, limb, mix, shade)
 
@@ -553,7 +554,7 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
                item=None, crouch=None, lift=None, feet=None, weight=0.0, swing=0.0, stance_crouch=None,
                walk_hip=None, feet_f=None, clear=None, hp=0.0, turn=None, hand_to=None, ext_grip=None, sit=None,
                emo=None, face_add=None, listen=False, gt=None, vis=None, grips=None, fine=None, scroll=None,
-               lotus=False, jaw=None):
+               lotus=False, jaw=None, worn=None):
     """High-level pose -> pose dict (feet, hands and face parameters filled in; solve() + draw() use it).
 
     Ground contact (S4): both feet are planted on the ground line (the sole's outer ink edge is exactly at
@@ -666,6 +667,8 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
         pose["jaw"] = float(jaw)             # G15: jaw opening from the audio envelope
     if scroll is not None:
         pose["scroll"] = dict(scroll)
+    if worn:
+        pose["worn"] = [(str(w[0]), dict(w[1] or {})) for w in worn]      # worn items (engine/items.py)
     if lotus and C["kind"] == "human":
         pose["lotus"] = True
     if walk_hip is not None and C["kind"] == "human":
@@ -722,6 +725,15 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
     if pose.get("sit_w"):
         _sit_hands(C, J0, hands, kinds, held2, pose["sit_w"])
     hto = {s_: v for s_, v in (hand_to or {}).items() if s_ in ("R", "L") and v is not None}
+    if item and reach is None and not ext_grip and _items.is_two_hand(item):
+        # a two-hand item (a broom, a bat, a thali): carried in front of the body, each hand exactly on its grip
+        g2 = _items.two_hand_geom(C, J0, item)
+        pose["two_hand"] = {"item": item, "origin": g2["origin"], "angle": g2["angle"], "dir": g2["dir"],
+                            "r": g2["r"], "grips": g2["grips"]}
+        for s_, p_ in g2["grips"].items():
+            hto.setdefault(s_, (p_[0], p_[1], 1.0, "grip"))
+        held2.clear()
+        item = None
     # a contact point (a grip, a clasp, a hug) is kept exactly; a "free" move (5th item true: a supporting hand
     # changing place, a busy hand dropping for the action) is still cleared from the neighbours like a gesture
     exact = {s_: v for s_, v in hto.items() if not (len(v) > 4 and v[4])}
@@ -772,6 +784,9 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
             kinds[s_] = "grip"
     pose["hands"] = hands
     pose["hand_kind"] = kinds
+    for s_ in (held or {}):
+        if s_ in ("R", "L") and s_ not in (pose.get("ext_grip") or {}):
+            kinds[s_] = "grip"                 # one item per hand (cast `held: {right: .., left: ..}`)
     for k, v in held2.items():
         pose["held"].setdefault(k, item if (item and v == "phone") else v)
     if item and not pose["held"] and reach is None:
@@ -1702,9 +1717,8 @@ def draw_hand(c, C, J, pose, s_, lw, light, layer="all"):
 
 
 # ------------------------------------------------------------------ held objects
-HOLD_OFF = {"phone": (0.0, -.9), "report-card": (0.0, -1.6), "paper": (0.0, -1.6), "tiffin": (0.0, -.2),
-            "scroll": (0.0, -.35),
-            "note": (0.0, -1.0), "key": (0.0, -1.05), "cup": (0.0, -1.0)}
+# where the drawing sits from the gripping hand (hand radii): a view of the item registry (engine/items.py)
+HOLD_OFF = _items.hold_off()
 
 
 def hold_up_ok(item):
@@ -1744,7 +1758,14 @@ def draw_held(c, C, J, pose, s_, item, lw):
 
 def draw_item(c, item, r, lw):
     """A hand-held object drawn about its local origin (the context already placed there), r = hand radius.
-    The contact layer (engine/contact.py) draws the same objects while they change hands."""
+    The contact layer (engine/contact.py) draws the same objects while they change hands. Registry items
+    (engine/library/items) with `draw: {code: <name>}` use the built-in drawer below; `draw: {shapes}` items are
+    drawn from data (engine/shapes.py)."""
+    code = _items.code_of(item)
+    if code is None:
+        _items.draw_item(c, item, r, lw)
+        return
+    item = code
     if item == "scroll":
         from . import scroll as _sc
         _sc.draw_closed(c, r, lw)
@@ -1869,6 +1890,8 @@ def draw_arm(c, C, J, pose, s_, lw, light, hand=True):
     if C["acc"].get("armbands", 0) != 0 or "bracelets" in C["acc"]:
         from . import hd
         hd.arm_extras(c, C, J, s_, lw, far)
+    if pose.get("worn"):
+        _items.draw_worn(c, C, J, pose, lw, "wrist", s_)     # a watch on this wrist
     if hand:
         item = pose.get("held", {}).get(s_)
         if s_ in (pose.get("ext_grip") or {}):
@@ -3459,7 +3482,10 @@ def draw(c, C, J, pose, lw=None, light=None, rim_col=None, parts=("far", "body",
         return draw_back(c, C, J, pose, lw, light, rim_col, shadow)
     back = [s for s in "RL" if J["depth"][s] > .15]
     front = [s for s in "RL" if J["depth"][s] <= .15]
+    worn = pose.get("worn")
     if "far" in parts:
+        if worn:
+            _items.draw_worn(c, C, J, pose, lw, "back")          # a bag behind the body
         for s_ in back:
             draw_arm(c, C, J, pose, s_, lw, light)
     if "body" in parts or "torso" in parts:          # "torso": the body without the head (a hug's layering)
@@ -3479,9 +3505,17 @@ def draw(c, C, J, pose, lw=None, light=None, rim_col=None, parts=("far", "body",
         limb(c, [add(J["C"], J["up"], -12), add(J["neck_top"], J["up"], 16)], [30 * C["hs"] * C["bs"] ** .3] * 2,
              C["skin_d"], lw)
         draw_torso(c, C, J, pose, lw, light, rim_col)
+        if worn:
+            _items.draw_worn(c, C, J, pose, lw, "torso")         # garland, stethoscope, bag straps
     if "body" in parts or "head" in parts:
+        if worn:
+            _items.draw_worn(c, C, J, pose, lw, "head-far")      # a far ear cup behind the head
         draw_head(c, C, J, pose, lw, light, rim_col=rim_col)
+        if worn:
+            _items.draw_worn(c, C, J, pose, lw, "head")          # caps, headphones, glasses, mouth items
     if "near" in parts:
+        if pose.get("two_hand"):
+            _items.draw_two_hand(c, C, J, pose, lw)              # between the far hand and the near hand
         for s_ in front:
             draw_arm(c, C, J, pose, s_, lw, light)
 
@@ -3495,6 +3529,8 @@ def draw_back(c, C, J, pose, lw, light, rim_col=None, shadow=None):
     hair. No face. Uses the front skeleton (the flat silhouette is symmetric), so contact and bones are unchanged."""
     if shadow:
         draw_shadow(c, C, J, pose, light, shadow)
+    if pose.get("two_hand"):
+        _items.draw_two_hand(c, C, J, pose, lw)          # in front of the body: hidden behind it
     if C["bottom"] == "saree":
         for s_ in "RL":
             draw_shoe(c, C, J, s_, lw)
@@ -3524,7 +3560,11 @@ def draw_back(c, C, J, pose, lw, light, rim_col=None, shadow=None):
             line(c, [_T(J, -g["tw"] * .8, T * .8), _T(J, 0, T * .72), _T(J, g["tw"] * .8, T * .8)],
                  flat.darker(C["top_col"], .8), lw * .8)
         c.restore()
+    if pose.get("worn"):
+        _items.draw_worn(c, C, J, pose, lw, "torso")     # a bag on the back
     _draw_head_back(c, C, J, lw, light, rim_col)
+    if pose.get("worn"):
+        _items.draw_worn(c, C, J, pose, lw, "head")      # caps, headphones (no face items from behind)
 
 
 def _draw_head_back(c, C, J, lw, light, rim_col=None):
@@ -3631,6 +3671,17 @@ def anchors(C, J, pose):
         h = J["hand"][s_]
         r = C["hand_r"]
         held.append((item, (h[0] - r * 1.2, h[1] - r * 2.8, h[0] + r * 1.2, h[1] + r * 1.4)))
+    th = pose.get("two_hand")
+    if th:
+        # a two-hand item: its box (item registry) turned and placed like the drawing (framing keeps it in)
+        e = _items.get(th["item"])
+        bx = (e or {}).get("box") or (-2.0, -2.0, 2.0, 2.0)
+        ca, sa = math.cos(th["angle"]), math.sin(th["angle"])
+        pts_ = [(th["origin"][0] + (x * th["dir"] * ca - y * sa) * th["r"],
+                 th["origin"][1] + (x * th["dir"] * sa + y * ca) * th["r"])
+                for x in (bx[0], bx[2]) for y in (bx[1], bx[3])]
+        held.append((th["item"], (min(p[0] for p in pts_), min(p[1] for p in pts_),
+                                  max(p[0] for p in pts_), max(p[1] for p in pts_))))
     page = None
     if pose.get("scroll") is not None and pose.get("gesture") == "scroll-read":
         # G15: the open scroll's box at full width (framing and the safe box hold the whole page as it unrolls)
