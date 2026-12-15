@@ -125,6 +125,8 @@ def scal(v, env):
         return float(v)
     if isinstance(v, dict) and ("sin" in v or "key" in v):
         return _anim(v, env.t)
+    if isinstance(v, dict) and v and all(k in env.vars for k in v):
+        return sum(float(coef) * env.vars[k] for k, coef in v.items())    # an angle variable: {ha: .5}
     raise ValueError(f"bad number {v!r}")
 
 

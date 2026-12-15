@@ -21,7 +21,7 @@ from loc_fixtures import make_image_location
 
 LIBRARY = ["classroom", "home", "office", "street", "chai_tapri", "building_entrance", "hospital", "metro_platform",
            "metro_coach", "dark_corridor", "abandoned_house", "rooftop_sunrise", "track", "mountains",
-           "temple_courtyard", "park", "kids_room"]
+           "temple_courtyard", "park", "kids_room", "hotel_reception"]
 
 
 @pytest.fixture(autouse=True)

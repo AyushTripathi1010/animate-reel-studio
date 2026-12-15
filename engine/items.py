@@ -16,7 +16,7 @@ Attach points (`attach:` of a worn item, or how a held item is carried):
     (glasses), neck, chest, back, waist, wrist; and placed (on the floor or on a surface piece).
 Item states (`states: [closed, open]`): a per-use `state` ({item: book, state: open} in held / wear / place) picks
 shapes with `when: {state: ..}`; in a hand with none given the first state is drawn, placed or thrown the `default`
-look. An item with draw.code and draw.shapes (the tiffin) keeps its code drawing for the default and first state.
+look. An item with draw.code and draw.shapes keeps its code drawing for the default and first state.
 `carry: side` (suitcase, umbrella): held with no gesture or a chest gesture (hold, texting), the arm hangs down;
 `hold_up: false`: never raised to the upper chest in a medium shot. `strike: true` (slipper, ruler, belan, lathi,
 spatula, frying pan): `gesture: fist` raises the item in its own hand beside the head, ready to hit. Long things hang below the grip (`hold` with a positive y) so they never cross the face.
@@ -25,6 +25,7 @@ pose, view (front, 3/4, side, back) and body type (normal, saree, kid, old, heav
 """
 from __future__ import annotations
 
+import difflib
 import math
 
 from . import library, shapes
@@ -34,13 +35,13 @@ FAMILIES = ("held", "worn", "thrown", "placed")
 ATTACH = ("hand", "two-hand", "mouth", "head", "ears", "face", "neck", "chest", "back", "waist", "wrist")
 FRAME_OF = {"head": "head", "ears": "head", "face": "face", "mouth": "mouth", "neck": "torso", "chest": "torso",
             "back": "torso", "waist": "torso", "wrist": "wrist"}
-FRAME_VARS = {"hand": ("r", "w", "h", "hu", "hx", "hb", "hf"), "head": ("rx", "ry", "ex", "fx", "s"), "face": ("rx", "ex", "er", "ry"),
+FRAME_VARS = {"hand": ("r", "w", "h", "hu", "hx", "hb", "hf", "ha"), "head": ("rx", "ry", "ex", "fx", "s"), "face": ("rx", "ex", "er", "ry"),
               "mouth": ("rx", "mw", "ry", "s"), "torso": ("tw", "T", "tb", "bx", "bk", "sw", "s"),
               "wrist": ("ww", "r")}
 PHYS_MATERIALS = ("plastic", "soft", "metal", "clay", "wood", "rubber", "chalk", "stone", "glass", "cloth")
 KEYS = {"id", "aliases", "family", "summary", "needs", "fallback", "sort", "legacy", "holdable", "v2_only", "hold",
         "box", "grips2", "hold_up", "two_hand", "physics", "params", "states", "draw", "attach", "views", "place",
-        "sound", "text_slots", "units", "hide_talking", "carry", "strike"}
+        "sound", "text_slots", "units", "hide_talking", "carry", "strike", "lift"}
 ATTACH_ORDER = {"back": 0, "waist": 1, "chest": 2, "neck": 3, "wrist": 4, "ears": 5, "head": 6, "face": 7,
                 "mouth": 8}
 PLACE_R = 11.0          # design px per drawing unit of a placed item (about an adult's hand radius)
@@ -76,6 +77,9 @@ def _check(raw, e, warns):
     e["hold_up"] = raw.get("hold_up", "auto")        # false: never raised to the upper chest in a medium shot
     e["carry"] = "side" if str(raw.get("carry", "chest")) == "side" else "chest"   # side: hangs from a lowered arm
     e["strike"] = bool(raw.get("strike"))           # true: `gesture: fist` raises it beside the head, ready to hit
+    # lift: [states]: a side-carried item in one of these states is held with the elbow bent, the hand at the chest
+    # out at the side (an open umbrella: the shaft starts at the chest, not the hip, and rises clear of the head)
+    e["lift"] = [str(x) for x in (raw.get("lift") or [])] if isinstance(raw.get("lift"), list) else []
     th = raw.get("two_hand")
     if isinstance(th, dict):
         gr = th.get("grips") if isinstance(th.get("grips"), list) and len(th.get("grips")) == 2 else [[-1.4, 0], [1.4, 0]]
@@ -307,6 +311,12 @@ def carry_side(item):
     return bool(e and e.get("carry") == "side")
 
 
+def lifted(item, params=None):
+    """True: a side-carried item held up at the chest in this use (`lift: [open]` and the use's state)."""
+    e = get(item)
+    return bool(e and e.get("carry") == "side" and e.get("lift") and look(e, params, True) in e["lift"])
+
+
 def is_two_hand(item):
     e = get(item)
     return bool(e and e["two_hand"])
@@ -317,9 +327,57 @@ def resolve(word, pool=None):
     return library.nearest("items", word, pool)
 
 
+def _closeness(word, iid):
+    """How close a name is to an item's id or nearest alias (difflib ratio, hyphens ignored)."""
+    w = library.canon(word).replace("-", "")
+    names = [iid] + [a for a, v in library.alias_map("items").items() if v == iid]
+    return max(difflib.SequenceMatcher(None, w, library.canon(n).replace("-", "")).ratio() for n in names)
+
+
+def resolve_use(word, pool):
+    """THE reading of a held / worn name (engine, schema and pack importer alike) -> (id, how) or (None, None).
+
+    The whole registry is read first: a name that is exactly an item or one of its aliases means THAT item, even
+    when the item is not of this use (`held: bell` is the reception bell, which no hand holds: nothing, never the
+    belan that merely shares letters). A misspelling goes to the closer of the registry's nearest item and the
+    nearest item of this use (`held: mic-stnd` is the mic stand, not the mic; `wear: polis-cap` the police cap)."""
+    pool = set(pool)
+    j, how = resolve(word)
+    if j is not None and how in ("exact", "alias"):
+        return (j, how) if j in pool else (None, None)
+    i, how_i = resolve(word, pool)
+    if i is None or j is None or j == i:
+        return i, how_i
+    return (i, how_i) if _closeness(word, i) >= _closeness(word, j) else (None, None)
+
+
+def other_use(word, pool):
+    """The registry item a name means when it is not one of this use (for a hint) -> id or None."""
+    if resolve_use(word, pool)[0] is not None:
+        return None
+    j, _how = resolve(word)
+    return j if j is not None and j not in set(pool) else None
+
+
 def suggest(word, pool=None):
-    i, how = resolve(word, pool)
+    i, how = resolve(word, pool) if pool is None else resolve_use(word, pool)
+    if i is None and pool is not None:
+        j = other_use(word, pool)
+        if j:
+            return f" ('{j}' is a {use_of(j)} item)"
     return f" (did you mean '{i}'?)" if i and how == "nearest" else ""
+
+
+def use_of(iid):
+    """'held', 'worn' or 'placed': how an item is used in an episode."""
+    e = get(iid)
+    if not e:
+        return "unknown"
+    if e["family"] == "worn":
+        return "worn"
+    if iid in held_all():
+        return "held"
+    return "placed"
 
 
 # ------------------------------------------------------------------ drawing
@@ -345,16 +403,31 @@ def draw_shapes(c, e, vars_, unit, lw, params=None, t=0.0, roles=None, pass_="ne
     shapes.draw(c, e["draw"]["shapes"], env)
 
 
+HAND_TOP = 2.9       # the open umbrella's shaft ends this many hand radii above the head (umbrella.yaml {hu: -1, r: -2.9})
+
+
 def hand_vars(r, head=None):
     """Hand-frame variables: r (hand radius), and from the drawing origin to the holder's body: hu (up to the top
     of the head), hx (across to the head's centre), hb (across to just beside the head on the hand's side) and hf
     (down to the floor the feet stand on), in px. With no body (a catalog sheet, a hand-off, a physics body): a
     head 10 r above the origin and the floor 12 r below."""
     if head is None:
-        return {"hu": 10 * r, "hx": 0.0, "hb": -5.0 * r, "hf": 12 * r}
+        return {"hu": 10 * r, "hx": 0.0, "hb": -5.0 * r, "hf": 12 * r, "ha": 0.0}
     hu, hx, rx = head[:3]
     hf = head[3] if len(head) > 3 else 12 * r
-    return {"hu": hu, "hx": hx, "hb": hx - (1 if hx >= 0 else -1) * (rx + .8 * r), "hf": hf}
+    sg = 1 if hx >= 0 else -1
+    hb = hx - sg * (rx + .8 * r)
+    # the shaft from the hand to just above the head (y = top) passes outside the head (centre cy, radius R, with
+    # the hair): from a hand held at the chest, the tangent on the hand's side, never through the head in a turn
+    top, cy, R = -hu - HAND_TOP * r, -(hu - rx), rx * 1.2 + .7 * r
+    d = math.hypot(hx, cy)
+    if d > R * 1.02:
+        a = math.atan2(cy, hx) - sg * math.asin(R / d)
+        if math.sin(a) < -1e-6:
+            xt = top * math.cos(a) / math.sin(a)
+            hb = min(hb, xt) if sg > 0 else max(hb, xt)
+    # ha: the shaft's lean from upright (radians, + to the right on screen): the canopy tilts with it
+    return {"hu": hu, "hx": hx, "hb": hb, "hf": hf, "ha": math.atan2(hb, -top)}
 
 
 def draw_item(c, item, r, lw, params=None, t=0.0, head=None):
@@ -769,7 +842,7 @@ def resolve_episode(ep):
             sides = held_sides(h)
             hp = {}
             for nm, prm in held_params(h).items():
-                i, _how = resolve(nm, hold_ok)
+                i, _how = resolve_use(nm, hold_ok)
                 if i:
                     hp[i] = fix_state(i, prm)
             if hp:
@@ -777,7 +850,7 @@ def resolve_episode(ep):
             if sides is not None:
                 out = {}
                 for k, v in sides.items():
-                    i, _how = resolve(v, hold_ok)
+                    i, _how = resolve_use(v, hold_ok)
                     if i:
                         out[k] = i
                 if len(out) == 1 and is_two_hand(next(iter(out.values()))):
@@ -790,7 +863,7 @@ def resolve_episode(ep):
             elif isinstance(h, dict) and h.get("item") and str(h["item"]) != "scroll" and not h.get("text"):
                 e["held"] = str(h["item"])
             if isinstance(e.get("held"), str) and e["held"] not in hold_ok:
-                i, how = resolve(e["held"], hold_ok)
+                i, how = resolve_use(e["held"], hold_ok)
                 if i and how in ("alias", "nearest"):
                     e["held"] = i
             w = parse_wear(e.get("wear"))
@@ -798,7 +871,7 @@ def resolve_episode(ep):
                 ok = []
                 worn = set(worn_ids())
                 for nm, prm in w:
-                    i, _how = resolve(nm, worn)
+                    i, _how = resolve_use(nm, worn)
                     if i:
                         ok.append((i, fix_state(i, prm)))
                 e["_worn"] = ok

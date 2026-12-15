@@ -187,6 +187,12 @@ def resolve_location(v, ctx: Ctx, where: str):
         if hit:
             out = (hit[0], hit[0], None)
     if out is None:
+        # a misspelt catalog / pack location (hotel_recepton) before a word synonym (hotel -> ...)
+        close = difflib.get_close_matches(sid, list(ctx.new_locs) + [k for k in voc.locations], 1, 0.85)
+        if close and close[0] != sid:
+            ctx.loc_alias[raw] = None
+            return resolve_location(close[0], ctx, where)
+    if out is None:
         words = [w for w in re.split(r"[\s_\-]+", raw.lower()) if w]
         for w in words + [" ".join(words)]:
             t = V.SYN["locations"].get(w)
@@ -336,10 +342,13 @@ def norm_held(v, ctx: Ctx, where: str, ups: list, entry: dict, shot: dict):
         held = used
         wanted = sid
     else:
-        m = voc.match("held", name, None)
-        hint = ""
-        if m.value is None or m.how in ("none", "default"):
-            m, hint = voc.item_match("held", name)       # the engine's nearest match (bottel -> bottle)
+        # the engine's own reading first (items.resolve_use: bottel -> bottle, bell is the reception bell, which
+        # no hand holds); a name it does not draw may still be a planned held item (upgraded later)
+        m, hint = voc.item_match("held", name)
+        if m.value is None:
+            mp = voc.match("held", name, None)
+            if mp.how == "planned":
+                m = mp
         held = m.value
         wanted = m.wanted if m.how == "planned" else held
         if m.how == "planned":

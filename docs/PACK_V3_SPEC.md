@@ -720,7 +720,8 @@ catalog range → clamped (F).
 | | `seat_row` | `count` 2-8, `style` metro/bus/waiting; seat-capable |
 | | `table` | `kind` office/dining/card/tea/chowki, `cloth` bool |
 | | `desk` | `monitor` bool |
-| | `counter`, `shelf`, `cabinet`, `cupboard`, `bed` | shelf `items` books/bottles/files/pots |
+| | `counter` | `kind` plain/reception (a hotel front desk: front panel, accent band, kickplate; `plain` draws as before); a placed item's `surface: counter` |
+| | `shelf`, `cabinet`, `cupboard`, `bed` | shelf `items` books/bottles/files/pots |
 | | `mat` | `kind` dari/chatai/rug |
 | fixtures | `pole` | vertical grab pole (floor to ceiling) |
 | | `handrail` | horizontal overhead rail, `straps` 0-10 |
@@ -992,7 +993,7 @@ The importer never lets an engine error through: any error left by `check_episod
 | S11 | W | soft limit (cast > 4 on screen, details not 2-4, > 5 hue families, > 15 hashtags) | — |
 | S99 | E | the engine validator still fails after fixes | engine message (importer bug) |
 | R01 | F/E | unknown character id: fuzzy ≥ 0.85 and unique among catalog + pack ids → F; else E | "unknown character 'pappuu': did you mean pappu? Or define it under characters/" |
-| R02 | F/W | unknown location id: fuzzy/keyword → F; else the pack's default location → W | — |
+| R02 | F/W | unknown location id: a close spelling of a pack or catalog location first (`hotel_recepton` → `hotel_reception`, difflib ≥ 0.85), then keywords (`hotel`, `lobby`, `reception`, `front-desk` → `hotel_reception`) → F; else the pack's default location → W | — |
 | R03 | F/W | unknown prop, held item, action verb, gesture, sfx (a misspelled My sounds id, a bad `gain_db`); a cue-only My sound (W) | synonym / fuzzy over preset names, synth types and library ids → F; else dropped/`none` → W (sfx: the message lists up to 5 library ids); cue-only: kept, W "it becomes a cue, not part of the video" |
 | R04 | F | a `who`/`to`/`from`/`over`/`focus` not in the shot's cast | added to the cast (≤ 4) else the reference is dropped (W) |
 | R05 | I | planned value | fallback written, upgrade recorded |
@@ -1859,10 +1860,18 @@ worn with their attach point, placed, params, aliases, summary) and in CATALOG.m
 
 | Field | Accepted | Importer |
 |---|---|---|
-| line / cast `held` | a name, `{right, left}`, `{item, hand}`, `{item, state}` (a hand value may be `{item, state}`); catalog `items.two_hand` are carried in both hands | exact → alias (the entry's `aliases`) → nearest (>= 0.85, unique) → F `S04`; unknown → W `R03` dropped |
-| line / cast `wear` | names or `{item, <param>}` of `items.worn` | same; one entry per attach point is expected (two hats are both drawn, the engine warns) |
+| line / cast `held` | a name, `{right, left}`, `{item, hand}`, `{item, state}` (a hand value may be `{item, state}`); catalog `items.two_hand` are carried in both hands | read by `engine/items.resolve_use` (the engine's schema and render read it the same way): an exact id or alias of ANY registry item means that item, so a name of a placed or worn item is never bent to a held one (`bell` is the reception bell, not the `belan`; `mic-stnd` is the mic stand, not the `mic`): dropped, W `R03`, with "'reception-bell' is a placed item, not a held one: put it in the shot's props (`props: [{name: reception-bell}]`, on a piece: add `surface: counter`)". A misspelling → the closer of the nearest held item and the nearest registry item (`chapal` → `slipper`, `tifin` → `tiffin`), F `S04`; unknown → W `R03` dropped |
+| line / cast `wear` | names or `{item, <param>}` of `items.worn` | same reading (`polis-cap` → `police-cap`, never `cap`); one entry per attach point is expected (two hats are both drawn, the engine warns) |
 | shot / line `props` | catalog props, pack props (`props/<id>.yaml`, still first), then registry items | registry items keep `x`, `y`, `scale`, `flip`, `surface`, `at`, `color` |
 | location piece `item` | `params: {item: <registry id>, scale}` | `item` matched like `held` |
 
 Pack props (`props/<id>.yaml`) are read by the registry as items of family `prop` (`held_like` gives their grip);
 their drawing is unchanged.
+
+Item drawing (Stage Props): every new and upgraded item is data (shapes, `when: {state: [...]}`), the tiffin
+included (its closed look is a three-tin carrier with clamp rods and a grip, no code drawer). Keys an item file
+may carry besides `hold`, `box`, `states`, `carry: side` and `strike`: `lift: [<state>...]` (a side-carried item
+held at the chest in those states, the hand beside the head: the open umbrella), `place: {r}` (its size when
+placed: the reception bell reads at phone size). Hand-frame variables in shapes: `hu`, `hx`, `hb`, `hf` and `ha`
+(the shaft's lean, radians; `rotate: {ha: .55}` tilts a canopy with it). The stethoscope's tubes are a light
+stroke over an ink outline, so they read on a dark suit and on a white coat.

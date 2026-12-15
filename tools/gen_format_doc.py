@@ -94,7 +94,9 @@ def v2_options():
          "one is the look in a hand when none is given)",
          [f"{i}: {' | '.join(items_mod.get(i)['states'])}" for i in items_mod.ids() if items_mod.get(i)["states"]]),
         ("Items carried at the side (`carry: side`: held with no gesture or with `hold` / `texting`, the arm "
-         "hangs down)", [i for i in items_mod.ids() if items_mod.carry_side(i)]),
+         "hangs down; a state under `lift:` is held at the chest beside the head instead)",
+         [i + (f" (lift: {', '.join(items_mod.get(i)['lift'])})" if items_mod.get(i).get("lift") else "")
+          for i in items_mod.ids() if items_mod.carry_side(i)]),
         ("Items raised to hit (`strike: true`: `gesture: fist` raises it in its own hand beside the head)",
          [i for i in items_mod.ids() if items_mod.strikes(i)]),
         ("Surfaces per location (`props: [{name, surface: <name>}]`; a piece name, or its kind)",

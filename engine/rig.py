@@ -554,7 +554,7 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
                item=None, crouch=None, lift=None, feet=None, weight=0.0, swing=0.0, stance_crouch=None,
                walk_hip=None, feet_f=None, clear=None, hp=0.0, turn=None, hand_to=None, ext_grip=None, sit=None,
                emo=None, face_add=None, listen=False, gt=None, vis=None, grips=None, fine=None, scroll=None,
-               lotus=False, jaw=None, worn=None, item_params=None, carry_up=False):
+               lotus=False, jaw=None, worn=None, item_params=None, carry_up=False, tight=False):
     """High-level pose -> pose dict (feet, hands and face parameters filled in; solve() + draw() use it).
 
     Ground contact (S4): both feet are planted on the ground line (the sole's outer ink edge is exactly at
@@ -748,7 +748,9 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
     hands, kinds, held2 = gesture_targets(C, J0, pose, gesture, side, gt)
     pose["bend"] = _bend_sides(C, J0, pose, gesture, side)
     if gesture == STRIKE_GESTURE and C["kind"] == "human" and reach is None and not ext_grip:
-        _raise_strike(C, J0, pose, hands, kinds, item, gt)
+        _raise_strike(C, J0, pose, hands, kinds, item, gt, tight)
+    if tight and gesture in ("hold", "hold-up") and C["kind"] == "human" and reach is None and not ext_grip:
+        _hold_show(C, J0, pose, hands, kinds, held2, gt)
     if gesture in PHONE_SLOT and C["kind"] == "human":
         for s_, v in list((pose.get("held") or {}).items()):
             if s_ in hands and _items.carry_side(v):
@@ -841,6 +843,24 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
                 pose["elbow_down"] = sorted(set(pose.get("elbow_down") or ()) | {fk})
                 if J0["depth"][fk] > .15:
                     pose["front_carry"] = [fk]   # a turned body's far hand: drawn in front of the torso (draw)
+    if C["kind"] == "human" and reach is None:
+        for s_, v in list((pose.get("held") or {}).items()):
+            if s_ in ("R", "L") and s_ not in hto and isinstance(v, str) \
+                    and _items.lifted(v, (item_params or {}).get(v)) \
+                    and hands[s_][1] > J0["C"][1] + C["torso"] * .45:
+                # an open umbrella: the elbow bent, the hand at the chest out at its side (not hanging by the hip),
+                # so the shaft rises from the chest clear of the head (items.hand_vars hb)
+                sh = J0["sh"][s_]
+                out = -1 if sh[0] <= J0["P"][0] else 1
+                U = C["upper"] + C["fore"]
+                # at least beside the head (a kid's head is wider than its shoulders): the shaft then rises
+                # upright and the canopy is over the head, not off to its side
+                hx_ = J0["head"][0]
+                x_ = sh[0] + out * U * LIFT_HAND[0]
+                x_ = hx_ + out * max(out * (x_ - hx_), C["head_rx"] * LIFT_HAND[2] + .7 * C["hand_r"])
+                hands[s_] = (x_, sh[1] + U * LIFT_HAND[1])
+                kinds[s_] = "grip"
+                pose["elbow_down"] = sorted(set(pose.get("elbow_down") or ()) | {s_})   # the elbow low at its side
     if reach is not None:
         rx_, ry_, w, kind, item = reach
         gk = "R" if J0["depth"]["R"] <= J0["depth"]["L"] else "L"        # the near arm reaches (drawn on top)
@@ -867,10 +887,80 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
     return pose
 
 
-def _raise_strike(C, J, pose, hands, kinds, item, t):
+def raised_box(item, h, r, rz, tight=False):
+    """The box of an item raised to hit (draw_held: turned about the fist h, leaning out by RAISE_LEAN)."""
+    off = HOLD_OFF[item]
+    e = _items.get(item)
+    bx = (e or {}).get("box") or (-1.0, -1.0, 1.0, 1.0)
+    a = (math.pi if off[1] > 0 else 0.0) + raise_lean(item, tight) * rz
+    ca, sa = math.cos(a), math.sin(a)
+    pts = [((off[0] + x) * r, (off[1] + y) * r) for x in (bx[0], bx[2]) for y in (bx[1], bx[3])]
+    pts = [(h[0] + x * ca - y * sa, h[1] + x * sa + y * ca) for x, y in pts]
+    return (min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts))
+
+
+def raise_lean(item, tight=False):
+    """How far a raised item leans out from upright (radians): RAISE_LEAN, less for a long one (a ruler, a lathi:
+    the same sideways reach of its tip as a chappal's, so it stays over the shoulder, not out past the frame)."""
+    if tight:
+        return RAISE_LEAN[1]
+    e = _items.get(item)
+    bx = (e or {}).get("box") or (-1.0, -1.0, 1.0, 1.0)
+    half = max(1.0, (bx[3] - bx[1]) / 2)
+    return RAISE_LEAN[0] * min(1.0, RAISE_LEAN[2] / half)
+
+
+def shown_box(item, h, r):
+    """The box of an item held up beside the chin in a close-up (_hold_show): its own box about the grip h, cut
+    half a hand radius under the grip when the object stands above the fist (a mic's handle, the fist)."""
+    off = HOLD_OFF[item]
+    e = _items.get(item)
+    bx = (e or {}).get("box") or (-1.0, -1.0, 1.0, 1.0)
+    b = (h[0] + (off[0] + bx[0]) * r, h[1] + (off[1] + bx[1]) * r, h[0] + (off[0] + bx[2]) * r,
+         h[1] + (off[1] + bx[3]) * r)
+    if b[1] < h[1] - r:
+        b = (b[0], b[1], b[2], min(b[3], h[1] + .5 * r))
+    return b
+
+
+def _union_box(a, b):
+    return (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
+
+
+def _hold_show(C, J, pose, hands, kinds, held2, t):
+    """A close-up (`tight`, engine/stage2.py): the held item comes up beside the chin on the near hand's side (a mic
+    at the mouth, a cup at the lips, a phone shown): below the chin a close-up has no room inside the safe box.
+    The supporting far hand lets go and hangs (under the frame)."""
+    nk = next((s_ for s_, v in held2.items() if v == "phone"), None)
+    if nk is None:
+        return
+    sh, head, ry = J["sh"][nk], J["head"], C["head_ry"]
+    ns = 1 if sh[0] >= J["C"][0] else -1                   # the hand's own side of the body (not across the face)
+    # the upper arm hangs at the side, the forearm folds up and a little in: the hand at about the chin beside the
+    # mouth on its own side (a cartoon body's shoulders are at its jaw), never across the face; elbow_at fixes the
+    # elbow, so a turned body folds the same way
+    el = (sh[0] + ns * C["upper"] * HOLD_SHOW[0], sh[1] + C["upper"] * .97)
+    hand = (el[0] - ns * C["fore"] * math.sin(HOLD_SHOW[1]), el[1] - C["fore"] * math.cos(HOLD_SHOW[1]))
+    if hand[1] > head[1] + ry * HOLD_SHOW[2]:
+        # a realistic figure (small head, shoulders well under the chin): the elbow comes forward and the hand up
+        # to the jaw (the arm still folds down at the side)
+        hand = (head[0] + ns * C["head_rx"] * HOLD_SHOW[3][0], head[1] + ry * HOLD_SHOW[3][1])
+        el = (sh[0] + ns * C["upper"] * .1, sh[1] + C["upper"] * .6)
+    hands[nk] = hand
+    pose["elbow_at"] = dict(pose.get("elbow_at") or {}, **{nk: el})
+    pose["shown"] = [nk]
+    pose["bend"] = {k: v for k, v in (pose.get("bend") or {}).items() if k != nk}
+    fk = "L" if nk == "R" else "R"
+    hands[fk] = rest_hand(C, J, fk, t)
+    kinds[fk] = "relax"
+
+
+def _raise_strike(C, J, pose, hands, kinds, item, t, tight=False):
     """`gesture: fist` with a `strike: true` item (a chappal, a ruler, a belan): the fist hand takes the item and
     rises beside the head on its own side, a small threatening shake; draw_held turns the item to point up and
-    out (pose["raised"]). One item per hand: the plan already made the item's hand the fist one."""
+    out (pose["raised"]). One item per hand: the plan already made the item's hand the fist one. In a close-up
+    (`tight`) the fist is at the ear, the item upright against the side of the head (a close-up has no room
+    beside the head inside the safe box)."""
     fk = next((s_ for s_ in "RL" if kinds.get(s_) == "fist"), None)
     if fk is None:
         return
@@ -883,7 +973,23 @@ def _raise_strike(C, J, pose, hands, kinds, item, t):
     d = J["sh"][fk][0] - J["sh"][ok][0]
     gs = (1 if d > 0 else -1) if abs(d) > 1e-6 else (1 if sh[0] >= J["C"][0] else -1)
     U = C["upper"] + C["fore"]
-    hands[fk] = (sh[0] + gs * U * .36, sh[1] - U * .5 - 5 * abs(math.sin(t * 8)))
+    if tight and J.get("head") is not None:
+        head = J["head"]
+        hands[fk] = (head[0] + gs * C["head_rx"] * RAISE_TIGHT[0],
+                     head[1] + C["head_ry"] * RAISE_TIGHT[1] - 3 * abs(math.sin(t * 8)))
+        pose["raised_tight"] = True
+        pose["elbow_down"] = sorted(set(pose.get("elbow_down") or ()) | {fk})
+    else:
+        hands[fk] = (sh[0] + gs * U * RAISE_OUT, sh[1] - U * .5 - 5 * abs(math.sin(t * 8)))
+        if J.get("head") is not None and HOLD_OFF.get(it) is not None:
+            # a long item (a ruler, a lathi) is raised lower: its tip at most RAISE_TOP head heights over the
+            # crown (a medium keeps the face and the raised item in its safe box), the fist no lower than the
+            # shoulder
+            crown = J["head"][1] - C["head_ry"] * 1.15
+            top = raised_box(it, hands[fk], C["hand_r"], gs)[1]
+            over = (crown - RAISE_TOP * 2.2 * C["head_ry"]) - top
+            if over > 0:
+                hands[fk] = (hands[fk][0], min(hands[fk][1] + over, sh[1] - U * .05))
     kinds[fk] = "grip"
     pose["held"][fk] = it
     pose["raised"] = {fk: gs}
@@ -1018,6 +1124,17 @@ FREE_CARRY = (.3, .55)        # an item in the hand a one-hand gesture leaves fr
                               # hand to the chest point, height below the chest point (torso lengths)
 FREE_CARRY_UP = .3            # the same in a medium shot (engine/stage2.py carry_up, as "hold-up" for `hold`): at
                               # the chest, so the held object (key action) stays above the lower UI band
+HOLD_SHOW = (.12, .38, 1.45, (.9, 1.15))  # a close-up's held item: the elbow out from the shoulder (upper-arm
+                              # lengths), the forearm's fold in from upright (radians); a hand more than this far under
+                              # the head's centre (head ry; a realistic figure) goes to the jaw instead (head rx, ry)
+RAISE_TIGHT = (.86, .15)      # a close-up's raised strike item: the fist at the ear (head rx out, head ry down)
+RAISE_OUT = .24               # a raised fist out from its shoulder (arm lengths; a medium or wider)
+RAISE_TOP = .08               # a raised item's tip at most this many head heights over the crown (a medium)
+RAISE_LEAN = (.38, .0, 2.3)   # how far a raised item leans out from upright (radians): a medium | a close-up; a
+                              # longer item than this half-length (drawing units: the chappal's) leans less
+LIFT_HAND = (.14, .3, 1.2)     # a lifted side carry (items `lift:`, the open umbrella): the hand out from the shoulder
+                              # and down from it (arm lengths): at the chest, the elbow bent; and at least this
+                              # many head half-widths (+ .7 hand radius) out from the head's centre
 HOLD_UP_MAX = 1.2            # G14: only items reaching at most this far above the grip (HOLD_OFF, hand radii) rise
 SWING_RAD = .42               # walk: the largest arm swing about the shoulder (radians)
 
@@ -1941,7 +2058,8 @@ def draw_held(c, C, J, pose, s_, item, lw):
     if rz:
         # raised to hit (`gesture: fist`): a hanging item turns to point up from the fist, leaning out (away from
         # the head); an item already above the grip (the chappal, sole out) only leans
-        c.save(); c.translate(h[0], h[1]); c.rotate((math.pi if off[1] > 0 else 0.0) + .38 * rz)
+        lean = raise_lean(item, pose.get("raised_tight"))
+        c.save(); c.translate(h[0], h[1]); c.rotate((math.pi if off[1] > 0 else 0.0) + lean * rz)
         c.translate(off[0] * r, off[1] * r)
         draw_item(c, item, r, lw, (pose.get("item_params") or {}).get(item), None)
         c.restore()
@@ -1988,19 +2106,6 @@ def draw_item(c, item, r, lw, params=None, head=None):
             line(c, [(r * .25, -r * 1.75), (r * .85, -r * 1.3)], "d11f1f", lw * .7)
             line(c, [(r * .25, -r * 1.3), (r * .85, -r * 1.75)], "d11f1f", lw * .7)
         c.restore()
-    elif item == "tiffin":
-        # steel tiffin carrier (dabba): three stacked tins on two side clips, carried by the handle loop
-        u = r * 1.25
-        c.move_to(-u * .8, 0); c.curve_to(-u * .8, -u * 1.2, u * .8, -u * 1.2, u * .8, 0)
-        src(c, INK); c.set_line_width(lw * 3.2); c.stroke()
-        c.move_to(-u * .8, 0); c.curve_to(-u * .8, -u * 1.2, u * .8, -u * 1.2, u * .8, 0)
-        src(c, "aeb3bb"); c.set_line_width(lw * 1.4); c.stroke()
-        for i in range(3):
-            yy = u * .15 + i * u * .9
-            rrect_path(c, -u * 1.2, yy, u * 2.4, u * .86, u * .22); fill_ink(c, ("e3e6ea", "d3d7dd", "c4c9d0")[i], lw)
-            line(c, [(-u * .95, yy + u * .26), (u * .95, yy + u * .26)], "f7f8fa", lw * .7)
-        for sx in (-1, 1):
-            line(c, [(sx * u * 1.2, u * .1), (sx * u * 1.2, u * 2.85)], "8d939c", lw * 1.1)
     elif item == "note":
         # a folded chit passed under the desk: lined paper, a fold, a pencil heart and two scribbled lines
         c.save(); c.rotate(.06)
@@ -3892,7 +3997,17 @@ def anchors(C, J, pose):
     for s_, item in list((pose.get("held") or {}).items()) + list((pose.get("ext_grip") or {}).items()):
         h = J["hand"][s_]
         r = C["hand_r"]
-        held.append((item, (h[0] - r * 1.2, h[1] - r * 2.8, h[0] + r * 1.2, h[1] + r * 1.4)))
+        hb_ = (h[0] - r * 1.2, h[1] - r * 2.8, h[0] + r * 1.2, h[1] + r * 1.4)
+        rz = (pose.get("raised") or {}).get(s_)
+        if s_ in (pose.get("shown") or ()) and HOLD_OFF.get(item) is not None:
+            # a close-up's item shown at the chin: the object itself is the key action (what shows above the fist;
+            # the handle and the fist under it may meet the frame's lower band)
+            hb_ = shown_box(item, h, r)
+        if rz and HOLD_OFF.get(item) is not None:
+            rb = raised_box(item, h, r, rz, pose.get("raised_tight"))     # the raised item itself, a little
+            m_ = r * .2                                             # margin for its shake
+            hb_ = _union_box(hb_, (rb[0] - m_, rb[1] - r * .3, rb[2] + m_, rb[3]))
+        held.append((item, hb_))
     th = pose.get("two_hand")
     if th:
         # a two-hand item: its box (item registry) turned and placed like the drawing (framing keeps it in)

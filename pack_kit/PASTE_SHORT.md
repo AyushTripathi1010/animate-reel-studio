@@ -262,12 +262,12 @@ It comes at the very end of this message, after the catalog.
 
 ---
 
-# Catalog (short, version 38777d)
+# Catalog (short, version 2bd213)
 
 characters: arjun (Runner); bunty (Student); chanakya (Teacher); chintu (Kid); chudail (Ghost); dadi (Grandmother); mummy (Mother); narrator (Host); pappu (Student); principal (Principal); riya (Student); sir (Teacher); tommy (Dog)
 genres: comedy (sfx boing, boom, click, deflate, ding, heartbeat, phone-ping, pop, ring, sad-trombone, slam, soul-rise, swoosh-up, thud, whoosh); drama (sfx bell, ding, heartbeat, phone-ping, slam, sting, thud, whoosh); facts (sfx click, ding, pop, riser, swoosh-up, thud, whoosh); horror (sfx bell, boom, creak, ding, glitch, heartbeat, phone-ping, riser, slam, sting, thud, thunder, whisper, whoosh, wind); kids (sfx boing, ding, phone-ping, pop, slide-down, sparkle, thud, whoosh); motivational (sfx boom, ding, footsteps, heartbeat, impact, riser, sparkle, thud, whoosh); mythology (sfx bell, boom, conch, ding, sting, thud, whoosh); romance (sfx ding, heartbeat, phone-ping, pop, sparkle, thud, whoosh); thriller (sfx boom, ding, glitch, heartbeat, hit, phone-ping, riser, slam, thud, tick, whoosh)
 domains: chanakya_motivation, family, horror, office_friends, school_comedy
-locations: abandoned-house, abandoned_house, ashram, building_entrance, burst, chai_tapri, classroom, dark-corridor, dark_corridor, forest, gradient, gym, home, hospital, jungle_clearing, kids_room, metro_coach, metro_platform, mountains, night-room, office, park, phone-bg, plain, river_ghat, rooftop-sunrise, rooftop_sunrise, sky, stage, street, temple, temple_courtyard, track, riverside_ghat*
+locations: abandoned-house, abandoned_house, ashram, building_entrance, burst, chai_tapri, classroom, dark-corridor, dark_corridor, forest, gradient, gym, home, hospital, hotel_reception, jungle_clearing, kids_room, metro_coach, metro_platform, mountains, night-room, office, park, phone-bg, plain, river_ghat, rooftop-sunrise, rooftop_sunrise, sky, stage, street, temple, temple_courtyard, track, riverside_ghat*
 emotions: idle, happy, angry, scared, shocked, smug, sad, cry, love, determined, confused, suspicious, evil, laugh, embarrassed, secretive, dead, calm, gentle, smile, knowing, stern, meditative, grin, shock, thinking, shy
 gestures: none, point, point-up, hands-up, wave, facepalm, fist, shrug, thumbs-up, phone, texting, namaste, pray, clap, snatch, chin, akimbo, salute, cower, belly, arms-crossed, scratch-head, hand-on-neck, open-arms, hold, hands-low, hold-rail, hand-on-hip, abhaya, gyan, dhyana, scroll-read, explain
 sizes: wide, full, medium, close-up, ecu, insert, two-shot, ots, pov, split

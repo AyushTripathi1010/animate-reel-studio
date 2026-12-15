@@ -1,20 +1,40 @@
-# draw.code draws the closed carrier (the legacy art, unchanged); the shapes draw the open state: the handle off and
-# the top tin open on its food
+# A steel tiffin carrier (dabba), all data. Closed: three stacked round tins (each with a rolled rim and a lit
+# edge), a domed lid with a knob, and the carrier frame: two clamp rods running down OUTSIDE the tins, joined over
+# the lid by a flat bar with a red grip. The rods along the sides and the lid's dome are what read as a tiffin at
+# phone size (a loop over a block read as a padlock). Open: the frame off, the top tin open on rice and sabzi.
 id: tiffin
 aliases: [dabba, lunchbox, tiffin-box]
 family: held
-summary: "a steel tiffin carrier (three tins, handle loop); state open: the top tin open on rice and sabzi"
+summary: "a steel tiffin carrier (three tins, clamp rods and a carry grip); state open: the top tin open on rice and sabzi"
 legacy: true
 sort: 40
 hold: [0, -.2]
 box: [-1.55, -1.55, 1.55, 3.6]
 grips2: [[-.42, -1.05], [.42, -1.05]]
 states: [closed, open]
-params: {rice: f7f3e6, sabzi: e8b33a}
+params: {rice: f7f3e6, sabzi: e8b33a, grip: d9453a}
 physics: {shape: box, w: 3.0, h: 3.6, density: 1.8, bounce: .2, friction: .6, material: metal, order: 4}
 draw:
-  code: tiffin
   shapes:
+    # ---- closed (also the look lying or flying)
+    - {rrect: [-1.22, 2.42, 2.44, 1.12, .34], fill: bfc5cd, ink: 1, when: {state: [default, closed]}}
+    - {rrect: [-1.22, 1.32, 2.44, 1.12, .34], fill: cfd4da, ink: 1, when: {state: [default, closed]}}
+    - {rrect: [-1.22, .22, 2.44, 1.12, .34], fill: dde1e6, ink: 1, when: {state: [default, closed]}}
+    - {rrect: [-1.32, 2.36, 2.64, .2, .1], fill: eef1f4, ink: .8, when: {state: [default, closed]}}
+    - {rrect: [-1.32, 1.26, 2.64, .2, .1], fill: eef1f4, ink: .8, when: {state: [default, closed]}}
+    - {line: [[-.82, .62], [-.82, 1.05]], stroke: f7f8fa, width: 1.6, when: {state: [default, closed]}}
+    - {line: [[-.82, 1.72], [-.82, 2.15]], stroke: f7f8fa, width: 1.6, when: {state: [default, closed]}}
+    - {line: [[-.82, 2.82], [-.82, 3.25]], stroke: f7f8fa, width: 1.6, when: {state: [default, closed]}}
+    - {path: [[M, -1.22, .32], [C, -1.22, -.3, 1.22, -.3, 1.22, .32], [Z]], fill: e6e9ed, ink: 1, when: {state: [default, closed]}}
+    - {ellipse: [0, -.12, .26, .16], fill: aeb3bb, ink: .8, when: {state: [default, closed]}}
+    - {path: [[M, -1.42, 3.3], [L, -1.42, -.35], [C, -1.42, -.85, -1.1, -1.05, -.7, -1.05], [L, .7, -1.05], [C, 1.1, -1.05, 1.42, -.85, 1.42, -.35], [L, 1.42, 3.3]], stroke: ink, width: 3.4, when: {state: [default, closed]}}
+    - {path: [[M, -1.42, 3.3], [L, -1.42, -.35], [C, -1.42, -.85, -1.1, -1.05, -.7, -1.05], [L, .7, -1.05], [C, 1.1, -1.05, 1.42, -.85, 1.42, -.35], [L, 1.42, 3.3]], stroke: 9aa1ab, width: 1.6, when: {state: [default, closed]}}
+    - {rrect: [-.62, -1.3, 1.24, .5, .22], fill: param:grip, ink: 1, when: {state: [default, closed]}}
+    - {rrect: [-1.55, 1.2, .26, .32, .08], fill: 9aa1ab, ink: .8, when: {state: [default, closed]}}
+    - {rrect: [1.29, 1.2, .26, .32, .08], fill: 9aa1ab, ink: .8, when: {state: [default, closed]}}
+    - {rrect: [-1.55, 2.3, .26, .32, .08], fill: 9aa1ab, ink: .8, when: {state: [default, closed]}}
+    - {rrect: [1.29, 2.3, .26, .32, .08], fill: 9aa1ab, ink: .8, when: {state: [default, closed]}}
+    # ---- open
     - {rrect: [-1.5, 2.4375, 3.0, 1.075, .275], fill: c4c9d0, ink: 1, when: {state: open}}
     - {rrect: [-1.5, 1.3125, 3.0, 1.075, .275], fill: d3d7dd, ink: 1, when: {state: open}}
     - {rrect: [-1.5, .1875, 3.0, 1.075, .275], fill: e3e6ea, ink: 1, when: {state: open}}

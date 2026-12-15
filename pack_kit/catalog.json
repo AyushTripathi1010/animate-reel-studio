@@ -1,6 +1,6 @@
 {
  "catalog": 1,
- "version": "38777d",
+ "version": "2bd213",
  "reelpack": 3,
  "limits": {
   "reels": 12,
@@ -1325,6 +1325,15 @@
    ]
   },
   {
+   "id": "hotel_reception",
+   "status": "ready",
+   "details": [
+    "reception_board",
+    "clocks",
+    "reception"
+   ]
+  },
+  {
    "id": "jungle_clearing",
    "status": "ready",
    "details": [
@@ -1608,7 +1617,12 @@
   },
   "counter": {
    "family": "furniture",
-   "params": {}
+   "params": {
+    "kind": [
+     "plain",
+     "reception"
+    ]
+   }
   },
   "crowd": {
    "family": "people",
@@ -3244,7 +3258,8 @@
    "params": {
     "tiffin": {
      "rice": "f7f3e6",
-     "sabzi": "e8b33a"
+     "sabzi": "e8b33a",
+     "grip": "d9453a"
     },
     "bottle": {
      "color": "9fd8f2",
@@ -3409,7 +3424,7 @@
      "base": "2a2a33"
     },
     "stethoscope": {
-     "color": "2a2a33"
+     "color": "7fb2e5"
     },
     "sunglasses": {
      "color": "1b1b22"
@@ -3720,7 +3735,7 @@
     "phone": "a phone (dark slab, blue screen)",
     "report-card": "an exam copy with a big red score and a cross",
     "paper": "a ruled sheet with a red circle",
-    "tiffin": "a steel tiffin carrier (three tins, handle loop); state open: the top tin open on rice and sabzi",
+    "tiffin": "a steel tiffin carrier (three tins, clamp rods and a carry grip); state open: the top tin open on rice and sabzi",
     "note": "a folded chit with a pencil heart",
     "key": "a brass house key on a ring with a red tag",
     "cup": "a kulhad (clay cup) of chai with steam",
@@ -3770,7 +3785,7 @@
     "nurse-cap": "a white nurse cap on top of the head with a plain blue stripe (no cross or emblem)",
     "police-cap": "a khaki police peaked cap with a dark band, a plain gold badge (no emblem or words) and a black visor",
     "reception-bell": "a hotel reception bell set on a counter (ding!); props [{name: reception-bell, surface: counter}]",
-    "stethoscope": "a doctor's stethoscope draped round the neck",
+    "stethoscope": "a doctor's stethoscope draped round the neck (light tubes, a silver chest piece)",
     "sunglasses": "dark sunglasses for one shot (the cool pose; no brand)",
     "watch": "a wrist watch (the left wrist; hand: right for the right one)",
     "whistle": "a whistle at the corner of the mouth (police, PT teacher, referee)"
@@ -3843,6 +3858,10 @@
     ],
     "home": [
      "shoe_rack (off frame)"
+    ],
+    "hotel_reception": [
+     "key_rack",
+     "reception"
     ],
     "kids_room": [
      "bookshelf"

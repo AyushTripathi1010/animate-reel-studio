@@ -451,10 +451,13 @@ def place_cast(cast, shot, view, R, t, d, bgname=None, bgp=None, allowed=None, w
         st["face"] = (st["x"], st["y"])
         st["s"] = 80 * k / 175          # legacy-equivalent scale for props anchored to a character (`of:`)
     hold_up = bool(R.get("v2")) and shot.get("size") == "medium"
+    tight = bool(R.get("v2")) and shot.get("size") == "close-up"
     for st in out:
         st["type_gesture"] = tg
         if hold_up:
             st["hold_up"] = True
+        if tight:
+            st["tight"] = True               # a close-up: a held item beside the chin, a raised one at the ear
     # reach clearance first on the plain poses: the contact verbs build their before / after poses (where a hand
     # comes from and goes back to) from cleared poses, so an action never starts from a hand on the partner
     _reach_clearance(out)
@@ -983,6 +986,8 @@ def _pose_kw(st):
         kw["worn"] = st["worn"]              # per-shot worn items (cast `wear:`)
     if st.get("item_params") and st["C"]["kind"] == "human":
         kw["item_params"] = st["item_params"]
+    if st.get("tight") and st["C"]["kind"] == "human" and (item or st.get("held_sides")):
+        kw["tight"] = True
     if st.get("hold_up") and item and st["C"]["kind"] == "human":
         kw["carry_up"] = True                # G14 medium: an item in the free hand is carried at the chest  # per-use held item state / colours (`held: {item: book, state: open}`)
     if st.get("ext_grip"):

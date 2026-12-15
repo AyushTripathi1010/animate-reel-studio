@@ -1311,9 +1311,24 @@ def _desk(c, p, K):
         rr(c, p["x"] - w * .14, y0 + h * .3 - 6, p["x"] + w * .1, y0 + h * .3, 2, "d6d9de", lw * .5)
 
 
-@piece("counter", "furniture", {}, {}, color="wood", color2="light")
+@piece("counter", "furniture", {"kind": ["plain", "reception"]}, {"kind": "plain"}, color="wood", color2="light")
 def _counter(c, p, K):
     x0, y0, x1, y1 = box(p)
+    if p["prm"].get("kind") == "reception":
+        # a hotel / office reception counter: a thick light top (a bell, a register stand on it), a front of
+        # raised panels between a dark accent band and a dark kickplate
+        lw = K.lw
+        rr(c, x0, y0 + 18, x1, y1, 3, p["c1"], lw)
+        rect(c, x0 + 2, y0 + 18, x1 - 2, y0 + 30, darker(p["c1"], .72))
+        n = max(2, int(round((x1 - x0) / 120)))
+        pw = (x1 - x0 - 24) / n
+        for k in range(n):
+            px0 = x0 + 12 + k * pw
+            rr(c, px0 + 6, y0 + 44, px0 + pw - 6, y1 - 34, 4, mix(p["c1"], "ffffff", .14), lw * .6)
+        rect(c, x0 + 2, y1 - 20, x1 - 2, y1 - 2, darker(p["c1"], .55))
+        rr(c, x0 - 12, y0, x1 + 12, y0 + 20, 5, p["c2"], lw)
+        line(c, [(x0 - 4, y0 + 6), (x1 + 4, y0 + 6)], mix(p["c2"], "ffffff", .5), 2)
+        return
     rr(c, x0 - 6, y0, x1 + 6, y0 + 16, 3, p["c2"], K.lw)
     rr(c, x0, y0 + 16, x1, y1, 3, p["c1"], K.lw)
     for xx in range(int(x0 + 40), int(x1 - 20), 120):

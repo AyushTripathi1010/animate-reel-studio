@@ -91,9 +91,10 @@ def test_registry_loads_cleanly():
     ent = items.load()
     assert library.warnings("items") == []
     assert len(ent) >= 31
-    for i in LEGACY + ["scroll", "debris"]:
+    for i in [x for x in LEGACY if x != "tiffin"] + ["scroll", "debris"]:
         assert "code" in ent[i]["draw"]
-    for i in ("book", "ball", "chalk", "slipper", "box", "brick"):
+    # the tiffin is data since the Props stage (its closed look was the legacy drawing, read as a padlock)
+    for i in ("book", "ball", "chalk", "slipper", "box", "brick", "tiffin"):
         assert "shapes" in ent[i]["draw"]                 # moved to data: no per-prop Python
 
 

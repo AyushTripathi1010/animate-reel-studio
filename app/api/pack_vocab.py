@@ -357,7 +357,9 @@ SYN = {
                   "ruins": "abandoned-house", "hallway": "dark-corridor", "corridor": "dark-corridor",
                   "terrace": "rooftop-sunrise", "roof": "rooftop-sunrise", "stadium": "track", "race": "track",
                   "hills": "mountains", "himalaya": "mountains", "metro": "street", "station": "street",
-                  "train": "street", "bus": "street", "ashram": "temple", "ghat": "temple"},
+                  "train": "street", "bus": "street", "ashram": "temple", "ghat": "temple",
+                  "hotel": "hotel_reception", "lobby": "hotel_reception", "reception": "hotel_reception",
+                  "front-desk": "hotel_reception"},
     "actions": {"pass": "give", "hand over": "give", "hands": "give", "shake hands": "handshake",
                 "embrace": "hug", "sit down": "sit", "sits": "sit", "stand up": "stand", "stands": "stand",
                 "get up": "stand", "rise": "stand"},
@@ -812,9 +814,6 @@ class Vocab:
         nearest id or alias) -> (Match, hint). A name the engine would not draw gets Match(None, "none") and a hint
         for the report: the item under another use ("'lolipop' is a worn item: wear: [lollipop]") or the nearest
         catalog names ("did you mean 'bottle'?")."""
-        m = self.match(field, value, None)
-        if m.value is not None and m.how not in ("planned", "default", "none"):
-            return m, ""
         allowed = list(self.allowed(field))
         word = str(value).strip() if value is not None else ""
         if not word:
@@ -822,17 +821,26 @@ class Vocab:
         items_mod = _engine("items")
         other = {"held": "worn", "worn": "held"}.get(field)
         if items_mod is not None:
+            # the engine's own reading first (engine/items.resolve_use): an exact name or alias of ANY item means
+            # that item, a misspelling the closer of the nearest item and the nearest one of this use, so the
+            # importer never picks what the engine would not draw (held: bell is not the belan)
             try:
-                i, how = items_mod.library.nearest("items", word, allowed)
+                i, how = items_mod.resolve_use(word, allowed)
                 if i:
-                    return Match(i, "synonym" if how == "alias" else "fuzzy"), ""
-                j, _ = items_mod.resolve(word)
+                    return Match(i, "exact" if how == "exact" else "synonym" if how == "alias" else "fuzzy"), ""
+                j = items_mod.other_use(word, allowed)
                 if j and other and j in self.allowed(other):
                     use = f"wear: [{j}]" if other == "worn" else f"held: {j}"
                     return Match(None, "none"), f"'{j}' is a {other} item, not a {field} one: use {use}"
-            except Exception:  # noqa: BLE001 - the catalog check below still answers
-                pass
-        else:
+                if j:
+                    return Match(None, "none"), (f"'{j}' is a placed item, not a {field} one: put it in the shot's "
+                                                 f"props (props: [{{name: {j}}}], on a piece: add surface: counter)")
+            except Exception:  # noqa: BLE001 - the vocabulary match below still answers
+                items_mod = None
+        if items_mod is None:
+            m = self.match(field, value, None)
+            if m.value is not None and m.how not in ("planned", "default", "none"):
+                return m, ""
             by_norm = {norm_word(a): a for a in allowed}
             got = difflib.get_close_matches(norm_word(word), list(by_norm), n=1, cutoff=.72)
             if got:

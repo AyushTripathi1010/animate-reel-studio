@@ -2,6 +2,7 @@
 (hu / hx / hb / hf), side carry, and the episode / pack syntax for a state."""
 from __future__ import annotations
 
+import math
 import os
 import re
 import sys
@@ -84,8 +85,13 @@ def test_first_state_is_the_look_in_a_hand():
         assert np.array_equal(a, b), i
 
 
-def test_tiffin_closed_is_still_the_legacy_drawing():
-    def code(c):
+def test_tiffin_is_data_and_closed_is_its_hand_look():
+    """The closed tiffin is drawn from data (the legacy loop-over-a-block drawing read as a padlock at phone size):
+    no item is drawn by code any more; in a hand the closed look is drawn, open differs."""
+    assert items.code_of("tiffin") is None
+    assert not [i for i in NEW + UPGRADED if items.code_of(i)], "every Props-stage item is data"
+
+    def plain(c):
         c.translate(120, 120)
         rig.draw_item(c, "tiffin", 12.0, 1.0)
 
@@ -96,8 +102,8 @@ def test_tiffin_closed_is_still_the_legacy_drawing():
     def opened(c):
         c.translate(120, 120)
         rig.draw_item(c, "tiffin", 12.0, 1.0, {"state": "open"})
-    assert np.array_equal(_png(code), _png(closed))
-    assert not np.array_equal(_png(code), _png(opened))
+    assert np.array_equal(_png(plain), _png(closed))
+    assert not np.array_equal(_png(plain), _png(opened))
 
 
 def test_thrown_items_keep_their_physics_look_and_tables():
@@ -265,7 +271,7 @@ def test_open_umbrella_stays_at_the_side_under_a_chest_gesture(cid):
                       item_params={"umbrella": {"state": "open"}})
     assert sorted(pose["held"].values()) == ["phone", "umbrella"], (cid, pose["held"])
     s_ = next(k for k, v in pose["held"].items() if v == "umbrella")
-    assert J["hand"][s_][1] > J["C"][1] + C["torso"] * .5, cid                # its arm hangs down
+    assert s_ in pose.get("elbow_down", ()), cid                              # its elbow down at its side (lift)
     assert rig.held_hidden("hold", "umbrella") and "side" in rig.held_hidden("hold", "umbrella")
     assert rig.held_hidden("texting", {"R": "umbrella", "L": "phone"}) == ""
 
@@ -369,3 +375,125 @@ def test_items_stand_on_the_desk_top_not_the_monitor():
     from engine import locations as L, pieces as P
     pc, _ = L.surface_piece(L.get("office"), "desk")
     assert abs(P.surface_y(pc) - (pc["y"] - pc["h"] * .7)) < 1e-6     # the top is drawn at .3 of the box (monitor above)
+
+
+# ------------------------------------------------------------------ Props gate 2: one reading, close-ups, legibility
+def test_held_and_worn_names_read_one_way_in_engine_schema_and_importer():
+    """items.resolve_use is THE reading of a held / worn name: an exact name or alias of any item means that item
+    (held: bell is the reception bell, which no hand holds: never the belan); a misspelling goes to the closer of
+    the registry's nearest item and the nearest one of this use."""
+    from app.api import pack_vocab
+    held, worn = items.held_all(), items.worn_ids()
+    assert items.resolve_use("bell", held) == (None, None)
+    assert items.other_use("bell", held) == "reception-bell"
+    assert items.resolve_use("mic-stnd", held) == (None, None)
+    assert items.other_use("mic-stnd", held) == "mic-stand"
+    assert items.resolve_use("polis-cap", worn)[0] == "police-cap"
+    for typo, want in (("kettel", "kettle"), ("chapal", "slipper"), ("tifin", "tiffin"), ("ruller", "ruler"),
+                       ("mik", "mic"), ("umbrela", "umbrella")):
+        assert items.resolve_use(typo, held)[0] == want, typo
+    v = pack_vocab.live()
+    for field, word, want in (("worn", "polis-cap", "police-cap"), ("held", "bell", None), ("held", "mic-stnd", None),
+                              ("held", "chappal", "slipper"), ("worn", "stethoscop", "stethoscope"),
+                              ("held", "kulhad", "cup")):
+        m, hint = v.item_match(field, word)
+        assert m.value == want, (field, word, m, hint)
+        assert m.value == (items.resolve_use(word, held if field == "held" else worn)[0]), (field, word)
+    assert "placed item" in v.item_match("held", "bell")[1]
+    e, w = schema.check_episode(_ep([{"who": "pappu", "held": "bell"}]), ROOT)
+    assert any("reception-bell' is a placed item" in x for x in w), w
+
+
+def test_pack_import_reads_held_and_worn_like_the_engine(real_root):
+    from test_pack_v3 import episodes, mini
+    from app.api import pack_v3
+    reel = ("locations: [office]\nlines:\n"
+            "  - {speaker: pappu, text: \"Ghanti bajao yaar.\", emotion: happy, held: bell, wear: [polis-cap]}\n"
+            "  - {speaker: mummy, text: \"Mic stand kahan hai?\", emotion: angry, held: mic-stnd}\n")
+    rep = pack_v3.submit_text(mini(reel))
+    msgs = [i["msg"] for i in rep["items"]]
+    cast = [c for s in episodes(rep)["hinglish"]["shots"] for c in s.get("cast") or []]
+    assert not any(c.get("held") in ("belan", "mic") for c in cast), cast
+    assert any(c.get("wear") == ["police-cap"] for c in cast), cast
+    assert any("'reception-bell' is a placed item" in m for m in msgs), msgs
+    assert any("'mic-stand' is a placed item" in m for m in msgs), msgs
+
+
+def test_stethoscope_tubes_are_outlined_and_light():
+    """The tubes read on a dark suit (a light colour) and on a white coat (an ink outline under it)."""
+    sh = items.get("stethoscope")["draw"]["shapes"]
+    paths = [x for x in sh if "path" in x]
+    assert [x["stroke"] for x in paths[:2]] == ["ink", "ink"]
+    assert all(x["width_u"] > y["width_u"] for x, y in zip(paths[:2], paths[2:4]))
+    col = items.get("stethoscope")["params"]["color"]
+    assert sum(int(col[i:i + 2], 16) for i in (0, 2, 4)) / 3 > 140        # light, not near-black
+
+
+@pytest.mark.parametrize("cid", BODIES)
+def test_open_umbrella_is_lifted_and_its_shaft_clears_the_head(cid):
+    """Open, the umbrella is held at the chest (elbow down) and the shaft from the hand passes beside the head in
+    the front view and in both 3/4 turns (it never runs up across the side of the head)."""
+    for f in (0.0, .55, -.55):
+        C, pose, J = _fig(cid, item="umbrella", gesture="none", f=f, ht=f,
+                          item_params={"umbrella": {"state": "open"}})
+        s_ = next(k for k, v in pose["held"].items() if v == "umbrella")
+        h = J["hand"][s_]
+        assert h[1] < J["C"][1] + C["torso"] * .45, (cid, f)                   # lifted, not by the hip
+        rx, ry, r = C["head_rx"], C["head_ry"], C["hand_r"]
+        hx, hy = J["head"]
+        hv = items.hand_vars(r, ((h[1] + rig.HOLD_OFF["umbrella"][1] * r) - (hy - ry), hx - h[0], rx))
+        top = (h[0] + hv["hb"], h[1] - hv["hu"] - items.HAND_TOP * r)
+        # the distance from the head's centre to the shaft (hand -> top) is beyond the head's half-width
+        dx, dy = top[0] - h[0], top[1] - h[1]
+        d = abs(dy * (hx - h[0]) - dx * (hy - h[1])) / math.hypot(dx, dy)
+        assert d > rx * 1.12, (cid, f, d / rx)
+
+
+@pytest.mark.parametrize("cid", BODIES)
+def test_close_up_brings_a_held_item_to_the_chin(cid):
+    """A close-up (`tight`) has no room under the chin inside the safe box: the held item comes up beside the
+    chin on its own side (the elbow down, never across the face), the face and item together at most ~1.3 face
+    heights (the close-up band's floor fits that in the safe box); the other hand lets go."""
+    for f in (0.0, .55, -.55):
+        for it in ("mic", "cup", "phone"):
+            C, pose, J = _fig(cid, item=it, gesture="hold", tight=True, f=f, ht=f)
+            a = rig.anchors(C, J, pose)
+            fc, hb = a["face"], dict(a["held"])[it]
+            hgt = (max(fc[3], hb[3]) - min(fc[1], hb[1])) / (fc[3] - fc[1])
+            assert hgt <= 1.3, (cid, f, it, hgt)
+            s_ = next(k for k, v in pose["held"].items() if v == it)
+            assert s_ in pose.get("shown", ()), (cid, it)
+            assert J["elbow"][s_][1] > J["hand"][s_][1], (cid, f, it)           # the elbow under the hand
+    C, pose, J = _fig(cid, item="mic", gesture="hold")
+    assert not pose.get("shown")                                               # not outside a close-up
+
+
+@pytest.mark.parametrize("cid", BODIES)
+def test_strike_raise_fits_the_frame(cid):
+    """`gesture: fist`: a close-up raises the item at the ear (no room beside the head); a medium raises a long
+    one (a ruler, a lathi) lower so its tip is near the crown; the anchor box is the raised item itself."""
+    C, pose, J = _fig(cid, item="slipper", gesture="fist", tight=True)
+    s_ = next(k for k, v in pose["held"].items() if v == "slipper")
+    assert pose.get("raised_tight")
+    assert abs(J["hand"][s_][0] - J["head"][0]) < C["head_rx"] * 1.05, cid
+    for it in ("ruler", "lathi", "belan"):
+        C, pose, J = _fig(cid, item=it, gesture="fist")
+        s_ = next(k for k, v in pose["held"].items() if v == it)
+        hb = dict(rig.anchors(C, J, pose)["held"])[it]
+        crown = J["head"][1] - C["head_ry"] * 1.15
+        assert hb[1] >= crown - (rig.RAISE_TOP * 2.2 + .25) * C["head_ry"] - C["hand_r"] or \
+            J["hand"][s_][1] >= J["sh"][s_][1] - (C["upper"] + C["fore"]) * .06, (cid, it)
+
+
+def test_hotel_reception_has_a_counter_the_bell_stands_on():
+    from engine import locations as L, pieces as P
+    loc = L.get("hotel_reception")
+    assert loc and not loc["error"] and L.warnings_for("hotel_reception") == []
+    pc, how = L.surface_piece(loc, "counter")
+    assert pc["name"] == "reception" and pc["prm"]["kind"] == "reception", (pc, how)
+    assert 0 <= pc["x"] <= 720                                                  # on the frame
+    assert P.PIECES["counter"]["defaults"]["kind"] == "plain"                  # other counters draw as before
+    e, w = schema.check_episode(_ep([{"who": "pappu"}], [{"name": "reception-bell", "surface": "counter"}],
+                                    "hotel_reception"), ROOT)
+    assert not e and not any("surface" in x or "off the frame" in x or "instead" in x for x in w), w
+    assert items.get("reception-bell")["place"]["r"] > items.PLACE_R            # reads at phone size

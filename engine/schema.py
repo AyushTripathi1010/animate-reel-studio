@@ -445,7 +445,7 @@ def _held_gesture_warns(e, cw, warns):
     if sides is not None:
         res = {}
         for hk, hv in sides.items():
-            ni, _how = items_mod.resolve(hv, items_mod.held_all())
+            ni, _how = items_mod.resolve_use(hv, items_mod.held_all())
             if ni:
                 res[hk] = ni
         if len(res) == 1 and items_mod.is_two_hand(next(iter(res.values()))):
@@ -454,7 +454,7 @@ def _held_gesture_warns(e, cw, warns):
             return
         held = res
     elif isinstance(h, str) and h:
-        held = items_mod.resolve(h, items_mod.held_all())[0] or h
+        held = items_mod.resolve_use(h, items_mod.held_all())[0] or h
     else:
         return
     g = e.get("gesture")
@@ -512,7 +512,7 @@ def _check_cast(where, cast, data, root, errs, warns, char_ok):
         held = e.get("held")
         sides = items_mod.held_sides(held)
         for hn, hprm in items_mod.held_params(held).items():
-            hi = items_mod.resolve(hn, items_mod.held_all())[0]
+            hi = items_mod.resolve_use(hn, items_mod.held_all())[0]
             sp = items_mod.state_problem(hi, hprm) if hi else None
             if sp:
                 warns.append(f"{cw}: held {sp}")
@@ -522,10 +522,10 @@ def _check_cast(where, cast, data, root, errs, warns, char_ok):
                 errs.append(f"{cw}: 'held' with a hand ({{right: .., left: ..}}) needs format 2")
             for hk, hv in sides.items():
                 hand_ = "right" if hk == "R" else "left"
-                ni, how = items_mod.resolve(hv, items_mod.held_all())
+                ni, how = items_mod.resolve_use(hv, items_mod.held_all())
                 if ni is None:
                     warns.append(f"{cw}: unknown held item '{hv}' in the {hand_} hand (not drawn; held items: "
-                                 f"{', '.join(items_mod.held_all())})")
+                                 f"{', '.join(items_mod.held_all())}){items_mod.suggest(hv, items_mod.held_all())}")
                 elif how == "nearest":
                     warns.append(f"{cw}: held item '{hv}' in the {hand_} hand read as '{ni}'")
             held = None
@@ -549,10 +549,10 @@ def _check_cast(where, cast, data, root, errs, warns, char_ok):
                 worn_ok = set(items_mod.worn_ids())
                 seen_at = {}
                 for nm, prm in items_mod.parse_wear(e["wear"]):
-                    wi, how = items_mod.resolve(nm, worn_ok)
+                    wi, how = items_mod.resolve_use(nm, worn_ok)
                     if wi is None:
                         warns.append(f"{cw}: unknown worn item '{nm}' (not drawn; worn items: "
-                                     f"{', '.join(sorted(worn_ok))})")
+                                     f"{', '.join(sorted(worn_ok))}){items_mod.suggest(nm, worn_ok)}")
                         continue
                     if how == "nearest":
                         warns.append(f"{cw}: worn item '{nm}' read as '{wi}'")
@@ -594,7 +594,7 @@ def _check_cast(where, cast, data, root, errs, warns, char_ok):
             if _is_v2(data):
                 from . import locations
                 pd = locations.prop_def(held) if isinstance(held, str) else None
-                ni, _how = items_mod.resolve(held, items_mod.held_all()) if isinstance(held, str) else (None, None)
+                ni, _how = items_mod.resolve_use(held, items_mod.held_all()) if isinstance(held, str) else (None, None)
                 if ni is not None and (pd is None or pd.get("held_like") not in HELD_ITEMS):
                     warns.append(f"{cw}: held item '{held}' read as '{ni}'")
                 elif pd is None or pd.get("held_like") not in HELD_ITEMS:

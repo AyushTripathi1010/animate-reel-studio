@@ -273,10 +273,19 @@ nearest item (`jhaadu` -> `broom`, `specs` -> `glasses`; the check names what it
   one end, they hang below the grip, so at the chest they never cross the face. Items listed under "Items carried
   at the side" (`suitcase`, `umbrella`) keep the arm down with no gesture and with `hold`, `hold-up` or `texting`
   (those gestures are not used for them; the check says so): a suitcase hangs by its handle, `state: trolley`
-  stands its wheels on the floor whatever the body's height, and `state: open` holds the canopy over the head with
-  the shaft beside the face, on every body. With one item per hand (`held: {right: {item: umbrella, state: open},
-  left: phone}` and `gesture: texting`) the phone is held at the chest and the umbrella stays down in the other
-  hand.
+  stands its wheels on the floor whatever the body's height, and `state: open` (the umbrella's `lift:` state) holds
+  the hand at the chest, the elbow down, at least a head's half-width out from the head: the shaft rises upright
+  beside the head (in the front view and in both 3/4 turns, never across the side of the head; a kid's wide head
+  too) and the canopy is over the head, tilted with the shaft. With one item per hand (`held: {right: {item:
+  umbrella, state: open}, left: phone}` and `gesture: texting`) the phone is held at the chest and the umbrella
+  stays at the side in the other hand.
+- **Held in a close-up:** a close-up has no room under the chin inside the safe box, so with `gesture: hold` /
+  `hold-up` (and a mic, cup, phone, tiffin ...) the item comes up beside the chin in the near hand, the elbow down
+  under it (never across the face), and the other hand lets go; the framing keeps the face and the item's shown
+  part in the frame. `gesture: fist` with a strike item raises it at the ear, upright (beside the head there is no
+  room in a close-up). In a medium a long raised item (ruler, lathi, belan) is held lower so its tip ends near the
+  crown and leans out less; the safe-box check measures the raised item itself. A detail-tier (`v2.detail: high`)
+  close-up may let the item overlap the jaw: give it a medium shot.
 - **Raised to hit:** `gesture: fist` with an item listed under "Items raised to hit" (`slipper`, `ruler`, `belan`,
   `lathi`, `frying-pan`, `spatula`) raises the hand holding it beside the head, the item pointing up and out (the
   chappal's sole faces out): mummy's chappal, the teacher's ruler. With one item per hand the hand holding the
@@ -306,7 +315,8 @@ nearest item (`jhaadu` -> `broom`, `specs` -> `glasses`; the check names what it
   front, not also the row of far desks) or a piece kind (`counter`, `desk`, `table`, `stall`, `bench`, `shelf`: the
   one on the frame, in the acting plane, nearest the centre). Allowed values lists the surfaces of each location.
   A location without the asked counter / desk / table / stall uses another of those four (the check says which:
-  `{name: reception-bell, surface: counter}` in the office stands on the desk); with no surface at all the item is
+  `{name: reception-bell, surface: counter}` in the office stands on the desk; the `hotel_reception` location has
+  a real front-desk counter, the `counter` piece with `kind: reception`, for the bell); with no surface at all the item is
   not drawn and the check says so, and a surface off the 720-wide frame (the building entrance's security desk)
   is said too (seen only when the camera pans there). `props: [{name: matka, x: 600, y: 1000, scale: 1.2}]` stands it on the floor at a
   design point. A location can do the same with a top-level `place: [{item, surface, at}]` or a piece
@@ -922,7 +932,7 @@ Every key the engine reads, set by set (any other key is reported as unknown):
 
 **Camera main moves (format 2, one per shot):** `push-in`, `slow-push`, `slow-zoom`, `pull-out`, `punch-in`, `snap-zoom-out`, `zoom-punch`, `pan`, `pan-left`, `pan-right`, `track`, `static`, `shake`, `whip-pan`
 
-**Locations (`location:` / `background:`, format 2; locations/<id>.yaml):** `abandoned_house`, `ashram`, `building_entrance`, `chai_tapri`, `classroom`, `dark_corridor`, `home`, `hospital`, `jungle_clearing`, `kids_room`, `metro_coach`, `metro_platform`, `mountains`, `office`, `park`, `river_ghat`, `rooftop_sunrise`, `street`, `temple_courtyard`, `track`
+**Locations (`location:` / `background:`, format 2; locations/<id>.yaml):** `abandoned_house`, `ashram`, `building_entrance`, `chai_tapri`, `classroom`, `dark_corridor`, `home`, `hospital`, `hotel_reception`, `jungle_clearing`, `kids_room`, `metro_coach`, `metro_platform`, `mountains`, `office`, `park`, `river_ghat`, `rooftop_sunrise`, `street`, `temple_courtyard`, `track`
 
 **Key light (`light:`):** `upper-left`, `left`, `right`, `upper-right`, `top`
 
@@ -932,11 +942,11 @@ Every key the engine reads, set by set (any other key is reported as unknown):
 
 **Item states (`state:` in a held / wear / place mapping, `held: {item: book, state: open}`; the first one is the look in a hand when none is given):** `tiffin: closed | open`, `glass: full | empty`, `notebook: closed | open`, `laptop: open | closed`, `tray: tea | empty`, `umbrella: closed | open`, `ring-box: closed | open`, `suitcase: carry | trolley`, `slipper: held`, `book: closed | open`
 
-**Items carried at the side (`carry: side`: held with no gesture or with `hold` / `texting`, the arm hangs down):** `umbrella`, `suitcase`
+**Items carried at the side (`carry: side`: held with no gesture or with `hold` / `texting`, the arm hangs down; a state under `lift:` is held at the chest beside the head instead):** `umbrella (lift: open)`, `suitcase`
 
 **Items raised to hit (`strike: true`: `gesture: fist` raises it in its own hand beside the head):** `ruler`, `belan`, `lathi`, `frying-pan`, `spatula`, `slipper`
 
-**Surfaces per location (`props: [{name, surface: <name>}]`; a piece name, or its kind):** `building_entrance: security_desk`, `chai_tapri: stall, bench, front_table`, `classroom: teacher_desk, front_desk`, `home: shoe_rack`, `kids_room: bookshelf`, `office: far_desks, desk`, `park: bench`
+**Surfaces per location (`props: [{name, surface: <name>}]`; a piece name, or its kind):** `building_entrance: security_desk`, `chai_tapri: stall, bench, front_table`, `classroom: teacher_desk, front_desk`, `home: shoe_rack`, `hotel_reception: key_rack, reception`, `kids_room: bookshelf`, `office: far_desks, desk`, `park: bench`
 
 **Placed items (`props: [{name, surface: <piece name>, at: -1..1}]`, `{name, x, y, scale}`, shot `bg: {place: [...]}`, location `place:` or the `item` piece; any registry item):** `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup`, `scroll`, `bottle`, `steel-bottle`, `glass`, `mic`, `broom`, `cricket-bat`, `plate`, `ruler`, `belan`, `tv-remote`, `newspaper`, `notebook`, `pen`, `laptop`, `tray`, `kettle`, `lathi`, `dumbbell`, `barbell`, `umbrella`, `bouquet`, `ring-box`, `baby-bottle`, `frying-pan`, `spatula`, `suitcase`, `slipper`, `book`, `backpack`, `ball`, `box`, `brick`, `cap`, `chalk`, `debris`, `earphones`, `garland`, `glasses`, `headphones`, `lollipop`, `matka`, `mic-stand`, `nurse-cap`, `police-cap`, `reception-bell`, `stethoscope`, `sunglasses`, `watch`, `whistle`
 

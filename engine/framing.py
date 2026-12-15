@@ -126,6 +126,7 @@ INSERT_PAGE_FRAME_W = .98        # G15: a page insert's page (rollers included) 
 INSERT_FACE_CLEAR = .02           # G15: a page insert keeps the reader's chin this share of H above the frame top
 KEY_GESTURES = ("point-up", "abhaya", "explain")   # G15: teaching gestures whose raised hand is key action
 BAND_MARGIN = .005                # the solver aims this far inside a size band (shares of H / W)
+CLOSE_HELD_PAD = .03             # a close-up keeps a held item this share of the face width inside the safe box
 HELD_PULL = .88                   # G14: a wide / full pulls back at most to this share to keep held objects safe
 ACTION_LEAN_U = (.3, .4, .5)      # sit / stand: where in the action the head dips lowest (extra framing samples)
 REACH_STEPS = 6                   # bisection steps when a camera move is fitted to the size band (solve)
@@ -1070,6 +1071,13 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
                 tx = (S[0] + S[2]) / 2 + (.08 * vw) * (1 if _ots_side(SH, f, view, owner) < 0 else -1)
             target = (tx, S[1] + vh * (.02 if sz == "close-up" else .05))
             sub_boxes = [(fb, f["lam"])]
+            if sz == "close-up" and f["held"]:
+                # a held object is key action here too (rig: beside the chin, a raised one at the ear): pull back
+                # inside the close-up band and shift until it is in the safe box with the face
+                # (the measured poses miss a little of the body's sway: aim CLOSE_HELD_PAD of the face width inside)
+                pd_ = CLOSE_HELD_PAD * box_w(fb)
+                held_boxes = [((hb[0] - pd_, hb[1] - pd_, hb[2] + pd_, hb[3] + pd_), f["lam"]) for hb in f["held"]]
+                held_floor = (face_band("close-up", f["C"])[0] + BAND_MARGIN) * vh / max(1.0, box_h(fb))
         else:                                   # ecu / insert
             sub_boxes_page = None
             sb, kind = _subject_box(sz, [f] if f is not None else [None], part, detail_box) if (f is not None or

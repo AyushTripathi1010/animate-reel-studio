@@ -2,6 +2,7 @@
 id: reception-bell
 aliases: [bell, hotel-bell, counter-bell, service-bell, desk-bell, ding-bell]
 family: placed
+place: {r: 15}          # drawn a little larger than life (the matka's 11): it reads at phone size on a counter
 summary: "a hotel reception bell set on a counter (ding!); props [{name: reception-bell, surface: counter}]"
 params: {color: e2b34a, base: 2a2a33}
 draw:

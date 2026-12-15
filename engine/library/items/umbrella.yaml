@@ -1,5 +1,6 @@
-# hand frame with the holder's body: hu (up to the top of the head), hb (across to just beside the head on the
-# hand's side): the open shaft rises just beside the head and the canopy covers it, on every body (carried at the side)
+# hand frame with the holder's body: hu (up to the top of the head), hb (across to beside the head on the hand's side,
+# where a shaft from the hand clears the head), ha (that shaft's lean): open, it is held at the chest (lift), the
+# shaft rises clear of the head in a turn too and the canopy, tilted with it, covers the head, on every body
 id: umbrella
 aliases: [chhata, chhatri, chata, brolly]
 family: held
@@ -8,6 +9,7 @@ sort: 322
 hold: [0, 0]
 hold_up: false
 carry: side
+lift: [open]           # open: held up at the chest (the elbow bent), the shaft clear of the head
 box: [-1.0, -1.2, 1.0, 10.4]
 grips2: [[-.5, -.2], [.5, -.2]]
 states: [closed, open]
@@ -36,5 +38,6 @@ draw:
         - {path: [[M, 0, -4.2], [C, 2.6, -3.0, 4.2, -1.6, 4.95, 0]], stroke: {of: param:color, darker: .72}, width: .7}
         - {line: [[0, -4.2], [0, -4.9]], stroke: ink, width: 1.6}
       translate: [{hb: 1}, {hu: -1, r: -2.7}]
+      rotate: {ha: .55}
       scale: [1.18, 1.12]
       when: {state: open}
