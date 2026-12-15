@@ -436,6 +436,33 @@ def _is_v2(data):
     return fmt >= 2 or str(data.get("renderer", "")).lower() == "v2"
 
 
+def _held_gesture_warns(e, cw, warns):
+    """Format 2: say which held items a cast entry's gesture does not show (rig.held_hidden; the same rules the
+    rig draws by), and how a hand map with a two-hand item is read."""
+    from . import rig
+    h = e.get("held")
+    sides = items_mod.held_sides(h)
+    if sides is not None:
+        res = {}
+        for hk, hv in sides.items():
+            ni, _how = items_mod.resolve(hv, items_mod.held_all())
+            if ni:
+                res[hk] = ni
+        if len(res) == 1 and items_mod.is_two_hand(next(iter(res.values()))):
+            warns.append(f"{cw}: '{next(iter(res.values()))}' is a two-hand item: it is carried in both hands "
+                         f"(the hand named is not used; write `held: {next(iter(res.values()))}`)")
+            return
+        held = res
+    elif isinstance(h, str) and h:
+        held = items_mod.resolve(h, items_mod.held_all())[0] or h
+    else:
+        return
+    g = e.get("gesture")
+    msg = rig.held_hidden(g if isinstance(g, str) else "none", held)
+    if msg:
+        warns.append(f"{cw}: {msg}")
+
+
 def _vocab(data):
     """-> (moods, gestures) allowed for this episode: format 2 adds the v2 rig's expressions and body poses."""
     if not _is_v2(data):
@@ -506,6 +533,8 @@ def _check_cast(where, cast, data, root, errs, warns, char_ok):
         elif isinstance(held, str) and _is_v2(data) and held not in HELD_ITEMS and items_mod.get(held) is not None \
                 and items_mod.get(held)["holdable"]:
             held = None                       # an alias of a registry item (mobile -> phone)
+        if _is_v2(data):
+            _held_gesture_warns(e, cw, warns)
         if "wear" in e:
             if not _is_v2(data):
                 errs.append(f"{cw}: 'wear' needs format 2")

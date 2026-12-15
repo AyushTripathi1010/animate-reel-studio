@@ -202,6 +202,88 @@ def test_one_item_per_hand(cid):
 
 
 @pytest.mark.parametrize("cid", BODIES)
+def test_gesture_hands_table_matches_the_rig(cid):
+    C = rig.build(characters.load_character(cid, ROOT))
+    assert set(rig.GESTURE_HANDS) == set(rig.GESTURES)
+    for g in rig.GESTURES:
+        for sd in ("right", "left"):
+            pose = rig.make_pose(C, gesture=g, side=sd, t=.5, gt=.5)
+            n = sum(1 for s_ in "RL" if pose["hand_kind"][s_] != "relax")
+            assert n == rig.GESTURE_HANDS[g], (cid, g, sd, n)
+
+
+FACE_GESTURES = ["facepalm", "chin", "hand-on-neck", "salute", "scratch-head", "point", "wave", "fist"]
+
+
+@pytest.mark.parametrize("cid", BODIES)
+def test_one_hand_gesture_uses_the_free_hand(cid):
+    """`held: {left: phone}` + facepalm: the EMPTY hand makes the gesture, the phone stays in its hand at the side
+    (the same as a single `held: phone`); never an item carried onto the face."""
+    C = rig.build(characters.load_character(cid, ROOT))
+    for g in FACE_GESTURES:
+        for k in "RL":
+            o = "L" if k == "R" else "R"
+            for sd in ("right", "left"):
+                pose = rig.make_pose(C, gesture=g, side=sd, held={k: "phone"}, t=.5, gt=.5)
+                assert pose["held"] == {k: "phone"}, (cid, g, k, sd, pose["held"])
+                assert pose["hand_kind"][k] == "grip" and pose["hand_kind"][o] != "relax", (cid, g, k, sd)
+                J = rig.solve(C, pose)
+                # the item hand hangs below the chest, the gesture hand does the gesture
+                assert J["hand"][k][1] > J["C"][1], (cid, g, k, sd)
+
+
+@pytest.mark.parametrize("cid", ["pappu", "mummy", "chanakya"])
+def test_gestures_hide_items_like_the_single_form(cid):
+    C = rig.build(characters.load_character(cid, ROOT))
+    two = {"R": "bottle", "L": "phone"}
+    for g in rig.HIDE_HELD:
+        assert rig.make_pose(C, gesture=g, held=two, t=.5, gt=.5)["held"] == {}, (cid, g)
+        assert rig.make_pose(C, gesture=g, held={"L": "phone"}, t=.5, gt=.5)["held"] == {}, (cid, g)
+        assert rig.make_pose(C, gesture=g, item="bottle", t=.5, gt=.5)["held"] == {}, (cid, g)
+        assert rig.held_hidden(g, two) and rig.held_hidden(g, "bottle")
+    # both hands full + a one-hand gesture: the gesturing hand's item is not drawn, the other stays
+    for g in FACE_GESTURES:
+        pose = rig.make_pose(C, gesture=g, held=two, t=.5, gt=.5)
+        assert len(pose["held"]) == 1, (cid, g, pose["held"])
+        k = next(iter(pose["held"]))
+        assert pose["hand_kind"]["R" if k == "L" else "L"] != "grip", (cid, g)
+        assert rig.held_hidden(g, two)
+    # texting shows the phone; the phone gesture takes the phone hand to the ear and keeps the bottle
+    assert list(rig.make_pose(C, gesture="texting", held=two, t=.5)["held"].values()) == ["phone"]
+    for sd in ("right", "left"):
+        assert rig.make_pose(C, gesture="phone", side=sd, held=two, t=.5)["held"] == {"R": "bottle", "L": "phone-ear"}
+        assert rig.make_pose(C, gesture="phone", side=sd, held={"L": "phone"}, t=.5)["held"] == {"L": "phone-ear"}
+    assert not rig.held_hidden("phone", two) and not rig.held_hidden("facepalm", {"L": "phone"})
+    # the mood's own gesture (none asked for) never hides an item: the arms stay down holding them
+    pose = rig.make_pose(C, mood="happy", held=two, t=.5)
+    assert pose["held"] == two and pose["gesture"] == "none"
+
+
+def test_two_hand_item_in_a_hand_map_is_a_two_hand_carry():
+    C = rig.build(characters.load_character("pappu", ROOT))
+    for held in ({"L": "broom"}, {"R": "cricket-bat", "L": "phone"}):
+        pose = rig.make_pose(C, held=held, t=.5)
+        assert pose["two_hand"]["item"] in ("broom", "cricket-bat") and not pose["held"], held
+    assert "phone" in rig.held_hidden("none", {"R": "cricket-bat", "L": "phone"})
+
+
+def test_check_warns_about_hidden_held_items():
+    cases = [({"held": {"right": "bottle", "left": "phone"}, "gesture": "namaste"}, "uses both hands"),
+             ({"held": "bottle", "gesture": "clap"}, "uses both hands"),
+             ({"held": {"right": "bottle", "left": "phone"}, "gesture": "facepalm"}, "needs a free hand"),
+             ({"held": {"left": "broom"}}, "two-hand item"),
+             ({"held": {"right": "cricket-bat", "left": "phone"}}, "carried in both hands"),
+             ({"held": {"right": "bottle", "left": "phone"}, "gesture": "texting"}, "ONE item")]
+    for e, want in cases:
+        errs, warns = schema.check_episode(_ep([dict(who="pappu", **e)]))
+        assert not errs and any(want in w for w in warns), (e, warns)
+    for e in ({"held": {"left": "phone"}, "gesture": "facepalm"}, {"held": "phone", "gesture": "phone"},
+              {"held": {"left": "phone"}, "gesture": "phone"}, {"held": {"left": "phone"}, "mood": "happy"}):
+        errs, warns = schema.check_episode(_ep([dict(who="pappu", **e)]))
+        assert not errs and not [w for w in warns if "drawn" in w or "two-hand" in w], (e, warns)
+
+
+@pytest.mark.parametrize("cid", BODIES)
 @pytest.mark.parametrize("item", ["broom", "cricket-bat", "plate"])
 def test_two_hand_grips_are_exact(cid, item):
     C, pose, J = _figure(cid, item=item, gesture="hold")

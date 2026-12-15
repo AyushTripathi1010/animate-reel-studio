@@ -629,7 +629,8 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
     shake = e.get("shake", 0.0)
     jit = 2.2 * math.sin(gt * 47.0) * shake
     bounce = e.get("bounce", 0.0) * 6 * abs(math.sin(gt * 11))
-    if gesture is None or gesture == "auto":
+    mood_g = gesture is None or gesture == "auto"         # the mood's default gesture (not asked for)
+    if mood_g:
         gesture = MOOD_GESTURE.get(e["name"], "none") if C["kind"] == "human" else "none"
     if crouch is None:
         crouch = CROUCH.get(gesture, 0.0)
@@ -720,6 +721,23 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
     # hands need the shoulders: solve once with resting hands, then place the gesture
     pose["hands"] = {"R": (0.0, 0.0), "L": (0.0, 0.0)}
     J0 = solve(C, pose)
+    hs_ = {s_: str(v) for s_, v in (held or {}).items() if s_ in ("R", "L") and v}
+    if hs_ and reach is None and not ext_grip and C["kind"] == "human":
+        # one item per hand (cast `held: {right: .., left: ..}`): the gesture's hand is chosen and the items it
+        # cannot show are hidden, the same rules as a single `held: x` (held_hand_plan)
+        two = [v for v in hs_.values() if _items.is_two_hand(v)]
+        if two and not item:
+            item, hs_ = two[0], {}           # a two-hand item takes both hands (a broom, a bat)
+        else:
+            sd_, shown = held_hand_plan(C, J0, pose, gesture, side, gt, hs_)
+            if mood_g and len(shown) < len(hs_):
+                gesture = "none"             # the mood's own gesture never hides an item asked for: arms down
+                pose["gesture"] = gesture
+            else:
+                side, hs_ = sd_, shown
+        held = hs_
+        pose["held"] = dict(hs_)
+        pose["side"] = side
     hands, kinds, held2 = gesture_targets(C, J0, pose, gesture, side, gt)
     pose["bend"] = _bend_sides(C, J0, pose, gesture, side)
     if pose.get("sit_w"):
@@ -821,6 +839,101 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
         # no free arm's elbow pokes a neighbour: the contact hands (exact points, a reach) are left alone
         _clear_elbows(C, J0, pose, set(exact) | gripped | ({gk} if reach is not None else set()), clear)
     return pose
+
+
+PHONE_SLOT = ("texting", "hold", "hold-up")      # gestures made to hold an item in the near hand at the chest
+# how many hands each gesture uses (tests/test_items_registry.py checks it against gesture_targets on every body)
+GESTURE_HANDS = {"none": 0, "point": 1, "point-up": 1, "wave": 1, "facepalm": 1, "fist": 1, "thumbs-up": 1,
+                 "phone": 1, "chin": 1, "salute": 1, "scratch-head": 1, "hand-on-neck": 1, "hold-rail": 1,
+                 "hand-on-hip": 1, "abhaya": 1, "explain": 1,
+                 "hands-up": 2, "shrug": 2, "texting": 2, "namaste": 2, "pray": 2, "clap": 2, "snatch": 2,
+                 "akimbo": 2, "cower": 2, "belly": 2, "arms-crossed": 2, "open-arms": 2, "hold": 2, "hands-low": 2,
+                 "gyan": 2, "dhyana": 2, "scroll-read": 2}
+# two-hand gestures that leave no hand for a held item: it is not drawn while they play (texting / hold show it)
+HIDE_HELD = sorted(g for g, n in GESTURE_HANDS.items() if n == 2 and g not in PHONE_SLOT)
+
+
+def held_hidden(gesture, held):
+    """What a gesture does NOT show of the held items (engine/schema.py and the pack importer warn with it;
+    held_hand_plan draws it). held: a single id or {R|L: id}. -> a warning sentence, or "" when every item shows."""
+    sides = {k: str(v) for k, v in held.items() if v} if isinstance(held, dict) else ({"R": str(held)} if held else {})
+    vals = list(sides.values())
+    q = lambda xs: " and ".join(f"'{x}'" for x in xs)
+    two = [v for v in vals if _items.is_two_hand(v)]
+    if two and len(vals) == 2:
+        return (f"'{two[0]}' is carried in both hands, so {q([v for v in vals if v != two[0]])} is not drawn "
+                f"(give the other item to another character, or hold one item)")
+    if not vals or two or gesture in (None, "none", "", "auto"):
+        return ""                            # a two-hand carry (held: broom) replaces the gesture
+    if gesture in PHONE_SLOT:
+        if len(vals) < 2:
+            return ""
+        return (f"gesture '{gesture}' holds ONE item at the chest, so only "
+                + ("'phone'" if gesture == "texting" and "phone" in vals else "one of " + q(vals))
+                + " is drawn while it plays")
+    if gesture in HIDE_HELD:
+        return (f"gesture '{gesture}' uses both hands, so the held {q(vals)} {'is' if len(vals) < 2 else 'are'} "
+                f"not drawn while it plays (use a one-hand gesture or `gesture: none`)")
+    if GESTURE_HANDS.get(gesture) == 1 and len(vals) == 2 and not (gesture == "phone" and "phone" in vals):
+        return (f"both hands hold an item and gesture '{gesture}' needs a free hand, so the item in the hand that "
+                f"makes it (the screen side set by `gesture_side`) is not drawn while it plays (hold one item, or use "
+                f"`gesture: none`)")
+    return ""
+
+
+def held_hand_plan(C, J0, pose, gesture, side, t, hs):
+    """One item per hand (cast `held: {right: cup, left: phone}`) with a gesture -> (side, items shown {R|L: id}).
+
+    The same rules as a single `held: x`, which always puts the item in the hand the gesture leaves free:
+    - a one-hand gesture (facepalm, chin, point, phone, salute...) is made by an EMPTY hand: if the hand it would
+      use holds an item and the other hand is empty, the gesture switches to the other hand (side flips);
+    - the `phone` gesture is made by the hand holding a phone (it goes to the ear);
+    - with both hands full, the gesture hand's item is not drawn while the gesture plays (a gesture never carries
+      an item onto the face);
+    - a two-hand gesture (HIDE_HELD: namaste, clap, pray, arms-crossed...) hides both items, as it hides a single
+      held item; texting / hold / hold-up show ONE item in the near hand (a phone first for texting).
+    engine/schema.py warns about every item hidden this way (held_hidden)."""
+    if gesture in (None, "none", "", "auto"):
+        return side, dict(hs)
+    other = {"R": "L", "L": "R"}
+    flip = "left" if side != "left" else "right"
+
+    def dry(sd):
+        _h, k_, own = gesture_targets(C, J0, dict(pose), gesture, sd, t)
+        return [s_ for s_ in "RL" if k_.get(s_, "relax") != "relax"], own
+
+    busy, own = dry(side)
+    if not busy:
+        return side, dict(hs)
+    if gesture in PHONE_SLOT:
+        nk = next((s_ for s_, v in own.items() if v == "phone"), busy[0])
+        pick = [s_ for s_ in (nk, other[nk]) if s_ in hs]
+        if gesture == "texting":
+            pick.sort(key=lambda s_: hs[s_] != "phone")
+        return side, ({nk: hs[pick[0]]} if pick else {})
+    if len(busy) == 2:
+        return side, {}                                           # a two-hand gesture: both hands are busy
+
+    def cost(b, own_):
+        g = b[0]
+        c_ = 0 if g not in hs else (0 if own_.get(g) == "phone-ear" and hs[g] == "phone" else 2)
+        if own_.get(g) == "phone-ear" and g not in hs and "phone" in hs.values():
+            c_ += 1                                               # the phone gesture: use the user's phone
+        return c_
+
+    c0 = cost(busy, own)
+    if c0:
+        busy2, own2 = dry(flip)
+        if len(busy2) == 1 and cost(busy2, own2) < c0:
+            side, busy, own = flip, busy2, own2
+    g = busy[0]
+    out = dict(hs)
+    if g in out:
+        if own.get(g) == "phone-ear" and out[g] == "phone":
+            out[g] = "phone-ear"                                  # the phone goes to the ear
+        else:
+            del out[g]                                            # both hands full: this item waits
+    return side, out
 
 
 def stance_feet(C, f, stance=1.0, crouch=0.0, x=0.0, ground=0.0):

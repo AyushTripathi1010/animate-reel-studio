@@ -1,4 +1,4 @@
-# Reel Studio catalog (version 0d080a)
+# Reel Studio catalog (version f6903c)
 
 Use only these values. Anything else is replaced by the nearest value or dropped. Values marked *planned* are accepted and drawn with a fallback until that engine stage.
 
@@ -92,7 +92,7 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - effects: `dark-overlay`, `tint`, `vignette`, `flash-pulse`, `desaturate`, `grain`, `red-pulse`, `speaker-echo`, `phone-voice`, `reverb`, `robot-voice`
 - instruments: `pluck`, `piano`, `pad`, `drone`, `pulse`, `none`
 - ambience: `classroom`, `office`, `home`, `street`, `metro`, `train`, `station`, `market`, `forest`, `jungle`, `temple`, `ashram`, `river`, `rain`, `night`, `wind`, `crowd`, `cafe`, `hospital`, `rooftop`, `drone`
-- two-hand gestures (they hide a `held` item; with `held` use a one-hand gesture): `akimbo`, `arms-crossed`, `belly`, `clap`, `cower`, `hands-low`, `hands-up`, `namaste`, `open-arms`, `pray`, `shrug`, `snatch`, `texting`
+- two-hand gestures (no `held` item is drawn while they play; with `held` use a one-hand gesture, which the free hand makes; `texting` / `hold` show one item): `akimbo`, `arms-crossed`, `belly`, `clap`, `cower`, `dhyana`, `gyan`, `hands-low`, `hands-up`, `namaste`, `open-arms`, `pray`, `scroll-read`, `shrug`, `snatch`
 - background_people kind: `generic`, `office`, `students`, `commuters`, `devotees`; pose: `standing`, `seated`, `walking`
 
 ## Looks (for new characters)

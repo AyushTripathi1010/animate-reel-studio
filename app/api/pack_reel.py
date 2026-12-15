@@ -61,6 +61,28 @@ class ReelPlan:
 
 
 # ------------------------------------------------------------------ id resolution (R01, R28, O9, R24)
+def _held_gesture_msg(held, gesture, voc):
+    """F8 / R03: what a cast entry's gesture does not show of its held items (engine rig.held_hidden: one rule for
+    the importer, the checker and the drawing), or ""."""
+    rig, items = V._engine("rig"), V._engine("items")
+    g = gesture if isinstance(gesture, str) else "none"
+    if rig is not None and hasattr(rig, "held_hidden") and items is not None:
+        h = held
+        if isinstance(held, dict):
+            h = items.held_sides(held)
+            if h is None:
+                h = held.get("item") if held.get("item") != "scroll" else None
+        try:
+            return rig.held_hidden(g, h) if h else ""
+        except Exception:  # noqa: BLE001
+            return ""
+    hn = held if isinstance(held, str) else None
+    if hn and g in voc.v.get("two_handed", ()):
+        return (f"gesture '{g}' uses both hands, so the held '{hn}' is not drawn while it plays (use a one-hand "
+                f"gesture or `gesture: none`)")
+    return ""
+
+
 def resolve_char(v, ctx: Ctx, where: str, domain: str | None = None):
     """-> character id, ('people', kind) for unnamed background people, or None (dropped)."""
     if v is None or isinstance(v, bool):
@@ -1779,12 +1801,10 @@ def finish(plan: ReelPlan, protos: list, ctx: Ctx, rc: dict, man: dict, **kw):
             cast = []
             for j, c in enumerate(p.get("cast") or []):
                 c = dict(c)
-                hn = c.get("held") if isinstance(c.get("held"), str) else None
-                if hn and lang == languages[0] and c.get("gesture") in voc.v.get("two_handed", ()) \
-                        and not (hn.startswith("phone") and c["gesture"] in ("texting", "phone")):
-                    ctx.add("W", "R03", f"{c.get('who')}: gesture '{c['gesture']}' uses both hands, so the held "
-                                        f"'{hn}' is not shown while it plays (use a one-hand gesture with a held "
-                                        f"item)", sw)
+                if lang == languages[0] and c.get("held"):
+                    msg = _held_gesture_msg(c.get("held"), c.get("gesture"), voc)
+                    if msg:
+                        ctx.add("W", "R03", f"{c.get('who')}: {msg}", sw)
                 cups = c.pop("_ups", []) or []
                 for u in cups:
                     if isinstance(u.get("set", {}).get("held"), dict):

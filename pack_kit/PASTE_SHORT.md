@@ -116,8 +116,9 @@ publish:
   Studio makes a clean (bleeped) and an uncensored version. In twins `beep` is per language like `text`.
 - **Hands:** a `held` item takes one hand. With `held`, use a one-hand gesture (`point`, `wave`, `facepalm`, `fist`,
   `thumbs-up`, `chin`, `scratch-head`, `salute`, `hand-on-neck`, `point-up`, `phone`); the catalog's two-hand
-  gestures hide the held item. One item in each hand: `held: {right: bottle, left: phone}`. `broom`,
-  `cricket-bat` and `plate` are carried in both hands (`held: broom`).
+  gestures hide the held item. One item in each hand: `held: {right: bottle, left: phone}`; the empty hand makes a
+  one-hand gesture, and with BOTH hands full use `gesture: none` (any other gesture hides an item; `phone` with a
+  phone is fine). `broom`, `cricket-bat` and `plate` are carried in both hands, alone (`held: broom`).
 - **Worn for one shot:** `wear: [headphones, sunglasses]` (catalog "worn items"); a colour as
   `{item: cap, color: "1f6fd1"}`, the watch on the right wrist as `{item: watch, hand: right}`.
 - **Objects in the set:** `props: [{name: matka, surface: <piece of the location>, at: -0.5}]` puts a catalog item
@@ -254,7 +255,7 @@ It comes at the very end of this message, after the catalog.
 
 ---
 
-# Catalog (short, version 0d080a)
+# Catalog (short, version f6903c)
 
 characters: arjun (Runner); bunty (Student); chanakya (Teacher); chintu (Kid); chudail (Ghost); dadi (Grandmother); mummy (Mother); narrator (Host); pappu (Student); principal (Principal); riya (Student); sir (Teacher); tommy (Dog)
 genres: comedy (sfx boing, boom, click, deflate, ding, heartbeat, phone-ping, pop, ring, sad-trombone, slam, soul-rise, swoosh-up, thud, whoosh); drama (sfx bell, ding, heartbeat, phone-ping, slam, sting, thud, whoosh); facts (sfx click, ding, pop, riser, swoosh-up, thud, whoosh); horror (sfx bell, boom, creak, ding, glitch, heartbeat, phone-ping, riser, slam, sting, thud, thunder, whisper, whoosh, wind); kids (sfx boing, ding, phone-ping, pop, slide-down, sparkle, thud, whoosh); motivational (sfx boom, ding, footsteps, heartbeat, impact, riser, sparkle, thud, whoosh); mythology (sfx bell, boom, conch, ding, sting, thud, whoosh); romance (sfx ding, heartbeat, phone-ping, pop, sparkle, thud, whoosh); thriller (sfx boom, ding, glitch, heartbeat, hit, phone-ping, riser, slam, thud, tick, whoosh)
@@ -283,7 +284,7 @@ bottoms: jeans, trousers, shorts, pyjama, track, skirt, saree, none, dhoti
 shoes: sneakers, formal, sandals, running, school, none, toe-ring
 accessories: glasses, round-glasses, sunglasses, moustache, beard, bindi, earrings, nose-ring, cap, tie, necklace, dupatta, tilak, lanyard, collar, tripundra, hoops, rudraksha, armbands, bracelets, janeu
 ambience: classroom, office, home, street, metro, train, station, market, forest, jungle, temple, ashram, river, rain, night, wind, crowd, cafe, hospital, rooftop, drone
-two_handed: akimbo, arms-crossed, belly, clap, cower, hands-low, hands-up, namaste, open-arms, pray, shrug, snatch, texting
+two_handed: akimbo, arms-crossed, belly, clap, cower, dhyana, gyan, hands-low, hands-up, namaste, open-arms, pray, scroll-read, shrug, snatch
 background_people: generic, office, students, commuters, devotees
 colours: quoted hex "rrggbb" or red, dark-red, maroon, orange, saffron, yellow, gold, mustard, green, dark-green, olive, teal, cyan, sky-blue, blue, navy, purple, lavender, pink, magenta, brown, tan, beige, cream, white, grey, light-grey, dark-grey, charcoal, black
 life: birds, blink, clock_tick, crowd_bob, dust, fan_spin, fireflies, flame, flicker, leaves, passerby, rain, shake, smoke, steam, students, sway, water_flow, window_scroll

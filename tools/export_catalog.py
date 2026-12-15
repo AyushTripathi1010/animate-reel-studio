@@ -250,7 +250,7 @@ def engine_capabilities(root: Path, voc) -> dict:
         "transitions": {"names": list(voc.allowed("transitions")), "v2": sorted(transitions.V2_TRANSITIONS),
                         "avoid": sorted(transitions.AVOID), "wipe_objects": list(transitions.WIPE_OBJECTS)},
         "cast": {"emotions": list(rig.EXPR), "emotion_alias": dict(rig.MOOD_ALIAS), "gestures": list(rig.GESTURES),
-                 "two_handed": sorted(contact.TWO_HANDED), "held": list(contact.ITEM_NAMES),
+                 "two_handed": list(rig.HIDE_HELD), "held": list(contact.ITEM_NAMES),
                  "chairs": list(contact.CHAIRS), "looks": [x for x in schema.OPTIONS.get("looks") or [] if not x.startswith("at:")],
                  "positions": list(schema.OPTIONS.get("positions") or []), "walk_keys": sorted(schema.WALK_KEYS),
                  "react_keys": sorted(schema.REACT_KEYS)},
@@ -400,7 +400,8 @@ def catalog_md(cat: dict) -> str:
     for k in ("emotions", "gestures", "sizes", "angles", "cameras", "transitions", "held", "chairs", "actions",
               "positions", "styles", "languages", "effects", "instruments", "ambience"):
         L.append(f"- {k}: " + ", ".join(f"`{x}`" for x in v[k]))
-    L.append("- two-hand gestures (they hide a `held` item; with `held` use a one-hand gesture): "
+    L.append("- two-hand gestures (no `held` item is drawn while they play; with `held` use a one-hand gesture, "
+             "which the free hand makes; `texting` / `hold` show one item): "
              + ", ".join(f"`{x}`" for x in v["two_handed"]))
     L.append("- background_people kind: " + ", ".join(f"`{x}`" for x in v["background_people"]) + "; pose: "
              + ", ".join(f"`{x}`" for x in v["background_people_poses"]))

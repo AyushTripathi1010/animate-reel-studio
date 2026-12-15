@@ -30,8 +30,8 @@ SNAP = {
     "gestures": ["none", "point", "point-up", "hands-up", "wave", "facepalm", "fist", "shrug", "thumbs-up", "phone",
                  "texting", "namaste", "pray", "clap", "snatch", "chin", "akimbo", "salute", "cower", "belly",
                  "arms-crossed", "scratch-head", "hand-on-neck", "open-arms", "hold"],
-    "two_handed": ["akimbo", "arms-crossed", "belly", "clap", "cower", "hands-up", "namaste", "open-arms", "pray",
-                   "shrug", "snatch", "texting"],
+    "two_handed": ["akimbo", "arms-crossed", "belly", "clap", "cower", "dhyana", "gyan", "hands-low", "hands-up",
+                   "namaste", "open-arms", "pray", "scroll-read", "shrug", "snatch"],
     "held": ["phone", "report-card", "paper", "tiffin", "note", "key", "cup"],
     "worn": [],
     "items": [],
@@ -490,6 +490,8 @@ class Vocab:
             take(contact, "CHAIRS", "chairs")
             take(contact, "KINDS", "actions")
             take(contact, "TWO_HANDED", "two_handed", sorted)
+        if rig is not None:
+            take(rig, "HIDE_HELD", "two_handed", sorted)        # the gestures that leave no hand for a held item
         if schema is not None:
             take(schema, "SHOT_KEYS", "shot_keys", sorted)
             take(schema, "CAST_KEYS", "cast_keys", sorted)

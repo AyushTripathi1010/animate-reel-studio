@@ -253,8 +253,19 @@ nearest item (`jhaadu` -> `broom`, `specs` -> `glasses`; the check names what it
 - **In a hand:** `held: bottle` (at the chest, the old way). One item per hand: `held: {right: bottle, left: phone}`
   or `held: {item: mic, hand: left}`: each hand closes round its item wherever the gesture puts it. Right and left
   are the character's own hands (the right hand is on the screen's left when they face the camera).
+- **Items and gestures** (the same rules for `held: x` and a hand map; the check warns whenever an item is not drawn):
+  - a one-hand gesture (`facepalm`, `chin`, `point`, `salute`, `scratch-head`, ...) is made by an EMPTY hand: with
+    `held: {left: phone}` and `gesture: facepalm` the right hand goes to the face and the phone stays in the left;
+  - `gesture: phone` is made by the hand holding a phone (it goes to the ear);
+  - both hands full + a one-hand gesture: the item in the gesturing hand (the `gesture_side` one) is not drawn while
+    the gesture plays (a gesture never carries an item onto the face);
+  - a two-hand gesture (list in Allowed values: `namaste`, `clap`, `pray`, `arms-crossed`, ...) draws no held item;
+    `texting` and `hold` hold ONE item at the chest (`texting` shows the phone);
+  - no `gesture:` with a hand map: the mood's own gesture plays only if it leaves every item in a hand, else the arms
+    stay down holding them.
 - **In both hands:** `broom`, `cricket-bat` and `plate` are carried in front of the body with each hand on its grip
-  (`held: broom`; any gesture is replaced by the carry).
+  (`held: broom`; any gesture is replaced by the carry). In a hand map, `{left: broom}` is the same two-hand carry
+  (the hand is not used), and with a second item (`{right: cricket-bat, left: phone}`) the other item is not drawn.
 - **Worn:** `wear: [headphones, sunglasses, garland]` for one shot. Each item sits on one body part (head, ears,
   face, mouth, neck, back, wrist) and follows it in every pose and view (front, 3/4, side, back) and on every body
   (kid, old, heavy, saree, the detail tier). Colours are params: `{item: cap, color: 1f6fd1}`. The watch goes on
@@ -866,7 +877,7 @@ Every key the engine reads, set by set (any other key is reported as unknown):
 
 **Gestures (`cast[].gesture`, format 2):** `none`, `point`, `point-up`, `hands-up`, `wave`, `facepalm`, `fist`, `shrug`, `thumbs-up`, `phone`, `texting`, `namaste`, `pray`, `clap`, `snatch`, `chin`, `akimbo`, `salute`, `cower`, `belly`, `arms-crossed`, `scratch-head`, `hand-on-neck`, `open-arms`, `hold`, `hands-low`, `hold-rail`, `hand-on-hip`, `abhaya`, `gyan`, `dhyana`, `scroll-read`, `explain`
 
-**Two-hand gestures (they hide a `held` item):** `akimbo`, `arms-crossed`, `belly`, `clap`, `cower`, `hands-low`, `hands-up`, `namaste`, `open-arms`, `pray`, `shrug`, `snatch`, `texting`
+**Two-hand gestures (no `held` item is drawn while they play; `texting` and `hold` show one item):** `akimbo`, `arms-crossed`, `belly`, `clap`, `cower`, `dhyana`, `gyan`, `hands-low`, `hands-up`, `namaste`, `open-arms`, `pray`, `scroll-read`, `shrug`, `snatch`
 
 **Shot sizes (`size:`, format 2):** `wide`, `full`, `medium`, `close-up`, `ecu`, `insert`, `two-shot`, `ots`, `pov`, `split`
 

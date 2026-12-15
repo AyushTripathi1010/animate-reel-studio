@@ -116,8 +116,9 @@ publish:
   Studio makes a clean (bleeped) and an uncensored version. In twins `beep` is per language like `text`.
 - **Hands:** a `held` item takes one hand. With `held`, use a one-hand gesture (`point`, `wave`, `facepalm`, `fist`,
   `thumbs-up`, `chin`, `scratch-head`, `salute`, `hand-on-neck`, `point-up`, `phone`); the catalog's two-hand
-  gestures hide the held item. One item in each hand: `held: {right: bottle, left: phone}`. `broom`,
-  `cricket-bat` and `plate` are carried in both hands (`held: broom`).
+  gestures hide the held item. One item in each hand: `held: {right: bottle, left: phone}`; the empty hand makes a
+  one-hand gesture, and with BOTH hands full use `gesture: none` (any other gesture hides an item; `phone` with a
+  phone is fine). `broom`, `cricket-bat` and `plate` are carried in both hands, alone (`held: broom`).
 - **Worn for one shot:** `wear: [headphones, sunglasses]` (catalog "worn items"); a colour as
   `{item: cap, color: "1f6fd1"}`, the watch on the right wrist as `{item: watch, hand: right}`.
 - **Objects in the set:** `props: [{name: matka, surface: <piece of the location>, at: -0.5}]` puts a catalog item
@@ -261,7 +262,7 @@ It comes at the very end of this message, after the catalog.
 
 ---
 
-# Reel Studio catalog (version 0d080a)
+# Reel Studio catalog (version f6903c)
 
 Use only these values. Anything else is replaced by the nearest value or dropped. Values marked *planned* are accepted and drawn with a fallback until that engine stage.
 
@@ -355,7 +356,7 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - effects: `dark-overlay`, `tint`, `vignette`, `flash-pulse`, `desaturate`, `grain`, `red-pulse`, `speaker-echo`, `phone-voice`, `reverb`, `robot-voice`
 - instruments: `pluck`, `piano`, `pad`, `drone`, `pulse`, `none`
 - ambience: `classroom`, `office`, `home`, `street`, `metro`, `train`, `station`, `market`, `forest`, `jungle`, `temple`, `ashram`, `river`, `rain`, `night`, `wind`, `crowd`, `cafe`, `hospital`, `rooftop`, `drone`
-- two-hand gestures (they hide a `held` item; with `held` use a one-hand gesture): `akimbo`, `arms-crossed`, `belly`, `clap`, `cower`, `hands-low`, `hands-up`, `namaste`, `open-arms`, `pray`, `shrug`, `snatch`, `texting`
+- two-hand gestures (no `held` item is drawn while they play; with `held` use a one-hand gesture, which the free hand makes; `texting` / `hold` show one item): `akimbo`, `arms-crossed`, `belly`, `clap`, `cower`, `dhyana`, `gyan`, `hands-low`, `hands-up`, `namaste`, `open-arms`, `pray`, `scroll-read`, `shrug`, `snatch`
 - background_people kind: `generic`, `office`, `students`, `commuters`, `devotees`; pose: `standing`, `seated`, `walking`
 
 ## Looks (for new characters)

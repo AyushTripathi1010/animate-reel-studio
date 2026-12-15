@@ -116,8 +116,9 @@ publish:
   Studio makes a clean (bleeped) and an uncensored version. In twins `beep` is per language like `text`.
 - **Hands:** a `held` item takes one hand. With `held`, use a one-hand gesture (`point`, `wave`, `facepalm`, `fist`,
   `thumbs-up`, `chin`, `scratch-head`, `salute`, `hand-on-neck`, `point-up`, `phone`); the catalog's two-hand
-  gestures hide the held item. One item in each hand: `held: {right: bottle, left: phone}`. `broom`,
-  `cricket-bat` and `plate` are carried in both hands (`held: broom`).
+  gestures hide the held item. One item in each hand: `held: {right: bottle, left: phone}`; the empty hand makes a
+  one-hand gesture, and with BOTH hands full use `gesture: none` (any other gesture hides an item; `phone` with a
+  phone is fine). `broom`, `cricket-bat` and `plate` are carried in both hands, alone (`held: broom`).
 - **Worn for one shot:** `wear: [headphones, sunglasses]` (catalog "worn items"); a colour as
   `{item: cap, color: "1f6fd1"}`, the watch on the right wrist as `{item: watch, hand: right}`.
 - **Objects in the set:** `props: [{name: matka, surface: <piece of the location>, at: -0.5}]` puts a catalog item
