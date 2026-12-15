@@ -669,11 +669,81 @@ def place_list(v, warn=None, where="place"):
     return out
 
 
+SURFACE_KINDS = ("counter", "desk", "table", "stall", "bench", "shelf")   # pieces an item can stand on
+STAND_IN = ("counter", "desk", "table", "stall")   # a missing one of these is replaced by another (this order)
+FRAME_X = (0.0, 720.0)        # the design frame's width: a surface piece outside it is seen only when the camera pans
+
+
+def _surface_pieces(loc):
+    return [pc for ln in LAYERS for pc in ((loc.get("layers") or {}).get(ln) or {}).get("pieces", [])]
+
+
+def surface_piece(loc, on):
+    """The ONE piece an item `on:` / `surface:` stands on in this location -> (piece, how) or (None, None).
+    how: "name" (a piece name, or a repeat's base name: its copy nearest the frame centre), "piece" (a piece kind:
+    on the frame first, the acting plane (mg) before the back and the foreground, then nearest the centre), "stand-in" (the location has no such surface: the nearest
+    other surface kind, SURFACE_KINDS order). A name and a kind never both match (`desk` in the office is the
+    piece named desk, not also the row of far desks)."""
+    if not loc or not on:
+        return None, None
+    on = str(on)
+    pcs = _surface_pieces(loc)
+    off = lambda pc: not (FRAME_X[0] <= pc["x"] <= FRAME_X[1])  # noqa: E731
+    rank = lambda pc: {"mg": 0, "bg": 1}.get(pc["layer"], 2)  # noqa: E731 - the acting plane first, fg last
+    centre = lambda pc: (off(pc), rank(pc), abs(pc["x"] - 360.0), pc["idx"])  # noqa: E731
+    named = [pc for pc in pcs if pc.get("name") == on] or [pc for pc in pcs if pc.get("base") == on]
+    if named:
+        return min(named, key=centre), "name"
+    kind = canon(on)
+    same = [pc for pc in pcs if pc["piece"] == kind]
+    if same:
+        return min(same, key=centre), "piece"
+    if kind in STAND_IN:
+        alt = [pc for pc in pcs if pc["piece"] in STAND_IN]
+        if alt:
+            return min(alt, key=lambda pc: (off(pc), rank(pc), STAND_IN.index(pc["piece"]),
+                                            abs(pc["x"] - 360.0), pc["idx"])), "stand-in"
+    return None, None
+
+
+def surfaces_of(loc):
+    """Names an item can be set on in this location: [(name or kind, piece kind, x)] (catalog, warnings)."""
+    out = []
+    for pc in _surface_pieces(loc):
+        if pc["piece"] in SURFACE_KINDS:
+            nm = pc.get("base") or pc.get("name") or pc["piece"]
+            if nm not in [o[0] for o in out]:
+                out.append((nm, pc["piece"], pc["x"]))
+    return out
+
+
+def surface_problem(loc_id, on, item=None):
+    """A sentence when `surface: <on>` will not show the item as written in this location, else "". The item is
+    still drawn on a stand-in surface (a counter's stand-in is a desk or a stall) when the location has one."""
+    loc = get(loc_id) if loc_id else None
+    if loc is None or not on:
+        return ""
+    pc, how = surface_piece(loc, on)
+    what = f"'{item}' " if item else ""
+    have = ", ".join(f"{n} ({k})" if n != k else n for n, k, _x in surfaces_of(loc)) or "none"
+    if pc is None:
+        return (f"location '{loc_id}' has no surface '{on}': the item {what}is not drawn (surfaces here: {have}; "
+                f"or give x, y to stand it on the floor)")
+    nm = pc.get("base") or pc.get("name") or pc["piece"]
+    if how == "stand-in":
+        return (f"location '{loc_id}' has no '{on}': the item {what}is set on the {nm} ({pc['piece']}) instead"
+                + ("" if FRAME_X[0] <= pc["x"] <= FRAME_X[1] else ", off the frame (seen only when the camera pans)"))
+    if not (FRAME_X[0] <= pc["x"] <= FRAME_X[1]):
+        return (f"the {nm} in '{loc_id}' stands off the frame (x {pc['x']:.0f}; the frame is 0-720): the item {what}"
+                f"shows only when the camera pans there (surfaces here: {have})")
+    return ""
+
+
 def _placed_on(c, pc, q, places, K):
     """Items placed on this surface piece, drawn in its own transform (parallax and camera cheats included)."""
     from . import items as items_mod
     for r in places:
-        if r["on"] is None or r["on"] not in (pc.get("name"), pc.get("base"), pc["piece"]):
+        if r["on"] is None or r.get("_idx") != pc.get("idx"):
             continue
         x = q["x"] + r["at"] * q["w"] / 2 + r["dx"]
         y = P.surface_y(q) + r["dy"]
@@ -682,6 +752,9 @@ def _placed_on(c, pc, q, places, K):
 
 def _draw_pieces(c, loc, pieces, K, pal, bgp, img_present):
     places = (loc.get("place") or []) + (place_list((bgp or {}).get("place")) if (bgp or {}).get("place") else [])
+    # each item on ONE surface piece (surface_piece: a name, a kind, or a stand-in kind), never on every match
+    places = [dict(r, _idx=(surface_piece(loc, r["on"])[0] or {}).get("idx")) if r["on"] is not None else r
+              for r in places]
     _draw_pieces_(c, loc, pieces, K, pal, bgp, img_present, places)
     if K.layer == "mg" and places:
         from . import items as items_mod

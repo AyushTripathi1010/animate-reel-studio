@@ -945,8 +945,7 @@ def draw(c, C, J, pose, lw, light, rim_col=None, parts=("far", "body", "near"), 
         if worn:
             rig._items.draw_worn(c, C, J, pose, lw, "head")
     if "near" in parts:
-        if pose.get("two_hand"):
-            rig._items.draw_two_hand(c, C, J, pose, lw)
+        rig.draw_far_items(c, C, J, pose, lw, light, back)
         if pose.get("gesture") == "scroll-read" and pose.get("scroll") is not None:
             # the scroll is held out in front: the arms go behind the paper, the palms behind the rollers and the
             # fingers wrap round the rollers in front

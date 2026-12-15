@@ -124,9 +124,12 @@ publish:
 - **Worn for one shot:** `wear: [headphones, sunglasses]` (catalog "worn items"); a colour as
   `{item: cap, color: "1f6fd1"}`, the watch on the right wrist as `{item: watch, hand: right}`. Jobs: `police-cap`,
   `nurse-cap`, `stethoscope`, `whistle`; music: `headphones`, `earphones`.
-- **Objects in the set:** `props: [{name: matka, surface: <piece of the location>, at: -0.5}]` puts a catalog item
-  on a table, counter or stall (`{name: reception-bell, surface: counter}`, `{name: laptop, surface: desk}`);
-  `{name: mic-stand, x: 600, y: 1000}` on the floor. Write `surface:`, never `on:`.
+- **Objects in the set:** `props: [{name: matka, surface: <surface of that location>, at: -0.5}]` puts a catalog
+  item on a surface the shot's location HAS (the catalog lists them: office `desk`, chai_tapri `stall`, classroom
+  `teacher_desk`): `{name: laptop, surface: desk}` in the office, `{name: kettle, surface: stall}` at the chai
+  tapri. A missing counter / desk / table / stall is replaced by another one there; a location with none (home,
+  street) draws nothing, so use `{name: mic-stand, x: 600, y: 1000}` on the floor instead. Write `surface:`,
+  never `on:`.
 - **Length:** speech runs about 2.6 words a second and every line adds about half a second. For `target_seconds: T`
   write about 2 x T words of dialogue in total (20 s: about 40 words; 30 s: about 60 words, 8-12 lines). The Studio
   warns when its estimate is more than 25 % off the target.
@@ -259,7 +262,7 @@ It comes at the very end of this message, after the catalog.
 
 ---
 
-# Catalog (short, version ccf3f0)
+# Catalog (short, version 38777d)
 
 characters: arjun (Runner); bunty (Student); chanakya (Teacher); chintu (Kid); chudail (Ghost); dadi (Grandmother); mummy (Mother); narrator (Host); pappu (Student); principal (Principal); riya (Student); sir (Teacher); tommy (Dog)
 genres: comedy (sfx boing, boom, click, deflate, ding, heartbeat, phone-ping, pop, ring, sad-trombone, slam, soul-rise, swoosh-up, thud, whoosh); drama (sfx bell, ding, heartbeat, phone-ping, slam, sting, thud, whoosh); facts (sfx click, ding, pop, riser, swoosh-up, thud, whoosh); horror (sfx bell, boom, creak, ding, glitch, heartbeat, phone-ping, riser, slam, sting, thud, thunder, whisper, whoosh, wind); kids (sfx boing, ding, phone-ping, pop, slide-down, sparkle, thud, whoosh); motivational (sfx boom, ding, footsteps, heartbeat, impact, riser, sparkle, thud, whoosh); mythology (sfx bell, boom, conch, ding, sting, thud, whoosh); romance (sfx ding, heartbeat, phone-ping, pop, sparkle, thud, whoosh); thriller (sfx boom, ding, glitch, heartbeat, hit, phone-ping, riser, slam, thud, tick, whoosh)

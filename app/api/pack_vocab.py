@@ -289,6 +289,7 @@ SYN = {
     "gestures": {
         "pointing": "point", "finger up": "point-up", "raise finger": "point-up", "index up": "point-up",
         "surrender": "hands-up", "waving": "wave", "clenched fist": "fist", "shaking fist": "fist",
+        "raise": "fist", "raised": "fist", "raise to hit": "fist", "about to hit": "fist", "threaten": "fist",
         "like": "thumbs-up", "on phone": "phone", "calling": "phone", "holding phone": "phone", "typing": "texting",
         "folded hands": "namaste", "greeting": "namaste", "pranam": "namaste", "praying": "pray",
         "clapping": "clap", "grab": "snatch", "hand on chin": "chin", "hands on hips": "akimbo",
@@ -786,6 +787,25 @@ class Vocab:
                 return Match(p["fallback"], "planned", wanted=p["value"], stage=p["stage"])
             return Match(h, "contains")
         return Match(default, "none")
+
+    def item_nearest(self, value) -> tuple[str | None, str | None]:
+        """Any registry item (engine/library/items) for a name, read exactly the way the engine reads a `props:`
+        name (engine/items.resolve: id, alias, then the nearest id or alias) -> (id, "exact" | "alias" |
+        "nearest") or (None, None)."""
+        word = str(value).strip() if value is not None else ""
+        if not word or not self.v.get("items"):
+            return None, None
+        items_mod = _engine("items")
+        if items_mod is not None:
+            try:
+                return items_mod.resolve(word)
+            except Exception:  # noqa: BLE001 - the vocabulary match below still answers
+                pass
+        m = self.match("items", word, None)
+        if m.value is None or m.how in ("planned", "default", "none", "contains"):
+            return None, None
+        return m.value, ("exact" if m.how == "exact" else "alias" if m.how in ("normalised", "synonym")
+                         else "nearest")
 
     def item_match(self, field: str, value) -> tuple[Match, str]:
         """A held / worn item name read the way the engine reads it (engine/items.resolve: ids, aliases, then the

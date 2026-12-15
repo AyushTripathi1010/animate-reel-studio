@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 sys.path.insert(0, os.path.dirname(__file__))
-from app_fixtures import (client, data_root, fake_workers, have_ffmpeg, lock_voices, record,  # noqa: E402,F401
+from app_fixtures import (client, data_root, fake_workers, have_ffmpeg, installed_envs, lock_voices, record,  # noqa: E402,F401
                           wait_idle, write_wav)
 
 from app.api import cast, store, tasks  # noqa: E402
@@ -289,7 +289,7 @@ def test_lock_json_wins_over_yaml_and_yaml_untouched(client):
     assert cf.read_bytes() == before                                                # comment and all kept
 
 
-def test_library_install_follows_styles(client, monkeypatch):
+def test_library_install_follows_styles(client, monkeypatch, installed_envs):
     library(client.root)
     root = client.root
     write_wav(root / "voices" / "bunty.wav", freq=500)

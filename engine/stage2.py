@@ -982,7 +982,9 @@ def _pose_kw(st):
     if st.get("worn") and st["C"]["kind"] == "human":
         kw["worn"] = st["worn"]              # per-shot worn items (cast `wear:`)
     if st.get("item_params") and st["C"]["kind"] == "human":
-        kw["item_params"] = st["item_params"]  # per-use held item state / colours (`held: {item: book, state: open}`)
+        kw["item_params"] = st["item_params"]
+    if st.get("hold_up") and item and st["C"]["kind"] == "human":
+        kw["carry_up"] = True                # G14 medium: an item in the free hand is carried at the chest  # per-use held item state / colours (`held: {item: book, state: open}`)
     if st.get("ext_grip"):
         kw["ext_grip"] = st["ext_grip"]
     if st.get("act_sit"):

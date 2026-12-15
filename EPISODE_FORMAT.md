@@ -271,9 +271,19 @@ nearest item (`jhaadu` -> `broom`, `specs` -> `glasses`; the check names what it
   check says so); an unknown one is dropped.
 - **Long things hang from the hand** (ruler, belan, lathi, frying pan, spatula, a closed umbrella, a kettle): held at
   one end, they hang below the grip, so at the chest they never cross the face. Items listed under "Items carried
-  at the side" (`suitcase`, `umbrella`) keep the arm down when no gesture is given: a suitcase hangs by its handle,
-  `state: trolley` stands its wheels on the floor whatever the body's height, and `state: open` holds the canopy
-  over the head with the shaft beside the face, on every body.
+  at the side" (`suitcase`, `umbrella`) keep the arm down with no gesture and with `hold`, `hold-up` or `texting`
+  (those gestures are not used for them; the check says so): a suitcase hangs by its handle, `state: trolley`
+  stands its wheels on the floor whatever the body's height, and `state: open` holds the canopy over the head with
+  the shaft beside the face, on every body. With one item per hand (`held: {right: {item: umbrella, state: open},
+  left: phone}` and `gesture: texting`) the phone is held at the chest and the umbrella stays down in the other
+  hand.
+- **Raised to hit:** `gesture: fist` with an item listed under "Items raised to hit" (`slipper`, `ruler`, `belan`,
+  `lathi`, `frying-pan`, `spatula`) raises the hand holding it beside the head, the item pointing up and out (the
+  chappal's sole faces out): mummy's chappal, the teacher's ruler. With one item per hand the hand holding the
+  chappal makes the fist and the other item stays. `hands-up` (two hands) still hides held items.
+- **The other hand:** a one-hand gesture (`point`, `facepalm`, `wave`, `chin`, ...) is made by the empty hand and
+  the held item is carried at the waist in the other hand (the elbow bent, not hanging by the hip), so a medium
+  shot keeps it in frame; in a turned body the far hand shows it in front of the torso.
 - **In both hands:** the items listed in Allowed values ("items carried in both hands": `broom`, `cricket-bat`,
   `plate`, `newspaper`, `laptop`, `tray`, `barbell`) are carried in front of the body with each hand on its grip
   (`held: broom`; any gesture is replaced by the carry). Two of a one-hand item: `held: {right: dumbbell, left:
@@ -290,9 +300,15 @@ nearest item (`jhaadu` -> `broom`, `specs` -> `glasses`; the check names what it
   picks the hand; right / left or 0 / 1) and the body starts from that hand; the other hand keeps its item. A
   `give` of an item in a hand map is handed over from that hand, and a receiver with a hand map takes it in the
   free hand.
-- **Placed:** in a shot, `props: [{name: matka, surface: stall, at: -0.7}]` sets the item on a named piece of the
+- **Placed:** in a shot, `props: [{name: matka, surface: stall, at: -0.7}]` sets the item on ONE piece of the
   location (`at`: -1 left end .. 1 right end of its top; `dx`, `dy` nudge it), drawn with the set so it stays on the
-  table when the camera moves. `props: [{name: matka, x: 600, y: 1000, scale: 1.2}]` stands it on the floor at a
+  table when the camera moves. `surface:` is a piece name of that location (`desk` in the office is the desk in
+  front, not also the row of far desks) or a piece kind (`counter`, `desk`, `table`, `stall`, `bench`, `shelf`: the
+  one on the frame, in the acting plane, nearest the centre). Allowed values lists the surfaces of each location.
+  A location without the asked counter / desk / table / stall uses another of those four (the check says which:
+  `{name: reception-bell, surface: counter}` in the office stands on the desk); with no surface at all the item is
+  not drawn and the check says so, and a surface off the 720-wide frame (the building entrance's security desk)
+  is said too (seen only when the camera pans there). `props: [{name: matka, x: 600, y: 1000, scale: 1.2}]` stands it on the floor at a
   design point. A location can do the same with a top-level `place: [{item, surface, at}]` or a piece
   `{piece: item, params: {item: matka, scale: 1}}`. (`surface:` is used, not `on:`: in a prop `on:` already means
   the character a prop is attached to.)
@@ -916,7 +932,11 @@ Every key the engine reads, set by set (any other key is reported as unknown):
 
 **Item states (`state:` in a held / wear / place mapping, `held: {item: book, state: open}`; the first one is the look in a hand when none is given):** `tiffin: closed | open`, `glass: full | empty`, `notebook: closed | open`, `laptop: open | closed`, `tray: tea | empty`, `umbrella: closed | open`, `ring-box: closed | open`, `suitcase: carry | trolley`, `slipper: held`, `book: closed | open`
 
-**Items carried at the side (`carry: side`: held with no gesture, the arm hangs down):** `umbrella`, `suitcase`
+**Items carried at the side (`carry: side`: held with no gesture or with `hold` / `texting`, the arm hangs down):** `umbrella`, `suitcase`
+
+**Items raised to hit (`strike: true`: `gesture: fist` raises it in its own hand beside the head):** `ruler`, `belan`, `lathi`, `frying-pan`, `spatula`, `slipper`
+
+**Surfaces per location (`props: [{name, surface: <name>}]`; a piece name, or its kind):** `building_entrance: security_desk`, `chai_tapri: stall, bench, front_table`, `classroom: teacher_desk, front_desk`, `home: shoe_rack`, `kids_room: bookshelf`, `office: far_desks, desk`, `park: bench`
 
 **Placed items (`props: [{name, surface: <piece name>, at: -1..1}]`, `{name, x, y, scale}`, shot `bg: {place: [...]}`, location `place:` or the `item` piece; any registry item):** `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup`, `scroll`, `bottle`, `steel-bottle`, `glass`, `mic`, `broom`, `cricket-bat`, `plate`, `ruler`, `belan`, `tv-remote`, `newspaper`, `notebook`, `pen`, `laptop`, `tray`, `kettle`, `lathi`, `dumbbell`, `barbell`, `umbrella`, `bouquet`, `ring-box`, `baby-bottle`, `frying-pan`, `spatula`, `suitcase`, `slipper`, `book`, `backpack`, `ball`, `box`, `brick`, `cap`, `chalk`, `debris`, `earphones`, `garland`, `glasses`, `headphones`, `lollipop`, `matka`, `mic-stand`, `nurse-cap`, `police-cap`, `reception-bell`, `stethoscope`, `sunglasses`, `watch`, `whistle`
 

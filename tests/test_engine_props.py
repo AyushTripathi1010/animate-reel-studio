@@ -241,3 +241,131 @@ def test_pack_import_reads_states(real_root):
     assert any(c.get("held") == {"item": "umbrella", "state": "open"} for c in cast), cast
     assert any("state 'opne' -> 'open'" in m for m in msgs), msgs
     assert any("nurse-cap' has no state 'x'" in m for m in msgs), msgs
+
+
+# ------------------------------------------------------------------ gate fixes: typos, side carry, raise, surfaces
+def test_short_names_match_only_words_of_their_length():
+    assert items.resolve("pan") == ("frying-pan", "alias")
+    assert items.resolve("piano") == (None, None)                   # not the frying pan's 'pan'
+    for typo, want in (("kettel", "kettle"), ("polis-cap", "police-cap"), ("mik", "mic"), ("glas", "glass"),
+                       ("dumbel", "dumbbell"), ("trolly-bag", "suitcase")):
+        assert items.resolve(typo)[0] == want, typo
+
+
+@pytest.mark.parametrize("cid", BODIES)
+def test_open_umbrella_stays_at_the_side_under_a_chest_gesture(cid):
+    """`gesture: hold` / `texting` never brings a side-carried item to the chest (its shaft would cross the face)."""
+    for g in ("hold", "texting", "hold-up"):
+        C, pose, J = _fig(cid, item="umbrella", gesture=g, item_params={"umbrella": {"state": "open"}})
+        assert pose["gesture"] == "none", (cid, g)
+        x, y, w, h = _held_ink(C, J, pose, "umbrella")
+        assert y < J["head"][1] - C["head_ry"] - C["hand_r"], (cid, g)          # the canopy over the head
+    # one item per hand: the phone at the chest, the umbrella kept down in the other hand
+    C, pose, J = _fig(cid, held={"R": "umbrella", "L": "phone"}, gesture="texting",
+                      item_params={"umbrella": {"state": "open"}})
+    assert sorted(pose["held"].values()) == ["phone", "umbrella"], (cid, pose["held"])
+    s_ = next(k for k, v in pose["held"].items() if v == "umbrella")
+    assert J["hand"][s_][1] > J["C"][1] + C["torso"] * .5, cid                # its arm hangs down
+    assert rig.held_hidden("hold", "umbrella") and "side" in rig.held_hidden("hold", "umbrella")
+    assert rig.held_hidden("texting", {"R": "umbrella", "L": "phone"}) == ""
+
+
+@pytest.mark.parametrize("cid", BODIES)
+def test_fist_raises_a_strike_item_in_its_own_hand(cid):
+    """`gesture: fist` with a chappal / ruler / belan: the hand holding it rises beside the head, the item up."""
+    for item in ("slipper", "ruler", "belan", "lathi", "frying-pan", "spatula"):
+        assert items.strikes(item)
+        C, pose, J = _fig(cid, item=item, gesture="fist")
+        s_ = next(k for k, v in pose["held"].items() if v == item)
+        assert pose.get("raised", {}).get(s_), (cid, item)
+        assert J["hand"][s_][1] < J["sh"][s_][1], (cid, item)                    # above the shoulder
+        x, y, w, h = _held_ink(C, J, pose, item)
+        assert y < J["hand"][s_][1] - C["hand_r"], (cid, item)                   # the item points up
+    C, pose, J = _fig(cid, held={"R": "phone", "L": "slipper"}, gesture="fist")
+    assert pose["held"] == {"R": "phone", "L": "slipper"} and pose["raised"].get("L"), cid
+    assert rig.held_hidden("fist", {"R": "phone", "L": "slipper"}) == ""
+    assert not items.strikes("phone") and not items.strikes("broom")
+
+
+@pytest.mark.parametrize("cid", BODIES)
+def test_an_item_in_the_free_hand_is_carried_at_the_waist(cid):
+    """A one-hand gesture leaves the item in the other hand at the waist (not hanging by the hip): a medium keeps
+    it in the safe box; a turned body's far hand draws it in front of the torso."""
+    for f in (0.0, .55, -.55):
+        C, pose, J = _fig(cid, item="belan", gesture="point", f=f, ht=f)
+        s_ = next(k for k, v in pose["held"].items() if v == "belan")
+        assert J["hand"][s_][1] < J["C"][1] + C["torso"] * .75, (cid, f)
+        if J["depth"][s_] > .15:
+            assert pose.get("front_carry") == [s_], (cid, f)
+
+
+def test_two_hand_far_grip_is_drawn_in_front():
+    for cid in ("mummy", "riya", "pappu"):
+        C, pose, J = _fig(cid, item="broom", gesture="hold", f=-.3, ht=-.5)
+        far = [s_ for s_ in "RL" if J["depth"][s_] > .15]
+        assert far and all(s_ in pose["two_hand"]["grips"] for s_ in far)
+        drawn = []
+        orig = rig.draw_hand
+        rig.draw_hand = lambda c, C_, J_, p_, s_, lw, light, layer="all": drawn.append((s_, layer))
+        try:
+            rig.draw_far_items(cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, 4, 4)), C, J, pose, 1.0, None,
+                               far)
+        finally:
+            rig.draw_hand = orig
+        assert drawn == [(far[0], "back"), (far[0], "front")], (cid, drawn)
+
+
+def test_one_surface_piece_and_its_warnings():
+    from engine import locations as L
+    pc, how = L.surface_piece(L.get("office"), "desk")
+    assert pc["name"] == "desk" and how == "name"                      # not also every far desk of the row
+    assert L.surface_piece(L.get("office"), "counter")[0]["name"] == "desk"     # a stand-in on the frame
+    assert L.surface_piece(L.get("chai_tapri"), "counter")[0]["name"] == "stall"
+    assert L.surface_piece(L.get("home"), "counter") == (None, None)
+    for loc, want in (("home", "is not drawn"), ("building_entrance", "off the frame"), ("office", "instead")):
+        e, w = schema.check_episode(_ep([{"who": "pappu"}], [{"name": "reception-bell", "surface": "counter"}],
+                                        loc), ROOT)
+        assert not e and any(want in x for x in w), (loc, w)
+    e, w = schema.check_episode(_ep([{"who": "pappu"}], [{"name": "reception-bell", "surface": "stall"}]), ROOT)
+    assert not e and not any("surface" in x or "off the frame" in x for x in w), w
+
+
+def test_office_desk_draws_the_item_once(tmp_path):
+    import yaml
+    from engine import render
+    calls = []
+    orig = items.draw_placed
+    items.draw_placed = lambda *a, **k: calls.append(a[1])
+    try:
+        p = tmp_path / "e.yaml"
+        p.write_text(yaml.safe_dump(_ep([{"who": "pappu"}], [{"name": "laptop", "surface": "desk"}], "office")))
+        R = render.prepare(p)
+        d = render.preview_lengths(R)[0]
+        render.draw_full_frame(cairo.ImageSurface(cairo.FORMAT_RGB24, 180, 320), R, 0, d * .5, d, .3, 0, {})
+    finally:
+        items.draw_placed = orig
+    assert calls.count("laptop") == 1, calls
+
+
+def test_pack_import_reads_placed_props_the_engine_way(real_root):
+    from test_pack_v3 import episodes, mini
+    from app.api import pack_v3
+    reel = ("locations: [home]\nlines:\n"
+            "  - {speaker: pappu, text: \"Chai bana do.\", emotion: happy, props: [{name: kettel, x: 300, y: 900},"
+            " {name: polis-cap, x: 420, y: 900}, {name: pan, x: 200, y: 900}, {name: reception-bell, surface: counter}]}\n"
+            "  - {speaker: pappu, text: \"Barish!\", emotion: sad, held: {item: umbrella, state: open}, gesture: hold}\n")
+    rep = pack_v3.submit_text(mini(reel))
+    assert rep["status"] == "ok", rep["items"]
+    msgs = [i["msg"] for i in rep["items"]]
+    shots = episodes(rep)["hinglish"]["shots"]
+    names = [p["name"] for s in shots for p in s.get("props") or []]
+    assert "kettle" in names and "police-cap" in names and "frying-pan" in names, (names, msgs)
+    assert not any("kettel" in m and "not available" in m for m in msgs), msgs
+    assert any("has no surface 'counter'" in m for m in msgs), msgs
+    assert any("carried at the side" in m for m in msgs), msgs
+
+
+def test_items_stand_on_the_desk_top_not_the_monitor():
+    from engine import locations as L, pieces as P
+    pc, _ = L.surface_piece(L.get("office"), "desk")
+    assert abs(P.surface_y(pc) - (pc["y"] - pc["h"] * .7)) < 1e-6     # the top is drawn at .3 of the box (monitor above)

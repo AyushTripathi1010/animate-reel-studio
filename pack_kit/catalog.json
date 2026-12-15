@@ -1,6 +1,6 @@
 {
  "catalog": 1,
- "version": "ccf3f0",
+ "version": "38777d",
  "reelpack": 3,
  "limits": {
   "reels": 12,
@@ -3592,6 +3592,7 @@
      "doodh-ki-botal"
     ],
     "frying-pan": [
+     "pan",
      "tawa-pan",
      "kadhai",
      "fry-pan",
@@ -3731,8 +3732,8 @@
     "broom": "a soft grass broom (jhaadu) held in both hands; drawn from data",
     "cricket-bat": "a plain willow cricket bat, no sticker or brand; both hands on the handle",
     "plate": "a steel thali with rice, dal and sabzi; carried in both hands or placed on a table",
-    "ruler": "a teacher's wooden ruler (scale), held at one end, hanging from the hand (raise it with a gesture); blank ticks, no numbers",
-    "belan": "a wooden belan (rolling pin) held by one handle: rolling rotis or mummy's warning",
+    "ruler": "a teacher's wooden ruler (scale), held at one end, hanging from the hand; `gesture: fist` raises it to hit; blank ticks, no numbers",
+    "belan": "a wooden belan (rolling pin) held by one handle: rolling rotis, or mummy's warning (`gesture: fist` raises it to hit)",
     "tv-remote": "a TV remote held out to change the channel (blank buttons, no brand)",
     "newspaper": "a newspaper spread open in both hands (papa at breakfast); grey blocks for print, nothing readable",
     "notebook": "a spiral notebook (closed, or open with blank ruled lines); pair it with a pen in the other hand",
@@ -3740,17 +3741,17 @@
     "laptop": "an open laptop (screen facing the camera, plain dark screen, no logo) carried in both hands or set on a desk; state closed",
     "tray": "a steel serving tray carried in both hands with two glasses of chai (state empty: nothing on it)",
     "kettle": "a steel kettle carried by its top handle (pouring chai)",
-    "lathi": "a police lathi (bamboo stick) held at the grip end, hanging from the hand; implied swings only",
+    "lathi": "a police lathi (bamboo stick) held at the grip end, hanging from the hand; `gesture: fist` raises it to swing",
     "dumbbell": "a gym dumbbell gripped at the bar (one hand, or one in each hand with held {right: dumbbell, left: dumbbell}); plain plates, no numbers",
     "barbell": "a barbell with big plates gripped in both hands at the chest (gym scripts; plain plates, no numbers)",
     "umbrella": "an umbrella, closed (furled, carried by the J handle, hanging down) or open (canopy over the holder's head, shaft beside the face)",
     "bouquet": "a bouquet of roses in a paper cone (proposals, birthdays, apologies)",
     "ring-box": "a small velvet ring box, closed or open with a ring inside (proposal on one knee)",
     "baby-bottle": "a baby's feeding bottle with milk and a teat (plain marks, no numbers)",
-    "frying-pan": "a black frying pan held by its handle, the pan hanging below the hand (cooking, or the pan-clang gag); pair it with the spatula",
-    "spatula": "a steel spatula (palta) for stirring and flipping; pair it with the frying pan",
+    "frying-pan": "a black frying pan held by its handle, hanging below the hand (cooking, or the pan-clang gag: `gesture: fist` raises it to hit); pair it with the spatula",
+    "spatula": "a steel spatula (palta) for stirring and flipping; pair it with the frying pan; `gesture: fist` raises it",
     "suitcase": "a suitcase carried by its top handle at the side (state trolley: handle pulled out, wheels on the floor)",
-    "slipper": "a hawai chappal; in a hand the sole faces out, raised to hit; thrown it flies and bonks (the mummy-throws-chappal gag)",
+    "slipper": "a hawai chappal; in a hand the sole faces out; `gesture: fist` raises it beside the head to hit; thrown it flies and bonks (the mummy-throws-chappal gag)",
     "book": "a hardback book; in a hand closed (plain cover, blank label) or open (state open, ruled pages); falls and bonks as physics",
     "backpack": "a school bag on the back (straps over the shoulders; colour param)",
     "ball": "a rubber ball (physics; colour param)",
@@ -3819,6 +3820,41 @@
     "umbrella",
     "suitcase"
    ],
+   "strike": [
+    "ruler",
+    "belan",
+    "lathi",
+    "frying-pan",
+    "spatula",
+    "slipper"
+   ],
+   "surfaces": {
+    "building_entrance": [
+     "security_desk (off frame)"
+    ],
+    "chai_tapri": [
+     "stall",
+     "bench",
+     "front_table (off frame)"
+    ],
+    "classroom": [
+     "teacher_desk",
+     "front_desk"
+    ],
+    "home": [
+     "shoe_rack (off frame)"
+    ],
+    "kids_room": [
+     "bookshelf"
+    ],
+    "office": [
+     "far_desks",
+     "desk"
+    ],
+    "park": [
+     "bench"
+    ]
+   },
    "syntax": {
     "held": "held: bottle | held: {right: bottle, left: phone} | held: {item: mic, hand: left} | held: {item: book, state: open} | held: {right: {item: ring-box, state: open}, left: bouquet}",
     "wear": "wear: [headphones, {item: cap, color: 1f6fd1}, {item: watch, hand: right}]",

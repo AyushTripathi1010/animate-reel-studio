@@ -840,11 +840,12 @@ def norm_props(v, ctx: Ctx, where: str, shot: dict, ups: list):
         if p.get("text") is not None:
             shot.setdefault("_prop_text", []).append(list_value(p.pop("text"), ctx, pw, 120, "prop text"))
             ctx.add("I", "R05", "prop text arrives with engine stage G9: shown as the shot's caption until then", pw)
-        im = voc.match("items", n, None) if voc.v.get("items") else None
+        # an item of the registry (engine/library/items), read the way the engine reads it (nearest match)
+        im_id, im_how = voc.item_nearest(n)
         if n in voc.v["props"]:
             q = {"name": n}
-        elif im is not None and im.how in ("exact", "normalised", "synonym") and im.value:
-            q = {"name": im.value}              # an item of the registry (engine/library/items), placed
+        elif im_id and im_how in ("exact", "alias"):
+            q = {"name": im_id}
         elif sid in ctx.new_props or sid in voc.pack_props:
             P = ctx.new_props.get(sid) or voc.pack_props[sid]
             fb = P["fallback"]
@@ -858,12 +859,19 @@ def norm_props(v, ctx: Ctx, where: str, shot: dict, ups: list):
         else:
             m = voc.match("props", n)
             hm = voc.match("held", n)
-            if m.value and m.how != "none":
+            close = m.value and m.how not in ("none", "contains")
+            if close and im_id:     # a typo near both a drawn prop and an item: the closer spelling wins
+                r = lambda x: difflib.SequenceMatcher(None, V.norm_word(n), V.norm_word(x)).ratio()  # noqa: E731
+                close = r(m.value) >= r(im_id)
+            if close:
                 ctx.add("F", "R03", f"prop '{n}' -> '{m.value}'", pw, frm=n, to=m.value)
                 q = {"name": m.value}
-            elif im is not None and im.value and im.how in ("fuzzy", "contains"):
-                ctx.add("F", "R03", f"prop '{n}' -> item '{im.value}'", pw, frm=n, to=im.value)
-                q = {"name": im.value}
+            elif im_id:
+                ctx.add("F", "R03", f"prop '{n}' -> item '{im_id}'", pw, frm=n, to=im_id)
+                q = {"name": im_id}
+            elif m.value and m.how == "contains":
+                ctx.add("F", "R03", f"prop '{n}' -> '{m.value}'", pw, frm=n, to=m.value)
+                q = {"name": m.value}
             elif hm.how == "planned":
                 ctx.add("I", "R05", f"prop '{n}' ({hm.wanted}) arrives with engine stage {hm.stage}: left out until "
                                     f"then", pw)
@@ -875,6 +883,21 @@ def norm_props(v, ctx: Ctx, where: str, shot: dict, ups: list):
         for k in ("x", "y", "scale", "start", "end", "layer", "of", "color", "surface", "at", "flip"):
             if k in p:
                 q[k] = time_spec(p[k], ctx, pw, k) if k in ("start", "end") else p[k]
+        if p.get("state") is not None and q["name"] not in voc.v["props"]:
+            st = item_use(q["name"], {"state": p["state"]}, ctx, pw, "prop").get("state")   # read the engine's way
+            if st:
+                q["state"] = st
+        if q.get("surface") and q["name"] not in voc.v["props"]:
+            # the item stands on ONE surface piece of the shot's location: say when it has none (not drawn), only
+            # a stand-in, or one off the frame (engine/locations.surface_problem, the renderer's own choice)
+            loc = (shot.get("_loc") or (None, None, None))[1]
+            L = V._engine("locations")
+            try:
+                pr = L.surface_problem(loc, str(q["surface"]), q["name"]) if L is not None and loc else ""
+            except Exception:  # noqa: BLE001 - the engine's check at render time still warns
+                pr = ""
+            if pr:
+                ctx.add("W", "R03", pr, pw)
         out.append(q)
     return out
 

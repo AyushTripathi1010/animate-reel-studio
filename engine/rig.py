@@ -554,7 +554,7 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
                item=None, crouch=None, lift=None, feet=None, weight=0.0, swing=0.0, stance_crouch=None,
                walk_hip=None, feet_f=None, clear=None, hp=0.0, turn=None, hand_to=None, ext_grip=None, sit=None,
                emo=None, face_add=None, listen=False, gt=None, vis=None, grips=None, fine=None, scroll=None,
-               lotus=False, jaw=None, worn=None, item_params=None):
+               lotus=False, jaw=None, worn=None, item_params=None, carry_up=False):
     """High-level pose -> pose dict (feet, hands and face parameters filled in; solve() + draw() use it).
 
     Ground contact (S4): both feet are planted on the ground line (the sole's outer ink edge is exactly at
@@ -632,6 +632,11 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
     mood_g = gesture is None or gesture == "auto"         # the mood's default gesture (not asked for)
     if mood_g:
         gesture = MOOD_GESTURE.get(e["name"], "none") if C["kind"] == "human" else "none"
+    if gesture in PHONE_SLOT and C["kind"] == "human" and reach is None and not ext_grip:
+        hv = [str(v) for s_, v in (held or {}).items() if s_ in ("R", "L") and v] or ([str(item)] if item else [])
+        if hv and all(_items.carry_side(v) for v in hv):
+            gesture = "none"                 # a side-carried item (an open umbrella, a suitcase) never comes up to
+            # the chest: its arm stays down, the umbrella's shaft beside the face (held_hidden says so)
     if crouch is None:
         crouch = CROUCH.get(gesture, 0.0)
     sgn_f = 1 if f >= 0 else -1
@@ -742,6 +747,14 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
         pose["side"] = side
     hands, kinds, held2 = gesture_targets(C, J0, pose, gesture, side, gt)
     pose["bend"] = _bend_sides(C, J0, pose, gesture, side)
+    if gesture == STRIKE_GESTURE and C["kind"] == "human" and reach is None and not ext_grip:
+        _raise_strike(C, J0, pose, hands, kinds, item, gt)
+    if gesture in PHONE_SLOT and C["kind"] == "human":
+        for s_, v in list((pose.get("held") or {}).items()):
+            if s_ in hands and _items.carry_side(v):
+                hands[s_] = rest_hand(C, J0, s_, gt)       # texting under an open umbrella: its arm stays down
+                kinds[s_] = "grip"
+                held2.pop(s_, None)
     if pose.get("sit_w"):
         _sit_hands(C, J0, hands, kinds, held2, pose["sit_w"])
     hto = {s_: v for s_, v in (hand_to or {}).items() if s_ in ("R", "L") and v is not None}
@@ -819,6 +832,15 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
             fk = min(free, key=lambda s_: J0["depth"][s_])
             pose["held"][fk] = item
             kinds[fk] = "grip"
+            if C["kind"] == "human" and not _items.carry_side(item) and fk not in hto:
+                # carried at the waist, the elbow bent (not hanging by the hip): a medium shot keeps it (key
+                # action) in its safe box and a long belan or ruler does not reach below the knees
+                h0, ch_ = hands[fk], J0["C"]
+                cy_ = FREE_CARRY_UP if carry_up else FREE_CARRY[1]       # a medium: up to the chest (safe box)
+                hands[fk] = (h0[0] + (ch_[0] - h0[0]) * FREE_CARRY[0], ch_[1] + C["torso"] * cy_)
+                pose["elbow_down"] = sorted(set(pose.get("elbow_down") or ()) | {fk})
+                if J0["depth"][fk] > .15:
+                    pose["front_carry"] = [fk]   # a turned body's far hand: drawn in front of the torso (draw)
     if reach is not None:
         rx_, ry_, w, kind, item = reach
         gk = "R" if J0["depth"]["R"] <= J0["depth"]["L"] else "L"        # the near arm reaches (drawn on top)
@@ -845,7 +867,31 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
     return pose
 
 
+def _raise_strike(C, J, pose, hands, kinds, item, t):
+    """`gesture: fist` with a `strike: true` item (a chappal, a ruler, a belan): the fist hand takes the item and
+    rises beside the head on its own side, a small threatening shake; draw_held turns the item to point up and
+    out (pose["raised"]). One item per hand: the plan already made the item's hand the fist one."""
+    fk = next((s_ for s_ in "RL" if kinds.get(s_) == "fist"), None)
+    if fk is None:
+        return
+    hv = pose.get("held") or {}
+    it = hv.get(fk) if hv else item
+    if not it or not _items.strikes(it):
+        return
+    ok = "L" if fk == "R" else "R"
+    sh = J["sh"][fk]
+    d = J["sh"][fk][0] - J["sh"][ok][0]
+    gs = (1 if d > 0 else -1) if abs(d) > 1e-6 else (1 if sh[0] >= J["C"][0] else -1)
+    U = C["upper"] + C["fore"]
+    hands[fk] = (sh[0] + gs * U * .36, sh[1] - U * .5 - 5 * abs(math.sin(t * 8)))
+    kinds[fk] = "grip"
+    pose["held"][fk] = it
+    pose["raised"] = {fk: gs}
+
+
 PHONE_SLOT = ("texting", "hold", "hold-up")      # gestures made to hold an item in the near hand at the chest
+STRIKE_GESTURE = "fist"     # with a `strike: true` item (chappal, ruler, belan...) the hand holding it makes the
+                            # gesture: raised beside the head, the item pointing up, ready to hit
 # how many hands each gesture uses (tests/test_items_registry.py checks it against gesture_targets on every body)
 GESTURE_HANDS = {"none": 0, "point": 1, "point-up": 1, "wave": 1, "facepalm": 1, "fist": 1, "thumbs-up": 1,
                  "phone": 1, "chin": 1, "salute": 1, "scratch-head": 1, "hand-on-neck": 1, "hold-rail": 1,
@@ -869,15 +915,21 @@ def held_hidden(gesture, held):
                 f"(give the other item to another character, or hold one item)")
     if not vals or two or gesture in (None, "none", "", "auto"):
         return ""                            # a two-hand carry (held: broom) replaces the gesture
+    side_ = [v for v in vals if _items.carry_side(v)]
+    if gesture in PHONE_SLOT and side_ and len(side_) == len(vals):
+        return (f"{q(side_)} {'is' if len(side_) < 2 else 'are'} carried at the side (the arm down, an open "
+                f"umbrella's shaft beside the face), so gesture '{gesture}' is not used (use `gesture: none`)")
     if gesture in PHONE_SLOT:
-        if len(vals) < 2:
-            return ""
+        if len(vals) - len(side_) < 2:
+            return ""                        # a side-carried item stays down in the other hand
         return (f"gesture '{gesture}' holds ONE item at the chest, so only "
                 + ("'phone'" if gesture == "texting" and "phone" in vals else "one of " + q(vals))
                 + " is drawn while it plays")
     if gesture in HIDE_HELD:
         return (f"gesture '{gesture}' uses both hands, so the held {q(vals)} {'is' if len(vals) < 2 else 'are'} "
                 f"not drawn while it plays (use a one-hand gesture or `gesture: none`)")
+    if gesture == STRIKE_GESTURE and any(_items.strikes(v) for v in vals):
+        return ""                            # the hand holding the chappal / ruler raises it (the other item stays)
     if GESTURE_HANDS.get(gesture) == 1 and len(vals) == 2 and not (gesture == "phone" and "phone" in vals):
         return (f"both hands hold an item and gesture '{gesture}' needs a free hand, so the item in the hand that "
                 f"makes it (the screen side set by `gesture_side`) is not drawn while it plays (hold one item, or use "
@@ -911,15 +963,23 @@ def held_hand_plan(C, J0, pose, gesture, side, t, hs):
         return side, dict(hs)
     if gesture in PHONE_SLOT:
         nk = next((s_ for s_, v in own.items() if v == "phone"), busy[0])
-        pick = [s_ for s_ in (nk, other[nk]) if s_ in hs]
+        pick = [s_ for s_ in (nk, other[nk]) if s_ in hs and not _items.carry_side(hs[s_])]
         if gesture == "texting":
             pick.sort(key=lambda s_: hs[s_] != "phone")
-        return side, ({nk: hs[pick[0]]} if pick else {})
+        out = {nk: hs[pick[0]]} if pick else {}
+        side_ = [v for v in hs.values() if _items.carry_side(v)]
+        if out and side_:
+            out[other[nk]] = side_[0]        # an open umbrella stays in the other hand, the arm down (_make_pose)
+        return side, out
     if len(busy) == 2:
         return side, {}                                           # a two-hand gesture: both hands are busy
 
+    strike = gesture == STRIKE_GESTURE and any(_items.strikes(v) for v in hs.values())
+
     def cost(b, own_):
         g = b[0]
+        if strike:                                                # the hand holding the chappal raises it
+            return 0 if g in hs and _items.strikes(hs[g]) else 2
         c_ = 0 if g not in hs else (0 if own_.get(g) == "phone-ear" and hs[g] == "phone" else 2)
         if own_.get(g) == "phone-ear" and g not in hs and "phone" in hs.values():
             c_ += 1                                               # the phone gesture: use the user's phone
@@ -935,6 +995,8 @@ def held_hand_plan(C, J0, pose, gesture, side, t, hs):
     if g in out:
         if own.get(g) == "phone-ear" and out[g] == "phone":
             out[g] = "phone-ear"                                  # the phone goes to the ear
+        elif strike and _items.strikes(out[g]):
+            pass                                                  # raised to hit (_make_pose, raise_strike)
         else:
             del out[g]                                            # both hands full: this item waits
     return side, out
@@ -952,6 +1014,10 @@ def stance_feet(C, f, stance=1.0, crouch=0.0, x=0.0, ground=0.0):
 
 
 HOLD_UP = .1                  # G14: "hold-up" grip height below the chest point (torso lengths; "hold": .32)
+FREE_CARRY = (.3, .55)        # an item in the hand a one-hand gesture leaves free: share of the way from the rest
+                              # hand to the chest point, height below the chest point (torso lengths)
+FREE_CARRY_UP = .3            # the same in a medium shot (engine/stage2.py carry_up, as "hold-up" for `hold`): at
+                              # the chest, so the held object (key action) stays above the lower UI band
 HOLD_UP_MAX = 1.2            # G14: only items reaching at most this far above the grip (HOLD_OFF, hand radii) rise
 SWING_RAD = .42               # walk: the largest arm swing about the shoulder (radians)
 
@@ -1870,6 +1936,15 @@ def draw_held(c, C, J, pose, s_, item, lw):
         return
     off = HOLD_OFF.get(item)
     if off is None:
+        return
+    rz = (pose.get("raised") or {}).get(s_)
+    if rz:
+        # raised to hit (`gesture: fist`): a hanging item turns to point up from the fist, leaning out (away from
+        # the head); an item already above the grip (the chappal, sole out) only leans
+        c.save(); c.translate(h[0], h[1]); c.rotate((math.pi if off[1] > 0 else 0.0) + .38 * rz)
+        c.translate(off[0] * r, off[1] * r)
+        draw_item(c, item, r, lw, (pose.get("item_params") or {}).get(item), None)
+        c.restore()
         return
     ox, oy = h[0] + off[0] * r, h[1] + off[1] * r
     c.save(); c.translate(ox, oy)
@@ -3640,10 +3715,31 @@ def draw(c, C, J, pose, lw=None, light=None, rim_col=None, parts=("far", "body",
         if worn:
             _items.draw_worn(c, C, J, pose, lw, "head")          # caps, headphones, glasses, mouth items
     if "near" in parts:
-        if pose.get("two_hand"):
-            _items.draw_two_hand(c, C, J, pose, lw)              # between the far hand and the near hand
+        draw_far_items(c, C, J, pose, lw, light, back)
         for s_ in front:
             draw_arm(c, C, J, pose, s_, lw, light)
+
+
+def draw_far_items(c, C, J, pose, lw, light, back):
+    """What a turned body's far hand holds in front of the torso. The far arm is drawn behind the torso, so its
+    hand would be hidden and the item lost or read as held in one hand: a two-hand item (broom, bat, laptop) is
+    drawn between the far hand and the near hand, the far gripping hand drawn again in front of the torso (palm,
+    the item, then the fingers over it); an item the far hand carries at the waist (pose["front_carry"]: the near
+    hand makes a one-hand gesture) the same way."""
+    th = pose.get("two_hand")
+    if th:
+        far = [s_ for s_ in back if s_ in (th.get("grips") or {})]
+        for s_ in far:
+            draw_hand(c, C, J, pose, s_, lw, light, "back")
+        _items.draw_two_hand(c, C, J, pose, lw)
+        for s_ in far:
+            draw_hand(c, C, J, pose, s_, lw, light, "front")
+    for s_ in pose.get("front_carry") or ():
+        item = (pose.get("held") or {}).get(s_)
+        if s_ in back and item:
+            draw_hand(c, C, J, pose, s_, lw, light, "back")
+            draw_held(c, C, J, pose, s_, item, lw)
+            draw_hand(c, C, J, pose, s_, lw, light, "front")
 
 
 BACK_TAILS = ("long", "bun", "ponytail", "braid", "puff")

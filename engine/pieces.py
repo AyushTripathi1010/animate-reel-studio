@@ -2105,6 +2105,14 @@ def surface_y(p):
     y0 = p["y"] - p["h"]
     if p["piece"] == "bench":
         return y0 + p["h"] * (.45 if p.get("prm", {}).get("back") else 0.0)
+    if p["piece"] == "desk":
+        # the desk top as _desk draws it (an office desk's box includes its monitor above the top)
+        kind = p.get("prm", {}).get("kind", "office")
+        if kind == "teacher":
+            return y0 + 38.0
+        if kind == "student":
+            return y0 + p["h"] * .12 + 10.0
+        return y0 + p["h"] * .3
     return y0 + p["h"] * SURFACE.get(p["piece"], 0.0)
 
 

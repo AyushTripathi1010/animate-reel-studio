@@ -1,9 +1,10 @@
 id: lathi
 aliases: [police-lathi, danda, stick, baton, police-stick]
 family: held
-summary: a police lathi (bamboo stick) held at the grip end, hanging from the hand; implied swings only
+summary: "a police lathi (bamboo stick) held at the grip end, hanging from the hand; `gesture: fist` raises it to swing"
 sort: 316
 hold: [0, 5.2]
+strike: true
 box: [-.5, -6.6, .5, 6.6]
 grips2: [[-.4, -5.3], [.4, -5.3]]
 params: {color: c99a52, band: 3b2a1e}

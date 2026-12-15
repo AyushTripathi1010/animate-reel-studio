@@ -93,8 +93,14 @@ def v2_options():
         ("Item states (`state:` in a held / wear / place mapping, `held: {item: book, state: open}`; the first "
          "one is the look in a hand when none is given)",
          [f"{i}: {' | '.join(items_mod.get(i)['states'])}" for i in items_mod.ids() if items_mod.get(i)["states"]]),
-        ("Items carried at the side (`carry: side`: held with no gesture, the arm hangs down)",
-         [i for i in items_mod.ids() if items_mod.carry_side(i)]),
+        ("Items carried at the side (`carry: side`: held with no gesture or with `hold` / `texting`, the arm "
+         "hangs down)", [i for i in items_mod.ids() if items_mod.carry_side(i)]),
+        ("Items raised to hit (`strike: true`: `gesture: fist` raises it in its own hand beside the head)",
+         [i for i in items_mod.ids() if items_mod.strikes(i)]),
+        ("Surfaces per location (`props: [{name, surface: <name>}]`; a piece name, or its kind)",
+         [f"{lid}: {', '.join(n for n, _k, _x in locations_mod.surfaces_of(locations_mod.get(lid)))}"
+          for lid in locations_mod.list_locations(ROOT)
+          if locations_mod.get(lid) and locations_mod.surfaces_of(locations_mod.get(lid))]),
         ("Placed items (`props: [{name, surface: <piece name>, at: -1..1}]`, `{name, x, y, scale}`, shot "
          "`bg: {place: [...]}`, location `place:` or the `item` piece; any registry item)", list(items_mod.ids())),
         ("Scroll keys (`cast[].scroll`: an open scroll in both hands; text: a line, a list or "

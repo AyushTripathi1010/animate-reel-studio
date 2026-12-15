@@ -13,7 +13,7 @@ from pathlib import Path
 import yaml
 
 sys.path.insert(0, os.path.dirname(__file__))
-from app_fixtures import ROOT, client, data_root, fake_workers, lock_voices, make_zip, write_wav  # noqa: E402,F401
+from app_fixtures import ROOT, client, data_root, fake_workers, installed_envs, lock_voices, make_zip, write_wav  # noqa: E402,F401
 
 from app.api import reels, store  # noqa: E402
 
@@ -420,7 +420,7 @@ def _real_empty_rule(c, monkeypatch):
     return msg
 
 
-def test_new_reel_with_the_real_empty_shots_rule_is_ready_not_error(client, monkeypatch):
+def test_new_reel_with_the_real_empty_shots_rule_is_ready_not_error(client, monkeypatch, installed_envs):
     """Regression: the real engine refuses `shots: []`, so a brand-new reel showed 'Fix the script (1 problem)'
     and an empty, locked Voices card. A reel without shots is 'no lines yet': the cast shows the picked
     characters and the next step is Paste the script."""

@@ -1,12 +1,14 @@
 # moved from engine/physics.py draw_body (same drawing, now data). Variables: w, h (the body's size), r (hand radius).
-# The default look (lying, flying) is the side view; in a hand (state held) the sole faces the camera, raised to hit.
+# The default look (lying, flying) is the side view; in a hand (state held) the sole faces the camera (`gesture: fist`
+# raises it beside the head to hit).
 id: slipper
 aliases: [chappal, hawai-chappal, flip-flop]
 family: thrown
 holdable: true
-summary: a hawai chappal; in a hand the sole faces out, raised to hit; thrown it flies and bonks (the mummy-throws-chappal gag)
+summary: "a hawai chappal; in a hand the sole faces out; `gesture: fist` raises it beside the head to hit; thrown it flies and bonks (the mummy-throws-chappal gag)"
 sort: 334
 hold: [0, -1.5]
+strike: true
 box: [-1.0, -2.3, 1.0, 2.3]
 grips2: [[-.8, 1.6], [.8, 1.6]]
 states: [held]

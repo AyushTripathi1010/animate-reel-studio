@@ -17,8 +17,9 @@ Attach points (`attach:` of a worn item, or how a held item is carried):
 Item states (`states: [closed, open]`): a per-use `state` ({item: book, state: open} in held / wear / place) picks
 shapes with `when: {state: ..}`; in a hand with none given the first state is drawn, placed or thrown the `default`
 look. An item with draw.code and draw.shapes (the tiffin) keeps its code drawing for the default and first state.
-`carry: side` (suitcase, umbrella): held with no gesture, the arm hangs down; `hold_up: false`: never raised to the
-upper chest in a medium shot. Long things hang below the grip (`hold` with a positive y) so they never cross the face.
+`carry: side` (suitcase, umbrella): held with no gesture or a chest gesture (hold, texting), the arm hangs down;
+`hold_up: false`: never raised to the upper chest in a medium shot. `strike: true` (slipper, ruler, belan, lathi,
+spatula, frying pan): `gesture: fist` raises the item in its own hand beside the head, ready to hit. Long things hang below the grip (`hold` with a positive y) so they never cross the face.
 Worn items are drawn in a body-part frame that follows the rig (head turn, torso turn, arm), so they fit every
 pose, view (front, 3/4, side, back) and body type (normal, saree, kid, old, heavy, the detail tier).
 """
@@ -39,7 +40,7 @@ FRAME_VARS = {"hand": ("r", "w", "h", "hu", "hx", "hb", "hf"), "head": ("rx", "r
 PHYS_MATERIALS = ("plastic", "soft", "metal", "clay", "wood", "rubber", "chalk", "stone", "glass", "cloth")
 KEYS = {"id", "aliases", "family", "summary", "needs", "fallback", "sort", "legacy", "holdable", "v2_only", "hold",
         "box", "grips2", "hold_up", "two_hand", "physics", "params", "states", "draw", "attach", "views", "place",
-        "sound", "text_slots", "units", "hide_talking", "carry"}
+        "sound", "text_slots", "units", "hide_talking", "carry", "strike"}
 ATTACH_ORDER = {"back": 0, "waist": 1, "chest": 2, "neck": 3, "wrist": 4, "ears": 5, "head": 6, "face": 7,
                 "mouth": 8}
 PLACE_R = 11.0          # design px per drawing unit of a placed item (about an adult's hand radius)
@@ -74,6 +75,7 @@ def _check(raw, e, warns):
                    if isinstance(g2, list) and len(g2) == 2 else None)
     e["hold_up"] = raw.get("hold_up", "auto")        # false: never raised to the upper chest in a medium shot
     e["carry"] = "side" if str(raw.get("carry", "chest")) == "side" else "chest"   # side: hangs from a lowered arm
+    e["strike"] = bool(raw.get("strike"))           # true: `gesture: fist` raises it beside the head, ready to hit
     th = raw.get("two_hand")
     if isinstance(th, dict):
         gr = th.get("grips") if isinstance(th.get("grips"), list) and len(th.get("grips")) == 2 else [[-1.4, 0], [1.4, 0]]
@@ -129,7 +131,7 @@ def _check(raw, e, warns):
         for p in shapes.check(e["draw"]["shapes"], FRAME_VARS[fr], f"items/{fid}"):
             warns.append(p)
     e["_catalog"] = ("family", "attach", "holdable", "two_hand_ok", "give", "physics_ok", "params", "states",
-                     "v2_only")
+                     "strike", "v2_only")
     e["two_hand_ok"] = bool(e["two_hand"])
     e["give"] = bool(e["holdable"] and e["box"] and e["grips2"])
     e["physics_ok"] = bool(e["physics"])
@@ -290,6 +292,13 @@ def fix_state(item, params):
     if near:
         out["state"] = near[0]
     return out
+
+
+def strikes(item):
+    """True: a held item raised to hit with `gesture: fist` (a chappal, a ruler, a belan): the hand holding it
+    makes the gesture, up beside the head, the item pointing up (engine/rig.py STRIKE_GESTURE)."""
+    e = get(item)
+    return bool(e and e.get("strike") and e.get("holdable") and not e.get("two_hand"))
 
 
 def carry_side(item):

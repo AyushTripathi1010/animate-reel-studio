@@ -231,6 +231,33 @@ def client(data_root):
         yield c
 
 
+@pytest.fixture
+def installed_envs(tmp_path, monkeypatch):
+    """The model environments (app-env, Svara, Seed-VC) read as installed, wherever the code is checked out: a
+    git worktree or a fresh clone has none of them (they are local installs, never committed)."""
+    from app.api import config
+    envs = tmp_path / "_envs"
+    for name in ("app_python", "svara_python", "seedvc_python"):
+        p = envs / name / "bin" / "python"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("")
+        monkeypatch.setattr(config.Settings, name, property(lambda self, p=p: p))
+    (envs / "seed-vc").mkdir()
+    (envs / "seed-vc" / "inference.py").write_text("")
+    monkeypatch.setattr(config.Settings, "seedvc_dir", property(lambda self: envs / "seed-vc"))
+    ck = envs / "seed-vc" / "checkpoints"
+    for hub, repo in ((envs / "hub", "mlx-community/svara-tts-v1"), (ck, "Plachta/Seed-VC"), (ck, "funasr/campplus"),
+                      (ck / "hf_cache", "nvidia/bigvgan_v2_22khz_80band_256x"),
+                      (ck / "hf_cache", "openai/whisper-small")):
+        snap = hub / ("models--" + repo.replace("/", "--")) / "snapshots" / "x"
+        snap.mkdir(parents=True)
+        (snap / "model").write_text("")
+    monkeypatch.setenv("HF_HUB_CACHE", str(envs / "hub"))
+    from app.api import pipeline
+    pipeline.clear_setup_cache()
+    return envs
+
+
 def have_ffmpeg() -> bool:
     try:
         subprocess.run(["ffmpeg", "-version"], capture_output=True, check=True)

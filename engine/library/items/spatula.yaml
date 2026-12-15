@@ -1,9 +1,10 @@
 id: spatula
 aliases: [palta, karchi, turner, flipper]
 family: held
-summary: a steel spatula (palta) for stirring and flipping; pair it with the frying pan
+summary: "a steel spatula (palta) for stirring and flipping; pair it with the frying pan; `gesture: fist` raises it"
 sort: 331
 hold: [0, 2.4]
+strike: true
 box: [-.75, -3.3, .75, 3.6]
 grips2: [[-.35, -2.4], [.35, -2.4]]
 params: {color: c4c9d0, handle: 2a2a33}

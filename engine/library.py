@@ -193,9 +193,11 @@ def nearest(family, word, pool=None, cutoff=.72):
     for k, v in m.items():
         if k.replace("-", "") == w2:
             return v, "alias"
-    got = difflib.get_close_matches(w, list(m), n=1, cutoff=cutoff)
-    if got:
-        return m[got[0]], "nearest"
+    for g in difflib.get_close_matches(w, list(m), n=6, cutoff=cutoff):
+        # a short name (<= 4 letters) only stands for a word of about its own length: 'pan' is not 'piano'
+        if len(g) <= 4 and abs(len(g) - len(w)) > 1:
+            continue
+        return m[g], "nearest"
     return None, None
 
 

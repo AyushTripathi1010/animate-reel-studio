@@ -1,9 +1,10 @@
 id: belan
 aliases: [rolling-pin, velan, bellan]
 family: held
-summary: "a wooden belan (rolling pin) held by one handle: rolling rotis or mummy's warning"
+summary: "a wooden belan (rolling pin) held by one handle: rolling rotis, or mummy's warning (`gesture: fist` raises it to hit)"
 sort: 302
 hold: [0, 3.3]
+strike: true
 box: [-.6, -4.4, .6, 4.4]
 grips2: [[-.4, -3.5], [.4, -3.5]]
 params: {color: d9a864}

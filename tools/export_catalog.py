@@ -205,6 +205,19 @@ def _pieces(src: dict) -> dict:
     return out
 
 
+def _surfaces() -> dict:
+    """{location: [surface names]}: where `props: [{name, surface}]` can set an item (on the frame first)."""
+    from engine import ROOT as EROOT, locations as L
+    out = {}
+    for lid in L.list_locations(EROOT):          # the library's own locations (not a pack's)
+        loc = L.get(lid)
+        sf = L.surfaces_of(loc) if loc else []
+        if sf:
+            on = [n for n, _k, x in sf if L.FRAME_X[0] <= x <= L.FRAME_X[1]]
+            out[lid] = on + [f"{n} (off frame)" for n, _k, x in sf if n not in on]
+    return out
+
+
 def _items_caps() -> dict:
     """Stage 0a item registry (engine/library/items): what a cast can hold, wear and a shot can place."""
     from engine import items, library
@@ -217,6 +230,8 @@ def _items_caps() -> dict:
             "summary": {i: ent[i]["summary"] for i in items.ids()},
             "states": {i: list(ent[i]["states"]) for i in items.ids() if ent[i]["states"]},
             "carry_side": [i for i in items.ids() if items.carry_side(i)],
+            "strike": [i for i in items.ids() if items.strikes(i)],
+            "surfaces": _surfaces(),
             "syntax": {"held": "held: bottle | held: {right: bottle, left: phone} | held: {item: mic, hand: left} | "
                                "held: {item: book, state: open} | held: {right: {item: ring-box, state: open}, "
                                "left: bouquet}",
@@ -473,7 +488,13 @@ def _items_md(it: dict, ls) -> list[str]:
             + ls(it["placed"]),
             "- item states (`held: {item: book, state: open}`, also in `wear` / `props`; the first is the look in a "
             "hand): " + "; ".join(f"`{i}`: {' / '.join(st)}" for i, st in (it.get("states") or {}).items()),
-            "- carried at the side, arm down (no gesture needed): " + ls(it.get("carry_side") or []),
+            "- carried at the side, arm down (no gesture needed; `hold` / `texting` keep it down, an open umbrella's "
+            "shaft beside the face): " + ls(it.get("carry_side") or []),
+            "- raised to hit with `gesture: fist` (the hand holding it rises beside the head; any other gesture "
+            "leaves it at the waist): " + ls(it.get("strike") or []),
+            "- surfaces to set an item on (`props: [{name, surface: <one of these>}]`; a missing counter / desk / "
+            "table / stall is replaced by another one of these, none at all: not drawn): "
+            + "; ".join(f"`{k}`: {', '.join(v)}" for k, v in (it.get("surfaces") or {}).items()),
             "- what each item is: " + "; ".join(f"`{i}`: {sm}" for i, sm in (it.get("summary") or {}).items()
                                                  if sm and i not in ("debris",)),
             "- item aliases: " + "; ".join(f"`{i}`: {', '.join(a)}" for i, a in it["aliases"].items())]

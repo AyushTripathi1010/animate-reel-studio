@@ -1,9 +1,10 @@
 id: frying-pan
-aliases: [tawa-pan, kadhai, fry-pan, frypan]
+aliases: [pan, tawa-pan, kadhai, fry-pan, frypan]
 family: held
-summary: a black frying pan held by its handle, the pan hanging below the hand (cooking, or the pan-clang gag); pair it with the spatula
+summary: "a black frying pan held by its handle, hanging below the hand (cooking, or the pan-clang gag: `gesture: fist` raises it to hit); pair it with the spatula"
 sort: 330
 hold: [0, 4.4]
+strike: true
 box: [-2.6, -5.0, 2.6, 2.5]
 grips2: [[-.4, -4.4], [.4, -4.4]]
 params: {color: 2f3035, handle: 6b4a2e}

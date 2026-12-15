@@ -781,7 +781,22 @@ def _check_location(where, name, data, errs, warns):
     errs.append(f"{where}: unknown background {_allowed(name, backgrounds.NAMES)}")
 
 
-def _check_props(where, plist, errs, warns, key="props", v2=False):
+def _check_place_surface(where, loc, recs, warns, key="surface"):
+    """Format 2: an item set on a surface piece the shot's location does not have (or has off the frame) is said,
+    never dropped silently (engine/locations.surface_problem; the renderer uses the same choice)."""
+    from . import locations
+    if not isinstance(loc, str) or not locations.has(loc):
+        return
+    for r in recs:
+        sf = r.get(key) or r.get("on") or r.get(True) if isinstance(r, dict) else None
+        nm = (r.get("name") or r.get("item")) if isinstance(r, dict) else None
+        if sf and nm:
+            pr = locations.surface_problem(loc, sf, str(nm))
+            if pr:
+                warns.append(f"{where}: {pr}")
+
+
+def _check_props(where, plist, errs, warns, key="props", v2=False, loc=None):
     allowed = props_mod.NAMES if key == "props" else shots_mod.EFFECTS
     for p in plist:
         n = p.get("name")
@@ -792,6 +807,8 @@ def _check_props(where, plist, errs, warns, key="props", v2=False):
                 if ni is not None and locations.prop_def(n) is None:
                     if how == "nearest":
                         warns.append(f"{where}: prop '{n}' read as the item '{ni}'")
+                    if p.get("surface"):
+                        _check_place_surface(where, loc, [dict(p, name=ni)], warns)
                 elif locations.prop_def(n) is None:
                     warns.append(f"{where}: unknown prop '{n}' (not drawn; add props/{n}.yaml or pick one of: "
                                  f"{', '.join(allowed)})")
@@ -952,8 +969,11 @@ def check_episode(data, root=ROOT):
             errs.append(f"{where}: min_seconds {s['min_seconds']} is too long (max 30)")
         _check_cast(where, s["cast"], data, root, errs, warns, char_ok)
         _check_framing(where, s, data, root, errs, warns, char_ok)
-        _check_props(where, s["props"], errs, warns, "props", v2=_is_v2(data))
+        sloc = s.get("background") or s.get("location")
+        _check_props(where, s["props"], errs, warns, "props", v2=_is_v2(data), loc=sloc)
         _check_props(where, s["effects"], errs, warns, "effects")
+        if _is_v2(data) and isinstance(s.get("bg"), dict) and isinstance(s["bg"].get("place"), list):
+            _check_place_surface(where, sloc, s["bg"]["place"], warns)
         for j, ph in enumerate(s["phases"]):
             pw = f"{where}, phase {j + 1}"
             for k in ph:
@@ -966,7 +986,8 @@ def check_episode(data, root=ROOT):
             if "cast" in ph:
                 _check_cast(pw, ph["cast"], data, root, errs, warns, char_ok)
             if "props" in ph:
-                _check_props(pw, ph["props"], errs, warns, "props", v2=_is_v2(data))
+                _check_props(pw, ph["props"], errs, warns, "props", v2=_is_v2(data),
+                             loc=ph.get("background") or ph.get("location") or sloc)
             if "effects" in ph:
                 _check_props(pw, ph["effects"], errs, warns, "effects")
         for x in s["sfx"]:

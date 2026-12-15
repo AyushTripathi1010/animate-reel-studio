@@ -2,9 +2,10 @@
 id: ruler
 aliases: [scale, wooden-scale, teacher-scale, foot-ruler]
 family: held
-summary: a teacher's wooden ruler (scale), held at one end, hanging from the hand (raise it with a gesture); blank ticks, no numbers
+summary: "a teacher's wooden ruler (scale), held at one end, hanging from the hand; `gesture: fist` raises it to hit; blank ticks, no numbers"
 sort: 300
 hold: [0, 3.6]
+strike: true
 box: [-.55, -4.6, .55, 4.6]
 grips2: [[-.45, -3.7], [.45, -3.7]]
 params: {color: e4bd73}
