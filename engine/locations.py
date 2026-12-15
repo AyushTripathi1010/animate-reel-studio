@@ -634,7 +634,7 @@ def _bands(loc):
     return top, bot
 
 
-PLACE_KEYS = {"item", "surface", "on", True, "at", "dx", "dy", "x", "y", "scale", "flip", "state"}
+PLACE_KEYS = {"item", "surface", "on", True, "at", "dx", "dy", "x", "y", "scale", "flip"}
 
 
 def place_list(v, warn=None, where="place"):
@@ -662,7 +662,10 @@ def place_list(v, warn=None, where="place"):
                     "dx": _num(r.get("dx"), 0.0, -400, 400), "dy": _num(r.get("dy"), 0.0, -400, 400),
                     "x": _num(r.get("x"), 360.0, -2000, 3000), "y": r.get("y"), "scale": _num(r.get("scale"), 1.0, .2, 6),
                     "flip": bool(r.get("flip")),
-                    "params": {k: x for k, x in r.items() if k not in PLACE_KEYS}})
+                    "params": items_mod.fix_state(iid, {k: x for k, x in r.items() if k not in PLACE_KEYS})})
+        sp = items_mod.state_problem(iid, r)
+        if sp:
+            warn.append(f"{where} #{j + 1}: {sp}")
     return out
 
 

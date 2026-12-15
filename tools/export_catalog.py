@@ -215,7 +215,11 @@ def _items_caps() -> dict:
             "params": {i: dict(ent[i]["params"]) for i in items.ids() if ent[i]["params"]},
             "aliases": {i: list(ent[i]["aliases"]) for i in items.ids() if ent[i]["aliases"]},
             "summary": {i: ent[i]["summary"] for i in items.ids()},
-            "syntax": {"held": "held: bottle | held: {right: bottle, left: phone} | held: {item: mic, hand: left}",
+            "states": {i: list(ent[i]["states"]) for i in items.ids() if ent[i]["states"]},
+            "carry_side": [i for i in items.ids() if items.carry_side(i)],
+            "syntax": {"held": "held: bottle | held: {right: bottle, left: phone} | held: {item: mic, hand: left} | "
+                               "held: {item: book, state: open} | held: {right: {item: ring-box, state: open}, "
+                               "left: bouquet}",
                        "wear": "wear: [headphones, {item: cap, color: 1f6fd1}, {item: watch, hand: right}]",
                        "place": "props: [{name: matka, surface: table, at: -0.5}] or [{name: matka, x: 600, "
                                 "y: 1000, scale: 1.2}]",
@@ -467,6 +471,11 @@ def _items_md(it: dict, ls) -> list[str]:
             "- worn items (`wear: [..]` per shot): " + ", ".join(f"`{i}` ({a})" for i, a in it["worn"].items()),
             "- placed items (shot `props: [{name, surface: <piece>, at}]` or `{name, x, y}`): any item; only placed: "
             + ls(it["placed"]),
+            "- item states (`held: {item: book, state: open}`, also in `wear` / `props`; the first is the look in a "
+            "hand): " + "; ".join(f"`{i}`: {' / '.join(st)}" for i, st in (it.get("states") or {}).items()),
+            "- carried at the side, arm down (no gesture needed): " + ls(it.get("carry_side") or []),
+            "- what each item is: " + "; ".join(f"`{i}`: {sm}" for i, sm in (it.get("summary") or {}).items()
+                                                 if sm and i not in ("debris",)),
             "- item aliases: " + "; ".join(f"`{i}`: {', '.join(a)}" for i, a in it["aliases"].items())]
 
 

@@ -554,7 +554,7 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
                item=None, crouch=None, lift=None, feet=None, weight=0.0, swing=0.0, stance_crouch=None,
                walk_hip=None, feet_f=None, clear=None, hp=0.0, turn=None, hand_to=None, ext_grip=None, sit=None,
                emo=None, face_add=None, listen=False, gt=None, vis=None, grips=None, fine=None, scroll=None,
-               lotus=False, jaw=None, worn=None):
+               lotus=False, jaw=None, worn=None, item_params=None):
     """High-level pose -> pose dict (feet, hands and face parameters filled in; solve() + draw() use it).
 
     Ground contact (S4): both feet are planted on the ground line (the sole's outer ink edge is exactly at
@@ -670,6 +670,8 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
         pose["scroll"] = dict(scroll)
     if worn:
         pose["worn"] = [(str(w[0]), dict(w[1] or {})) for w in worn]      # worn items (engine/items.py)
+    if item_params:
+        pose["item_params"] = {str(k): dict(v) for k, v in item_params.items() if isinstance(v, dict)}
     if lotus and C["kind"] == "human":
         pose["lotus"] = True
     if walk_hip is not None and C["kind"] == "human":
@@ -748,6 +750,8 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
         g2 = _items.two_hand_geom(C, J0, item)
         pose["two_hand"] = {"item": item, "origin": g2["origin"], "angle": g2["angle"], "dir": g2["dir"],
                             "r": g2["r"], "grips": g2["grips"]}
+        if (item_params or {}).get(item):
+            pose["two_hand"]["params"] = dict(item_params[item])
         for s_, p_ in g2["grips"].items():
             hto.setdefault(s_, (p_[0], p_[1], 1.0, "grip"))
         held2.clear()
@@ -1837,6 +1841,9 @@ HOLD_OFF = _items.hold_off()
 def hold_up_ok(item):
     """G14: may a medium shot raise this held item to the upper chest ("hold-up")? Only a small one: a tall item (a
     report card, a paper) reaching more than HOLD_UP_MAX hand radii above the grip would cover the mouth."""
+    e = _items.get(item) if item else None
+    if e is not None and (e.get("hold_up") is False or e.get("carry") == "side"):
+        return False                       # the item says so (a suitcase, an open umbrella's long shaft)
     return -HOLD_OFF.get(item or "phone", (0.0, 0.0))[1] <= HOLD_UP_MAX
 
 
@@ -1864,19 +1871,25 @@ def draw_held(c, C, J, pose, s_, item, lw):
     off = HOLD_OFF.get(item)
     if off is None:
         return
-    c.save(); c.translate(h[0] + off[0] * r, h[1] + off[1] * r)
-    draw_item(c, item, r, lw)
+    ox, oy = h[0] + off[0] * r, h[1] + off[1] * r
+    c.save(); c.translate(ox, oy)
+    head = None
+    if C.get("kind") == "human" and J.get("head"):
+        floor = max(J["ankle"]["R"][1], J["ankle"]["L"][1]) + C["hand_r"] * .9    # the soles under the ankles
+        head = (oy - (J["head"][1] - C["head_ry"]), J["head"][0] - ox, C["head_rx"], floor - oy)
+    draw_item(c, item, r, lw, (pose.get("item_params") or {}).get(item), head)
     c.restore()
 
 
-def draw_item(c, item, r, lw):
+def draw_item(c, item, r, lw, params=None, head=None):
     """A hand-held object drawn about its local origin (the context already placed there), r = hand radius.
     The contact layer (engine/contact.py) draws the same objects while they change hands. Registry items
     (engine/library/items) with `draw: {code: <name>}` use the built-in drawer below; `draw: {shapes}` items are
-    drawn from data (engine/shapes.py)."""
+    drawn from data (engine/shapes.py). params: per-use params ({state: open, color: ..}); an item with both
+    draw.code and draw.shapes draws its other states from the shapes."""
     code = _items.code_of(item)
-    if code is None:
-        _items.draw_item(c, item, r, lw)
+    if code is None or (params and not _items.by_code(_items.get(item), _items.look(_items.get(item), params, True))):
+        _items.draw_item(c, item, r, lw, params, head=head)
         return
     item = code
     if item == "scroll":

@@ -28,8 +28,14 @@ Numbers: a coordinate is a number in the frame's unit (an item's hand radius r, 
 frame variables {w: -.5, r: .2} (-0.5 w + 0.2 r). Any number may be animated: {sin: [amp, freq, phase]} or
 {key: [[t, v], ...]} on the clock t (seconds).
 
+Frame variables of a held item (the hand frame): r (hand radius), w / h (its physics box) and, from the drawing's
+origin to the holder's body, hu (up to the top of the head), hx (across to the head's centre), hb (across to just
+beside the head on the hand's side) and hf (down to the floor): an open umbrella's canopy over the head, a trolley's
+wheels on the floor, on every body (engine/items.py hand_vars).
+
 Conditions on any shape: side: far|near (worn items: drawn behind / in front of the body part), view: [front,
-side, back], when: {state: <name>} (an item state), each: true (drawn once per ear in a head frame, once per eye
+side, back], when: {state: <name> | [names]} (an item state; `default` is the look with no state: lying, flying,
+placed; in a hand an item with states shows its first one), each: true (drawn once per ear in a head frame, once per eye
 in a face frame, mirrored for the left one and foreshortened with the turn; a far ear's copy goes behind the head).
 
 Never crashes: an unknown key or a bad value skips that shape (check() lists the problems).

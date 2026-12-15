@@ -90,6 +90,11 @@ def v2_options():
          list(dict.fromkeys(list(contact.ITEM_NAMES) + list(schema.V2_HELD_ITEMS)))),
         ("Worn items (`cast[].wear`, format 2: a list of names or {item, <param>: value}; `watch` takes "
          "`hand: right`)", [f"{i} ({items_mod.get(i)['attach']})" for i in items_mod.worn_ids()]),
+        ("Item states (`state:` in a held / wear / place mapping, `held: {item: book, state: open}`; the first "
+         "one is the look in a hand when none is given)",
+         [f"{i}: {' | '.join(items_mod.get(i)['states'])}" for i in items_mod.ids() if items_mod.get(i)["states"]]),
+        ("Items carried at the side (`carry: side`: held with no gesture, the arm hangs down)",
+         [i for i in items_mod.ids() if items_mod.carry_side(i)]),
         ("Placed items (`props: [{name, surface: <piece name>, at: -1..1}]`, `{name, x, y, scale}`, shot "
          "`bg: {place: [...]}`, location `place:` or the `item` piece; any registry item)", list(items_mod.ids())),
         ("Scroll keys (`cast[].scroll`: an open scroll in both hands; text: a line, a list or "

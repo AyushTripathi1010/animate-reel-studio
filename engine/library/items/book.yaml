@@ -1,13 +1,38 @@
-# moved from engine/physics.py draw_body (same drawing, now data). Variables: w, h (the body's size), r (hand radius)
+# moved from engine/physics.py draw_body (same drawing, now data). Variables: w, h (the body's size), r (hand radius).
+# The default look (lying, falling off a shelf) is the physics book; in a hand it is closed (cover out) or open.
 id: book
+aliases: [kitaab, kitab, textbook, novel]
 family: thrown
-holdable: false
-summary: a hardback book (physics; colour param)
+holdable: true
+summary: a hardback book; in a hand closed (plain cover, blank label) or open (state open, ruled pages); falls and bonks as physics
+sort: 336
+hold: [0, -.8]
+box: [-1.5, -2.0, 1.5, 2.0]
+grips2: [[-1.55, .6], [1.55, .6]]
+states: [closed, open]
 params: {color: c0392b}
 physics: {shape: box, w: 4.0, h: 2.8, density: 1.0, bounce: .18, friction: .8, material: wood, order: 8}
 draw:
   shapes:
-    - {rrect: [{w: -.5}, {h: -.5}, {w: 1}, {h: 1}, .15], fill: param:color, ink: 1}
-    - {rrect: [{w: -.5, r: .5}, {h: -.5, r: .3}, {w: 1, r: -.8}, {h: 1, r: -.6}, .1], fill: f4ecd8}
-    - {rrect: [{w: -.5}, {h: -.5}, .7, {h: 1}, .1], fill: {of: param:color, darker: .8}}
-    - {line: [[{w: -.1}, {h: -.15}], [{w: .3}, {h: -.15}]], stroke: b8ad94, width: .6}
+    - {rrect: [{w: -.5}, {h: -.5}, {w: 1}, {h: 1}, .15], fill: param:color, ink: 1, when: {state: default}}
+    - {rrect: [{w: -.5, r: .5}, {h: -.5, r: .3}, {w: 1, r: -.8}, {h: 1, r: -.6}, .1], fill: f4ecd8, when: {state: default}}
+    - {rrect: [{w: -.5}, {h: -.5}, .7, {h: 1}, .1], fill: {of: param:color, darker: .8}, when: {state: default}}
+    - {line: [[{w: -.1}, {h: -.15}], [{w: .3}, {h: -.15}]], stroke: b8ad94, width: .6, when: {state: default}}
+    # closed, cover out
+    - {rect: [1.2, -1.75, .25, 3.6], fill: f4ecd8, ink: .7, when: {state: closed}}
+    - {rrect: [-1.45, -1.95, 2.75, 3.9, .15], fill: param:color, ink: 1, when: {state: closed}}
+    - {rrect: [-1.45, -1.95, .55, 3.9, .12], fill: {of: param:color, darker: .78}, ink: .8, when: {state: closed}}
+    - {rect: [-.6, -1.1, 1.55, .8], fill: f4ecd8, ink: .6, when: {state: closed}}
+    - {line: [[-.4, -.7], [.75, -.7]], stroke: b8ad94, width: .5, when: {state: closed}}
+    # open, pages out
+    - {rrect: [-2.85, -1.8, 5.7, 3.75, .15], fill: param:color, ink: 1, when: {state: open}}
+    - {path: [[M, 0, -1.4], [C, -.9, -1.8, -1.9, -1.8, -2.65, -1.55], [L, -2.65, 1.75], [C, -1.9, 1.5, -.9, 1.5, 0, 1.9], [Z]], fill: f8f2e2, ink: .8, when: {state: open}}
+    - {path: [[M, 0, -1.4], [C, .9, -1.8, 1.9, -1.8, 2.65, -1.55], [L, 2.65, 1.75], [C, 1.9, 1.5, .9, 1.5, 0, 1.9], [Z]], fill: f8f2e2, ink: .8, when: {state: open}}
+    - {line: [[-2.3, -.9], [-.4, -.85]], stroke: c9bfa6, width: .5, when: {state: open}}
+    - {line: [[-2.3, -.35], [-.4, -.3]], stroke: c9bfa6, width: .5, when: {state: open}}
+    - {line: [[-2.3, .2], [-.4, .25]], stroke: c9bfa6, width: .5, when: {state: open}}
+    - {line: [[-2.3, .75], [-.9, .8]], stroke: c9bfa6, width: .5, when: {state: open}}
+    - {line: [[.4, -.85], [2.3, -.9]], stroke: c9bfa6, width: .5, when: {state: open}}
+    - {line: [[.4, -.3], [2.3, -.35]], stroke: c9bfa6, width: .5, when: {state: open}}
+    - {line: [[.4, .25], [2.3, .2]], stroke: c9bfa6, width: .5, when: {state: open}}
+    - {line: [[.4, .8], [1.8, .75]], stroke: c9bfa6, width: .5, when: {state: open}}

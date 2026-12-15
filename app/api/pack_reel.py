@@ -289,14 +289,39 @@ def norm_simple(field_: str, v, ctx: Ctx, where: str, ups: list, key: str, defau
     return m.value
 
 
+USE_SKIP = ("item", "id", "name", "hand", "text", "open")
+
+
+def item_use(item_id, prm: dict, ctx: Ctx, where: str, label: str):
+    """Per-use params of an item ({state: open, color: ..}) with the state read the engine's way (exact, else the
+    nearest of the item's states, F S04; unknown: dropped, W R03)."""
+    items = V._engine("items")
+    if not prm or items is None:
+        return dict(prm or {})
+    st = prm.get("state")
+    fixed = items.fix_state(item_id, dict(prm))
+    if st is not None and fixed.get("state") != st:
+        e = items.get(item_id)
+        if fixed.get("state"):
+            ctx.add("F", "S04", f"{label} '{item_id}' state '{st}' -> '{fixed['state']}'", where, frm=st,
+                    to=fixed["state"])
+        else:
+            ctx.add("W", "R03", f"{label} '{item_id}' has no state '{st}' (dropped; states: "
+                                f"{', '.join(e['states']) if e and e['states'] else 'none'})", where, frm=st)
+    return fixed
+
+
 def norm_held(v, ctx: Ctx, where: str, ups: list, entry: dict, shot: dict):
-    """held: name | {item, text, open} -> engine held name (+ upgrade, + caption fallback for text)."""
+    """held: name | {item, text, open} | {item, state, <param>} -> engine held name, or {item, state, ..} for a
+    per-use state / colour (+ upgrade, + caption fallback for text)."""
     voc = ctx.voc
     text = None
     open_ = None
+    use = {}
     if isinstance(v, dict):
         text = v.get("text")
         open_ = v.get("open")
+        use = {k: x for k, x in v.items() if k not in USE_SKIP}
         v = v.get("item") or v.get("name") or "paper"
     name = str(v).strip()
     sid = slug_id(name)
@@ -338,6 +363,10 @@ def norm_held(v, ctx: Ctx, where: str, ups: list, entry: dict, shot: dict):
             ups.append({"section": "held", "wanted": full if len(full) > 1 else wanted, "used": held,
                         "stage": stage, "set": {"held": full if len(full) > 1 else wanted},
                         "unset": {"held": held}})
+    if use and held and text is None and held != "scroll":
+        use = item_use(held, use, ctx, where, "held")
+        if use:
+            return {"item": held, **use}
     return held
 
 
@@ -355,9 +384,15 @@ def norm_held_hands(v: dict, ctx: Ctx, where: str):
     voc = ctx.voc
     pairs = [(HAND_KEYS[str(k).lower()], x) for k, x in v.items() if str(k).lower() in HAND_KEYS]
     if not pairs and v.get("item"):
-        pairs = [(HAND_KEYS[str(v["hand"]).lower()], v["item"])]
+        pairs = [(HAND_KEYS[str(v["hand"]).lower()], {k: x for k, x in v.items() if k != "hand"})]
     out = {}
     for hand, name in pairs:
+        use = {}
+        if isinstance(name, dict):              # {right: {item: book, state: open}}
+            use = {k: x for k, x in name.items() if k not in USE_SKIP}
+            name = name.get("item") or name.get("id") or name.get("name")
+            if not name:
+                continue
         m, hint = voc.item_match("held", name)
         if m.value is None or m.how in ("planned", "default", "none"):
             ctx.add("W", "R03", f"held item '{name}' ({hand} hand) is not in the catalog (dropped"
@@ -365,7 +400,8 @@ def norm_held_hands(v: dict, ctx: Ctx, where: str):
             continue
         if m.how in ("synonym", "fuzzy", "contains"):
             ctx.add("F", "S04", f"held '{name}' -> '{m.value}'", where, frm=name, to=m.value)
-        out[hand] = m.value
+        use = item_use(m.value, use, ctx, where, "held") if use else {}
+        out[hand] = {"item": m.value, **use} if use else m.value
     return out or None
 
 
@@ -387,6 +423,7 @@ def norm_wear(v, ctx: Ctx, where: str):
             continue
         if m.how in ("synonym", "fuzzy", "contains"):
             ctx.add("F", "S04", f"wear '{x}' -> '{m.value}'", where, frm=x, to=m.value)
+        prm = item_use(m.value, prm, ctx, where, "wear") if prm else prm
         out.append({"item": m.value, **prm} if prm else m.value)
     return out or None
 

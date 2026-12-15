@@ -1,0 +1,18 @@
+id: glass
+aliases: [glass-of-water, tumbler, gilaas, steel-glass, water-glass]
+family: held
+summary: "a clear glass of water (state empty: no water)"
+sort: 102
+hold: [0, -.4]
+box: [-.85, -1.25, .85, 1.25]
+grips2: [[-.95, .1], [.95, .1]]
+states: [full, empty]
+params: {water: 9fd3f0}
+physics: {shape: box, w: 1.7, h: 2.5, density: .9, bounce: .15, friction: .6, material: glass, order: 34}
+draw:
+  shapes:
+    - {poly: [[-.85, -1.25], [.85, -1.25], [.68, 1.2], [-.68, 1.2]], fill: eef6fa, ink: 1}
+    - {poly: [[-.78, -.55], [.78, -.55], [.66, 1.12], [-.66, 1.12]], fill: param:water, when: {state: [default, full]}}
+    - {line: [[-.78, -.55], [.78, -.55]], stroke: {of: param:water, darker: .8}, width: .6, when: {state: [default, full]}}
+    - {line: [[-.45, -1.0], [-.36, .9]], stroke: white, width: 1.1, alpha: .85}
+    - {ellipse: [0, 1.15, .66, .1], fill: {of: param:water, darker: .85}, alpha: .6}

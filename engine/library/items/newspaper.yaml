@@ -1,0 +1,36 @@
+# two-hand: `at` is where the drawing's origin sits from the chest (shoulder widths across, torso lengths down),
+# `grips` the two hand points on the drawing (hand radii). The print is blank grey blocks: never readable text.
+id: newspaper
+aliases: [akhbar, paper-reading, news-paper, akhbaar]
+family: held
+summary: a newspaper spread open in both hands (papa at breakfast); grey blocks for print, nothing readable
+sort: 306
+hold: [0, -1.0]
+box: [-4.0, -3.0, 4.0, 3.0]
+grips2: [[-3.8, -.4], [3.8, -.4]]
+two_hand: {at: [0, .42], angle: 0, grips: [[-3.75, -.3], [3.75, -.3]]}
+params: {paper: f3efe4, print: b9b4a8}
+physics: {shape: box, w: 8.0, h: 6.0, density: .2, bounce: .05, friction: .9, material: soft, order: 35}
+draw:
+  shapes:
+    - {rect: [-4.0, -3.0, 4.0, 6.0], fill: param:paper, ink: 1}
+    - {rect: [0, -3.0, 4.0, 6.0], fill: {of: param:paper, darker: .95}, ink: 1}
+    - {rect: [-3.55, -2.6, 3.1, .7], fill: {of: param:print, darker: .7}}
+    - {rect: [-3.55, -1.6, 1.4, 1.2], fill: param:print}
+    - {line: [[-1.95, -1.5], [-.5, -1.5]], stroke: param:print, width: .7}
+    - {line: [[-1.95, -1.1], [-.5, -1.1]], stroke: param:print, width: .7}
+    - {line: [[-1.95, -.7], [-.8, -.7]], stroke: param:print, width: .7}
+    - {line: [[-3.55, .0], [-.5, .0]], stroke: param:print, width: .7}
+    - {line: [[-3.55, .45], [-.5, .45]], stroke: param:print, width: .7}
+    - {line: [[-3.55, .9], [-.5, .9]], stroke: param:print, width: .7}
+    - {line: [[-3.55, 1.35], [-1.2, 1.35]], stroke: param:print, width: .7}
+    - {line: [[-3.55, 1.9], [-.5, 1.9]], stroke: param:print, width: .7}
+    - {line: [[-3.55, 2.35], [-1.6, 2.35]], stroke: param:print, width: .7}
+    - {rect: [.45, -2.6, 3.1, 1.6], fill: param:print}
+    - {line: [[.45, -.6], [3.55, -.6]], stroke: param:print, width: .7}
+    - {line: [[.45, -.15], [3.55, -.15]], stroke: param:print, width: .7}
+    - {line: [[.45, .3], [2.8, .3]], stroke: param:print, width: .7}
+    - {line: [[.45, .9], [3.55, .9]], stroke: param:print, width: .7}
+    - {line: [[.45, 1.35], [3.55, 1.35]], stroke: param:print, width: .7}
+    - {line: [[.45, 1.8], [3.55, 1.8]], stroke: param:print, width: .7}
+    - {line: [[.45, 2.25], [2.2, 2.25]], stroke: param:print, width: .7}

@@ -21,6 +21,7 @@ characters entering or leaving the frame are not clamped while they move.
 import math
 
 from . import W, H, rig, flat, bg2, walk as walk_mod, eyeline, contact, acting
+from . import items as items_mod
 from .anim import val, tsec, is_anim
 from .shots import LOOKS
 
@@ -961,7 +962,9 @@ def _pose_kw(st):
     if gesture is None and st.get("type_gesture") and st["C"]["kind"] == "human":
         gesture = st["type_gesture"]         # the shot type's natural pose (phone-screen: on the phone)
     item = st.get("held_item")
-    if item and (not given or gesture in (None, "none")):
+    if item and (not given or gesture in (None, "none")) and items_mod.carry_side(item):
+        gesture = "none"                     # a suitcase hangs from the lowered arm (engine/items.py `carry: side`)
+    elif item and (not given or gesture in (None, "none")):
         gesture = "hold"                     # holding something at the chest, fingers over it (an explicit
                                              # `gesture: none` must not drop the object: it would vanish)
     if gesture == "hold" and st.get("hold_up") and rig.hold_up_ok(item):
@@ -978,6 +981,8 @@ def _pose_kw(st):
         kw["held"] = dict(st["held_sides"])  # one item per hand: {R: cup, L: phone} (engine/items.py)
     if st.get("worn") and st["C"]["kind"] == "human":
         kw["worn"] = st["worn"]              # per-shot worn items (cast `wear:`)
+    if st.get("item_params") and st["C"]["kind"] == "human":
+        kw["item_params"] = st["item_params"]  # per-use held item state / colours (`held: {item: book, state: open}`)
     if st.get("ext_grip"):
         kw["ext_grip"] = st["ext_grip"]
     if st.get("act_sit"):

@@ -1,0 +1,21 @@
+id: baby-bottle
+aliases: [feeding-bottle, milk-bottle, doodh-ki-botal]
+family: held
+summary: a baby's feeding bottle with milk and a teat (plain marks, no numbers)
+sort: 328
+hold: [0, -.5]
+box: [-.75, -2.4, .75, 1.6]
+grips2: [[-.85, .4], [.85, .4]]
+params: {color: f7f4ea, cap: 7fc4e8}
+physics: {shape: box, w: 1.5, h: 4.0, density: .8, bounce: .3, friction: .6, material: plastic, order: 47}
+draw:
+  shapes:
+    - {path: [[M, -.28, -1.5], [C, -.3, -2.1, -.18, -2.4, 0, -2.4], [C, .18, -2.4, .3, -2.1, .28, -1.5], [Z]], fill: e8b88a, ink: 1}
+    - {rrect: [-.6, -1.6, 1.2, .5, .12], fill: param:cap, ink: 1}
+    - {rrect: [-.7, -1.15, 1.4, 2.75, .35], fill: eef6fa, ink: 1}
+    - {rrect: [-.62, -.35, 1.24, 1.9, .3], fill: param:color}
+    - {line: [[.38, -.85], [.62, -.85]], stroke: 8a8f99, width: .5}
+    - {line: [[.38, -.35], [.62, -.35]], stroke: 8a8f99, width: .5}
+    - {line: [[.38, .15], [.62, .15]], stroke: 8a8f99, width: .5}
+    - {line: [[.38, .65], [.62, .65]], stroke: 8a8f99, width: .5}
+    - {line: [[-.4, -.9], [-.4, 1.2]], stroke: white, width: .9, alpha: .8}

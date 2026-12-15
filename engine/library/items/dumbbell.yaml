@@ -1,0 +1,19 @@
+id: dumbbell
+aliases: [dumbell, dumble, weight, gym-weight, dumbbells]
+family: held
+summary: "a gym dumbbell gripped at the bar (one hand, or one in each hand with held {right: dumbbell, left: dumbbell}); plain plates, no numbers"
+sort: 318
+hold: [0, 0]
+box: [-2.4, -1.25, 2.4, 1.25]
+grips2: [[-.6, 0], [.6, 0]]
+params: {color: 2a2a33, bar: b9bec7}
+physics: {shape: box, w: 4.8, h: 2.5, density: 4.0, bounce: .1, friction: .8, material: metal, order: 42}
+draw:
+  shapes:
+    - {rrect: [-1.6, -.25, 3.2, .5, .15], fill: param:bar, ink: 1}
+    - {rrect: [-2.4, -1.2, .75, 2.4, .25], fill: param:color, ink: 1}
+    - {rrect: [1.65, -1.2, .75, 2.4, .25], fill: param:color, ink: 1}
+    - {rrect: [-1.7, -.85, .3, 1.7, .1], fill: param:color, ink: 1}
+    - {rrect: [1.4, -.85, .3, 1.7, .1], fill: param:color, ink: 1}
+    - {line: [[-2.2, -.9], [-2.2, .6]], stroke: white, width: .7, alpha: .35}
+    - {line: [[1.85, -.9], [1.85, .6]], stroke: white, width: .7, alpha: .35}

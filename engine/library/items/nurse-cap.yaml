@@ -1,0 +1,11 @@
+id: nurse-cap
+aliases: [nurse-hat, sister-cap]
+family: worn
+attach: head
+summary: a white nurse cap on top of the head with a plain blue stripe (no cross or emblem)
+params: {color: fbfbf8, stripe: 4a7fd0}
+draw:
+  shapes:
+    - {poly: [[{rx: -.62}, {ry: -.86}], [{rx: -.48}, {ry: -1.3}], [{rx: .48}, {ry: -1.3}], [{rx: .62}, {ry: -.86}]], fill: param:color, ink: 1}
+    - {rect: [{rx: -.55}, {ry: -1.12}, {rx: 1.1}, {ry: .1}], fill: param:stripe}
+    - {line: [[{rx: -.48}, {ry: -1.3}], [0, {ry: -1.2}], [{rx: .48}, {ry: -1.3}]], stroke: {of: param:color, darker: .8}, width: .6}

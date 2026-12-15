@@ -511,6 +511,11 @@ def _check_cast(where, cast, data, root, errs, warns, char_ok):
                 errs.append(f"{cw}: '{k}' must be true or false")
         held = e.get("held")
         sides = items_mod.held_sides(held)
+        for hn, hprm in items_mod.held_params(held).items():
+            hi = items_mod.resolve(hn, items_mod.held_all())[0]
+            sp = items_mod.state_problem(hi, hprm) if hi else None
+            if sp:
+                warns.append(f"{cw}: held {sp}")
         if sides is not None:
             # one item per hand: {right: cup, left: phone} or {item: bottle, hand: left} (format 2)
             if not _is_v2(data):
@@ -551,6 +556,9 @@ def _check_cast(where, cast, data, root, errs, warns, char_ok):
                         continue
                     if how == "nearest":
                         warns.append(f"{cw}: worn item '{nm}' read as '{wi}'")
+                    sp = items_mod.state_problem(wi, prm)
+                    if sp:
+                        warns.append(f"{cw}: worn {sp}")
                     at = items_mod.get(wi)["attach"]
                     if at == "wrist":
                         at = "wrist-" + str(prm.get("hand", "left")).lower()

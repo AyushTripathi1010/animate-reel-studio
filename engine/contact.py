@@ -458,6 +458,8 @@ def apply(out, shot, t, d, R=None, framed=False):
             st["held_sides"] = sides
         if e_.get("_worn"):
             st["worn"] = list(e_["_worn"])
+        if e_.get("_held_params"):
+            st["item_params"] = dict(e_["_held_params"])
     acts = _acts(shot, d)
     by = {}
     for st in out:

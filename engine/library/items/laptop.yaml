@@ -1,0 +1,27 @@
+# the screen rectangle (text_slots.screen, hand radii about the origin) is where Stage 0d screens will draw; today it
+# is a plain lit screen
+id: laptop
+aliases: [notebook-computer, computer, laptop-computer]
+family: held
+summary: an open laptop (screen facing the camera, plain dark screen, no logo) carried in both hands or set on a desk; state closed
+sort: 310
+hold: [0, -2.0]
+hold_up: false
+box: [-3.9, -4.3, 3.9, 1.4]
+grips2: [[-3.6, .9], [3.6, .9]]
+two_hand: {at: [0, .5], angle: 0, grips: [[-3.55, .85], [3.55, .85]]}
+states: [open, closed]
+params: {color: 9aa1ab, screen: 35577f}
+text_slots: {screen: {box: [-2.8, -3.85, 5.6, 3.35], kind: screen}}
+physics: {shape: box, w: 7.6, h: 1.0, density: 1.6, bounce: .15, friction: .6, material: metal, order: 38}
+draw:
+  shapes:
+    - {rrect: [-3.25, -4.3, 6.5, 4.4, .3], fill: {of: param:color, darker: .55}, ink: 1, when: {state: [default, open]}}
+    - {rect: [-2.8, -3.85, 5.6, 3.35], fill: param:screen, when: {state: [default, open]}}
+    - {poly: [[-2.8, -3.85], [-.6, -3.85], [-2.8, -1.6]], fill: white, alpha: .18, when: {state: [default, open]}}
+    - {poly: [[-3.5, .05], [3.5, .05], [3.9, 1.35], [-3.9, 1.35]], fill: param:color, ink: 1, when: {state: [default, open]}}
+    - {line: [[-3.0, .45], [3.0, .45]], stroke: {of: param:color, darker: .72}, width: .6, when: {state: [default, open]}}
+    - {line: [[-3.2, .8], [3.2, .8]], stroke: {of: param:color, darker: .72}, width: .6, when: {state: [default, open]}}
+    - {rrect: [-.8, 1.0, 1.6, .25, .08], fill: {of: param:color, darker: .8}, when: {state: [default, open]}}
+    - {rrect: [-3.6, -.1, 7.2, .85, .3], fill: param:color, ink: 1, when: {state: closed}}
+    - {line: [[-3.4, .35], [3.4, .35]], stroke: {of: param:color, darker: .75}, width: .6, when: {state: closed}}

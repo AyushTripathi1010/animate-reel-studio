@@ -263,8 +263,21 @@ nearest item (`jhaadu` -> `broom`, `specs` -> `glasses`; the check names what it
     `texting` and `hold` hold ONE item at the chest (`texting` shows the phone);
   - no `gesture:` with a hand map: the mood's own gesture plays only if it leaves every item in a hand, else the arms
     stay down holding them.
-- **In both hands:** `broom`, `cricket-bat` and `plate` are carried in front of the body with each hand on its grip
-  (`held: broom`; any gesture is replaced by the carry). In a hand map, `{left: broom}` is the same two-hand carry
+- **States and colours of one use:** write the item as a mapping: `held: {item: book, state: open}`,
+  `held: {right: {item: ring-box, state: open}, left: bouquet}`, `wear: [{item: police-cap, color: 3a5a8a}]`,
+  `props: [{name: laptop, surface: desk, state: closed}]`. The states of each item are in Allowed values ("Item
+  states"); with none given an item in a hand shows its first state (a book is closed, a chappal shows its sole, an
+  umbrella is furled) and a placed or thrown one its plain look. A misspelt state is read as the nearest one (the
+  check says so); an unknown one is dropped.
+- **Long things hang from the hand** (ruler, belan, lathi, frying pan, spatula, a closed umbrella, a kettle): held at
+  one end, they hang below the grip, so at the chest they never cross the face. Items listed under "Items carried
+  at the side" (`suitcase`, `umbrella`) keep the arm down when no gesture is given: a suitcase hangs by its handle,
+  `state: trolley` stands its wheels on the floor whatever the body's height, and `state: open` holds the canopy
+  over the head with the shaft beside the face, on every body.
+- **In both hands:** the items listed in Allowed values ("items carried in both hands": `broom`, `cricket-bat`,
+  `plate`, `newspaper`, `laptop`, `tray`, `barbell`) are carried in front of the body with each hand on its grip
+  (`held: broom`; any gesture is replaced by the carry). Two of a one-hand item: `held: {right: dumbbell, left:
+  dumbbell}`. In a hand map, `{left: broom}` is the same two-hand carry
   (the hand is not used), and with a second item (`{right: cricket-bat, left: phone}`) the other item is not drawn.
 - **Worn:** `wear: [headphones, sunglasses, garland]` for one shot. Each item sits on one body part (head, ears,
   face, mouth, neck, back, wrist) and follows it in every pose and view (front, 3/4, side, back) and on every body
@@ -869,7 +882,7 @@ Every key the engine reads, set by set (any other key is reported as unknown):
 
 **Data insert kinds (`insert.kind`, format 2):** `bar_chart`, `count_up`, `scale_compare`, `timeline`
 
-**Physics items (`physics.bodies[].item`, format 2):** `phone`, `paper`, `note`, `tiffin`, `key`, `cup`, `report-card`, `book`, `ball`, `chalk`, `slipper`, `box`, `brick`, `debris`, `bottle`, `mic`, `broom`, `cricket-bat`, `plate`
+**Physics items (`physics.bodies[].item`, format 2):** `phone`, `paper`, `note`, `tiffin`, `key`, `cup`, `report-card`, `book`, `ball`, `chalk`, `slipper`, `box`, `brick`, `debris`, `bottle`, `mic`, `broom`, `cricket-bat`, `plate`, `ruler`, `belan`, `tv-remote`, `steel-bottle`, `glass`, `newspaper`, `notebook`, `pen`, `laptop`, `tray`, `kettle`, `lathi`, `dumbbell`, `barbell`, `umbrella`, `bouquet`, `ring-box`, `baby-bottle`, `frying-pan`, `spatula`, `suitcase`
 
 **Story beats (`beat:`, format 2):** `hook`, `setup`, `trouble`, `escalation`, `turn`, `climax`, `cliffhanger`, `recap`, `punchline`, `scare`, `reaction`, `fact`, `clue`, `gag`
 
@@ -897,11 +910,15 @@ Every key the engine reads, set by set (any other key is reported as unknown):
 
 **Key light (`light:`):** `upper-left`, `left`, `right`, `upper-right`, `top`
 
-**Held items (`cast[].held`: a name, `{right: <item>, left: <item>}` for one item per hand, or `{item, hand}`; `scroll` takes a mapping {item: scroll, text: ...}; items carried in both hands: broom, cricket-bat, plate):** `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup`, `bottle`, `mic`, `broom`, `cricket-bat`, `plate`, `scroll`
+**Held items (`cast[].held`: a name, `{right: <item>, left: <item>}` for one item per hand, or `{item, hand}`; `scroll` takes a mapping {item: scroll, text: ...}; items carried in both hands: broom, cricket-bat, plate, newspaper, laptop, tray, barbell):** `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup`, `bottle`, `steel-bottle`, `glass`, `mic`, `broom`, `cricket-bat`, `plate`, `ruler`, `belan`, `tv-remote`, `newspaper`, `notebook`, `pen`, `laptop`, `tray`, `kettle`, `lathi`, `dumbbell`, `barbell`, `umbrella`, `bouquet`, `ring-box`, `baby-bottle`, `frying-pan`, `spatula`, `suitcase`, `slipper`, `book`, `scroll`
 
-**Worn items (`cast[].wear`, format 2: a list of names or {item, <param>: value}; `watch` takes `hand: right`):** `backpack (back)`, `cap (head)`, `garland (neck)`, `glasses (face)`, `headphones (ears)`, `lollipop (mouth)`, `stethoscope (neck)`, `sunglasses (face)`, `watch (wrist)`, `whistle (mouth)`
+**Worn items (`cast[].wear`, format 2: a list of names or {item, <param>: value}; `watch` takes `hand: right`):** `backpack (back)`, `cap (head)`, `earphones (ears)`, `garland (neck)`, `glasses (face)`, `headphones (ears)`, `lollipop (mouth)`, `nurse-cap (head)`, `police-cap (head)`, `stethoscope (neck)`, `sunglasses (face)`, `watch (wrist)`, `whistle (mouth)`
 
-**Placed items (`props: [{name, surface: <piece name>, at: -1..1}]`, `{name, x, y, scale}`, shot `bg: {place: [...]}`, location `place:` or the `item` piece; any registry item):** `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup`, `scroll`, `bottle`, `mic`, `broom`, `cricket-bat`, `plate`, `backpack`, `ball`, `book`, `box`, `brick`, `cap`, `chalk`, `debris`, `garland`, `glasses`, `headphones`, `lollipop`, `matka`, `slipper`, `stethoscope`, `sunglasses`, `watch`, `whistle`
+**Item states (`state:` in a held / wear / place mapping, `held: {item: book, state: open}`; the first one is the look in a hand when none is given):** `tiffin: closed | open`, `glass: full | empty`, `notebook: closed | open`, `laptop: open | closed`, `tray: tea | empty`, `umbrella: closed | open`, `ring-box: closed | open`, `suitcase: carry | trolley`, `slipper: held`, `book: closed | open`
+
+**Items carried at the side (`carry: side`: held with no gesture, the arm hangs down):** `umbrella`, `suitcase`
+
+**Placed items (`props: [{name, surface: <piece name>, at: -1..1}]`, `{name, x, y, scale}`, shot `bg: {place: [...]}`, location `place:` or the `item` piece; any registry item):** `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup`, `scroll`, `bottle`, `steel-bottle`, `glass`, `mic`, `broom`, `cricket-bat`, `plate`, `ruler`, `belan`, `tv-remote`, `newspaper`, `notebook`, `pen`, `laptop`, `tray`, `kettle`, `lathi`, `dumbbell`, `barbell`, `umbrella`, `bouquet`, `ring-box`, `baby-bottle`, `frying-pan`, `spatula`, `suitcase`, `slipper`, `book`, `backpack`, `ball`, `box`, `brick`, `cap`, `chalk`, `debris`, `earphones`, `garland`, `glasses`, `headphones`, `lollipop`, `matka`, `mic-stand`, `nurse-cap`, `police-cap`, `reception-bell`, `stethoscope`, `sunglasses`, `watch`, `whistle`
 
 **Scroll keys (`cast[].scroll`: an open scroll in both hands; text: a line, a list or {hindi: [...], english: [...]}):** `at`, `close`, `dur`, `every`, `hold`, `open`, `reveal`, `text`
 

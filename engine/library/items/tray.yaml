@@ -1,0 +1,22 @@
+id: tray
+aliases: [serving-tray, thaal, chai-tray]
+family: held
+summary: "a steel serving tray carried in both hands with two glasses of chai (state empty: nothing on it)"
+sort: 312
+hold: [0, -.4]
+box: [-3.8, -1.9, 3.8, .7]
+grips2: [[-3.7, .2], [3.7, .2]]
+two_hand: {at: [0, .66], angle: 0, grips: [[-3.6, .25], [3.6, .25]]}
+states: [tea, empty]
+params: {color: c4c9d0, tea: c98a4b}
+physics: {shape: box, w: 7.6, h: .8, density: 1.4, bounce: .3, friction: .5, material: metal, order: 39}
+draw:
+  shapes:
+    - {poly: [[-1.9, -1.75], [-.9, -1.75], [-1.0, .0], [-1.8, .0]], fill: eef6fa, ink: 1, when: {state: [default, tea]}}
+    - {poly: [[-1.88, -1.35], [-.92, -1.35], [-1.0, -.05], [-1.8, -.05]], fill: param:tea, when: {state: [default, tea]}}
+    - {poly: [[.9, -1.75], [1.9, -1.75], [1.8, .0], [1.0, .0]], fill: eef6fa, ink: 1, when: {state: [default, tea]}}
+    - {poly: [[.92, -1.35], [1.88, -1.35], [1.8, -.05], [1.0, -.05]], fill: param:tea, when: {state: [default, tea]}}
+    - {line: [[-1.65, -1.55], [-1.58, -.25]], stroke: white, width: .7, alpha: .7, when: {state: [default, tea]}}
+    - {line: [[1.15, -1.55], [1.22, -.25]], stroke: white, width: .7, alpha: .7, when: {state: [default, tea]}}
+    - {rrect: [-3.8, -.05, 7.6, .7, .3], fill: param:color, ink: 1}
+    - {line: [[-3.3, .12], [3.3, .12]], stroke: white, width: .7, alpha: .7}

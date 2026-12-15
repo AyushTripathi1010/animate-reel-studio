@@ -34,7 +34,8 @@ from .anim import tsec
 # order, the ones drawn by rig.draw_item about the hand origin (holdable items), and
 # item -> (shape, w, h in hand radii, density, elasticity, friction, material)
 ITEMS = items_mod.phys_ids()
-RIG_ITEMS = {k for k in ITEMS if items_mod.get(k)["holdable"]}     # drawn by rig.draw_item
+# drawn by rig.draw_item (a thrown item that can also be held, the slipper or the book, keeps its physics look)
+RIG_ITEMS = {k for k in ITEMS if items_mod.get(k)["holdable"] and items_mod.get(k)["family"] != "thrown"}
 SHAPES = items_mod.phys_table()
 DEFAULT_R = 10.0          # hand radius in design px of a body not spawned from a character (a full shot's hand)
 GRAVITY = 2600.0

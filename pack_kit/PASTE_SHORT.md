@@ -118,11 +118,15 @@ publish:
   `thumbs-up`, `chin`, `scratch-head`, `salute`, `hand-on-neck`, `point-up`, `phone`); the catalog's two-hand
   gestures hide the held item. One item in each hand: `held: {right: bottle, left: phone}`; the empty hand makes a
   one-hand gesture, and with BOTH hands full use `gesture: none` (any other gesture hides an item; `phone` with a
-  phone is fine). `broom`, `cricket-bat` and `plate` are carried in both hands, alone (`held: broom`).
+  phone is fine). The catalog's "carried in both hands" items (`broom`, `plate`, `newspaper`, `laptop`, `tray`,
+  `barbell`, ...) are held alone (`held: newspaper`). An item with states (catalog "item states") takes one as
+  `held: {item: book, state: open}` or `held: {right: {item: ring-box, state: open}, left: bouquet}`.
 - **Worn for one shot:** `wear: [headphones, sunglasses]` (catalog "worn items"); a colour as
-  `{item: cap, color: "1f6fd1"}`, the watch on the right wrist as `{item: watch, hand: right}`.
+  `{item: cap, color: "1f6fd1"}`, the watch on the right wrist as `{item: watch, hand: right}`. Jobs: `police-cap`,
+  `nurse-cap`, `stethoscope`, `whistle`; music: `headphones`, `earphones`.
 - **Objects in the set:** `props: [{name: matka, surface: <piece of the location>, at: -0.5}]` puts a catalog item
-  on a table, counter or stall; `{name: matka, x: 600, y: 1000}` on the floor. Write `surface:`, never `on:`.
+  on a table, counter or stall (`{name: reception-bell, surface: counter}`, `{name: laptop, surface: desk}`);
+  `{name: mic-stand, x: 600, y: 1000}` on the floor. Write `surface:`, never `on:`.
 - **Length:** speech runs about 2.6 words a second and every line adds about half a second. For `target_seconds: T`
   write about 2 x T words of dialogue in total (20 s: about 40 words; 30 s: about 60 words, 8-12 lines). The Studio
   warns when its estimate is more than 25 % off the target.
@@ -255,7 +259,7 @@ It comes at the very end of this message, after the catalog.
 
 ---
 
-# Catalog (short, version f6903c)
+# Catalog (short, version ccf3f0)
 
 characters: arjun (Runner); bunty (Student); chanakya (Teacher); chintu (Kid); chudail (Ghost); dadi (Grandmother); mummy (Mother); narrator (Host); pappu (Student); principal (Principal); riya (Student); sir (Teacher); tommy (Dog)
 genres: comedy (sfx boing, boom, click, deflate, ding, heartbeat, phone-ping, pop, ring, sad-trombone, slam, soul-rise, swoosh-up, thud, whoosh); drama (sfx bell, ding, heartbeat, phone-ping, slam, sting, thud, whoosh); facts (sfx click, ding, pop, riser, swoosh-up, thud, whoosh); horror (sfx bell, boom, creak, ding, glitch, heartbeat, phone-ping, riser, slam, sting, thud, thunder, whisper, whoosh, wind); kids (sfx boing, ding, phone-ping, pop, slide-down, sparkle, thud, whoosh); motivational (sfx boom, ding, footsteps, heartbeat, impact, riser, sparkle, thud, whoosh); mythology (sfx bell, boom, conch, ding, sting, thud, whoosh); romance (sfx ding, heartbeat, phone-ping, pop, sparkle, thud, whoosh); thriller (sfx boom, ding, glitch, heartbeat, hit, phone-ping, riser, slam, thud, tick, whoosh)
@@ -267,7 +271,7 @@ sizes: wide, full, medium, close-up, ecu, insert, two-shot, ots, pov, split
 angles: eye, low, high, dutch, top
 cameras: static, push-in, pull-out, pan-left, pan-right, shake, zoom-punch, slow-zoom, slow-push, punch-in, snap-zoom-out, pan, whip-pan, track
 transitions: cut, whoosh-cut, flash, fade-black, glitch, iris, whip-pan, match-cut, object-wipe, smash-cut, sound-lead
-held: phone, report-card, paper, tiffin, note, key, cup, bottle, mic, broom, cricket-bat, plate
+held: phone, report-card, paper, tiffin, note, key, cup, bottle, steel-bottle, glass, mic, broom, cricket-bat, plate, ruler, belan, tv-remote, newspaper, notebook, pen, laptop, tray, kettle, lathi, dumbbell, barbell, umbrella, bouquet, ring-box, baby-bottle, frying-pan, spatula, suitcase, slipper, book
 chairs: plastic, stool, wooden, seat, stone
 actions: give, handshake, hug, sit, stand
 positions: center, left, right, far-left, far-right, front, back, back-left, back-right

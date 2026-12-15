@@ -118,11 +118,15 @@ publish:
   `thumbs-up`, `chin`, `scratch-head`, `salute`, `hand-on-neck`, `point-up`, `phone`); the catalog's two-hand
   gestures hide the held item. One item in each hand: `held: {right: bottle, left: phone}`; the empty hand makes a
   one-hand gesture, and with BOTH hands full use `gesture: none` (any other gesture hides an item; `phone` with a
-  phone is fine). `broom`, `cricket-bat` and `plate` are carried in both hands, alone (`held: broom`).
+  phone is fine). The catalog's "carried in both hands" items (`broom`, `plate`, `newspaper`, `laptop`, `tray`,
+  `barbell`, ...) are held alone (`held: newspaper`). An item with states (catalog "item states") takes one as
+  `held: {item: book, state: open}` or `held: {right: {item: ring-box, state: open}, left: bouquet}`.
 - **Worn for one shot:** `wear: [headphones, sunglasses]` (catalog "worn items"); a colour as
-  `{item: cap, color: "1f6fd1"}`, the watch on the right wrist as `{item: watch, hand: right}`.
+  `{item: cap, color: "1f6fd1"}`, the watch on the right wrist as `{item: watch, hand: right}`. Jobs: `police-cap`,
+  `nurse-cap`, `stethoscope`, `whistle`; music: `headphones`, `earphones`.
 - **Objects in the set:** `props: [{name: matka, surface: <piece of the location>, at: -0.5}]` puts a catalog item
-  on a table, counter or stall; `{name: matka, x: 600, y: 1000}` on the floor. Write `surface:`, never `on:`.
+  on a table, counter or stall (`{name: reception-bell, surface: counter}`, `{name: laptop, surface: desk}`);
+  `{name: mic-stand, x: 600, y: 1000}` on the floor. Write `surface:`, never `on:`.
 - **Length:** speech runs about 2.6 words a second and every line adds about half a second. For `target_seconds: T`
   write about 2 x T words of dialogue in total (20 s: about 40 words; 30 s: about 60 words, 8-12 lines). The Studio
   warns when its estimate is more than 25 % off the target.

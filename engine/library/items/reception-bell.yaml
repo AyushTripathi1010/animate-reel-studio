@@ -1,0 +1,13 @@
+# placed: drawn standing on its line (the lowest ink point on the surface); `place.r` is px per drawing unit
+id: reception-bell
+aliases: [bell, hotel-bell, counter-bell, service-bell, desk-bell, ding-bell]
+family: placed
+summary: "a hotel reception bell set on a counter (ding!); props [{name: reception-bell, surface: counter}]"
+params: {color: e2b34a, base: 2a2a33}
+draw:
+  shapes:
+    - {rrect: [-2.1, -.55, 4.2, .6, .2], fill: param:base, ink: 1}
+    - {path: [[M, -1.75, -.55], [C, -1.75, -2.6, 1.75, -2.6, 1.75, -.55], [Z]], fill: param:color, ink: 1}
+    - {rrect: [-.18, -2.55, .36, .45, .08], fill: 8a8f99, ink: .8}
+    - {ellipse: [0, -2.62, .42, .14], fill: 8a8f99, ink: .8}
+    - {arc: [0, -.9, 1.25, 3.6, 4.4], stroke: white, width: .9, alpha: .7}

@@ -393,8 +393,8 @@ Each item is one beat. Spoken items need `speaker` + `text`; a silent beat has `
 | `shot` | str | no | auto (4.4) | from catalog: `shot.sizes` | size hint for this line's shot |
 | `angle` | str | no | `eye` | from catalog: `shot.angles` | — |
 | `gesture` | str | no | from the emotion (engine default pose) | from catalog: `gestures` | the speaker's gesture |
-| `held` | str or map | no | — | from catalog: `held_items`; one item per hand `{right: bottle, left: phone}` or `{item, hand}` | the speaker holds it (Stage 0a: names by alias or nearest match, F `S04`) |
-| `wear` | list | no | — | from catalog `items.worn`: names or `{item, <param>: value}` (`color`, the watch's `hand`) | the speaker wears them in this line's shot (engine cast `wear`) |
+| `held` | str or map | no | — | from catalog: `held_items`; one item per hand `{right: bottle, left: phone}` or `{item, hand}`; a state from catalog `items.states`: `{item: book, state: open}`, `{right: {item: ring-box, state: open}, left: bouquet}` | the speaker holds it (Stage 0a: names by alias or nearest match, F `S04`; a misspelt state is read as the item's nearest state, F `S04`, an unknown one dropped, W `R03`) |
+| `wear` | list | no | — | from catalog `items.worn`: names or `{item, <param>: value}` (`color`, the watch's `hand`, `state` from `items.states`) | the speaker wears them in this line's shot (engine cast `wear`) |
 | `action` | map | no | — | one contact verb (catalog `actions`); `from` defaults to the speaker; times as strings | engine `action: [...]` |
 | `sfx` | list | no | — | `[{name, at: "0.2s"}]` from catalog `sound.sfx` | engine `sfx` |
 | `reaction` | map | no | — | `{<listener id>: <emotion>}` | listeners' moods; reaction shot mood |
@@ -1859,7 +1859,7 @@ worn with their attach point, placed, params, aliases, summary) and in CATALOG.m
 
 | Field | Accepted | Importer |
 |---|---|---|
-| line / cast `held` | a name, `{right, left}`, `{item, hand}`; `broom`, `cricket-bat`, `plate` are carried in both hands | exact → alias (the entry's `aliases`) → nearest (>= 0.85, unique) → F `S04`; unknown → W `R03` dropped |
+| line / cast `held` | a name, `{right, left}`, `{item, hand}`, `{item, state}` (a hand value may be `{item, state}`); catalog `items.two_hand` are carried in both hands | exact → alias (the entry's `aliases`) → nearest (>= 0.85, unique) → F `S04`; unknown → W `R03` dropped |
 | line / cast `wear` | names or `{item, <param>}` of `items.worn` | same; one entry per attach point is expected (two hats are both drawn, the engine warns) |
 | shot / line `props` | catalog props, pack props (`props/<id>.yaml`, still first), then registry items | registry items keep `x`, `y`, `scale`, `flip`, `surface`, `at`, `color` |
 | location piece `item` | `params: {item: <registry id>, scale}` | `item` matched like `held` |

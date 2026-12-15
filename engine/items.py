@@ -14,6 +14,11 @@ keep by hand are views of it:
 Attach points (`attach:` of a worn item, or how a held item is carried):
     hand (either hand, one item per hand), two-hand (both hands on the item's grips), mouth, head, ears, face
     (glasses), neck, chest, back, waist, wrist; and placed (on the floor or on a surface piece).
+Item states (`states: [closed, open]`): a per-use `state` ({item: book, state: open} in held / wear / place) picks
+shapes with `when: {state: ..}`; in a hand with none given the first state is drawn, placed or thrown the `default`
+look. An item with draw.code and draw.shapes (the tiffin) keeps its code drawing for the default and first state.
+`carry: side` (suitcase, umbrella): held with no gesture, the arm hangs down; `hold_up: false`: never raised to the
+upper chest in a medium shot. Long things hang below the grip (`hold` with a positive y) so they never cross the face.
 Worn items are drawn in a body-part frame that follows the rig (head turn, torso turn, arm), so they fit every
 pose, view (front, 3/4, side, back) and body type (normal, saree, kid, old, heavy, the detail tier).
 """
@@ -28,13 +33,13 @@ FAMILIES = ("held", "worn", "thrown", "placed")
 ATTACH = ("hand", "two-hand", "mouth", "head", "ears", "face", "neck", "chest", "back", "waist", "wrist")
 FRAME_OF = {"head": "head", "ears": "head", "face": "face", "mouth": "mouth", "neck": "torso", "chest": "torso",
             "back": "torso", "waist": "torso", "wrist": "wrist"}
-FRAME_VARS = {"hand": ("r", "w", "h"), "head": ("rx", "ry", "ex", "fx", "s"), "face": ("rx", "ex", "er", "ry"),
+FRAME_VARS = {"hand": ("r", "w", "h", "hu", "hx", "hb", "hf"), "head": ("rx", "ry", "ex", "fx", "s"), "face": ("rx", "ex", "er", "ry"),
               "mouth": ("rx", "mw", "ry", "s"), "torso": ("tw", "T", "tb", "bx", "bk", "sw", "s"),
               "wrist": ("ww", "r")}
 PHYS_MATERIALS = ("plastic", "soft", "metal", "clay", "wood", "rubber", "chalk", "stone", "glass", "cloth")
 KEYS = {"id", "aliases", "family", "summary", "needs", "fallback", "sort", "legacy", "holdable", "v2_only", "hold",
         "box", "grips2", "hold_up", "two_hand", "physics", "params", "states", "draw", "attach", "views", "place",
-        "sound", "text_slots", "units", "hide_talking"}
+        "sound", "text_slots", "units", "hide_talking", "carry"}
 ATTACH_ORDER = {"back": 0, "waist": 1, "chest": 2, "neck": 3, "wrist": 4, "ears": 5, "head": 6, "face": 7,
                 "mouth": 8}
 PLACE_R = 11.0          # design px per drawing unit of a placed item (about an adult's hand radius)
@@ -67,7 +72,8 @@ def _check(raw, e, warns):
     g2 = raw.get("grips2")
     e["grips2"] = ((_pair(g2[0], (-1.0, 0.0)), _pair(g2[1], (1.0, 0.0)))
                    if isinstance(g2, list) and len(g2) == 2 else None)
-    e["hold_up"] = raw.get("hold_up", "auto")
+    e["hold_up"] = raw.get("hold_up", "auto")        # false: never raised to the upper chest in a medium shot
+    e["carry"] = "side" if str(raw.get("carry", "chest")) == "side" else "chest"   # side: hangs from a lowered arm
     th = raw.get("two_hand")
     if isinstance(th, dict):
         gr = th.get("grips") if isinstance(th.get("grips"), list) and len(th.get("grips")) == 2 else [[-1.4, 0], [1.4, 0]]
@@ -94,9 +100,10 @@ def _check(raw, e, warns):
     e["draw"] = {}
     if d.get("code"):
         e["draw"]["code"] = str(d["code"])
-    elif isinstance(d.get("shapes"), list):
+    if isinstance(d.get("shapes"), list):
+        # with draw.code too: the code draws the default look (and the first state), the shapes the other states
         e["draw"]["shapes"] = d["shapes"]
-    else:
+    if not e["draw"]:
         warns.append(f"items/{fid}: no draw (needs draw.code or draw.shapes; skipped)")
         return None
     at = raw.get("attach")
@@ -231,6 +238,66 @@ def code_of(item):
     return e["draw"].get("code")
 
 
+def look(e, params=None, hand=False):
+    """The state an item is drawn in: a per-use `state` (held / wear / place mapping), else in a hand its first
+    declared state (a book is closed, a slipper shows its sole), else None (the default look: lying, flying)."""
+    st = (params or {}).get("state") if isinstance(params, dict) else None
+    if st:
+        return str(st)
+    if hand and e and e.get("states"):
+        return e["states"][0]
+    return None
+
+
+def by_code(e, state):
+    """True: the built-in drawer (draw.code) draws this look. An item with draw.code and draw.shapes draws its
+    default look and first state with the code and its other states (when: {state: ...}) with the shapes."""
+    if e is None or "code" not in e["draw"]:
+        return False
+    if "shapes" not in e["draw"]:
+        return True
+    return state in (None, "default") or bool(e["states"] and state == e["states"][0])
+
+
+def state_problem(item, params):
+    """A warning text if a per-use `state` is not one of the item's states (with the nearest one), else None."""
+    e = get(item)
+    st = (params or {}).get("state") if isinstance(params, dict) else None
+    if e is None or st is None:
+        return None
+    if str(st) in e["states"]:
+        return None
+    if not e["states"]:
+        return f"'{e['id']}' has no states (state '{st}' ignored)"
+    import difflib
+    near = difflib.get_close_matches(str(st).lower(), e["states"], n=1, cutoff=.5)
+    hint = f" (did you mean '{near[0]}'?)" if near else ""
+    return f"'{e['id']}' has no state '{st}'{hint} (states: {', '.join(e['states'])})"
+
+
+def fix_state(item, params):
+    """Per-use params with a mistyped `state` read as the item's nearest state (the pack importer and the
+    renderer read typos the same way); an unknown state is dropped (the default look)."""
+    e = get(item)
+    if e is None or not isinstance(params, dict) or params.get("state") is None:
+        return params
+    st = str(params["state"])
+    if st in e["states"]:
+        return params
+    import difflib
+    near = difflib.get_close_matches(st.lower(), e["states"], n=1, cutoff=.5)
+    out = {k: v for k, v in params.items() if k != "state"}
+    if near:
+        out["state"] = near[0]
+    return out
+
+
+def carry_side(item):
+    """True: the item hangs from a lowered arm (a suitcase): a held one with no gesture keeps the arm down."""
+    e = get(item)
+    return bool(e and e.get("carry") == "side")
+
+
 def is_two_hand(item):
     e = get(item)
     return bool(e and e["two_hand"])
@@ -263,18 +330,33 @@ def draw_shapes(c, e, vars_, unit, lw, params=None, t=0.0, roles=None, pass_="ne
     for k, v in (params or {}).items():
         if v is not None:
             p[k] = v
+    if state is None and p.get("state") is not None:
+        state = str(p["state"])
     env = shapes.Env(vars_, unit, p, roles or {}, t, state, pass_, view, lw, ears, turn)
     shapes.draw(c, e["draw"]["shapes"], env)
 
 
-def draw_item(c, item, r, lw, params=None, t=0.0):
-    """A shapes-drawn item about its hand origin (r = hand radius). -> False if the item has no shapes."""
+def hand_vars(r, head=None):
+    """Hand-frame variables: r (hand radius), and from the drawing origin to the holder's body: hu (up to the top
+    of the head), hx (across to the head's centre), hb (across to just beside the head on the hand's side) and hf
+    (down to the floor the feet stand on), in px. With no body (a catalog sheet, a hand-off, a physics body): a
+    head 10 r above the origin and the floor 12 r below."""
+    if head is None:
+        return {"hu": 10 * r, "hx": 0.0, "hb": -5.0 * r, "hf": 12 * r}
+    hu, hx, rx = head[:3]
+    hf = head[3] if len(head) > 3 else 12 * r
+    return {"hu": hu, "hx": hx, "hb": hx - (1 if hx >= 0 else -1) * (rx + .8 * r), "hf": hf}
+
+
+def draw_item(c, item, r, lw, params=None, t=0.0, head=None):
+    """A shapes-drawn item about its hand origin (r = hand radius). -> False if the item has no shapes.
+    head: (up, across, head_rx) from the origin to the holder's head top / centre (hand_vars)."""
     e = get(item)
     if e is None or "shapes" not in e["draw"]:
         return False
     ph = e["physics"]
     w, h = (ph["w"] * r, ph["h"] * r) if ph else (2 * r, 2 * r)
-    draw_shapes(c, e, {"r": r, "w": w, "h": h}, "r", lw, params, t)
+    draw_shapes(c, e, dict(hand_vars(r, head), r=r, w=w, h=h), "r", lw, params, t, state=look(e, params, hand=True))
     return True
 
 
@@ -283,7 +365,7 @@ def draw_phys(c, item, r, w, h, lw, params=None):
     e = get(item)
     if e is None or "shapes" not in e["draw"]:
         return False
-    draw_shapes(c, e, {"r": r, "w": w, "h": h}, "r", lw, params)
+    draw_shapes(c, e, dict(hand_vars(r), r=r, w=w, h=h), "r", lw, params)
     return True
 
 
@@ -295,12 +377,13 @@ def _draw_local(c, e, r, lw, params=None, t=0.0, roles=None):
         vs = {v: r for v in FRAME_VARS[fr]}
         for ps in ("far", "near"):
             draw_shapes(c, e, vs, FRAME_VARS[fr][0], lw, params, t, roles, ps)
-    elif "shapes" in e["draw"]:
+    elif "shapes" in e["draw"] and not by_code(e, look(e, params)):
         ph = e["physics"]
         w, h = (ph["w"] * r, ph["h"] * r) if ph else (2 * r, 2 * r)
-        draw_shapes(c, e, {"r": r, "w": w, "h": h}, "r", lw, params, t, roles)
+        draw_shapes(c, e, dict(hand_vars(r), r=r, w=w, h=h), "r", lw, params, t, roles,
+                    state=look(e, params) or "default")
     else:
-        rig.draw_item(c, e["id"], r, lw)
+        rig.draw_item(c, e["id"], r, lw, params)
 
 
 def draw_placed(c, item, x, y, scale=1.0, lw=None, params=None, t=0.0, pal=None, flip=False):
@@ -315,7 +398,7 @@ def draw_placed(c, item, x, y, scale=1.0, lw=None, params=None, t=0.0, pal=None,
     c.save(); c.translate(x, y)
     if flip:
         c.scale(-1, 1)
-    c.translate(0, -(e["place"]["base"] * r if e["place"]["base"] else _base_of(e, r)))
+    c.translate(0, -(e["place"]["base"] * r if e["place"]["base"] else _base_of(e, r, look(e, params))))
     _draw_local(c, e, r, lw, params, t, roles_of(None, pal))
     c.restore()
     return True
@@ -324,14 +407,14 @@ def draw_placed(c, item, x, y, scale=1.0, lw=None, params=None, t=0.0, pal=None,
 _BASE = {}
 
 
-def _base_of(e, r):
+def _base_of(e, r, state=None):
     """Lowest ink point of the drawing (px below its origin) so a placed item stands on its line."""
     import cairo
-    key = (e["id"], round(r, 3))
+    key = (e["id"], round(r, 3), state)
     if key not in _BASE:
         rs = cairo.RecordingSurface(cairo.CONTENT_COLOR_ALPHA, None)
         cc = cairo.Context(rs)
-        _draw_local(cc, e, r, 0.0, None, 0.0, {k: "888888" for k in shapes.ROLE_KEYS})
+        _draw_local(cc, e, r, 0.0, {"state": state} if state else None, 0.0, {k: "888888" for k in shapes.ROLE_KEYS})
         _x, y, _w, hh = rs.ink_extents()
         _BASE[key] = y + hh if hh > 0 else 0.0
     return _BASE[key]
@@ -563,10 +646,10 @@ def draw_two_hand(c, C, J, pose, lw):
     if th["dir"] < 0:
         c.scale(-1, 1)
     r = th["r"]
-    if "shapes" in e["draw"]:
+    if "shapes" in e["draw"] and not by_code(e, look(e, th.get("params"), hand=True)):
         draw_item(c, item, r, lw, th.get("params"), float(pose.get("t", 0.0) or 0.0))
     else:
-        rig.draw_item(c, item, r, lw)
+        rig.draw_item(c, item, r, lw, th.get("params"))
     c.restore()
 
 
@@ -598,14 +681,42 @@ def held_sides(h):
     {item: bottle, hand: left})."""
     if not isinstance(h, dict):
         return None
-    sides = {SIDE_WORDS[str(k).lower()]: str(v) for k, v in h.items()
-             if str(k).lower() in SIDE_WORDS and isinstance(v, str) and v}
+    sides = {}
+    for k, v in h.items():
+        if str(k).lower() not in SIDE_WORDS:
+            continue
+        if isinstance(v, dict):                 # {right: {item: book, state: open}}
+            v = v.get("item") or v.get("id")
+        if isinstance(v, str) and v:
+            sides[SIDE_WORDS[str(k).lower()]] = v
     if sides:
         return sides
     hand = str(h.get("hand") or "").lower()
     if hand in SIDE_WORDS and h.get("item"):
         return {SIDE_WORDS[hand]: str(h["item"])}
     return None
+
+
+USE_SKIP = ("item", "id", "hand")
+
+
+def held_params(h):
+    """Per-use params of a cast `held:` ({item: book, state: open}, {right: {item: book, state: open}, left: pen},
+    {item: umbrella, hand: left, state: open}) -> {name as written: {state, colour params ...}}."""
+    out = {}
+    if not isinstance(h, dict):
+        return out
+    for k, v in h.items():
+        if str(k).lower() in SIDE_WORDS and isinstance(v, dict) and (v.get("item") or v.get("id")):
+            prm = {a: b for a, b in v.items() if a not in USE_SKIP}
+            if prm:
+                out[str(v.get("item") or v.get("id"))] = prm
+    nm = h.get("item") or h.get("id")
+    if isinstance(nm, str) and nm and nm != "scroll" and not h.get("text"):
+        prm = {a: b for a, b in h.items() if a not in USE_SKIP and str(a).lower() not in SIDE_WORDS}
+        if prm:
+            out[nm] = prm
+    return out
 
 
 def resolve_episode(ep):
@@ -647,6 +758,13 @@ def resolve_episode(ep):
                 continue
             h = e.get("held")
             sides = held_sides(h)
+            hp = {}
+            for nm, prm in held_params(h).items():
+                i, _how = resolve(nm, hold_ok)
+                if i:
+                    hp[i] = fix_state(i, prm)
+            if hp:
+                e["_held_params"] = hp
             if sides is not None:
                 out = {}
                 for k, v in sides.items():
@@ -673,5 +791,5 @@ def resolve_episode(ep):
                 for nm, prm in w:
                     i, _how = resolve(nm, worn)
                     if i:
-                        ok.append((i, prm))
+                        ok.append((i, fix_state(i, prm)))
                 e["_worn"] = ok
