@@ -490,7 +490,7 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
                lean=0.0, tilt=0.0, x=0.0, ground=0.0, held=None, stance=1.0, bob=0.0, reach=None,
                item=None, crouch=None, lift=None, feet=None, weight=0.0, swing=0.0, stance_crouch=None,
                walk_hip=None, feet_f=None, clear=None, hp=0.0, turn=None, hand_to=None, ext_grip=None, sit=None,
-               emo=None, face_add=None, listen=False, gt=None):
+               emo=None, face_add=None, listen=False, gt=None, vis=None):
     """High-level pose -> pose dict (feet, hands and face parameters filled in; solve() + draw() use it).
 
     Ground contact (S4): both feet are planted on the ground line (the sole's outer ink edge is exactly at
@@ -536,7 +536,12 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
     idle layer and listener beats (lean: forward along the facing, faded out for a frontal body; lean_x: sideways;
     tilt: head roll in radians; an emotion's head pitch never turns the head against a clear eyeline pitch); face_add = {open, brow, smile, ...} adds to the face parameters (listener beats);
     listen: a listener while someone else speaks (mouth closed, rig.LISTEN_MOUTH); gt: the gestures' own clock
-    (None = t; a hold freezes the gestures while breathing and blinks go on)."""
+    (None = t; a hold freezes the gestures while breathing and blinks go on).
+
+    S11 lip sync: vis = the frame's mouth shape from the audio (engine/lipsync.py: closed / small / wide / round),
+    or None (no analysis: the talk level alone picks the shape, as before). mouth_shape() turns it into the drawn
+    shape for the expression (a happy wide is a grin, an angry wide a shout, a closed mouth keeps the mood's
+    closed line)."""
     e = expr(mood)
     if gt is None:
         gt = t
@@ -549,6 +554,7 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
         e = dict(e)
         e["mouth"] = LISTEN_MOUTH.get(e["mouth"], e["mouth"])
         talk = 0.0
+        vis = None
     if ht is None:
         ht = f
     if blink is None:
@@ -587,7 +593,7 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
                 tilt=tilt + e.get("chin", 0.0) * (1 if f >= 0 else -1), bob=bob - bounce,
                 breathe=math.sin(t * 2.2 + C["seed"] % 7), held=dict(held or {}), hand_kind={"R": "relax", "L": "relax"},
                 hipk=HIPK - .16 * crouch, crouch=crouch, weight=float(weight),
-                hp=max(-1.0, min(1.0, float(hp or 0.0))), listen=bool(listen))
+                hp=max(-1.0, min(1.0, float(hp or 0.0))), listen=bool(listen), vis=vis)
     if walk_hip is not None and C["kind"] == "human":
         top, amp, dip = walk_hip
         h_hi = min(C["leg"] * pose["hipk"], float(top))
@@ -2184,8 +2190,23 @@ def _ell(x, y, a, b, n=20):
     return [(x + a * math.cos(TAU * k / n), y + b * math.sin(TAU * k / n)) for k in range(n)]
 
 
-def mouth_shape(e, m):
-    """The mouth shape _mouth draws for expression e at talk level m."""
+# S11 lip sync: the drawn shape for an audio mouth shape (engine/lipsync.py), per expression group
+VIS_SHAPES = ("closed", "small", "wide", "round")
+VIS_WIDE = {"happy": "grin", "laugh": "grin", "evil": "grin", "angry": "shout"}
+VIS_SMALL = {"angry": "teeth"}
+
+
+def mouth_shape(e, m, vis=None):
+    """The mouth shape _mouth draws for expression e at talk level m. vis: the lip-sync shape (closed, small, wide,
+    round) or None (the talk level alone decides, as before S11)."""
+    if vis is not None:
+        if vis == "closed" or m <= .02:
+            return LISTEN_MOUTH.get(e["mouth"], e["mouth"])       # lips together, the mood's closed line
+        if vis == "wide":
+            return VIS_WIDE.get(e["name"], "wide")
+        if vis == "small":
+            return VIS_SMALL.get(e["name"], "small")
+        return "round"
     shape = e["mouth"]
     if m > .08:
         if e["name"] in ("shocked", "scared"):
@@ -2204,7 +2225,7 @@ def mouth_outline(C, pose, x, y, w, m, v=1.0):
     m (head space, the ink's width not included): the face fit keeps them inside the head."""
     e = pose["expr"]
     s = C["hs"] * v
-    shape = mouth_shape(e, m)
+    shape = mouth_shape(e, m, pose.get("vis"))
     smile = e["smile"]
     if shape in ("closed", "flat"):
         k = smile * 10 * s if shape == "closed" else 0
@@ -2237,14 +2258,37 @@ def mouth_outline(C, pose, x, y, w, m, v=1.0):
     if shape == "shock":
         rx_, ry_, yy = 13 * w, 22 * s, y + 8 * s
     elif shape == "small":
-        rx_, ry_, yy = 11 * w, (5 + 6 * m) * s, y + 3 * s
+        rx_, ry_, yy = _small_dims(pose.get("vis"), w, m, s, y)
     elif shape == "round":
-        rx_, ry_, yy = 11 * w, (11 + 8 * m) * s, y + 6 * s
+        rx_, ry_, yy = _round_dims(pose.get("vis"), w, m, s, y)
     elif shape == "shout":
         rx_, ry_, yy = 22 * w, (10 + 10 * m) * s, y + 5 * s
     else:
         rx_, ry_, yy = 21 * w, (9 + 9 * m) * s, y + 4 * s
     return _ell(x, yy, rx_, ry_)
+
+
+# the lip-sync round O: narrower than small and wide, never lower or taller than the wide mouth (the face fit then
+# keeps the same room for it); before S11 talk-level rounds (shocked, scared) used 11 x (11 + 8m) at +6
+ROUND_RX, ROUND_RY0, ROUND_RY1, ROUND_DY = 9.5, 9.0, 8.0, 5.0
+
+
+SMALL_RX, SMALL_RY0, SMALL_RY1 = 12.0, 4.0, 4.0     # the lip-sync small mouth: a flat slit-oval (never an O)
+
+
+def _small_dims(vis, w, m, s, y):
+    """(rx, ry, centre y) of the small mouth: flatter for a lip-sync viseme (S11: it must read apart from the round
+    O at any openness), else the older talk-level small."""
+    if vis is not None:
+        return SMALL_RX * w, (SMALL_RY0 + SMALL_RY1 * m) * s, y + 3 * s
+    return 11 * w, (5 + 6 * m) * s, y + 3 * s
+
+
+def _round_dims(vis, w, m, s, y):
+    """(rx, ry, centre y) of the round mouth: the lip-sync O (S11) for a viseme, else the older talk-level round."""
+    if vis is not None:
+        return ROUND_RX * w, (ROUND_RY0 + ROUND_RY1 * m) * s, y + ROUND_DY * s
+    return 11 * w, (11 + 8 * m) * s, y + 6 * s
 
 
 def mouth_place(C, J):
@@ -2299,7 +2343,13 @@ def _face_fit(C, pose, ht, sh_req):
 
     def pts(v):
         if v not in P:
-            a = np.array(mouth_outline(C, pose, 0.0, 0.0, mw, 0.0, v) + mouth_outline(C, pose, 0.0, 0.0, mw, 1.0, v))
+            # every shape the mouth can take with this expression: the talk level's shapes and the lip-sync shapes
+            # (S11), each fully closed and fully open, so the fit never changes while the character speaks
+            o = []
+            for vs in (None,) + VIS_SHAPES:
+                pv = dict(pose, vis=vs)
+                o += mouth_outline(C, pv, 0.0, 0.0, mw, 0.0, v) + mouth_outline(C, pv, 0.0, 0.0, mw, 1.0, v)
+            a = np.array(o)
             xin_ = (a[:, 0].max() if side < 0 else a[:, 0].min()) if side else 0.0
             P[v] = (a[:, 0], a[:, 1], xin_)
         return P[v]
@@ -2701,7 +2751,7 @@ def _mouth(c, C, pose, x, y, w, lw, v=1.0):
     """The mouth at (x, y): w scales its width, v its height (face_fit)."""
     e = pose["expr"]
     m = pose.get("talk", 0.0)
-    shape = mouth_shape(e, m)
+    shape = mouth_shape(e, m, pose.get("vis"))
     smile = e["smile"]
     s = C["hs"] * v
     dark, tongue = "4a1420", "e2707c"
@@ -2790,11 +2840,9 @@ def _mouth(c, C, pose, x, y, w, lw, v=1.0):
         rx_, ry_ = 13 * w, 22 * s
         yy = y + 8 * s
     elif shape == "small":
-        rx_, ry_ = 11 * w, (5 + 6 * m) * s
-        yy = y + 3 * s
+        rx_, ry_, yy = _small_dims(pose.get("vis"), w, m, s, y)
     elif shape == "round":
-        rx_, ry_ = 11 * w, (11 + 8 * m) * s
-        yy = y + 6 * s
+        rx_, ry_, yy = _round_dims(pose.get("vis"), w, m, s, y)
     elif shape == "shout":
         rx_, ry_ = 22 * w, (10 + 10 * m) * s
         yy = y + 5 * s

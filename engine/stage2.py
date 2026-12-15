@@ -973,6 +973,8 @@ def _pose_kw(st):
         kw["face_add"] = st["face_add"]
     if st.get("listen"):
         kw["listen"] = True
+    if st.get("vis") is not None:
+        kw["vis"] = st["vis"]                # S11 lip sync: the frame's mouth shape from the audio
     if st.get("gt") is not None:
         kw["gt"] = st["gt"]
     af = st.get("act_from")
@@ -999,7 +1001,8 @@ def posed(st):
     the telemetry (the three always agree)."""
     wp = st.get("wpose")
     tf = st.get("turn_feet")
-    key = (st["t"], st["f"], st["ht"], st["mood"], st.get("mouth"), st.get("reach"), st.get("held_item"),
+    key = (st["t"], st["f"], st["ht"], st["mood"], st.get("mouth"), st.get("vis"), st.get("reach"),
+           st.get("held_item"),
            tuple(st["look"]) if st.get("look") is not None else None, st.get("hp"),
            tf, st.get("crouch"), st.get("weight"),
            st.get("stance_crouch"), repr(sorted(wp.items())) if wp else None,

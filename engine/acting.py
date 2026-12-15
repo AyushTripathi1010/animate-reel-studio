@@ -88,6 +88,10 @@ POOLS = {
     "embarrassed": ("nod", "smile", "tilt"), "secretive": ("nod", "squint"),
 }
 SIZE_LEAN = {"close-up": .3, "ecu": .2, "medium": .6, "ots": .6}   # forward lean per shot size (play it small)
+# S11 lip sync: a stressed syllable raises the speaker's brows by this much (brow units; happy is .55, shocked 1.25)
+# times the stress pulse (engine/lipsync.stress_pulse, 0..1). Brows only: the eyes keep their size, so eyelines and
+# lids are the same with or without audio
+STRESS_BROW = .38
 TURN_OUT, TURN_HOLD, TURN_IN = .3, .45, .45   # s: forward lean out before a turn, held off during it, back in
 LISTEN_GAP = (1.0, 1.7)      # s between listener beats (an expression change at least every 3 s, motion every 1 s)
 
@@ -417,6 +421,9 @@ def apply(out, shot, t, d, R):
                     emo["tilt"] += amt * p * sg
                 else:
                     face[ch] = face.get(ch, 0.0) + amt * p
+        if st.get("talking") and st.get("stress"):
+            # S11: the speaker's brows lift on a stressed syllable (engine/lipsync.py)
+            face["brow"] = face.get("brow", 0.0) + STRESS_BROW * float(st["stress"])
         emo["lean"] *= lean_k
         st["emo"] = emo
         st["face_add"] = face
@@ -463,10 +470,11 @@ def record(st):
     from . import rig, stage2
     pose, J = stage2.posed(st)
     e = pose["expr"]
-    shape = rig.mouth_shape(e, pose.get("talk", 0.0))
+    shape = rig.mouth_shape(e, pose.get("talk", 0.0), pose.get("vis"))
     rx, gy = float(pose.get("x", 0.0)), float(pose.get("ground", 0.0))
     rec = {"blink": round(float(pose.get("blink") or 0.0), 3), "mouth_shape": shape,
            "mouth_open": shape in OPEN_SHAPES, "listen": bool(pose.get("listen")),
+           "vis": pose.get("vis"), "stress": round(float(st.get("stress") or 0.0), 3),
            "face": [round(float(e.get(k, 0.0)), 3) for k in ("open", "brow", "tilt", "smile", "asym", "pupil")],
            "hp": round(float(pose.get("hp") or 0.0), 4), "lean": round(float(pose.get("lean") or 0.0), 4),
            "tilt": round(float(pose.get("tilt") or 0.0), 4), "beat": st.get("beat")}

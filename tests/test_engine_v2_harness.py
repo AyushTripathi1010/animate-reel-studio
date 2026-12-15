@@ -7,7 +7,7 @@ import sys
 import numpy as np
 import pytest
 
-from engine import ROOT, render, telemetry, metrics, direction_check as dc
+from engine import ROOT, render, telemetry, metrics, acting, direction_check as dc
 from test_engine_render import write_wav, short_ep
 
 LEGACY = {"episodes/part1.yaml": (7, 6, 12), "samples/horror_sample.yaml": (2, 2, 7),
@@ -76,9 +76,14 @@ def test_dry_telemetry_matches_render(v2_render):
     assert len(dry["frames"]) == len(tel["frames"])
     for a, b in zip(dry["frames"], tel["frames"]):
         assert a["cam"] == b["cam"]
-        # the mouth follows the audio (the dry run has none): the S10 acting record's mouth fields too
-        strip = lambda cs: [{k: ({a: b for a, b in v.items() if a not in ("mouth_shape", "mouth_open")}
-                                 if k == "act" else v) for k, v in c.items() if k not in ("mouth", "talk")}
+        # the mouth follows the audio (the dry run has none): the S10 acting record's mouth fields too, and the S11
+        # lip sync (mouth shape, stress pulse and the brow raise of a stressed syllable)
+        def unstress(v):
+            f = [round(x, 2) for x in v["face"]]
+            f[1] = round(v["face"][1] - acting.STRESS_BROW * v.get("stress", 0.0), 2)
+            return dict({a: b for a, b in v.items() if a not in ("mouth_shape", "mouth_open", "vis", "stress")},
+                        face=f)
+        strip = lambda cs: [{k: (unstress(v) if k == "act" else v) for k, v in c.items() if k not in ("mouth", "talk")}
                             for c in cs]
         assert strip(a["chars"]) == strip(b["chars"])
 

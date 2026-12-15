@@ -199,9 +199,11 @@ def build_audio(R, audio_dir, censor, tmp, levels=True):
     if missing:
         raise MissingAudioError(missing, audio_dir)
     clips, mouth_clips, durs = [], [], []
-    for s in shots:
+    lip_lines = []
+    for i, s in enumerate(shots):
         if s.get("speaker"):
             a = audio.load_line(audio.find_line_audio(audio_dir, s["id"]), s["id"], tmpdir=tmp)
+            lip_lines.append((i, a, SR, s["speaker"]))      # S11: visemes from the clean line (before voice fx)
             voiced = len(a) / SR
             ranges = shot_beep_ranges(s, voiced) if censor else []
             fxs = [audio.VOICE_FX[e["name"]] for e in (s.get("effects") or []) if e.get("name") in audio.VOICE_FX]
@@ -254,8 +256,12 @@ def build_audio(R, audio_dir, censor, tmp, levels=True):
     ms = mix_settings(preset) if levels else None
     if ms:
         out, loud = audio.normalize_loudness(out, ms[0], ms[1])
+    lip = None
+    if R.get("v2") and lip_lines:
+        from . import lipsync
+        lip = lipsync.analyze_lines(lip_lines, fps)       # {shot index: analysis}; a speaker's lines share a profile
     return {"clips": mouth_clips, "durs": durs, "starts": starts, "total": total, "mix": out, "loudness": loud,
-            "styles": {s["id"]: s.get("style", "normal") for s in shots if s.get("speaker")}}
+            "styles": {s["id"]: s.get("style", "normal") for s in shots if s.get("speaker")}, "lipsync": lip}
 
 
 # ------------------------------------------------------------------ frames
@@ -297,16 +303,26 @@ def draw_full_frame(surf, R, si, t, d, m, frame_no, tel=None):
 
 
 def frame_plan(R, A):
-    """-> [(shot_index, t, d, mouth, frame_no)] for every frame of the episode."""
+    """-> [(shot_index, t, d, mouth, frame_no)] for every frame of the episode. Format 2 with a lip-sync analysis
+    (S11, engine/lipsync.py): mouth is a lipsync.Voice, the openness with the frame's mouth shape and brow-raise
+    pulse attached (a float everywhere else)."""
     fps = R["out"].fps
+    lip = A.get("lipsync") or {}
     plan, done = [], 0
     for i, s in enumerate(R["shots"]):
         a = A["clips"][i]; peak = np.abs(a).max() + 1e-6
         lead = float(s.get("lead_in", 0))
         d = A["durs"][i]
+        L = lip.get(i) if s.get("speaker") else None
+        if L is not None:
+            from . import lipsync
         for f in range(int(round(d * fps))):
             t = f / fps
-            m = mouth_level(a, peak, t, lead, fps) if s.get("speaker") else 0.0
+            if L is not None:
+                vis, op, sp = lipsync.at(L, t - lead, fps)
+                m = lipsync.Voice(op if vis is not None else 0.0, vis, sp)
+            else:
+                m = mouth_level(a, peak, t, lead, fps) if s.get("speaker") else 0.0
             plan.append((i, t, d, m, done))
             done += 1
     return plan
@@ -467,6 +483,9 @@ def render_episode(episode, audio_dir, out_mp4, *, censor=True, progress=None, r
         if want_tel:
             tel_data = tel_mod.header(R, spec, A["durs"])
             tel_data["renderer_version"] = RENDERER_VERSION
+            if A.get("lipsync"):
+                from . import lipsync
+                tel_data["lipsync"] = lipsync.tel_block(R, A)
         ff = subprocess.Popen([audio.FFMPEG, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgra",
                                "-s", spec.size, "-r", str(spec.fps), "-i", "-", "-i", str(wav),
                                *spec.video_args, *spec.audio_args, "-shortest",
@@ -521,13 +540,18 @@ def render_episode(episode, audio_dir, out_mp4, *, censor=True, progress=None, r
             tel_data["matte"] = {"file": matte_path.name, "scale": .25, "every": int(matte_every),
                                  "size": [mw, mh], "legend": {str(v): k for k, v in legend.items()}}
         tel_path = tel_mod.write(tel_mod.sidecar_path(out_mp4), tel_data)
+    lip_path = None
+    if A.get("lipsync"):
+        from . import lipsync
+        lip_path = lipsync.write_episode(out_mp4, R, A)
     prog(1.0, "done")
     return {"duration": round(A["total"], 3), "shots": [round(d, 3) for d in A["durs"]], "out": str(out_mp4),
             "starts": [round(x, 3) for x in A["starts"]], "render_seconds": round(time.time() - t_start, 2),
             "styles": A["styles"], "loudness": A["loudness"], "width": spec.width, "height": spec.height,
             "fps": spec.fps, "format": 2 if spec.v2 else 1, "frames": nframes, "workers": nw,
             "serial_fallback": stats["serial_fallback"],
-            "telemetry": tel_path, "matte": str(matte_path) if matte_path else None}
+            "telemetry": tel_path, "matte": str(matte_path) if matte_path else None,
+            "lipsync": str(lip_path) if lip_path else None}
 
 
 def preview_lengths(R):

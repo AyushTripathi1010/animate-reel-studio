@@ -1731,3 +1731,109 @@ every 6 frames). Warm single-frame preview at 1080x1920: v2_contact max 0.101 s,
 - **Overshoot gate on arms.** An arm swinging on an arc has its overshoot in angle, not along the straight move.
   Any channel that moves >= 40 px (`BIG_MOVE_PX`) is judged on its own, so face and body overshoot is not hidden
   by a long arm move.
+
+## G8: visemes (S11)
+
+### What was built
+
+- **Audio analysis per line** (`engine/lipsync.py`, new). numpy + scipy only, no new dependency. I chose not to
+  use librosa: numba's ~35 s warm-up would hit every render worker. The features are the same ones librosa
+  provides.
+  - Analysis runs at 100 Hz: 30 ms windows at 11025 Hz.
+  - Per frame it measures RMS, band energies, spectral flatness, LPC formants (order 10; order 12 locked onto the
+    harmonics of a 300 Hz child voice) and an autocorrelation pitch track.
+- **Four mouth shapes per video frame.** Each frame takes the energy-weighted vote of its 100 Hz frames, then:
+  - a 3-frame majority filter;
+  - every shape held at least 2 frames;
+  - the mouth leads the sound by 1 frame.
+
+  | shape | when |
+  |---|---|
+  | `closed` | silence (30 dB under the line's loud level) and a lip-closed murmur (m / b: voiced, > 96.5 % of the energy under 900 Hz, 9 dB down) |
+  | `small` | fricatives / bursts (2.5-5 kHz share, flat spectrum), weak vowels (18 dB down), mid vowels |
+  | `wide` | F1 or F2 high in the speaker's own vowel space (a / aa, e / i) |
+  | `round` | F2 low and F1 not high (o / u) |
+- **Speaker profile.** Formants are z-scored against the speaker's vowel space, pooled over all of that speaker's
+  lines in the episode (`analyze_lines`). Formants are scaled by pitch (children and women: up to x1.22), and the
+  profile is shrunk towards a prior worth 0.6 s of loud voiced frames. This was needed because voice conversion
+  compresses the vowel space: Pappu's "aa" measured F1 ~520 Hz.
+- **Openness** comes from loudness (dB above the gate) plus a jaw term from F1. It is 0 when closed.
+- **Pauses** are silences of >= 0.12 s inside a line.
+- **Stress.** Peaks of the 250-2500 Hz envelope are syllable nuclei. They are scored by z(loudness) + 0.6 z(pitch).
+  - At most about 1 stressed syllable per 1.1 s of speech, at least 0.55 s apart; every line with >= 2 nuclei has
+    at least one.
+  - Each stressed syllable gets a brow pulse: rise 0.12 s, hold 0.08 s, fall 0.40 s, strength 0.6-1.
+- **Render** (`render.build_audio` / `frame_plan`, format 2 only).
+  - Lines are analysed from the clean trimmed audio, before voice fx (0.53 s for Part 1's 11 lines, 16.7 s of
+    speech).
+  - The frame's mouth value is a `lipsync.Voice`: a float (the openness) that also carries the shape and the stress
+    pulse, so it pickles to workers and every float use is unchanged.
+  - Outside the line the mouth keeps the expression's rest shape. After a line the lips stay closed 2 frames before
+    the rest shape comes back.
+  - Format 1 still gets plain floats from `mouth_level`, so its output is unchanged.
+- **Rig** (`rig.mouth_shape(e, m, vis)`, `_make_pose(vis=)`).
+  - `closed` keeps the mood's closed line (smile, smirk, wavy, pursed, flat).
+  - `wide` is a grin for happy / laugh / evil and a shout for angry. Angry `small` is clenched teeth.
+  - The lip-sync shapes have their own geometry: `small` is a flat slit-oval (12 x (4 + 4m)), so it never reads as an
+    O. `round` is a narrow O (9.5 x (9 + 8m)), no lower than the wide mouth.
+  - The face fit now covers every lip-sync shape, closed and fully open, so the fit never changes mid-line.
+  - Listeners ignore visemes.
+  - Without analysis (previews, dry runs) the old talk-level shapes are used.
+- **Brows on stress** (`acting.apply`). The speaker's brow gets `STRESS_BROW` (.38) x pulse. Eyes are untouched, so
+  eyelines and lids are identical with or without audio.
+- **Telemetry and outputs.**
+  - Act record: `vis`, `stress`.
+  - Header: `lipsync` block, with the shape track, pauses, stressed syllables and nuclei per spoken shot.
+  - Sidecar: `<video>.lipsync.json` with every line's full analysis and its speaker profile.
+- **Gate.** `engine/lipsync_gate.py` and `tools/lipsync_gate.py` (`--telemetry`, `--lines DIR`), plus a new
+  direction-check item `lipsync`. `tools/lipsync.py` writes `<line>.lipsync.json` sidecars (default: next to the
+  audio; I used it only with `--out`, never in converted/).
+- **Docs.** EPISODE_FORMAT.md has a new "Lip sync (format 2)" section; there are no episode fields to write.
+
+### Gate numbers (`videos/v2_proofs/G8/`, Part 1 as format 2 with the real converted lines, read only)
+
+| gate | limit | result |
+|---|---|---|
+| Synthetic vowel test | every segment >= 80 % frames right | **pass**: 33 segments, 3 voices (f0 120 / 230 / 300 Hz, formants x1 / 1.2 / 1.3). a / i / e -> wide, o / u -> round, s -> small, silence and m -> closed. Min share 0.833. Also passes at 100 / 160 / 260 Hz |
+| >= 3 shapes per real line | 3 | **pass**: all 11 converted/part1 lines have 3-4 shapes (min 3: 07 "Gaye." and 10 "Taklu?"; the other 9 have all 4) |
+| Shapes drawn on the speaker | 3 | **pass**: 10 on-screen lines, drawn min 3. 09_pappu is a voice-over from the loudspeaker (no mouth on screen), judged on the track alone |
+| Mouth closed in gaps | 0 open | **pass**: 4 pauses, 22 speaker frames inside them, 0 open |
+| Brow raise on stress | >= 0.2 brow units | **pass**: 12 stressed syllables judged (1 off screen), rise min 0.269, 0 stray pulse frames |
+| No one-frame mouth shapes | 0 | **pass**: 0 |
+| Direction check | | `lipsync` pass. foot_slide, eyelines and zoom_punch fail identically at HEAD (`git archive HEAD` render of the same episode): legacy Part 1 staging in format 2 |
+| Acting / contact / eyeline gates on the proof | | acting PASS, contact PASS (101 grips), eyeline telemetry 0.021 deg / pixels 1.02 deg PASS |
+| Legacy SSIM vs G0 | >= 0.99 | part1, horror, motivational: SSIM min **1.0**, all frames (`legacy_ssim_gate.txt`) |
+| Tests | green | **936 passed, 2 skipped**. 20 new in `tests/test_engine_v2_lipsync.py` (6 of them parametrised face-fit cases). The harness dry-vs-render test now ignores `vis` / `stress` and the stress brow |
+
+### Timings
+
+- Full render of Part 1 v2: 30.5 s of video in 9.7-10.5 s with 6 workers, matte every 6th frame, so **0.32-0.34 s
+  per second of video**. A test suite was running at the same time; the HEAD render under the same load took 8.5 s.
+  Analysis adds about 0.5 s per episode.
+- Warm single-frame preview at 1080x1920: max 0.109 s over all v2 samples (`preview_timing.json`). Previews do not
+  analyse audio.
+- Gate: 1.0 s including the vowel test and the 11-line analysis.
+
+### Proofs
+
+- `part1_v2_lipsync.mp4`, with its `.direction.json`, `.lipsync.json` and `.matte.npz`
+- `part1_v2_lipsync_strip_4fps.png`, `part1_v2_lipsync_shots.png`, `keys/`
+- `mouth_sheet_01_11_10.png`, `mouth_sheet_02_03_08.png`, `mouth_sheet_04_05_06.png`: 16 consecutive head crops
+  per shot, each labelled with the audio shape -> drawn shape, openness, brow and stress pulse
+- gate reports `part1_v2.{lipsync,acting,contact,eyeline}_gate.*` and `part1_v2.direction_report.*`
+
+### Known issues
+
+- **An l or a stop closure can read as closed.** The m-murmur rule also catches a quiet l ("Taklu": the k-l stretch
+  is closed for 7 frames). Acoustically m and l are close without more features. Rhubarb (MIT) is still the option
+  for truer shapes.
+- **A Hindi short a (schwa) reads as `small`, not `wide`.** This is correct for the jaw, but long and short a only
+  differ by openness.
+- **Speakers with one short line** (the principal) lean on the prior profile.
+- **The analysis needs real audio.** Previews and dry runs use the old talk-level shapes, so the preview does not
+  show visemes.
+- **The dog's mouth is not lip-synced** (`draw_dog` uses the talk level only).
+- **RENDERER_VERSION was not bumped.** Format-2 renders change, format 1 does not. The app will not re-render old
+  format-2 videos by itself.
+- **Angry brows lift only a little on stress.** The add is the same, but the start is low (-0.35).
+- **Sir's walrus moustache covers most of the closed and small mouths.** This is existing art.

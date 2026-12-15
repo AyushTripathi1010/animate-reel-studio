@@ -306,6 +306,31 @@ def check_emotion(tel, ds):
                  f"{e['n']} mood change(s); channels moving together: min {min(tg)}, max {max(tg)} of 5", items)
 
 
+def check_lipsync(tel, ds):
+    """S11 (skill §9 "mouth shapes follow the audio"): every spoken line uses >= 3 of the shapes closed / small /
+    wide / round, the mouth is closed in every pause, the brows rise on stressed syllables and no mouth shape
+    lasts a single frame (engine/lipsync_gate.py, the telemetry's `lipsync` block)."""
+    from . import lipsync_gate as lg
+    title = "Mouth shapes follow the audio (closed / small / wide / round, closed in pauses, brows on stress)"
+    if not tel.get("lipsync"):
+        return _item("lipsync", title, "not-checked",
+                     detail="telemetry has no lip-sync analysis (format 1, or a dry run without audio)")
+    r = lg.check(tel)
+    s, g, st, h = r["shapes"], r["gaps"], r["stress"], r["hold"]
+    items = [f"{x['shot']}: shapes track {x['track']} drawn {x['drawn']}" for x in s["rows"] if not x["ok"]][:4]
+    items += [f"mouth open in a pause: f{x['f']} {x['shot']} ({x['shape']})" for x in g["bad"][:4]]
+    items += [f"no brow raise: {x['shot']} t {x['t']} rise {x.get('rise')}" for x in st["rows"]
+              if x.get("ok") is False][:4]
+    items += [f"one-frame mouth: f{x['f']} {x['shot']} {x['shape']}" for x in h["bad"][:4]]
+    det = (f"{len(s['rows'])} line(s), shapes per line min {s['min_track']} (drawn {s['min_drawn']}); "
+           f"{g['frames']} pause frames, {g['open']} open; {st['n']} stressed syllable(s), brow rise min "
+           f"{st['min_rise']}; {h['flickers']} one-frame shape(s)")
+    return _item("lipsync", title, "pass" if r["pass"] else "fail",
+                 value={"min_shapes": s["min_track"], "min_drawn": s["min_drawn"], "pause_open": g["open"],
+                        "stress": st["n"], "brow_rise_min": st["min_rise"], "flickers": h["flickers"]},
+                 detail=det, items=items)
+
+
 def check_set_clear(tel, ds):
     """S7: thin set pieces (ceiling fans) never meet a visible face (head incl. hair) and small floor pieces (the
     lota) never meet a figure, inside the frame, on any frame (telemetry `set`, engine/framing.py clear_set). A fan
@@ -1109,6 +1134,7 @@ def check(episode, video=None, telemetry=None, root=ROOT, audio_dir=None):
         check_contact(tel, ds),
         check_acting(tel, ds),
         check_emotion(tel, ds),
+        check_lipsync(tel, ds),
         check_set_clear(tel, ds),
         check_set_lines(tel, ds),
         check_track(tel, ds),

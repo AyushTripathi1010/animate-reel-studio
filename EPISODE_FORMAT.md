@@ -262,6 +262,24 @@ Every character acts on its own; the episode only names the moods (video-directi
 
 The direction check items `acting` and `emotion` measure all of this on the render (tools/acting_gate.py).
 
+## Lip sync (format 2)
+
+Nothing to write in the episode: the mouth follows each line's recorded audio (engine/lipsync.py, skill §9).
+
+- **Four mouth shapes from the sound:** `closed` (gaps, the lead-in and tail, m / b / p), `small` (consonants such
+  as s, sh, t and weak vowels), `wide` (a, aa, e, i, ee) and `round` (o, u, oo), each held at least 2 frames, the
+  mouth one frame ahead of the sound. How open it is follows the loudness. The mood flavours the shape: a happy
+  wide mouth is a grin, an angry one a shout (and its small one clenched teeth); a closed mouth keeps the mood's
+  closed line (smile, smirk, wavy).
+- **Pauses close the mouth.** Every silence of 0.12 s or more inside a line shows closed lips.
+- **Stressed syllables raise the brows.** The loud / high syllables of a line (about one a second) lift the
+  speaker's brows for a moment.
+- A speaker's lines share one voice profile, so a short line is read against the speaker's other lines. A voice
+  heard over a loudspeaker or off screen (`talking: false` everywhere) moves no mouth.
+
+A render writes `<video>.lipsync.json` (every line's shapes, pauses and stressed syllables); `tools/lipsync.py`
+writes the same per line (`<line>.lipsync.json`) and `tools/lipsync_gate.py` checks a render.
+
 ## Time specs and animations
 
 - **Time spec:** a plain number in `t`, `start`, `end`, `show`, `hide` is a **fraction of the shot** (0.5 = half-way;
