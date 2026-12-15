@@ -290,6 +290,9 @@ def norm_held(v, ctx: Ctx, where: str, ups: list, entry: dict, shot: dict):
         wanted = sid
     else:
         m = voc.match("held", name, None)
+        hint = ""
+        if m.value is None or m.how in ("none", "default"):
+            m, hint = voc.item_match("held", name)       # the engine's nearest match (bottel -> bottle)
         held = m.value
         wanted = m.wanted if m.how == "planned" else held
         if m.how == "planned":
@@ -298,7 +301,8 @@ def norm_held(v, ctx: Ctx, where: str, ups: list, entry: dict, shot: dict):
         elif m.how in ("synonym", "fuzzy", "contains"):
             ctx.add("F", "S04", f"held '{name}' -> '{held}'", where, frm=name, to=held)
         elif held is None:
-            ctx.add("W", "R03", f"held item '{name}' is not in the catalog (dropped)", where, frm=name)
+            ctx.add("W", "R03", f"held item '{name}' is not in the catalog (dropped{'; ' + hint if hint else ''})",
+                    where, frm=name)
             return None
     full = {"item": wanted}
     if text is not None:
@@ -332,9 +336,10 @@ def norm_held_hands(v: dict, ctx: Ctx, where: str):
         pairs = [(HAND_KEYS[str(v["hand"]).lower()], v["item"])]
     out = {}
     for hand, name in pairs:
-        m = voc.match("held", name, None)
-        if m.value is None or m.how in ("planned", "default"):
-            ctx.add("W", "R03", f"held item '{name}' ({hand} hand) is not in the catalog (dropped)", where, frm=name)
+        m, hint = voc.item_match("held", name)
+        if m.value is None or m.how in ("planned", "default", "none"):
+            ctx.add("W", "R03", f"held item '{name}' ({hand} hand) is not in the catalog (dropped"
+                                f"{'; ' + hint if hint else ''})", where, frm=name)
             continue
         if m.how in ("synonym", "fuzzy", "contains"):
             ctx.add("F", "S04", f"held '{name}' -> '{m.value}'", where, frm=name, to=m.value)
@@ -353,10 +358,10 @@ def norm_wear(v, ctx: Ctx, where: str):
             x = x.get("item") or x.get("id") or x.get("name")
         if not x:
             continue
-        m = voc.match("worn", x, None)
-        if m.value is None or m.how in ("planned", "default"):
-            ctx.add("W", "R03", f"worn item '{x}' is not in the catalog (dropped; worn items: "
-                                f"{', '.join(voc.v.get('worn', []))})", where, frm=x)
+        m, hint = voc.item_match("worn", x)
+        if m.value is None or m.how in ("planned", "default", "none"):
+            hint = hint or "worn items: " + ", ".join(voc.v.get("worn", []))
+            ctx.add("W", "R03", f"worn item '{x}' is not in the catalog (dropped; {hint})", where, frm=x)
             continue
         if m.how in ("synonym", "fuzzy", "contains"):
             ctx.add("F", "S04", f"wear '{x}' -> '{m.value}'", where, frm=x, to=m.value)

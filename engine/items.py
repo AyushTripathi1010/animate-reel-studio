@@ -258,12 +258,12 @@ def roles_of(C=None, pal=None):
 
 
 def draw_shapes(c, e, vars_, unit, lw, params=None, t=0.0, roles=None, pass_="near", view="front", ears=None,
-                state=None):
+                state=None, turn=0.0):
     p = dict(e.get("params") or {})
     for k, v in (params or {}).items():
         if v is not None:
             p[k] = v
-    env = shapes.Env(vars_, unit, p, roles or {}, t, state, pass_, view, lw, ears)
+    env = shapes.Env(vars_, unit, p, roles or {}, t, state, pass_, view, lw, ears, turn)
     shapes.draw(c, e["draw"]["shapes"], env)
 
 
@@ -369,7 +369,9 @@ def _face_frame(c, C, J, pose):
     mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
     rx = C["head_rx"]
     ex = (max(xs) - min(xs)) / 2 if len(eyes) > 1 else 0.0
-    er = max(q["r"][0] for q in eyes)
+    # the lens / frame size unit: the eye's own size. The detail tier reports each eye foreshortened by the turn,
+    # so its unit is the face-on eye (the turn then narrows each lens through its x-scale, not shrinks it)
+    er = C["head_rx"] * .23 if C.get("detail") == "high" else max(q["r"][0] for q in eyes)
     a = J["head_rot"]
     ca, sa = math.cos(a), math.sin(a)
     each = []
@@ -519,7 +521,8 @@ def draw_worn(c, C, J, pose, lw, layer, s_=None):
                 vs["bk"] = 0.0
                 vs["bx"] = 0.0
             for ps in (("far", "near") if pass_ == "both" else (pass_,)):
-                draw_shapes(c, e, vs, unit, lw, prm, t, roles, ps, view, ears)
+                draw_shapes(c, e, vs, unit, lw, prm, t, roles, ps, view, ears,
+                            turn=J.get("ht", 0.0) if fr == "head" else 0.0)
         c.restore()
 
 

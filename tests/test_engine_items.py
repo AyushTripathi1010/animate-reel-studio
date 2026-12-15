@@ -317,3 +317,169 @@ def test_pack_import_items(real_root):
     assert "R03" in codes(rep, "W")                          # spacesuit dropped
     e, _w = schema.check_episode(ep, real_root)
     assert not e
+
+
+# ------------------------------------------------------------------ throwing / giving with one item per hand
+def _prep(tmp_path, ep):
+    import yaml
+    from engine import render
+    p = tmp_path / "e.yaml"
+    p.write_text(yaml.safe_dump(ep), encoding="utf-8")
+    R = render.prepare(p)
+    return R, render.preview_lengths(R)
+
+
+def _state(R, si, t, d, who):
+    from engine import extras
+    inf = extras.probe(R, si, t, d)
+    st = next(s for s in inf["cast"] if s.get("who") == who)
+    A = extras.anchors(inf["cast"], inf.get("dyn", cairo.Matrix()))[who]
+    return st, A
+
+
+@pytest.mark.parametrize("body,left_after,right_after", [
+    ({"item": "bottle", "from": "pappu"}, "phone", None),                   # the hand holding the bottle
+    ({"item": "phone", "from": {"who": "pappu", "hand": "left"}}, None, "bottle"),
+    ({"item": "botle", "from": "pappu", "hand": "right"}, "phone", None),    # a typo still finds the hand
+])
+def test_throw_from_a_hand_map_empties_that_hand_once(tmp_path, body, left_after, right_after):
+    from engine import extras
+    ep = _ep([{"who": "pappu", "held": {"right": "bottle", "left": "phone"}, "position": "center"}])
+    ep["shots"][0].update(size="full", min_seconds=2.0,
+                          physics={"bodies": [dict(body, at="0.3s", v=[720, -820], release=True)]})
+    R, ds = _prep(tmp_path, ep)
+    d = ds[0]
+    st, _ = _state(R, 0, .1, d, "pappu")
+    assert st["held_sides"] == {"R": "bottle", "L": "phone"} and not st.get("held_item")
+    want = {k: v for k, v in (("R", right_after), ("L", left_after)) if v}
+    for t in (.6, 1.2):
+        st, A = _state(R, 0, t, d, "pappu")
+        assert st.get("held_sides", {}) == want and not st.get("held_item")     # no second copy in the hand
+        assert sorted(n for n, _ in A["held"]) == sorted(want.values())
+    # the body leaves from the throwing hand
+    _, A = _state(R, 0, .3 - 1e-3, d, "pappu")
+    side = "L" if body["item"] == "phone" else "R"
+    hb = A["hands"][0 if side == "R" else 1]
+    bk = extras.physics_bake(R, 0, d)
+    f0 = int(round(.3 * bk["fps"]))
+    x, y = bk["frames"][f0 + 1][0][:2]
+    hx, hy = (hb[0] + hb[2]) / 2, (hb[1] + hb[3]) / 2
+    assert math.hypot(x - hx, y - hy) < 60, ((x, y), (hx, hy))
+
+
+def test_single_held_throw_is_unchanged():
+    assert contact._let_go("bottle", {}, "phone", None) == (None, {})
+    assert contact._let_go(None, {"R": "cup", "L": "phone"}, "key", None) == (None, {"R": "cup", "L": "phone"})
+    assert contact._let_go(None, {"R": "cup", "L": "phone"}, "key", "L") == (None, {"R": "cup"})
+    assert contact._let_go(None, {"L": "phone"}, "key", None) == (None, {})
+    assert physics.hand_side(0) == "R" and physics.hand_side("left") == "L" and physics.hand_side(None) is None
+
+
+def test_give_from_a_hand_map_moves_the_one_item(tmp_path):
+    ep = _ep([{"who": "pappu", "held": {"right": "cup", "left": "phone"}, "position": "left"},
+              {"who": "bunty", "held": {"left": "bottle"}, "position": "right"}])
+    ep["characters"] = ["pappu", "bunty"]
+    ep["shots"][0].update(size="full", min_seconds=2.4,
+                          action=[{"give": {"from": "pappu", "to": "bunty", "item": "phone"}, "at": "0.3s"}])
+    R, ds = _prep(tmp_path, ep)
+    d = ds[0]
+    a, _ = _state(R, 0, .1, d, "pappu")
+    assert a["held_sides"] == {"R": "cup", "L": "phone"} and not a.get("held_item")
+    for t in (.7, 1.0):                    # during: the phone is drawn by the hand-off, not also in the hand map
+        a, _ = _state(R, 0, t, d, "pappu")
+        assert a["held_sides"] == {"R": "cup"} and a.get("held_item") != "phone"
+    a, A = _state(R, 0, d - .05, d, "pappu")
+    b, B = _state(R, 0, d - .05, d, "bunty")
+    assert a["held_sides"] == {"R": "cup"} and not a.get("held_item")
+    assert b["held_sides"] == {"L": "bottle", "R": "phone"} and not b.get("held_item")
+    assert sorted(n for n, _ in A["held"]) == ["cup"] and sorted(n for n, _ in B["held"]) == ["bottle", "phone"]
+
+
+# ------------------------------------------------------------------ the headphones band turns with the head
+def _band_px(turn, pass_, view="front"):
+    env = shapes.Env({"rx": 40.0, "ry": 40.0}, "rx", turn=turn, pass_=pass_, view=view, lw=2.0)
+
+    def fn(c):
+        c.translate(110, 120)
+        shapes.draw(c, [{"band": [{"rx": 1.02}, {"ry": -.05}, {"ry": -1.0, "rx": -.1}], "stroke": "ink",
+                         "width_u": .2}], env)
+    return _px(fn)[..., :3].min(axis=2) < 128
+
+
+def test_band_near_half_only_in_front_of_a_turned_head():
+    full = _band_px(0.0, "near")
+    assert full.any() and not _band_px(0.0, "far").any()
+    cols = np.nonzero(full.any(axis=0))[0]
+    assert cols.min() < 110 - 30 and cols.max() > 110 + 30            # ear to ear face-on
+    for turn in (.6, .9, 1.2):
+        near = _band_px(turn, "near")
+        cols = np.nonzero(near.any(axis=0))[0]
+        assert cols.size and cols.max() <= 110 + 6, (turn, cols.max())   # turned right: near half on the left
+        assert _band_px(turn, "far").sum() > near.sum()                  # the whole band goes behind the head
+        near_l = _band_px(-turn, "near")
+        assert np.nonzero(near_l.any(axis=0))[0].min() >= 110 - 6
+    back = _band_px(.6, "near", view="back")                            # from behind: the whole band, near pass
+    cols = np.nonzero(back.any(axis=0))[0]
+    assert cols.min() < 110 - 20 and cols.max() > 110 + 20 and not _band_px(.6, "far", view="back").any()
+
+
+@pytest.mark.parametrize("cid", ["pappu", "riya", "principal", "chintu", "chanakya"])
+@pytest.mark.parametrize("ht", [.6, -.6, .9])
+def test_headphones_never_cross_the_far_eye(cid, ht):
+    C = rig.build(characters.load_character(cid, ROOT))
+    k = 600 / rig.figure_height(C)
+    out = {}
+    for worn in ([], [("headphones", {})]):
+        pose = rig.make_pose(C, f=max(-1, min(1, ht)), ht=ht, worn=worn)
+        J = rig.solve(C, pose)
+
+        def fn(c, pose=pose, J=J):
+            c.translate(200, 640); c.scale(k, k)
+            rig.draw(c, C, J, pose, flat.ink_width(k), None)
+        out[bool(worn)] = (_px(fn, 400, 660), pose, J)
+    diff = np.abs(out[True][0].astype(int) - out[False][0].astype(int)).sum(axis=2) > 30
+    _, pose, J = out[False]
+    eyes = rig.eye_points(C, J, pose)
+    assert eyes
+    far = max(eyes, key=lambda q: q["c"][0] * (1 if ht > 0 else -1))    # the eye towards the face's side
+    ex, ey = 200 + far["c"][0] * k, 640 + far["c"][1] * k
+    r = max(3, int(C["head_rx"] * .12 * k))
+    box = diff[int(ey) - r:int(ey) + r, int(ex) - r:int(ex) + r]
+    assert not box.any(), (cid, ht)
+
+
+def test_hd_glasses_keep_their_size_in_profile():
+    C = rig.build(characters.load_character("chanakya", ROOT))
+    for ht in (0.0, .9, 1.2):
+        pose = rig.make_pose(C, f=min(1, ht), ht=ht, worn=[("sunglasses", {})])
+        J = rig.solve(C, pose)
+        c = cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, 4, 4))
+        vs, _u, each = items._face_frame(c, C, J, pose)
+        assert abs(vs["er"] - C["head_rx"] * .23) < 1e-9                # the face-on eye, not a shrunk one
+        assert all(.3 <= e[3] <= 1.05 for e in each), (ht, each)        # the turn narrows each lens
+
+
+def test_lollipop_stick_has_an_outline():
+    sh = items.get("lollipop")["draw"]["shapes"]
+    assert sh[0].get("stroke") == "ink" and sh[0]["line"] == sh[1]["line"]
+
+
+def test_pack_import_reads_item_typos_like_the_engine(real_root):
+    from test_pack_v3 import episodes, mini
+    from app.api import pack_v3
+    reel = ("locations: [chai_tapri]\nlines:\n"
+            "  - {speaker: pappu, text: \"Bhai ek chai dena.\", emotion: happy,"
+            " held: {right: tifinn, left: bottel}, wear: [hedfones, spacesuit]}\n"
+            "  - {speaker: pappu, text: \"Abhi laya, ruk ja.\", emotion: smug, held: {left: lolipop},"
+            " wear: [bottle]}\n")
+    rep = pack_v3.submit_text(mini(reel))
+    assert rep["status"] == "ok", rep["items"]
+    msgs = [i["msg"] for i in rep["items"]]
+    ep = episodes(rep)["hinglish"]
+    cast = [c for s in ep["shots"] for c in s.get("cast") or [] if c["who"] == "pappu"]
+    assert any(c.get("held") == {"right": "tiffin", "left": "bottle"} for c in cast)
+    assert any(c.get("wear") == ["headphones"] for c in cast)
+    assert items.resolve("bottel")[0] == "bottle" and items.resolve("hedfones")[0] == "headphones"
+    assert any("'lollipop' is a worn item" in m and "wear: [lollipop]" in m for m in msgs), msgs
+    assert any("'bottle' is a held item" in m for m in msgs), msgs
+    assert any("worn item 'spacesuit'" in m and "worn items:" in m for m in msgs), msgs

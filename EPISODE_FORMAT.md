@@ -259,8 +259,13 @@ nearest item (`jhaadu` -> `broom`, `specs` -> `glasses`; the check names what it
   face, mouth, neck, back, wrist) and follows it in every pose and view (front, 3/4, side, back) and on every body
   (kid, old, heavy, saree, the detail tier). Colours are params: `{item: cap, color: 1f6fd1}`. The watch goes on
   the left wrist unless `hand: right`. Mouth items sit at the mouth corner, so lip sync stays visible. Face and mouth
-  items are hidden in a back view; a bag shows on the back.
-- **Thrown:** `physics.bodies[].item` names any item with a physics shape (see Physics items).
+  items are hidden in a back view; a bag shows on the back. Headphones' band turns with the head: seen turned or
+  in profile, its far half goes behind the head and only the near half crosses the hair.
+- **Thrown:** `physics.bodies[].item` names any item with a physics shape (see Physics items). With one item per
+  hand, `release: true` empties the hand holding that item (`from: {who: pappu, hand: left}` or `hand: left`
+  picks the hand; right / left or 0 / 1) and the body starts from that hand; the other hand keeps its item. A
+  `give` of an item in a hand map is handed over from that hand, and a receiver with a hand map takes it in the
+  free hand.
 - **Placed:** in a shot, `props: [{name: matka, surface: stall, at: -0.7}]` sets the item on a named piece of the
   location (`at`: -1 left end .. 1 right end of its top; `dx`, `dy` nudge it), drawn with the set so it stays on the
   table when the camera moves. `props: [{name: matka, x: 600, y: 1000, scale: 1.2}]` stands it on the floor at a
@@ -269,7 +274,8 @@ nearest item (`jhaadu` -> `broom`, `specs` -> `glasses`; the check names what it
   the character a prop is attached to.)
 
 A new item is one YAML file drawn with the shape language (`engine/shapes.py`: rect, rrect, circle, ellipse, poly,
-line, curve, arc, capsule, path, text, group; colours as hex, roles or `param:<name>`), so no engine code changes.
+line, curve, arc, capsule, path, text, group, and `band`: a stroke over the head that turns with it, as the
+headphones' band; colours as hex, roles or `param:<name>`), so no engine code changes.
 
 ## Shot sizes and angles (format 2)
 
@@ -504,7 +510,8 @@ Manim off.
 before the frames are drawn, so every frame, preview and re-render is identical. `bodies:` items: `phone`, `paper`,
 `note`, `tiffin`, `key`, `cup`, `report-card`, `book`, `ball`, `chalk`, `slipper`, `box`, `brick`, `debris`
 (`count`, `speed`: a burst of pieces). A body starts at `x, y` (design px) or `from: <cast id>` (the hand; with
-`release: true` the character lets go of its `held` item at `at`), with `v: [vx, vy]` px/s, `spin` deg/s, `size` /
+`release: true` the character lets go of its `held` item at `at`; with `held: {right: .., left: ..}` only the hand
+holding the body's item lets go, or the body's `hand: right|left`), with `v: [vx, vy]` px/s, `spin` deg/s, `size` /
 `scale`, `bounce`, `color`, `layer` (`front`, `back`). Block keys: `floor` (default: the cast's feet), `walls`,
 `surfaces: [[x0, y0, x1, y1]]`, `heads: [cast id]` (a head the props bounce off), `gravity`, `seed`, `sound`.
 Every landing on screen makes a material sound on its frame (plastic, paper, wood, metal, stone...).

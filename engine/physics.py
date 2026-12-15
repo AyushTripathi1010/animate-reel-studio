@@ -90,6 +90,38 @@ def releases(shot):
     return out
 
 
+def body_item(name):
+    """A body's item name -> its physics item id (exact, alias or nearest match: engine/items.resolve) or None."""
+    if name in SHAPES:
+        return name
+    i, _how = items_mod.resolve(str(name), ITEMS) if name is not None else (None, None)
+    return i
+
+
+def release_list(shot):
+    """-> [(who, time spec, item, hand side 'R' | 'L' | None)] of every `release: true` body of this shot (engine/
+    contact.py lets go of the matching held object: one per hand with the cast `held: {right: .., left: ..}`)."""
+    ph = shot.get("physics")
+    out = []
+    if not isinstance(ph, dict):
+        return out
+    for b in ph.get("bodies") or []:
+        if isinstance(b, dict) and b.get("release"):
+            who, hand = from_who(b)
+            if who:
+                out.append((who, b.get("at", 0), b.get("item", "box"), hand_side(hand)))
+    return out
+
+
+def hand_side(hand):
+    """A body's `hand` (0 | 1 | right | left | R | L) -> 'R' | 'L' | None (0 = right, as extras.anchor_point)."""
+    if hand is None or isinstance(hand, bool):
+        return None
+    if isinstance(hand, (int, float)):
+        return "R" if int(hand) == 0 else "L" if int(hand) == 1 else None
+    return {"right": "R", "r": "R", "0": "R", "left": "L", "l": "L", "1": "L"}.get(str(hand).strip().lower())
+
+
 def expand(spec, d, spawns):
     """Bodies of a physics block -> flat list of concrete bodies (debris `count` expanded, seeded).
     spawns: {body index: {"pt": (x, y), "r": hand radius px, "angle": rad} or None} (resolved by the caller)."""
@@ -98,9 +130,7 @@ def expand(spec, d, spawns):
     for j, b in enumerate(spec.get("bodies") or []):
         if not isinstance(b, dict):
             continue
-        item = b.get("item", "box")
-        if item not in SHAPES:
-            item = "box"
+        item = body_item(b.get("item", "box")) or "box"
         sp = spawns.get(j) or {}
         r = _f(b.get("size"), sp.get("r", spec.get("_r") or DEFAULT_R)) * _f(b.get("scale"), 1.0)
         x, y = sp.get("pt") or (_f(b.get("x"), W / 2), _f(b.get("y"), H * .3))
@@ -458,8 +488,11 @@ def check(where, ph, v2, errs, warns, cast_ids=()):
         for k in b:
             if k not in BODY_KEYS:
                 warns.append(f"{bw}: unknown key '{k}' (ignored)")
-        if b.get("item", "box") not in SHAPES:
+        bi = body_item(b.get("item", "box"))
+        if bi is None:
             errs.append(f"{bw}: unknown item '{b.get('item')}'. Allowed: {', '.join(ITEMS)}")
+        elif bi != b.get("item", "box"):
+            warns.append(f"{bw}: item '{b.get('item')}' read as '{bi}'")
         if "at" in b and not valid_tspec(b["at"]):
             errs.append(f"{bw}: bad at time {b['at']!r}")
         v = b.get("v")

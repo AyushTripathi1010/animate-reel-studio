@@ -13,6 +13,7 @@ import cairo
 
 from . import W, H
 from . import fx as fx_mod, physics as phys_mod, inserts as ins_mod
+from . import items as items_mod
 
 PROBE_KEY = "_extras_probe"
 
@@ -175,11 +176,13 @@ def physics_bake(R, si, d):
         if A is None:
             continue
         item = b.get("item", "box")
-        held = [hb for n, hb in A["held"] if n == item] or [hb for _, hb in A["held"]]
-        if held and hand is None:
+        rid = items_mod.resolve(str(item))[0]
+        held = [hb for n, hb in A["held"] if n == item or (rid and n == rid)] or [hb for _, hb in A["held"]]
+        side = phys_mod.hand_side(hand)
+        if held and side is None:
             pt = _centre(held[0])
         else:
-            pt, _ = anchor_point(A, "hand", hand if isinstance(hand, int) else 0)
+            pt, _ = anchor_point(A, "hand", 1 if side == "L" else 0)
         # the body keeps the character's on-screen hand size: hand radius (rig units) * k * the matrix scale
         spawns[j] = {"pt": pt, "r": _hand_px(inf, who, A)}
     bk = phys_mod.bake(dict(spec, _heads=heads, _r=r_def), d, fps, floor, spawns)

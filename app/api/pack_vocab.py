@@ -785,6 +785,43 @@ class Vocab:
             return Match(h, "contains")
         return Match(default, "none")
 
+    def item_match(self, field: str, value) -> tuple[Match, str]:
+        """A held / worn item name read the way the engine reads it (engine/items.resolve: ids, aliases, then the
+        nearest id or alias) -> (Match, hint). A name the engine would not draw gets Match(None, "none") and a hint
+        for the report: the item under another use ("'lolipop' is a worn item: wear: [lollipop]") or the nearest
+        catalog names ("did you mean 'bottle'?")."""
+        m = self.match(field, value, None)
+        if m.value is not None and m.how not in ("planned", "default", "none"):
+            return m, ""
+        allowed = list(self.allowed(field))
+        word = str(value).strip() if value is not None else ""
+        if not word:
+            return Match(None, "none"), ""
+        items_mod = _engine("items")
+        other = {"held": "worn", "worn": "held"}.get(field)
+        if items_mod is not None:
+            try:
+                i, how = items_mod.library.nearest("items", word, allowed)
+                if i:
+                    return Match(i, "synonym" if how == "alias" else "fuzzy"), ""
+                j, _ = items_mod.resolve(word)
+                if j and other and j in self.allowed(other):
+                    use = f"wear: [{j}]" if other == "worn" else f"held: {j}"
+                    return Match(None, "none"), f"'{j}' is a {other} item, not a {field} one: use {use}"
+            except Exception:  # noqa: BLE001 - the catalog check below still answers
+                pass
+        else:
+            by_norm = {norm_word(a): a for a in allowed}
+            got = difflib.get_close_matches(norm_word(word), list(by_norm), n=1, cutoff=.72)
+            if got:
+                return Match(by_norm[got[0]], "fuzzy"), ""
+        # a looser look at the catalog ids only (an alias that merely shares letters would mislead)
+        by_norm = {norm_word(a): a for a in allowed}
+        near = [by_norm[k] for k in difflib.get_close_matches(norm_word(word), list(by_norm), n=2, cutoff=.6)]
+        if near:
+            return Match(None, "none"), "did you mean " + " or ".join(f"'{x}'" for x in near) + "?"
+        return Match(None, "none"), f"{field} items: {', '.join(allowed)}"
+
     # ---- characters
     def character_ids(self) -> list[str]:
         return sorted(self.characters)

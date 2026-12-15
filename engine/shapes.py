@@ -12,6 +12,9 @@ Shapes (one primitive key each):
     curve: [[x, y], [cx, cy], [x, y]]  (a stroke through a control point)
     arc: [x, y, radius, a0, a1]        (a stroke, angles in radians)
     capsule: [[x, y], [x, y], ra, rb]
+    band: [half_width, y_end, y_top, back?]   (a stroke over a head that turns with it: a half ellipse from ear to
+                                       ear through y_top, `back` behind the ear line; seen turned, the half on the
+                                       far side of the head is drawn behind the head, the near half in front)
     path: [[M, x, y], [L, x, y], [C, x1, y1, x2, y2, x, y], [Z]]
     text: "literal" or "slot:<name>", with box: [x, y, w, h]
     group: [shapes...], with translate: [x, y], rotate: a, scale: [sx, sy], mirror: true, clip: <one shape>
@@ -40,7 +43,8 @@ import cairo
 from . import flat
 from .flat import INK, src, rrect_path, ell_path, poly_path, fill_ink, capsule_path
 
-PRIMS = ("rect", "rrect", "circle", "ellipse", "poly", "line", "curve", "arc", "capsule", "path", "text", "group")
+PRIMS = ("rect", "rrect", "circle", "ellipse", "poly", "line", "curve", "arc", "capsule", "path", "text", "group",
+         "band")
 STYLE_KEYS = {"fill", "stroke", "ink", "width", "width_u", "alpha", "cap", "side", "view", "when", "each", "box",
               "translate", "rotate", "scale", "mirror", "clip", "size", "font"}
 ROLE_KEYS = ("skin", "skin_d", "hair", "top", "top_d", "accent", "bottom", "ink", "white")
@@ -52,7 +56,7 @@ class Env:
     item state, the current pass (far/near) and the view."""
 
     def __init__(self, vars_, unit="r", params=None, roles=None, t=0.0, state=None, pass_="near", view="front",
-                 lw=1.0, ears=None):
+                 lw=1.0, ears=None, turn=0.0):
         self.vars = dict(vars_)
         self.unit = unit
         self.params = dict(params or {})
@@ -63,6 +67,7 @@ class Env:
         self.view = view
         self.lw = float(lw)
         self.ears = ears              # [(side, x, depth, x-scale)] for `each: true` shapes
+        self.turn = float(turn or 0.0)  # head turn (radians) of a head frame: `band` shapes follow it
 
 
 def _anim(v, t):
@@ -277,6 +282,9 @@ def _one(c, sh, env):
             sh = dict(sh, stroke="ink")
         _finish(c, sh, env, closed="fill" in sh)
         return
+    if "band" in sh:
+        _band(c, sh, env)
+        return
     if "text" in sh:
         s = str(sh["text"])
         if s.startswith("slot:"):
@@ -291,6 +299,50 @@ def _one(c, sh, env):
         _finish(c, sh, env)
         return
     raise ValueError("no primitive")
+
+
+BAND_N = 32
+
+
+def band_points(sh, env):
+    """-> [(x, y, depth)] of a `band` shape: a half ellipse over the head in the head's own plane through the
+    ears, turned by env.turn (x on screen = x cos(turn) + z sin(turn), as the head frame's ears and face)."""
+    b = sh["band"]
+    hw, y0, y1 = num(b[0], env), num(b[1], env), num(b[2], env)
+    zb = -num(b[3], env) if len(b) > 3 else 0.0
+    ct, st = math.cos(env.turn), math.sin(env.turn)
+    out = []
+    for i in range(BAND_N + 1):
+        ph = math.pi * i / BAND_N
+        xl, yl = -hw * math.cos(ph), y0 + (y1 - y0) * math.sin(ph)
+        out.append((xl * ct + zb * st, yl, -xl * st + zb * ct))
+    return out
+
+
+def _band(c, sh, env):
+    """Stroke the part of a band in this pass: from behind (view back) or face-on all of it in the near pass;
+    turned, all of it in the far pass (behind the head: only what rises over the head's outline shows, and the
+    stroke stays whole over the crown) and the near half (depth >= 0) again in the near pass."""
+    pts = band_points(sh, env)
+    if env.view == "back" or abs(math.sin(env.turn)) < 1e-3:
+        seg = [(x, y) for x, y, _ in pts] if env.pass_ == "near" else []
+    elif env.pass_ == "far":
+        seg = [(x, y) for x, y, _ in pts]
+    else:
+        # the depth changes one way along the band (one crossing): split it where it meets the head's outline
+        ext = []
+        for (xa, ya, da), (xb, yb, db) in zip(pts, pts[1:]):
+            ext.append((xa, ya, da))
+            if (da < 0) != (db < 0):
+                u = da / (da - db)
+                ext.append((xa + (xb - xa) * u, ya + (yb - ya) * u, 0.0))
+        ext.append(pts[-1])
+        seg = [(x, y) for x, y, d in ext if d >= 0.0]
+    if len(seg) < 2:
+        return
+    col = paint(sh.get("stroke", "ink"), env)
+    w = num(sh["width_u"], env) if "width_u" in sh else env.lw * scal(sh.get("width", 1), env)
+    flat.line(c, seg, col, w, scal(sh["alpha"], env) if "alpha" in sh else None, cairo.LINE_CAP_BUTT)
 
 
 def draw_one(c, sh, env, inherit=False):
@@ -323,7 +375,7 @@ def draw(c, shapes, env):
     """Draw a shape list in the env's pass. Shapes without `side` belong to the near pass, except `each: true`
     shapes, which go to the pass of each ear."""
     for sh in shapes or ():
-        if isinstance(sh, dict) and sh.get("each") and env.ears:
+        if isinstance(sh, dict) and ((sh.get("each") and env.ears) or ("band" in sh and sh.get("side") is None)):
             draw_one(c, dict(sh, side=env.pass_), env)
         else:
             draw_one(c, sh, env)
@@ -335,7 +387,7 @@ def passes(shapes):
     for sh in shapes or ():
         if not isinstance(sh, dict):
             continue
-        if sh.get("each"):
+        if sh.get("each") or ("band" in sh and sh.get("side") is None):
             out |= {"far", "near"}
         else:
             out.add(sh.get("side") or "near")

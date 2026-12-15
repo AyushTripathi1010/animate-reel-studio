@@ -1,5 +1,6 @@
 # head frame: origin at the head centre, turned with the head. rx, ry: head radii; ex: each ear's offset (rx * cos
-# of the head turn); fx: the face's offset (rx * sin). `each: true` shapes are drawn once per ear (mirrored).
+# of the head turn); fx: the face's offset (rx * sin). `each: true` shapes are drawn once per ear (mirrored); a
+# `band` turns with the head (engine/shapes.py).
 id: headphones
 aliases: [headphone, headset, earphones-big]
 family: worn
@@ -8,7 +9,9 @@ summary: over-ear headphones (band over the head, a cup on each ear; colour para
 params: {color: 2a2a33, pad: e8483a}
 draw:
   shapes:
-    - {path: [[M, {ex: -1.02}, {ry: -.05}], [C, {ex: -1.1}, {ry: -1.5}, {ex: 1.1}, {ry: -1.5}, {ex: 1.02}, {ry: -.05}]], stroke: ink, width_u: .2}
-    - {path: [[M, {ex: -1.02}, {ry: -.05}], [C, {ex: -1.1}, {ry: -1.5}, {ex: 1.1}, {ry: -1.5}, {ex: 1.02}, {ry: -.05}]], stroke: param:color, width_u: .11}
+    # the band rests on the crown (its inner edge on the skull) and turns with the head: seen turned, its far half
+    # goes behind the head
+    - {band: [{rx: 1.02}, {ry: -.05}, {ry: -1.0, rx: -.1}], stroke: ink, width_u: .2}
+    - {band: [{rx: 1.02}, {ry: -.05}, {ry: -1.0, rx: -.1}], stroke: param:color, width_u: .11}
     - {rrect: [-.12, -.28, .38, .78, .16], fill: param:color, ink: 1, each: true}
     - {rrect: [-.12, -.2, .14, .62, .07], fill: param:pad, each: true}

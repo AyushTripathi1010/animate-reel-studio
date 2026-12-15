@@ -432,26 +432,30 @@ def apply(out, shot, t, d, R=None, framed=False):
     calls it again once every character has its own design -> frame matrix st["_M"] (framed=True), so contact
     points are exact on screen. Idempotent: it clears its own keys first."""
     mark_matrices(out, framed)
-    rel = None
+    rel = []
     if isinstance(shot.get("physics"), dict):
         from . import physics       # G12: a physics body with `release: true` takes the held object at its time
-        rel = physics.releases(shot)
+        rel = physics.release_list(shot)
     for st in out:
         _keep_crouch(st)
         _clear(st)
-        item = (st.get("entry") or {}).get("held")
-        if item and rel and st["who"] in rel:
-            from .anim import tsec
+        e_ = st.get("entry") or {}
+        item = e_.get("held")
+        sides = dict(e_["_held_sides"]) if e_.get("_held_sides") else {}     # one item per hand (engine/items.py)
+        for who_, at_, body_item, hand_ in rel:
+            if who_ != st["who"]:
+                continue
             try:
-                if t >= (tsec(rel[st["who"]], d) or 0.0) - 1e-9:
-                    item = None
+                gone = t >= (tsec(at_, d) or 0.0) - 1e-9
             except (TypeError, ValueError):
-                pass
+                gone = False
+            if gone:
+                item, sides = _let_go(item, sides, body_item, hand_)
+        st.pop("held_sides", None)
         if item:
             st["held_item"] = str(item)
-        e_ = st.get("entry") or {}
-        if e_.get("_held_sides"):
-            st["held_sides"] = dict(e_["_held_sides"])      # one item per hand (engine/items.py)
+        if sides:
+            st["held_sides"] = sides
         if e_.get("_worn"):
             st["worn"] = list(e_["_worn"])
     acts = _acts(shot, d)
@@ -503,6 +507,33 @@ def look_windows(shot, who, d):
             if t1 > t0:
                 out.append((t0, t1, other))
     return out
+
+
+def _same_item(a, b):
+    """Two item names are the same registry item (ids, aliases and typos resolved: engine/items.py)."""
+    if a is None or b is None:
+        return False
+    if str(a) == str(b):
+        return True
+    ra, rb = items_mod.resolve(str(a))[0], items_mod.resolve(str(b))[0]
+    return ra is not None and ra == rb
+
+
+def _let_go(item, sides, body_item, hand):
+    """A physics body with `release: true` takes a held object -> (held item, {side: item}) after it is thrown.
+    The single `held: x` form lets go of x (whatever the body is, as before); with one item per hand the hand
+    whose item is the body's item lets go (the body's `hand` first), else the body's `hand`, else a lone item."""
+    if not sides:
+        return None, sides
+    sides = dict(sides)
+    match = [s_ for s_ in ((hand,) if hand else ()) + ("R", "L") if s_ in sides and _same_item(sides[s_], body_item)]
+    if match:
+        sides.pop(match[0])
+    elif hand in sides:
+        sides.pop(hand)
+    elif len(sides) == 1:
+        sides.clear()
+    return item, sides
 
 
 def _keep_crouch(st):
@@ -592,25 +623,49 @@ def _give(a, A, B, t, Mf):
     u = (t - T0) / dur * GIVE_DUR          # phase clock on the 1.2 s reference timeline
     _face_partner(A, B, FACE_F, t - T0, dur, T0)
     _face_partner(B, A, FACE_F, t - T0, dur, T0)
+    # one item per hand (cast `held: {right: .., left: ..}`): the giver's hand holding the item gives it from where
+    # it hangs; a receiver with a hand map takes it in a free hand (never a second copy of the object)
+    hsA = dict(A.get("held_sides") or {})
+    sideA = next((s_ for s_ in "RL" if _same_item(hsA.get(s_), item)), None)
+    hsB = dict(B.get("held_sides") or {})
+    freeB = [s_ for s_ in "RL" if s_ not in hsB]
     if u < 0:
-        A["held_item"] = item
+        if sideA is None:
+            A["held_item"] = item
         B.pop("held_item", None) if B.get("held_item") == item else None
         return None
+    if sideA is not None:
+        A["held_sides"] = {k: v for k, v in hsA.items() if k != sideA}
+        if not A["held_sides"]:
+            A.pop("held_sides")
+
+    def _take(st_b, side):
+        if hsB and side:
+            st_b["held_sides"] = dict(hsB, **{side: item})
+        else:
+            st_b["held_item"] = item
     if u >= GIVE_DUR:
-        B["held_item"] = item
+        _take(B, freeB[0] if freeB else None)
         if A.get("held_item") == item:
             A.pop("held_item", None)
         return None
     A.pop("held_item", None) if A.get("held_item") == item else None
     B.pop("held_item", None) if B.get("held_item") == item else None
     MA, MB = Mf(A), Mf(B)
-    # pre / post states: the giver holds at the chest before, the receiver after
-    preA, JpreA = _base(A, held_item=item, act_gesture=None)
+    # pre / post states: the giver holds at the chest before, the receiver after (a hand map: where the hands hang)
+    if sideA is not None:
+        preA, JpreA = _base(A, held_item=None, act_gesture=None, held_sides=hsA)
+    else:
+        preA, JpreA = _base(A, held_item=item, act_gesture=None)
     postA, JpostA = _base(A, held_item=None, act_gesture=None)
     preB, JpreB = _base(B, held_item=None, act_gesture=None)
-    postB, JpostB = _base(B, held_item=item, act_gesture=None)
-    ga = _near(JpreA)                       # the giving hand: the one holding (the near hand of the hold pose)
-    gb = _near(JpostB)                      # the receiving hand: the one that will hold it
+    if hsB and freeB:
+        postB, JpostB = _base(B, held_item=None, act_gesture=None, held_sides=dict(hsB, **{freeB[0]: item}))
+    else:
+        postB, JpostB = _base(B, held_item=item, act_gesture=None)
+    ga = sideA or _near(JpreA)              # the giving hand: the one holding (the near hand of the hold pose)
+    gb = (freeB[0] if len(freeB) == 1 else None) if hsB else None
+    gb = gb or _near(JpostB)                # the receiving hand: the one that will hold it
     oa = "L" if ga == "R" else "R"
     ob = "L" if gb == "R" else "R"
     # the hand-off point (M-space): between the two hands' shoulders, at the shorter one's mid torso, in reach
