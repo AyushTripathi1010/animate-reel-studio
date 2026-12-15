@@ -52,7 +52,7 @@ image slots), `pack_images.py` + `pack_image_worker.py` (images), `tools/export_
 
 | # | Rule (final) |
 |---|---|
-| R1 | Chanakya before G15: the importer writes `character_defs: {chanakya: <stand-in v2 look from catalog parts>}` into every episode that uses him, records the upgrade "remove the stand-in when `characters/chanakya.yaml` exists" (`unset character_defs.chanakya`), never writes `characters/chanakya.yaml`, and the Story card shows "chanakya: temporary look". Item I `R07`. |
+| R1 | Chanakya before G15: the importer writes `character_defs: {chanakya: <stand-in v2 look from catalog parts>}` into every episode that uses him, records the upgrade "remove the stand-in when `characters/chanakya.yaml` exists" (`unset character_defs.chanakya`), never writes `characters/chanakya.yaml`, and the Story card shows "Chanakya has a temporary look until the app can draw the one the pack asked for". Item I `R07`. |
 | R2 | All v3 per-reel data is stored in **`episodes/<ep>.pack.yaml`** (pack id, key, language, hash, twins, series, part, stand-ins, temporary looks, background people, line meta (`lang`, `say`), upgrades). The `reels.py` sidecar `<ep>.reel.yaml` keeps its schema (domain, extras). `.pack.yaml` is a store sidecar suffix and is deleted with the episode. |
 | R3 | Roster origin and guest flags live in `packs/<pack_id>/import.json` (characters created by the pack) and `roster/guests.yaml` (`{guests: {id: {pack, scope, auto}}}`); `roster/roster.yaml` keeps role + tags only. |
 | R4 | Publish keeps **caption and hashtags** only. `publish.title` becomes the caption's first line (blank line, then the caption). `cover`, `pinned_comment`, `credits` are ignored (I `S03`). |
@@ -93,7 +93,7 @@ image slots), `pack_images.py` + `pack_image_worker.py` (images), `tools/export_
 | O5 | `music:` is `preset` (default) \| `none` \| `{instrument, volume}`. |
 | O6 | `ending: loop` is dropped (`resolve` \| `cliffhanger`); `ambience` is one of the catalog list (planned G11). |
 | O7 | Colour resolution: palette role -> catalog colour name -> hex -> default. |
-| O8 | Upgrades are offered automatically: the Story card shows "Upgrades ready" when the engine can draw a recorded upgrade (feature present and the trial episode adds no error or warning); one click applies all ready ones. `slow-push` maps to `slow-zoom`. |
+| O8 | Upgrades are offered automatically: the Story card's From the pack row shows **Review pack changes · N** when the engine can draw a recorded upgrade (feature present and the trial episode adds no error or warning); it lists each change in plain words (shots, from what to what, missing pictures) and **Apply N pack changes** applies all ready ones. `slow-push` maps to `slow-zoom`. |
 | O9 | An unknown speaker id becomes an auto guest (W `R01g`): a new character with the default look and role Guest. |
 | O10 | Before G9 a pack location renders as its `fallback` (transport places fall back to `plain` tinted by the palette when no better match); the report says "drawn as X until G9". |
 | O11 | Updating an imported reel keeps takes: a take follows its line (same speaker + same text) to the new line id with a two-phase rename; takes of removed lines move to `raw/<ep>/.orphans/`. |
@@ -1495,7 +1495,7 @@ shots:
 ```
 
 Today (before G9): `location` → `background: street` (the fallback), `hold-rail` → `none`, `chair: seat` → `stool`;
-six upgrades recorded (I `R05`). After G9 the Story card shows "Upgrades ready" and one click switches to the real coach.
+six upgrades recorded (I `R05`). After G9 the Story card shows "Review pack changes" and one click switches to the real coach.
 
 ### S4 New characters invented for the reel (office friends playing Uno)
 

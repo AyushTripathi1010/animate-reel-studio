@@ -86,7 +86,7 @@ def test_setup_broken(client, monkeypatch):
 def test_voice_missing_then_unlocked_then_record(client, fake_workers):
     p, s = P(client)
     assert s["setup"] == "done" and s["episode"] == "done" and s["cast"] == "ready"
-    assert p["next"]["text"] == "Make a voice for Bunty"
+    assert p["next"]["text"] == "Pick a voice for Bunty"
     assert s["record"] == "ready" and s["process"] == "locked"
     write_wav(client.root / "voices" / "bunty.wav")
     write_wav(client.root / "voices" / "pappu.wav")              # the same file: two speakers share a voice

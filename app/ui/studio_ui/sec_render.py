@@ -43,7 +43,7 @@ def summary(rd: dict) -> str:
     d = _dur(rd.get("duration") or u.get("duration"))
     if d:
         bits.append(d)
-    if have:
+    if have and have != ["uncensored"]:      # one plain version: no need to call it "uncensored"
         bits.append(" + ".join(WORD.get(k, k) for k in have))
     return " · ".join(bits)
 

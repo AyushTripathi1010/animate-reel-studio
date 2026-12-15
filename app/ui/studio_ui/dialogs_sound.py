@@ -233,6 +233,50 @@ def library_view(ep: str | None, s: dict):
         if c.button("Next page", key="snd_next", disabled=(p + 1) * PAGE >= total):
             s["page"] = p + 1
             st.rerun()
+    deleted_sounds()
+
+
+def trash_rows() -> list[dict]:
+    """GET /api/sounds/trash: deleted sounds that can still be restored (30 days)."""
+    try:
+        return api.cached("sounds:trash", 10.0, lambda: api.get("/api/sounds/trash") or {}).get("trash") or []
+    except api.ApiDown:
+        raise
+    except api.ApiError:
+        return []
+
+
+def restore_button(sid: str, name: str, key: str, disabled: bool = False):
+    if st.button("Restore sound", key=key, icon=":material/restore_from_trash:", disabled=disabled,
+                 help="A sound with this id exists again: rename or delete that one first" if disabled else
+                 f"Puts {name} back in My sounds, with its name, tags and edits; reels that use it work again"):
+        if flow.act("POST", f"/api/sounds/{quote(sid)}/restore", ok=f"Restored {name}") is not None:
+            _invalidate()
+            api.invalidate("sounds:trash")
+            api.invalidate("sounds:sfx:")
+            st.rerun()
+
+
+def deleted_sounds():
+    """The bottom of the Library: deleted sounds, kept 30 days, each with Restore sound."""
+    rows = trash_rows()
+    if not rows:
+        return
+    with st.expander(f"Deleted sounds · {len(rows)} (kept for 30 days)", icon=":material/delete:",
+                     key="snd_trash"):
+        flow.muted("Sounds you deleted stay here for 30 days, then they are gone for good. Restore one to use it "
+                   "again; reels that still use it work again.")
+        for r in rows:
+            used = r.get("used_in") or []
+            bits = [f"{r.get('days_left', 0)} day{'s' if r.get('days_left') != 1 else ''} left"]
+            if used:
+                bits.append("still in " + ", ".join(str(u.get("title") or u.get("ep")) for u in used[:3]))
+            with st.container(horizontal=True, vertical_alignment="center", gap="small", key=f"snd_tr_{_k(r['id'])}"):
+                st.html(f'<div class="vl"><div class="nm">{flow.esc(r.get("name") or r["id"])}</div>'
+                        f'<div class="rs-muted">{flow.esc(" · ".join(bits))}</div></div>')
+                st.space("stretch")
+                restore_button(r["id"], r.get("name") or r["id"], f"snd_tr_rs_{_k(r['id'])}",
+                               disabled=not r.get("can_restore"))
 
 
 def sound_row(ep: str | None, r: dict, s: dict):
@@ -350,10 +394,11 @@ def delete_dialog(sid: str, back: dict):
                 where = (f"shot {nums[0]}" if len(nums) == 1 else
                          "shots " + ", ".join(str(n) for n in nums)) if nums else ""
                 parts.append(f"{u.get('title') or u.get('ep')}" + (f" ({where})" if where else ""))
-            flow.warn_line("Used in: " + "; ".join(parts) + ". Deleting breaks those reels until you remove it "
-                           "or restore it.")
-        else:
-            flow.muted("Not used in any reel. It goes to the trash for 30 days.")
+            flow.warn_line("Used in: " + "; ".join(parts) + ". If you delete it, those reels stop working (their "
+                           "video cannot be made) until you restore it: each of them then shows a Restore sound "
+                           "button.")
+        flow.muted("It goes to Deleted sounds (at the bottom of Sounds > Library) for 30 days: press Restore sound "
+                   "there to bring it back.")
         flow.flash_errors()
         a, b = st.columns(2)
         if a.button("Delete anyway" if used else "Move to trash", key="snd_del_go", type="primary",
@@ -489,9 +534,13 @@ def drafts_list(s: dict):
             name = (dv.get("suggest") or {}).get("name") or dv.get("original_name") or "Sound"
             sub = [fmt_dur(dv.get("duration")), str(dv.get("original_format") or ""),
                    {"recording": "recorded"}.get(dv.get("how"), "")]
+            edit_of = dv.get("replace")   # a re-edit of a sound already in My sounds (saving overwrites it)
             a.html(f'<div class="snd-name"><b>{flow.esc(name)}</b> '
                    f'<span class="snd-sub">{flow.esc(dv.get("original_name") or "")}</span></div>'
-                   f'<div class="snd-sub">{flow.esc(" · ".join(x for x in sub if x))}</div>')
+                   f'<div class="snd-sub">{flow.esc(" · ".join(x for x in sub if x))}</div>'
+                   + (f'<div class="rs-warnl">&#9998;&nbsp;Unfinished edit of {flow.esc(name)} (already in My '
+                      'sounds). Finishing saves over it; discarding keeps the saved sound as it is.</div>'
+                      if edit_of else ""))
             for msg in dv.get("messages") or []:
                 a.html(f'<div class="rs-warnl">&#9888;&nbsp;{flow.esc(msg)}</div>')
             with b:
@@ -508,10 +557,14 @@ def drafts_list(s: dict):
                     keep.append(did)
                     st.rerun()
                 continue
-            if row.button("Edit & save", key=f"snd_edit_{did}", type="primary", icon=":material/content_cut:"):
+            if row.button("Finish editing" if edit_of else "Edit & save", key=f"snd_edit_{did}", type="primary",
+                          icon=":material/content_cut:",
+                          help=f"Opens the editor; Save there replaces {name} in My sounds" if edit_of else
+                          "Opens the editor: trim, name and tag it, then save it to My sounds"):
                 s["draft"] = did
                 st.rerun()
-            if row.button("Discard this draft", key=f"snd_discard_{did}"):
+            if row.button("Discard changes" if edit_of else "Discard this draft", key=f"snd_discard_{did}",
+                          help=f"{name} in My sounds stays as it is" if edit_of else "Throws this file away"):
                 if flow.act("DELETE", f"/api/sounds/drafts/{did}") is not None:
                     api.invalidate("sounds:drafts")
                     st.rerun()
@@ -757,11 +810,52 @@ def edit_view(ep: str | None, s: dict):
 
 
 # ------------------------------------------------------------------ This reel
+def deleted_in_reel(ep: str, err: str, where: str = "snd") -> bool:
+    """The reel names a sound that was deleted, so it cannot be read: show each such sound with Restore sound
+    (the way back). -> True when it showed something."""
+    rows = [r for r in trash_rows() if any(u.get("ep") == ep for u in r.get("used_in") or [])
+            or f"'{r['id']}'" in err]
+    if not rows:
+        return False
+    st.html('<div class="rs-warnl">&#9888;&nbsp;This reel uses a sound you deleted, so its shots cannot be shown '
+            'and the video cannot be made. Restore the sound to fix it.</div>')
+    for r in rows:
+        nums = [n for u in r.get("used_in") or [] if u.get("ep") == ep for n in u.get("shot_n") or []]
+        shots_ = f" (shot{'s' if len(nums) != 1 else ''} {', '.join(str(n) for n in nums)})" if nums else ""
+        with st.container(horizontal=True, vertical_alignment="center", gap="small",
+                          key=f"{where}_miss_{_k(r['id'])}"):
+            st.html(f'<div class="vl"><div class="nm">{flow.esc(r.get("name") or r["id"])}{flow.esc(shots_)}</div>'
+                    f'<div class="rs-muted">deleted · {r.get("days_left", 0)} days left to restore it</div></div>')
+            st.space("stretch")
+            restore_button(r["id"], r.get("name") or r["id"], f"{where}_miss_rs_{_k(r['id'])}",
+                           disabled=not r.get("can_restore"))
+    return True
+
+
 def reel_view(ep: str, s: dict):
-    data = reel_sfx(ep)
+    try:
+        data = reel_sfx(ep)
+    except api.ApiDown:
+        raise
+    except api.ApiError as e:
+        if not deleted_in_reel(ep, str(e)):
+            raise
+        return
     shots = data.get("shots") or []
-    for sid in data.get("sounds_missing") or []:
-        flow.err(f"'{sid}' is not in My sounds any more: remove it or restore it")
+    missing = data.get("sounds_missing") or []
+    if missing:
+        gone = {r["id"]: r for r in trash_rows()}
+        for sid in missing:
+            t = gone.get(sid)
+            with st.container(horizontal=True, vertical_alignment="center", gap="small", key=f"snd_miss_{_k(sid)}"):
+                if t and t.get("can_restore"):
+                    st.html(f'<div class="rs-warnl">&#9888;&nbsp;{flow.esc(t.get("name") or sid)} was deleted from '
+                            'My sounds. Restore it, or remove it from its shots below.</div>')
+                    restore_button(sid, t.get("name") or sid, f"snd_miss_rs_{_k(sid)}")
+                else:
+                    st.html(f'<div class="rs-warnl">&#9888;&nbsp;The sound "{flow.esc(sid)}" is not in My sounds '
+                            'any more and cannot be restored: remove it from its shots below, or pick another '
+                            'sound.</div>')
     if not shots:
         flow.muted("This reel has no shots yet")
     else:
@@ -866,6 +960,10 @@ def human_cues(ep: str, text: str, variant: str = "") -> str:
     except api.ApiError:
         shots = []
     num = {str(sh.get("id")): sh.get("n") for sh in shots if sh.get("id")}
+    spk_of = {str(sh.get("id")): str(sh.get("speaker") or "") for sh in shots if sh.get("id")}
+    from .sec_render import exists
+    vids = (flow.sec(P, "render").get("videos") or {}) if flow.sec(P, "episode").get("id") == ep else {}
+    one_version = bool(vids) and not exists(vids.get("clean"))   # no beeped version: no need to name the version
     spk_ids = {str(sh.get("speaker")) for sh in shots if sh.get("speaker")}
     names = {i.replace("_", " ").title(): (next((sh.get("speaker_name") for sh in shots
                                                  if sh.get("speaker") == i and sh.get("speaker_name")), None)
@@ -876,12 +974,21 @@ def human_cues(ep: str, text: str, variant: str = "") -> str:
         if i == 0 and ln.startswith("Sounds to add in the app:"):
             m = re.match(r"Sounds to add in the app: (.*?)(?: \((\w+)(, [\d.]+ s)?\))?$", ln)
             if m:
+                vw = word.get(m.group(2), m.group(2)) if m.group(2) else ""
+                if one_version and m.group(2) == "uncensored":
+                    vw = "video"
                 ln = (f"Sounds to add in the Instagram or YouTube editor: {title or m.group(1)}" +
-                      (f" ({word.get(m.group(2), m.group(2))}{m.group(3) or ''})" if m.group(2) else ""))
+                      (f" ({vw}{m.group(3) or ''})" if m.group(2) else ""))
+        # where the sound goes: the engine names the line of the same shot (the sound plays DURING it) or, for a
+        # shot nobody speaks in, the line of an earlier shot (the sound comes AFTER it)
+        ln = re.sub(r"\bshot (\S+) \(after ([^:()]+): ",
+                    lambda m: f"shot {m.group(1)} (" + (
+                        "during " if spk_of.get(m.group(1)) and
+                        spk_of[m.group(1)].replace("_", " ").title() == m.group(2) else "after ") +
+                    f"{names.get(m.group(2), m.group(2))}'s line: ", ln)
         ln = re.sub(r"\bshot (\S+)", lambda m: f"Shot {num[m.group(1)]}" if m.group(1) in num else
                     f"Shot {int(m.group(1).split('_', 1)[0])}" if m.group(1).split("_", 1)[0].isdigit()
                     else m.group(0), ln)
-        ln = re.sub(r"\(after ([^:()]+):", lambda m: f"(after {names.get(m.group(1), m.group(1))}:", ln)
         out.append(ln)
     return "\n".join(out) + ("\n" if text.endswith("\n") else "")
 

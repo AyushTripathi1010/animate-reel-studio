@@ -732,7 +732,9 @@ def _sections(A: dict, lite: bool) -> dict:
     elif todo_p:
         pstate = "waiting" if auto_p else ("stale" if any(l["voice"] == "stale" for l in todo_p) else "ready")
     elif any(l["raw"] in ("missing", "warn") for l in lines):
-        pstate = "waiting"
+        # every usable take is voiced; the rest waits for a take (or a Keep this take). With Autopilot off nothing
+        # starts by itself: the step waits for step 3, it is not "starting soon"
+        pstate = "waiting" if auto_p else "locked"
     else:
         pstate = "done"
     if not cast_done and pstate not in ("running", "done"):
@@ -846,7 +848,7 @@ def _next_text(name: str, S: dict) -> str:
             return f"Working: making {c['name']}'s voice" if c else "Working: making voices"
         c = next((c for c in chars if not c["has_voice"] and not c.get("job")), None)
         if c:
-            return f"Make a voice for {c['name']}"
+            return f"Pick a voice for {c['name']}"
         return "Lock all voices"
     if name == "record":
         lid = s.get("next_line")
@@ -889,7 +891,7 @@ def _next_text(name: str, S: dict) -> str:
     return "Download and post"
 
 
-SHORT_WARN = {"silent": "too quiet", "clipped": "too loud", "too_short": "too short", "too_long": "too long",
+SHORT_WARN = {"silent": "almost silent", "clipped": "too loud", "too_short": "too short", "too_long": "too long",
               "noisy": "mostly noise", "unreadable": "unreadable"}
 
 

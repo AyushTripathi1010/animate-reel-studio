@@ -44,7 +44,7 @@ STATE_HINTS = {
     "record": {"done": "Every line is recorded. Press a line number to listen to it or record it again."},
     "process": {
         "running": "Working now: removing room noise from your takes and turning them into each character's "
-                   "voice. You can keep recording; the video is made after this.",
+                   "voice. You can keep recording; the video is made by itself after this (Autopilot is on).",
         "waiting": "Starts by itself in a few seconds (Autopilot is on). Press Start now to skip the wait.",
         "ready": "Press Clean & voice below: it removes room noise from your takes and turns them into each "
                  "character's voice.",
@@ -66,9 +66,18 @@ STATE_HINTS = {
 }
 
 
-def step_hint(name: str, state: str, auto: bool) -> str:
-    """The hint under an open card for this state (STATE_HINTS), else the general one (HINTS)."""
+# step 4 while it works, when the video will NOT start by itself (Autopilot off, or its Video part off)
+PROCESS_RUNNING_MANUAL = ("Working now: removing room noise from your takes and turning them into each character's "
+                          "voice. You can keep recording. When it finishes, press Make video in step 6 Video "
+                          "(Autopilot is off, so the video does not start by itself).")
+
+
+def step_hint(name: str, state: str, auto: bool, auto_video: bool | None = None) -> str:
+    """The hint under an open card for this state (STATE_HINTS), else the general one (HINTS). auto: this step
+    starts by itself; auto_video: the video is made by itself after it (step 4 only; None = same as auto)."""
     t = (STATE_HINTS.get(name) or {}).get(state)
+    if name == "process" and state == "running" and not (auto if auto_video is None else auto_video):
+        return PROCESS_RUNNING_MANUAL
     if t and state == "ready" and auto:
         return "Starts by itself (Autopilot is on), or press the button below to start now."
     return t or HINTS.get(name, "")

@@ -160,7 +160,8 @@ def render(P: dict, ep, state: str, nxt, prev):
                         st.session_state.pop("proc_redo_sure", None)
                         _run(ep, None, True)
                         st.rerun(scope="app")
-            flow.hint("process", flow.step_hint("process", s, bool(ap.get("on") and ap.get("process", True))))
+            flow.hint("process", flow.step_hint("process", s, bool(ap.get("on") and ap.get("process", True)),
+                                                bool(ap.get("on") and ap.get("render", True))))
             if s in ("running", "waiting", "ready", "stale", "paused", "error") and total:
                 prog = pr.get("progress")
                 frac = prog if isinstance(prog, (int, float)) else fresh / max(total, 1)

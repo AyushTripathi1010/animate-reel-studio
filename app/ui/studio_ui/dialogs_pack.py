@@ -255,7 +255,7 @@ def _close_ai():
     _dismiss()
 
 
-# ------------------------------------------------------------------ Reel card: pack strip (images, upgrades)
+# ------------------------------------------------------------------ Reel card: pack strip (pictures, pack changes)
 def reel_pack(ep: str) -> dict:
     try:
         return api.cached(f"reelpack:{ep}", 30.0, lambda: api.get(f"/api/reels/{ep}/pack") or {})
@@ -265,64 +265,195 @@ def reel_pack(ep: str) -> dict:
         return {}
 
 
-def pack_strip(ep: str):
+# what a pack change touches, in the owner's words (the pack's section names are internal)
+UPGRADE_WHAT = {"location": "place", "emotions": "face", "expressions": "face", "poses": "pose", "props": "object",
+                "held": "object in the hand", "cameras": "camera move", "transitions": "cut to the next shot",
+                "focus": "close-up", "prop_text": "text on the object", "actions": "action", "character": "look"}
+LAYER_NAME = {"bg": ("Back picture", "the whole background behind the characters"),
+              "mg": ("Middle picture", "things between the background and the characters"),
+              "fg": ("Front picture", "things close to the camera, in front of the characters"),
+              "prop": ("Object picture", "an object a character holds or that stands in the shot")}
+
+
+def nice(x) -> str:
+    """'abandoned-house' / 'railway_waiting_room' -> 'Abandoned house' (never a bare id in front of the owner)."""
+    t = str(x or "").replace("_", " ").replace("-", " ").strip()
+    return t[:1].upper() + t[1:] if t else ""
+
+
+def shots_text(nums: list[int]) -> str:
+    """[1, 2, 3, 5] -> 'shots 1-3 and 5'."""
+    nums = sorted({int(n) for n in nums if n})
+    if not nums:
+        return ""
+    runs, a = [], nums[0]
+    for p, n in zip(nums, nums[1:] + [None]):
+        if n != p + 1:
+            runs.append(f"{a}-{p}" if p > a else str(a))
+            a = n
+    body = runs[0] if len(runs) == 1 else ", ".join(runs[:-1]) + " and " + runs[-1]
+    return ("shots " if len(nums) > 1 else "shot ") + body
+
+
+def upgrade_lines(ready: list[dict], slots: list[dict], names: dict | None = None) -> list[str]:
+    """One plain sentence per kind of change: 'Shots 1-5: the place changes from Abandoned house to Abandoned
+    railway waiting room, night (its 2 pictures are not added yet ...)'."""
+    names = names or {}
+    loc_name = {s.get("id"): s.get("name") for s in slots if s.get("kind") == "location" and s.get("name")}
+    empty_of = {}
+    for s in slots:
+        if s.get("status") == "empty":
+            empty_of[s.get("id")] = empty_of.get(s.get("id"), 0) + 1
+    groups: dict[tuple, list] = {}
+    for u in ready:
+        groups.setdefault((u.get("section"), str(u.get("wanted")), str(u.get("used"))), []).append(u.get("shot_no"))
+    out = []
+    for (sec_, wanted, used), nums in groups.items():
+        where = shots_text([n for n in nums if n])
+        where = (where[:1].upper() + where[1:] + ": ") if where else ""
+        if sec_ == "character":
+            out.append(f"{where}{names.get(wanted) or nice(wanted)} gets the look the pack asked for "
+                       "(instead of the temporary one).")
+            continue
+        what = UPGRADE_WHAT.get(str(sec_), "part")
+        w_name = loc_name.get(wanted) or names.get(wanted) or nice(wanted)
+        line = f"{where}the {what} changes from {nice(used) or 'the stand-in'} to {w_name}."
+        if sec_ == "location" and empty_of.get(wanted):
+            k = empty_of[wanted]
+            line += (f" Its {k} picture{'s are' if k != 1 else ' is'} not added yet: until you add "
+                     f"{'them' if k != 1 else 'it'} (Add pack pictures), the app draws this place from simple shapes.")
+        out.append(line)
+    return out
+
+
+def pack_strip(ep: str, names: dict | None = None):
+    """The pack row of the Story card: pictures the pack asked for, and pack changes the app can now draw. Both
+    are secondary: the Story card's main button stays Edit lines."""
     info = reel_pack(ep)
     if not info.get("pack"):
         return
+    names = names or {}
     slots = info.get("slots") or []
     empty = [s for s in slots if s.get("status") == "empty"]
     ups = info.get("upgrades") or {}
     ready = ups.get("ready") or []
-    with st.container(horizontal=True, gap="small", vertical_alignment="center"):
+    with st.container(horizontal=True, gap="small", vertical_alignment="center", key="ep_packx_row"):
+        if slots or ready:
+            st.html('<div class="rs-rowl">From the pack</div>', width="content")
         if slots:
-            lab = f"Pack images · {len(empty)} to add" if empty else f"Pack images · {len(slots)}"
+            lab = (f"Add pack pictures · {len(empty)} missing" if empty else
+                   f"Pack pictures · all {len(slots)} added")
             if st.button(lab, icon=":material/image:", key="ep_images",
-                         help="Pictures the pack asked for (phone screens, photo frames): add or replace them"):
+                         help="The pack asked for its own pictures (a background, things in front, objects). "
+                              "Copy each picture's prompt to an image AI, then upload the picture here. Until then "
+                              "the app draws a simple version."):
                 from .dialogs import open_dialog
                 open_dialog("pack_images", ep=ep)
         if ready:
-            if st.button(f"Apply {len(ready)} pack upgrade{'s' if len(ready) != 1 else ''}", icon=":material/upgrade:",
-                         key="ep_upgrades", type="primary",
-                         help="Parts of the pack the engine can now draw: apply them to this reel"):
-                out = flow.act("POST", f"/api/reels/{ep}/upgrades/apply", ok="Upgraded")
-                if out is not None:
-                    api.invalidate(f"reelpack:{ep}")
-                    api.invalidate(f"reel:{ep}")
-                    st.rerun()
+            n = len(ready)
+            with st.popover(f"Review pack changes · {n}", icon=":material/upgrade:", key="ep_upgrades_pop",
+                            help="Parts of your pack the app could not draw when this reel was made, and can now. "
+                                 "See what changes before you apply them."):
+                st.html('<div class="rs-label">What changes</div>')
+                flow.muted("When you made this reel, the app could not draw some parts of the pack and used "
+                           "something close instead. It can draw these now:")
+                for line in upgrade_lines(ready, slots, names):
+                    st.html(f'<div class="rs-muted">&bull;&nbsp;{flow.esc(line)}</div>')
+                flow.muted("Lines, recordings and voices stay as they are. Only the picture changes, so the video "
+                           "is made again (by itself with Autopilot, otherwise press Update video in step 6).")
+                if st.button(f"Apply {n} pack change{'s' if n != 1 else ''}", icon=":material/check:",
+                             key="ep_upgrades", type="primary"):
+                    out = flow.act("POST", f"/api/reels/{ep}/upgrades/apply",
+                                   ok=f"Applied {n} pack change{'s' if n != 1 else ''}")
+                    if out is not None:
+                        api.invalidate(f"reelpack:{ep}")
+                        api.invalidate(f"reel:{ep}")
+                        st.rerun()
         elif ups.get("waiting"):
-            flow.muted(f"{len(ups['waiting'])} pack item{'s' if len(ups['waiting']) != 1 else ''} will be used when "
-                       "the engine can draw them (nothing to do now)")
-        for cid in ups.get("temporary_look") or []:
-            flow.muted(f"{cid}: temporary look")
+            k = len(ups["waiting"])
+            flow.muted(f"{k} part{'s' if k != 1 else ''} of the pack the app cannot draw yet: a close match is used "
+                       "for now (nothing to do).")
+    for cid in ups.get("temporary_look") or []:
+        flow.muted(f"{names.get(cid) or nice(cid)} has a temporary look until the app can draw the one the pack "
+                   "asked for (nothing to do).")
 
 
-@st.dialog("Pack images", width="large", on_dismiss=lambda: _close_img())
+def slot_title(s: dict) -> str:
+    """'Abandoned railway waiting room, night · Front picture' (never 'railway_waiting_room/fg')."""
+    lay = LAYER_NAME.get(str(s.get("layer")), ("Picture", ""))[0]
+    return f"{s.get('name') or nice(s.get('id'))} · {lay}"
+
+
+def slot_help(s: dict) -> str:
+    """What the picture is and how to make it, in plain words (the colour advice matches the prompt: the app
+    cuts out a flat pure green OR pink background by itself, or takes a see-through PNG)."""
+    lay, what = LAYER_NAME.get(str(s.get("layer")), ("Picture", "a picture for this reel"))
+    size = "x".join(str(x) for x in s.get("size") or []) or "1152x2048"
+    if s.get("layer") == "bg":
+        return f"{what.capitalize()}. Tall picture, {size} pixels or bigger."
+    p = str(s.get("prompt") or "").lower()
+    col = ("pure green (#00FF00)" if "00ff00" in p or "green" in p else
+           "pure pink (#FF00FF)" if "ff00ff" in p or "magenta" in p or "pink" in p else
+           "pure green (#00FF00) or pure pink (#FF00FF)")
+    return (f"{what.capitalize()}. Everything else in the picture must be {col}, or see-through (PNG): "
+            "the app cuts that part out by itself.")
+
+
+@st.dialog("Pack pictures", width="large", on_dismiss=lambda: _close_img())
 def images_dialog(ep: str):
     with flow.guard("Images"):
         slots = (reel_pack(ep) or {}).get("slots") or []
-        drop = st.file_uploader("Drop images", type=["png", "jpg", "jpeg", "webp"], accept_multiple_files=True,
-                                key="im_drop", label_visibility="collapsed")
+        empty = [s for s in slots if s.get("status") == "empty"]
+        flow.muted("Your pack asked for its own pictures for this reel. For each one: press Copy image prompt, "
+                   "give that text to an image AI (any free one), save the picture it makes, and upload it on the "
+                   "same row. Until a picture is added, the app draws a simple version, so the reel works either way.")
+        if empty:
+            st.html(f'<div class="rs-warnl">{len(empty)} of {len(slots)} picture{"s" if len(slots) != 1 else ""} '
+                    'still missing</div>')
+        else:
+            st.html('<div class="rs-okl">&#10003;&nbsp;Every picture is added. Upload again on a row to replace '
+                    'it (the old one is kept as a backup).</div>')
+        flow.muted("After an upload: the picture is checked, resized to fit and saved, and the next video you make "
+                    "uses it (press Update video in step 6 if a video is already made).")
+        drop = st.file_uploader("Several pictures at once? Drop them here: they fill the missing rows in order",
+                                type=["png", "jpg", "jpeg", "webp"], accept_multiple_files=True, key="im_drop")
         if drop:
             sig = tuple((f.name, f.size) for f in drop)
             if st.session_state.get("im_seen") != sig:
                 st.session_state["im_seen"] = sig
                 _upload(ep, [(f.name, f.getvalue()) for f in drop], None)
         for s in slots:
-            mark = "&#10003;" if s.get("status") == "filled" else "&#9675;"
-            size = "x".join(str(x) for x in s.get("size") or []) or "1152x2048"
-            extra = f" · key #{s['chroma']}" if s.get("chroma") and s.get("layer") != "bg" else ""
-            st.html(f'<div class="rs-muted">{mark} {flow.esc(s["slot"])} · {flow.esc(size)}{flow.esc(extra)}</div>')
-            with st.container(horizontal=True, gap="small"):
+            done = s.get("status") == "filled"
+            mark = '<span class="ok">&#10003; Added</span>' if done else '<span class="warnt">&#9675; Missing</span>'
+            st.html(f'<div class="rs-slot"><b>{flow.esc(slot_title(s))}</b> &nbsp;{mark}</div>'
+                    f'<div class="rs-muted">{flow.esc(slot_help(s))}</div>')
+            with st.container(horizontal=True, gap="small", vertical_alignment="center"):
                 if s.get("prompt"):
-                    with st.popover("Copy image prompt", icon=":material/content_copy:", help="The text to give an image AI for this picture"):
-                        st.code(s["prompt"], language=None)
-                f = st.file_uploader(s["slot"], type=["png", "jpg", "jpeg", "webp"], key=f"im_{s['slot']}",
+                    with st.popover("Copy image prompt", icon=":material/content_copy:",
+                                    help="The text to give an image AI for this picture (copy icon on the right)"):
+                        st.code(s["prompt"], language=None, wrap_lines=True)
+                f = st.file_uploader(f"Upload the {slot_title(s)}" + (" (replaces it)" if done else ""),
+                                     type=["png", "jpg", "jpeg", "webp"], key=f"im_{s['slot']}",
                                      label_visibility="collapsed")
                 if f is not None and st.session_state.get(f"im_seen_{s['slot']}") != (f.name, f.size):
                     st.session_state[f"im_seen_{s['slot']}"] = (f.name, f.size)
                     _upload(ep, [(f.name, f.getvalue())], s["slot"])
+        for m in st.session_state.pop("im_ok", []) or []:
+            st.html(f'<div class="rs-okl">&#10003;&nbsp;{flow.esc(m)}</div>')
         for m in st.session_state.pop("im_err", []) or []:
             flow.err(m)
+
+
+def plain_image_error(msg: str) -> str:
+    """The image checker's words for people ('chroma', 'key out' are jargon)."""
+    import re
+    t = str(msg or "")
+    m = re.search(r"no transparency and no flat chroma background to key out \(use pure #(\w{6})", t)
+    if m:
+        col = "pure green (#00FF00)" if m.group(1).lower() == "00ff00" else f"pure #{m.group(1).upper()}"
+        return ("This picture's empty parts are not one flat colour and not see-through, so the app cannot cut "
+                f"them out. Ask the image AI for a {col} background, or upload a see-through PNG.")
+    return t.replace("Image refused: ", "Picture not used: ")
 
 
 def _upload(ep: str, files: list[tuple[str, bytes]], slot: str | None):
@@ -332,10 +463,14 @@ def _upload(ep: str, files: list[tuple[str, bytes]], slot: str | None):
     except api.ApiDown:
         raise
     except api.ApiError as e:
-        st.session_state["im_err"] = [str(e)]
+        st.session_state["im_err"] = [plain_image_error(str(e))]
         st.rerun(scope="fragment")
     for r in (out or {}).get("refused") or []:
-        st.session_state.setdefault("im_err", []).append(f"{r['file']}: {r['error']}")
+        st.session_state.setdefault("im_err", []).append(f"{r['file']}: {plain_image_error(r['error'])}")
+    by_slot = {s.get("slot"): s for s in (reel_pack(ep) or {}).get("slots") or []}
+    for r in (out or {}).get("filled") or []:
+        s = by_slot.get(r.get("slot")) or {"id": r.get("slot")}
+        st.session_state.setdefault("im_ok", []).append(f"Added the {slot_title(s)}. The next video uses it.")
     api.invalidate(f"reelpack:{ep}")
     st.rerun(scope="fragment")
 

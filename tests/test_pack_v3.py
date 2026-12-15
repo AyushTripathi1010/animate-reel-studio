@@ -570,7 +570,12 @@ def test_api_check_apply_slots_undo(real_client, tmp_path):
     r = c.post(f"/api/reels/{ep}/slots/drop", files=[("files", ("bg.jpg", _img("JPEG")))],
                data={"slot": "railway_waiting_room/bg"})
     assert r.status_code == 200 and r.json()["filled"][0]["status"] == "filled"
-    assert c.post(f"/api/reels/{ep}/upgrades/apply").json()["applied"] == 0
+    # the pack's own location lives in <root>/locations/_user: once imported, the engine (searching the data root,
+    # as in a render) can draw it, so its place upgrades are ready; Apply applies exactly the ready ones
+    ready = c.get(f"/api/reels/{ep}/pack").json()["upgrades"]["ready"]
+    assert [u["shot_no"] for u in ready] == [1, 2, 3, 4, 5] and {u["wanted"] for u in ready} == {"railway_waiting_room"}
+    assert c.post(f"/api/reels/{ep}/upgrades/apply").json()["applied"] == len(ready)
+    assert c.get(f"/api/reels/{ep}/pack").json()["upgrades"]["ready"] == []
     assert c.get("/api/packs/station_wali").json()["episodes"] == [ep]
     assert c.post("/api/packs/station_wali/undo").json()["ok"]
     assert c.get(f"/api/episodes/{ep}").status_code == 404

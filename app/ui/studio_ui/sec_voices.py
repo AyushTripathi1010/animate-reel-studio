@@ -339,9 +339,10 @@ def render(P: dict, ep, state: str, nxt, prev):
                     dialogs.open_dialog("roster", ep=ep, tag=dom)
                     st.rerun(scope="app")
                 st.space("stretch")
-                if unlocked:
+                if unlocked or missing:   # the button stays visible (disabled) and says what is missing
                     why = (f"{', '.join(c.get('name') or c['id'] for c in missing)} still need"
-                           f"{'s' if len(missing) == 1 else ''} a voice" if missing else
+                           f"{'s' if len(missing) == 1 else ''} a voice: pick one on "
+                           f"{'its' if len(missing) == 1 else 'their'} row" if missing else
                            "Two speakers share one voice: pick another voice for one of them" if shared else
                            "Lock every voice of this reel and turn Autopilot on")
                     if missing or shared:

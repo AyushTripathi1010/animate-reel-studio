@@ -112,8 +112,9 @@ def _keep(ep: str, lid: str, ids: list[str], status: dict):
         _cur_map()[ep] = nxt
 
 
-def _redo():
+def _redo(ep: str | None = None, lid: str | None = None):
     st.session_state.pop("rec_warn", None)
+    st.session_state["rec_again"] = (ep, lid)   # the owner chose Record again: show the mic, not the question
     st.session_state["take_no"] = st.session_state.get("take_no", 0) + 1
 
 
@@ -161,6 +162,9 @@ def render(P: dict, ep, state: str, nxt, prev):
         pending = st.session_state.get("rec_warn")
         if pending and (pending.get("ep"), pending.get("lid")) != (ep, cur):
             pending = None
+        if not pending and status.get(cur) == "warn" and st.session_state.get("rec_again") != (ep, cur):   # a doubtful take saved earlier (or in another tab):
+            msgs = [str(m) for m in line.get("messages") or []]   # the same question, after a reload too
+            pending = {"ep": ep, "lid": cur, "msgs": msgs or ["This take may have a problem: listen to it."]}
 
         # ---- dots
         with st.container(key="rs_dots", horizontal=True, gap=None):
@@ -187,6 +191,7 @@ def render(P: dict, ep, state: str, nxt, prev):
                 st.button("Keep this take", key="rec_keep", icon=":material/check:", on_click=_keep,
                           args=(ep, cur, ids, status), help="Use it anyway and go to the next line")
                 st.button("Record again", key="rec_redo", type="primary", icon=":material/mic:", on_click=_redo,
+                          args=(ep, cur),
                           help="Throw this take away and record the line again")
             with st.container(key="rs_take"):
                 st.audio(api.media_url(f"/api/episodes/{ep}/audio/raw/{cur}", bust))

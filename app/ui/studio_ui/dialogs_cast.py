@@ -126,8 +126,11 @@ def _blank_reel():
                                   "change it only if you want a different feel.")
         lang = st.segmented_control("Language", langs, key="nr_lang", required=True,
                                     format_func=lambda x: LANG_LABEL.get(x, x),
-                                    help="The language of the lines. Hindi + English makes TWO reels with the same "
-                                         "story, one in each language.")
+                                    help="The language of the lines." + (
+                                        " Hindi + English makes TWO reels with the same story, one in each "
+                                        "language." if TWIN in langs else
+                                        " (Reel types made in two languages, like Chanakya motivation, also "
+                                        "offer Hindi + English: two reels with the same story.)"))
     if lang == TWIN:
         flow.warn_line("Hindi + English makes two reels: one in Hindi and one in English.")
     _errors_box("nr_err")

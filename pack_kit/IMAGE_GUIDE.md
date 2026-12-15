@@ -26,6 +26,6 @@ In the chat: the AI prints `IMAGE <location>/<layer>: <prompt>` lines after the 
 when you write "next image".
 
 In the Studio: put images in the pack zip as `images/<location>/<layer>.png` (or `.jpg` / `.webp`), or drop them on
-the Story card's Pack images panel later. Several images dropped at once fill the empty slots in order: opaque images go to
+the Story card's Pack pictures window (From the pack > Add pack pictures) later. Several images dropped at once fill the empty slots in order: opaque images go to
 `bg`, images with transparency or a green / magenta border go to `mg` / `fg`. Every image is decoded in a separate
 process, checked (size, pixels, single frame), re-encoded as PNG without metadata, and keyed if needed.

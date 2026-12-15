@@ -630,6 +630,17 @@ def _confirm_row(ep: str | None, cid: str):
             st.rerun(scope="fragment")
 
 
+def used_by_label(v: dict) -> str:
+    """Who has this library voice, by character NAME (Sharma Sir, never the id sir)."""
+    who = [str(x) for x in v.get("used_by_names") or [] if x]
+    if not who:   # an older API without names: still never show a bare id-looking word on its own
+        who = [str(x).replace("_", " ").title() for x in v.get("used_by") or []]
+    if not who:
+        return "Not used by any character yet"
+    more = f" and {len(who) - 3} more" if len(who) > 3 else ""
+    return "Used by " + ", ".join(who[:3]) + more
+
+
 def _library_rows(ep: str | None, cid: str, rows: list[dict], status: dict, style: str, key: str):
     tall = 480 if style == "browse" else 260
     with st.container(height=tall if len(rows) > (7 if style == "browse" else 4) else "content", key=key, gap="small"):
@@ -654,9 +665,7 @@ def _library_rows(ep: str | None, cid: str, rows: list[dict], status: dict, styl
                 st.html(flow.play_button(api.media_url(f"/api/voice-library/{v['id']}.wav", int(v.get("mtime") or 0)),
                                          f"Play {v.get('name') or v['id']}"), width="content")
                 if style == "browse":   # the Voices library (top bar): who uses it, no Use button
-                    who = [str(x).replace("_", " ").title() for x in v.get("used_by") or []]
-                    st.html(f'<div class="rs-muted">{flow.esc("Used by " + ", ".join(who[:3]) if who else "Free")}'
-                            '</div>', width="content")
+                    st.html(f'<div class="rs-muted vl-used">{flow.esc(used_by_label(v))}</div>', width="content")
                 elif s.get("current") and style == "normal":
                     st.button("In use now", key=f"vl_use_{cid}_{v['id']}", disabled=True)
                 elif blocked:

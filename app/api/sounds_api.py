@@ -249,6 +249,12 @@ async def draft_save(did: str, req: SaveSound):
 
 
 # ------------------------------------------------------------------ one sound
+@router.get("/api/sounds/trash")
+def sound_trash():
+    """Deleted sounds that can be restored for 30 days (Sounds > Deleted sounds in the UI)."""
+    return {"trash": sounds.trash(), "days": config.SOUND_TRASH_DAYS}
+
+
 @router.get("/api/sounds/{sid}")
 def sound_get(sid: str):
     return sounds.with_usage(sounds.get_entry(sid))

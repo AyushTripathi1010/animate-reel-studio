@@ -914,7 +914,9 @@ def make_app(fake: Fake) -> FastAPI:
         for c, lid in fake.voice_of.items():
             if lid:
                 used.setdefault(lid, []).append(c)
-        out = {"voices": [{**v, "starred": v["id"] in fake.starred, "used_by": used.get(v["id"], [])} for v in LIBRARY],
+        out = {"voices": [{**v, "starred": v["id"] in fake.starred, "used_by": used.get(v["id"], []),
+                           "used_by_names": [NAMES.get(c, c.title()) for c in used.get(v["id"], [])]}
+                          for v in LIBRARY],
                "my_voices": list(fake.starred), "missing": []}
         if q:
             out["status"] = {c: {v["id"]: fake.status(c, v["id"]) for v in LIBRARY} for c in q.split(",") if c}

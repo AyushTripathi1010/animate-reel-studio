@@ -421,6 +421,13 @@ class Match:
     stage: str | None = None
 
 
+def _list_locations(mod) -> list[str]:
+    try:
+        return list(mod.list_locations(settings.root))
+    except TypeError:          # an engine whose list_locations takes no root
+        return list(mod.list_locations())
+
+
 def _engine(name):
     from . import engine_bridge as eng
     try:
@@ -644,7 +651,9 @@ class Vocab:
             return True
         mod = _engine("locations")
         try:
-            names = getattr(mod, "NAMES", None) or (mod.list_locations() if hasattr(mod, "list_locations") else [])
+            # the data root's own locations (pack locations live in locations/_user): never the engine's last
+            # render context, which may not be set yet in this process
+            names = getattr(mod, "NAMES", None) or (_list_locations(mod) if hasattr(mod, "list_locations") else [])
             return lid in names and "location" in self.v["shot_keys"]
         except Exception:  # noqa: BLE001
             return False

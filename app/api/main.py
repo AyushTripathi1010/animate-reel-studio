@@ -614,7 +614,7 @@ def put_character_fx(cid: str, fx: FxSpec | None = Body(None)):
 
 @app.get("/api/voice-library")
 def voice_library(for_: str | None = Query(None, alias="for")):
-    """The library with persona, starred and used_by; My voices (starred, in order) and starred ids whose voice is
+    """The library with persona, starred, used_by (character ids) and used_by_names (their names); My voices (starred, in order) and starred ids whose voice is
     gone (missing). for=cid[,cid...]: per character and voice {blocked_by, same_persona_as, also_voice_of,
     current}: the same function the API uses to refuse a pick (409), so labels and checks agree."""
     lib = cast.Lib()
@@ -625,7 +625,9 @@ def voice_library(for_: str | None = Query(None, alias="for")):
     for c, v in vidx.items():
         if v.get("key") and v["key"].startswith("lib:"):
             used.setdefault(v["key"][4:], []).append(c)
-    out = {"voices": [{**e, "starred": e["id"] in starred, "used_by": used.get(e["id"], [])} for e in lib.entries],
+    names = {c: cast.char_name(c) for ids in used.values() for c in ids}
+    out = {"voices": [{**e, "starred": e["id"] in starred, "used_by": used.get(e["id"], []),
+                       "used_by_names": [names[c] for c in used.get(e["id"], [])]} for e in lib.entries],
            **state}
     if for_:
         cids = [check_slug(c.strip(), "character id") for c in for_.split(",") if c.strip()][:30]

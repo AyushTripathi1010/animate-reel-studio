@@ -131,6 +131,10 @@ def render(P: dict, ep, state: str, nxt, prev):
             flow.close_button("episode")
         if errors:
             flow.err(errors[0], errors[1:])
+            if ep and any("not in My sounds" in x for x in errors):   # a deleted sound: the way back, right here
+                with flow.guard("Sounds"):
+                    from .dialogs_sound import deleted_in_reel
+                    deleted_in_reel(ep, " ".join(errors), "ep")
         if not ep:
             flow.hint("episode", "Start a reel: a blank one you write here, or one made from an AI pack.")
             if st.button("New reel", icon=":material/add:", key="ep_new", type="primary"):
@@ -160,7 +164,8 @@ def render(P: dict, ep, state: str, nxt, prev):
                 dialogs.open_dialog("pack", ep=ep, has_lines=not empty)
             export_popover(ep)
         with flow.guard("Pack"):
-            dialogs_pack.pack_strip(ep)
+            dialogs_pack.pack_strip(ep, {c.get("id"): c.get("name") for c in flow.sec(P, "cast").get("chars") or []
+                                         if isinstance(c, dict) and c.get("id")})
         with flow.guard("Direction"):
             direction(ep, e)
         flow.flash_errors()

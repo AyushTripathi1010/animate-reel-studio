@@ -130,8 +130,10 @@ Built-in sounds (the genre presets' sounds) appear in the library too, marked **
 ## Deleting and restoring
 
 **Delete sound** moves a sound to `sounds/trash/` for 30 days. A sound that is used in reels shows where ("Used in: reel A
-(shots 03, 07)"): **Delete anyway** breaks those reels until you remove the sound from them or restore it. Restore
-with `POST /api/sounds/<id>/restore` (or move its folder back from the trash).
+(shots 3, 7)"): after **Delete anyway** those reels stop working (their video cannot be made) until you restore it;
+their Story card and Sounds > This reel then show the deleted sound with **Restore sound**. **Deleted sounds** at the bottom of Sounds > Library lists every deleted sound with
+the days left and **Restore sound**; Sounds > This reel shows **Restore sound** next to a missing sound too. The API:
+`GET /api/sounds/trash`, `POST /api/sounds/<id>/restore`.
 
 ## Where the files live (back them up)
 

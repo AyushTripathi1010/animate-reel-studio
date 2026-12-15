@@ -57,6 +57,8 @@ class Stub:
                       "peaks_url": f"/api/sounds/drafts/{'d' * 16}/peaks", "sound": None}
         self.drafts = [self.draft]
         self.save_status = 201
+        self.trash: list[dict] = []
+        self.missing: list[str] = []
 
     def __call__(self, method, path, kw):
         u = urlsplit(path)
@@ -90,6 +92,13 @@ class Stub:
             return ok({"sound": {"id": "slap", "name": body.get("name")}, "warnings": [], "messages": []}, 201)
         if p.startswith("/api/sounds/drafts/") and method == "GET":
             return ok(self.draft)
+        if p == "/api/sounds/trash":
+            return ok({"trash": self.trash, "days": 30})
+        if p.endswith("/restore") and method == "POST":
+            sid = p.split("/")[3]
+            self.trash = [t for t in self.trash if t["id"] != sid]
+            self.missing = [m for m in self.missing if m != sid]
+            return ok({"id": sid})
         if p == "/api/sounds/chappal-hit" and method == "GET":
             return ok({**self.rows[0], "used_in": [{"ep": "demo", "title": "Class Group Disaster",
                                                     "shots": ["03"]}]})
@@ -98,7 +107,7 @@ class Stub:
         if p.startswith("/api/sounds/") and method == "PATCH":
             return ok({"sound": self.rows[0]})
         if p.endswith("/sfx") and method == "GET":
-            return ok({"genre": "comedy", "sounds_missing": [], "shots": [
+            return ok({"genre": "comedy", "sounds_missing": list(self.missing), "shots": [
                 {"id": "01", "n": 1, "speaker": "Pappu", "dialogue": "Arre yaar", "sfx": [
                     {"i": 0, "kind": "sound", "sound": "chappal-hit", "name": None, "file": None,
                      "label": "Chappal hit", "at": 0.2, "gain_db": -3.0, "bake": "yes",

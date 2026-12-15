@@ -104,7 +104,7 @@ a video to make again for another reason (a sound added meanwhile) shows as `sta
 
 `next_step()` is pure: the first card in `order` whose state is `ready`, `error`, `stale` or `paused`; otherwise the
 first `running` / `waiting` card; otherwise `publish`. Exactly one card is next. `next.text` is the short label for the
-Next strip, e.g. `New reel`, `Paste a script`, `Make a voice for Bunty`, `Pick another voice for Bunty or Pappu`,
+Next strip, e.g. `New reel`, `Paste a script`, `Pick a voice for Bunty`, `Pick another voice for Bunty or Pappu`,
 `Lock all voices`, `Record line 3 of 11`, `Check line 2: too loud`,
 `Clean & voice starts in 12 s`, `Clean 11 takes`, `Clean & voice 11 lines`, `Working: Clean & voice (~40 s left)`, `Clean & voice failed on some lines: try again`,
 `Paused: resume Clean & voice`, `Update video (2 lines changed)`, `Download and post`.

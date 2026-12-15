@@ -969,6 +969,37 @@ def _trash_dirs(sid: str) -> list[Path]:
     return sorted(out, key=lambda p: int(p.name.rsplit("-", 1)[1]), reverse=True)
 
 
+def trash() -> list[dict]:
+    """Deleted sounds that can still be restored (newest first, one row per id: the newest copy is the one
+    restore() brings back): [{id, name, deleted_at, days_left, used_in, can_restore}]. can_restore is False when a
+    sound with the same id exists again."""
+    S = sl()
+    rt = root()
+    d = S.lib_dir(rt) / "trash"
+    if not d.is_dir():
+        return []
+    live = set((S.load_index(rt).get("sounds") or {}).keys())
+    use = usage()
+    seen: dict[str, dict] = {}
+    for p in d.iterdir():
+        if not p.is_dir():
+            continue
+        sid, _, ts = p.name.rpartition("-")
+        if not sid or not ts.isdigit():
+            continue
+        try:
+            e = json.loads((p / "entry.json").read_text())
+        except (OSError, ValueError):
+            continue
+        t = int(ts)
+        if sid in seen and seen[sid]["deleted_at"] >= t:
+            continue
+        left = config.SOUND_TRASH_DAYS - (time.time() - t) / 86400
+        seen[sid] = {"id": sid, "name": e.get("name") or sid, "deleted_at": t, "days_left": max(0, int(left + .999)),
+                     "used_in": use.get(sid) or [], "can_restore": sid not in live}
+    return sorted(seen.values(), key=lambda r: -r["deleted_at"])
+
+
 def restore(sid: str) -> dict:
     S = sl()
     check_sid(sid, builtin_ok=False)

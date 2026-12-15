@@ -80,7 +80,8 @@ def test_cue_sheet_uses_title_shot_numbers_and_character_names(monkeypatch):
     out = dialogs_sound.human_cues("phone_jama_karo", raw, "clean")
     first = out.splitlines()[0]
     assert first == "Sounds to add in the Instagram or YouTube editor: Phone Jama Karo (beeped video, 11.0 s)"
-    assert "Shot 1 (after Bunty:" in out and "Shot 4 (after Sharma Sir:" in out
+    # each sound starts inside its own speaker's shot: it plays DURING that line, not after it
+    assert "Shot 1 (during Bunty's line:" in out and "Shot 4 (during Sharma Sir's line:" in out
     assert "01_bunty" not in out and "04_sir" not in out and "phone_jama_karo" not in out
     assert "in the app" not in out and out.endswith("\n")
 
@@ -188,7 +189,7 @@ def test_dialog_titles_match_their_buttons():
     src = "".join(p.read_text() for p in UI.glob("*.py"))
     titles = set(re.findall(r'@st\.dialog\("([^"]+)"', src))
     assert "Paste a script" in titles and "Paste script" not in titles
-    assert "Voice options" in titles and "Pack images" in titles
+    assert "Voice options" in titles and "Pack pictures" in titles
 
 
 def test_sound_recorder_buttons_pair_a_verb_with_an_object():

@@ -277,7 +277,8 @@ def _mostly_noise(mono, sr: int) -> bool:
 
 
 WARNING_TEXT = {
-    "silent": "Almost silent. Check the microphone permission and record again.",
+    "silent": "Almost silent: this take has almost no sound. Record it again (if you used the mic, check that "
+              "the browser may use it) or upload another file.",
     "clipped": "Too loud (clipped). Move back from the mic or speak softer.",
     "too_short": "Very short. Did the recording stop too early?",
     "too_long": "Very long for one line. Trim it or split the line.",

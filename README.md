@@ -175,6 +175,13 @@ Write scripts outside the app (for example in a Claude chat: paste [`EPISODE_FOR
 ask for a pack), then use **Import pack file** on the Story card to upload the zip. Packs are data and media only;
 nothing in them is ever executed. Put `style: whisper` / `style: loud` on whispered and shouted lines.
 
+A reel made from a pack has a **From the pack** row on the Story card. **Add pack pictures · N missing** opens
+**Pack pictures**: each row names the picture in plain words ("Abandoned railway waiting room, night · Front
+picture"), has **Copy image prompt** for an image AI and takes the upload; until a picture is added the app draws a
+simple version. **Review pack changes · N** appears when the app can now draw parts of the pack it could not draw
+before: it lists each change ("Shots 1-5: the place changes from Abandoned house to ...") and **Apply N pack changes**
+makes them (lines, recordings and voices stay; the video is made again). Both are optional.
+
 ### My sounds
 
 **Sounds** (top bar, and step 5 of the page) keeps your own sound effects for every reel: upload any audio or video

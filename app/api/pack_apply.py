@@ -9,6 +9,7 @@ import copy
 import json
 import shutil
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import yaml
@@ -490,13 +491,44 @@ def upgrade_ready(voc, up: dict) -> bool:
     return voc.planned_value(sec, wanted) is None
 
 
+@contextmanager
+def _engine_root():
+    """During a trial check, the engine's location search starts at the data root (pack locations live in
+    <root>/locations/_user), as it does in a render. Restored afterwards; with the usual setup (data root = repo)
+    nothing changes."""
+    ctx = None
+    try:
+        ctx = getattr(eng.get("locations"), "_CTX", None)
+    except Exception:  # noqa: BLE001
+        pass
+    if not isinstance(ctx, dict) or Path(ctx.get("root") or "") == Path(settings.root):
+        yield
+        return
+    old = ctx.get("root")
+    ctx["root"] = Path(settings.root)
+    try:
+        yield
+    finally:
+        ctx["root"] = old
+
+
 def _trial_ok(schema, before: dict, trial: dict) -> bool:
     try:
-        errs, warns = schema.check_episode(trial, settings.root)
-        _e0, warns0 = schema.check_episode(before, settings.root)
+        with _engine_root():
+            errs, warns = schema.check_episode(trial, settings.root)
+            _e0, warns0 = schema.check_episode(before, settings.root)
     except Exception:  # noqa: BLE001
         return False
     return not errs and len(warns) <= len(warns0)
+
+
+def _shot_no(up: dict) -> int | None:
+    """The 1-based shot number an upgrade changes (its op path is ["shots", index, ...]), for people."""
+    for op in up.get("ops") or []:
+        path = op.get("path") if isinstance(op, dict) else None
+        if isinstance(path, list) and len(path) > 1 and path[0] == "shots" and isinstance(path[1], int):
+            return path[1] + 1
+    return None
 
 
 def upgrades_status(eid: str) -> dict:
@@ -515,7 +547,7 @@ def upgrades_status(eid: str) -> dict:
         trial = copy.deepcopy(data)
         ok = upgrade_ready(voc, up) and apply_ops(trial, up) and _trial_ok(schema, data, trial)
         row = {"index": i + 1, "stage": up.get("stage"), "section": up.get("section"), "wanted": up.get("wanted"),
-               "used": up.get("used"), "shot": up.get("shot")}
+               "used": up.get("used"), "shot": up.get("shot"), "shot_no": _shot_no(up)}
         (ready if ok else waiting).append(row)
     temp = [c for c in meta.get("temporary_look") or [] if not store.character_file(c).exists()]
     return {"episode": eid, "pending": len(ups), "ready": ready, "waiting": waiting, "temporary_look": temp}
@@ -551,7 +583,8 @@ def apply_upgrades(eid: str) -> dict:
 
 # ------------------------------------------------------------------ image slots (6.6, R29)
 def reel_slots(eid: str) -> list[dict]:
-    """Image slots of the locations / props the reel's pack created: [{slot, status, prompt, size, ...}]."""
+    """Image slots of the locations / props the reel's pack created: [{slot, name, status, prompt, size, ...}]
+    (name: the location's / prop's own name, for people; slot: the id the API takes)."""
     meta = pack_v3.load_reel_pack_meta(eid) or {}
     pid = (meta.get("pack") or {}).get("id")
     rec = load_import(pid) if pid else None
@@ -569,6 +602,7 @@ def reel_slots(eid: str) -> list[dict]:
                 continue
             f = safe_join(loc_assets(lid), f"{layer}.png")
             out.append({"slot": f"{lid}/{layer}", "kind": "location", "id": lid, "layer": layer,
+                        "name": str(doc.get("name") or lid.replace("_", " ").replace("-", " ").capitalize()),
                         "status": "filled" if f.exists() else "empty", "prompt": img.get("prompt", ""),
                         "size": img.get("size"), "chroma": img.get("chroma"), "alpha": img.get("alpha")})
     for prid in rec.get("props") or []:
@@ -580,6 +614,7 @@ def reel_slots(eid: str) -> list[dict]:
         if isinstance(img, dict):
             f = safe_join(prop_assets(), prid + ".png")
             out.append({"slot": f"props/{prid}", "kind": "prop", "id": prid, "layer": "prop",
+                        "name": str(doc.get("name") or prid.replace("_", " ").replace("-", " ").capitalize()),
                         "status": "filled" if f.exists() else "empty", "prompt": img.get("prompt", ""),
                         "size": img.get("size"), "chroma": img.get("chroma"), "alpha": True})
     return out
