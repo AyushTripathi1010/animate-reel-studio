@@ -423,14 +423,14 @@ def _real_empty_rule(c, monkeypatch):
 def test_new_reel_with_the_real_empty_shots_rule_is_ready_not_error(client, monkeypatch):
     """Regression: the real engine refuses `shots: []`, so a brand-new reel showed 'Fix the script (1 problem)'
     and an empty, locked Voices card. A reel without shots is 'no lines yet': the cast shows the picked
-    characters and the next step is Paste the script."""
+    characters and the next step is Paste a script."""
     msg = _real_empty_rule(client, monkeypatch)
     char(client, "riya")
     rid = client.post("/api/reels", json={"title": "Teacher and student", "characters": ["riya", "bunty"]}).json()["id"]
     P = client.get(f"/api/episodes/{rid}/pipeline").json()
     S = P["sections"]
     assert S["episode"]["state"] == "ready" and S["episode"]["errors"] == []
-    assert P["next"] == {"section": "episode", "state": "ready", "text": "Paste the script"}
+    assert P["next"] == {"section": "episode", "state": "ready", "text": "Paste a script"}
     assert S["cast"]["state"] == "ready" and [c["id"] for c in S["cast"]["chars"]] == ["riya", "bunty"]
     assert client.get(f"/api/episodes/{rid}").status_code == 200
     row = next(e for e in client.get("/api/episodes").json() if e["id"] == rid)

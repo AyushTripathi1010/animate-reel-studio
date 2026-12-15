@@ -52,7 +52,7 @@ def summary(info: dict) -> str:
 
 def render(P: dict, ep, state: str, nxt, prev):
     if state == "locked" or not ep:
-        flow.locked_row("sounds")
+        flow.locked_row("sounds", P=P)
         return
     info = remember(ep)
     shown = "done" if info["count"] else "optional"

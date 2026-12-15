@@ -410,7 +410,7 @@ confirms (`voice_confirm`, `unlock_confirm`) are dialogs opened from the card. `
 ```
 * The switcher is `pick_episode` (key `ep_pick`), `format_func = "Title · Domain label"`, sorted newest first (`mtime`).
 * **New reel** (`rs_new`) is always visible and always `secondary`; with no reels the Story card carries the primary New reel
-  (`ep_new`). On success: `_select_ep = id`, close; the Story card is the next step ("Paste the script").
+  (`ep_new`). On success: `_select_ep = id`, close; the Story card is the next step ("Paste a script").
 * When `GET /api/health` (cached 2 min) has no `api_version` or an older one than the page needs (`api.API_VERSION = 2`), a
   banner says "Engine room updated · restart run.sh" (R#1).
 

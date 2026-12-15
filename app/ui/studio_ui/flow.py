@@ -60,7 +60,8 @@ STATE_HINTS = {
         "stale": "Something changed after this video was made. Press Update video to make it again.",
         "paused": "Paused. Press Resume to carry on.",
         "error": "The video failed. Press Try again; the message above says what went wrong.",
-        "done": "Your video is ready. Watch it with sound, then press Download video (MP4). Next: step 7 Post.",
+        "done": "Your video is ready. Watch it with sound, then download it with the Download button on the "
+                "right. Next: step 7 Post.",
     },
 }
 
@@ -105,6 +106,12 @@ def humanize(P: dict, msg) -> str:
     for lid in sorted(names, key=len, reverse=True):
         t = re.sub(rf"(?<![\w]){re.escape(str(lid))}(?![\w])", names[lid], t)
     t = re.sub(r"\bConverting\b", "Voicing", t)
+    # the "clean" video file is the beeped version (step 4 Clean & voice means noise removal)
+    t = re.sub(r"\bclean: ", "beeped version: ", t)
+    t = re.sub(r"\bRendering (uncensored|clean) version\b",
+               lambda m: f"Making the {'beeped' if m.group(1) == 'clean' else 'uncensored'} version", t)
+    t = re.sub(r"\((uncensored, )?clean\)", lambda m: f"({m.group(1) or ''}beeped)", t)
+    t = re.sub(r"\bto add in the app\b", "to add in the Instagram or YouTube editor", t)
     return t.replace("direction checklist", "quality check").replace("uncensored: ", "")
 HIDDEN_SETUP = (None, "", "ok", "done", "hidden", "ready_ok")
 
@@ -140,12 +147,17 @@ def prev_step(name: str) -> str | None:
     return STEPS[i - 1] if i > 0 else None
 
 
-def locked_pill(name: str) -> str:
-    """'After step 2' instead of a bare 'Waiting' (waiting for what?)."""
-    p = "episode" if name == "sounds" else prev_step(name)   # sounds only needs the story
-    while p == "sounds":                                        # nothing waits for the optional step
-        p = prev_step(p)
-    return f"After step {NUM[p]}" if p else "Waiting"
+def locked_pill(name: str, P: dict | None = None) -> str:
+    """'After step 2' instead of a bare 'Waiting' (waiting for what?). With the pipeline it names the step that
+    really holds this one back: the first earlier step that is not done (a reel whose voices were unlocked
+    shows 'After step 2' on Clean & voice even though Record is done). Without it: the step just before."""
+    before = ["episode"] if name == "sounds" else [k for k in STEPS[:STEPS.index(name)] if k != "sounds"] \
+        if name in STEPS else []
+    if P:
+        block = next((k for k in before if state_of(P, k) != "done"), None)
+        if block:
+            return f"After step {NUM[block]}"
+    return f"After step {NUM[before[-1]]}" if before else "Waiting"
 
 
 def next_section(P: dict) -> str | None:
@@ -178,22 +190,24 @@ def card(name: str, state: str, nxt: str | None, folded: bool = False):
     return st.container(key=key)
 
 
-def head_html(name: str, state: str, summary: str = "", nxt: str | None = None, pill: str | None = None) -> str:
+def head_html(name: str, state: str, summary: str = "", nxt: str | None = None, pill: str | None = None,
+              P: dict | None = None) -> str:
     cls = "next" if name == nxt and state not in ("running", "waiting", "error") else state
     badge = "&#10003;" if state == "done" else "!" if state in ("error",) or name == "setup" else str(NUM.get(name, ""))
     if pill is None and state == "locked":
-        pill = locked_pill(name)
+        pill = locked_pill(name, P if P is not None else st.session_state.get("_P_run"))
     pill_txt = pill if pill is not None else PILL.get("next" if cls == "next" else state, state)
     pill_html = f'<span class="pill">{esc(pill_txt)}</span>' if pill_txt else ""
     return (f'<div class="ch {cls}"><span class="n">{badge}</span><span class="tt"><span class="t">{esc(TITLES[name])}'
             f'</span><span class="s" title="{esc(summary)}">{esc(summary)}</span></span>{pill_html}</div>')
 
 
-def head(name: str, state: str, summary: str = "", nxt: str | None = None, pill: str | None = None):
+def head(name: str, state: str, summary: str = "", nxt: str | None = None, pill: str | None = None,
+         P: dict | None = None):
     """Card header row. Returns the horizontal container so callers can add small buttons."""
     row = st.container(key=f"hd__{name}", horizontal=True, vertical_alignment="center", gap="small")
     with row:
-        st.html(head_html(name, state, summary, nxt, pill))
+        st.html(head_html(name, state, summary, nxt, pill, P))
     return row
 
 
@@ -222,9 +236,9 @@ def done_row(name: str, summary: str, nxt: str | None):
                 st.rerun()
 
 
-def locked_row(name: str, summary: str = ""):
+def locked_row(name: str, summary: str = "", P: dict | None = None):
     with card(name, "locked", None):
-        head(name, "locked", summary)
+        head(name, "locked", summary, P=P)
 
 
 def arrow(above: str | None, below: str, below_is_next: bool = False):
@@ -339,7 +353,7 @@ STEP_WORD = {"done": "done", "next": "your turn", "running": "working", "error":
 STEP_MEANING = {
     "done": "finished (open it to see or change it)",
     "your turn": "the one step to do now",
-    "working": "the app is doing this step by itself; wait or keep working",
+    "working": "Reel Studio is doing this step by itself; wait or keep working",
     "needs you": "something went wrong: open the step to see what",
     "can start": "you may already do this step, but finish the 'your turn' step first",
     "not yet": "waits for an earlier step",

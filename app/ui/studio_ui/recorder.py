@@ -1,7 +1,7 @@
 """Sound recorder for My sounds (docs/SOUND_LIBRARY_SPEC.md 7.3): a Streamlit components v2 widget that records
 from any microphone with the browser's voice processing OFF (echo cancellation, noise suppression and auto gain
 mangle sound effects), at 48 kHz, with a device picker, a level meter with a clip light, a 3-2-1 countdown, a timer
-with auto stop, playback, Retake and "Use this take". The take comes back as a 16-bit 48 kHz mono WAV (base64) in a
+with auto stop, playback, Record again and "Use this take". The take comes back as a 16-bit 48 kHz mono WAV (base64) in a
 trigger value. Fallback (older Streamlit or REEL_SOUND_RECORDER=basic): st.audio_input (the browser may process it).
 """
 from __future__ import annotations
@@ -21,15 +21,15 @@ HTML = """
       <option value="5">5 s countdown</option></select>
   </div>
   <div class="rec-meter"><div class="rec-bar"></div><span class="rec-clip">CLIP</span></div>
-  <div class="rec-status">Press Record, then play the sound near the microphone.</div>
+  <div class="rec-status">Press Start recording, then play the sound near the microphone.</div>
   <div class="rec-row">
-    <button class="rec-go rec-primary">&#9679; Record</button>
-    <button class="rec-stop" disabled>&#9632; Stop</button>
+    <button class="rec-go rec-primary">&#9679; Start recording</button>
+    <button class="rec-stop" disabled>&#9632; Stop recording</button>
     <span class="rec-time">0.0 s</span>
   </div>
   <audio class="rec-play" controls style="display:none"></audio>
   <div class="rec-row rec-after" style="display:none">
-    <button class="rec-retake">Retake</button>
+    <button class="rec-retake">Record again</button>
     <button class="rec-use rec-primary">Use this take</button>
   </div>
   <div class="rec-settings"></div>
@@ -182,7 +182,7 @@ export default function (component) {
   $('.rec-go').onclick = record;
   $('.rec-stop').onclick = stop;
   $('.rec-retake').onclick = () => { st.wav = null; $('.rec-after').style.display = 'none';
-    $('.rec-play').style.display = 'none'; $('.rec-time').textContent = '0.0 s'; status('Press Record to try again.'); };
+    $('.rec-play').style.display = 'none'; $('.rec-time').textContent = '0.0 s'; status('Press Start recording to try again.'); };
   $('.rec-use').onclick = () => {
     if (!st.wav) return;
     $('.rec-use').disabled = true;

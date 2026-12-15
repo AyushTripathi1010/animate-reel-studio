@@ -6,7 +6,17 @@ import streamlit as st
 from . import api, flow
 from .sec_record import lines_of
 
-VARIANTS = {"Uncensored": "uncensored", "Clean": "clean"}
+# the two versions of a video. The file is called "clean" inside the app; the owner sees "Beeped" (step 4
+# "Clean & voice" means removing room noise, a different thing)
+VARIANTS = {"Uncensored": "uncensored", "Beeped": "clean"}
+WORD = {"uncensored": "uncensored", "clean": "beeped"}
+DOWNLOAD = {"uncensored": "Download uncensored video (MP4)", "clean": "Download beeped video (MP4)"}
+
+
+def download_label(variant: str, have: list[str]) -> str:
+    """One name per file, the same on the Video and Post cards. With only one version made it is just 'video'."""
+    return DOWNLOAD.get(variant, "Download video (MP4)") if len(have) > 1 or variant == "clean" else \
+        "Download video (MP4)"
 
 
 def exists(v) -> bool:
@@ -34,7 +44,7 @@ def summary(rd: dict) -> str:
     if d:
         bits.append(d)
     if have:
-        bits.append(" + ".join(have))
+        bits.append(" + ".join(WORD.get(k, k) for k in have))
     return " · ".join(bits)
 
 
@@ -90,7 +100,7 @@ def beep_popover(P: dict, ep: str):
     if not lines:
         return
     with st.popover("Beep out words", icon=":material/volume_off:", width="stretch",
-                    help="Pick swear words to cover with a beep in the Clean version"):
+                    help="Pick swear words to cover with a beep in the beeped version of the video"):
         flow.muted("Pick a line, then click the words to beep. Saved as you click; the video updates next time it "
                    "is made.")
         ids = [l["id"] for l in lines]
@@ -213,7 +223,8 @@ def player(P: dict, ep: str, rd: dict, s: str, ap: dict):
             if len(have) > 1:
                 lab = st.segmented_control("Version", list(VARIANTS), default="Uncensored", key=f"vid_variant_{ep}",
                                            label_visibility="collapsed", required=True,
-                                           help="Uncensored: as recorded. Clean: the beeped words are covered.")
+                                           help="Uncensored: every word as recorded. Beeped: the words you "
+                                                "picked in Beep out words are covered by a beep.")
                 choice = VARIANTS.get(lab or "Uncensored", "uncensored")
             elif have:
                 choice = have[0]
@@ -230,16 +241,19 @@ def player(P: dict, ep: str, rd: dict, s: str, ap: dict):
                                else "Out of date")
             elif s == "error":
                 flow.err(str(rd.get("error") or rd.get("message") or "Render failed"))
-            remake = s in ("stale", "ready") and not (ap.get("on") and ap.get("render", True))
+            voices_ok = flow.state_of(P, "cast") == "done"
+            remake = s in ("stale", "ready") and not (ap.get("on") and ap.get("render", True)) and voices_ok
+            if s in ("stale", "ready") and not voices_ok:
+                flow.warn_line("To update the video, lock the voices again: step 2, Lock all voices")
             if remake:
                 flow.action_button("Update video" if have else "Make video", "vid_make", "POST",
                                    f"/api/episodes/{ep}/pipeline/run", json={"stage": "render"}, type="primary",
                                    icon=":material/movie:", width="stretch",
                                    help="Make the video again with the latest voices, sounds and beeps")
             if choice in have:
-                st.link_button("Download video (MP4)",
+                st.link_button(download_label(choice, have),
                                api.media_url(f"/api/episodes/{ep}/video/{choice}?download=true", bust),
-                               help="Save the video file to Downloads, ready to post",
+                               help="Save this version of the video to Downloads, ready to post",
                                type="secondary" if remake or s == "error" else "primary",
                                icon=":material/download:", width="stretch")
             if s == "error":
@@ -289,7 +303,7 @@ def render(P: dict, ep, state: str, nxt, prev):
         flow.arrow(prev1, s, n1 == "render")
         rd = flow.sec(P1, "render")
         if s == "locked":
-            flow.locked_row("render")
+            flow.locked_row("render", P=P1)
             return
         ap = P1.get("autopilot") or {}
         vids = rd.get("videos") or {}
@@ -320,7 +334,11 @@ def render(P: dict, ep, state: str, nxt, prev):
                     flow.action_button("Make video again", "vid_again", "POST", f"/api/episodes/{ep}/pipeline/run",
                                        json={"stage": "render", "force": True}, icon=":material/replay:",
                                        help="Render again even if nothing changed (the old video is replaced)")
-            flow.hint("render", flow.step_hint("render", s, bool(ap.get("on") and ap.get("render", True))))
+            if s in ("stale", "ready") and flow.state_of(P1, "cast") != "done":
+                flow.hint("render", "A voice is unlocked, so the video cannot be made again yet. The last video is "
+                                    "still here to watch and download. Press Lock all voices in step 2 to update it.")
+            else:
+                flow.hint("render", flow.step_hint("render", s, bool(ap.get("on") and ap.get("render", True))))
             if any(exists(vids.get(k)) for k in ("uncensored", "clean")) or s in ("done", "stale"):
                 player(P1, ep, rd, s, ap)
             else:

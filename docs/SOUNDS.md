@@ -27,12 +27,12 @@ this reel** (the sounds of the open reel) or **Upload or record a sound**.
 The recorder captures a sound from any microphone. Typical use: you hear a sound you like on your phone (a reel, a
 voice note, a video). Play it on the phone near the Mac and record it here.
 
-1. Press **Record**. The first time, Chrome asks for the microphone. Allow it for 127.0.0.1. If it was blocked, click
+1. Press **Start recording**. The first time, Chrome asks for the microphone. Allow it for 127.0.0.1. If it was blocked, click
    the icon at the left of the address bar, allow the microphone, and try again.
 2. Pick the microphone in the list if the Mac has several.
 3. After the 3-2-1 countdown, play the sound. Watch the meter: green and amber are good. **CLIP** in red means it was
-   too loud: turn the phone down and press **Retake**. "Too quiet" means: bring the phone closer or turn it up.
-4. Press **Stop** (it stops by itself after 30 s), listen, then **Use this take** (or **Retake**).
+   too loud: turn the phone down and press **Record again**. "Too quiet" means: bring the phone closer or turn it up.
+4. Press **Stop recording** (it stops by itself after 30 s), listen, then **Use this take** (or **Record again**).
 
 The recorder switches off the browser's echo cancellation, noise suppression and automatic gain, which would chop
 sound effects. It records at 48 kHz. Under the meter it shows the settings the browser actually used. If it says
@@ -120,8 +120,9 @@ Built-in sounds (the genre presets' sounds) appear in the library too, marked **
 ## After the render: cues and credits
 
 * `videos/<reel>/<variant>.cues.txt`: one line per Cue only sound: time (mm:ss.d), the sound, where it came from, the
-  nearest line. The Video card shows "N copied sounds to add in the app yourself" and a **Cue sheet** button: it
-  opens every line in full (long lines wrap), with a copy icon and **Download cue sheet (.txt)**.
+  nearest line. The Video card shows "N copied sounds to add in the Instagram or YouTube editor" and a **Cue sheet**
+  button (the Post card repeats the warning with **Open cue sheet**): it opens every line in full (long lines wrap),
+  with "Shot 4" and the character's name instead of file ids, a copy icon and **Download cue sheet (.txt)**.
 * `videos/<reel>/<variant>.credits.txt`: the credit lines for CC BY and ZapSplat sounds. Paste them into the
   description. They are in the same **Cue sheet** window (or **Sound credits** when there are no cues), with
   **Download credits (.txt)**.

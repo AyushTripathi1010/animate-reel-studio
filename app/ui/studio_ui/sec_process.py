@@ -116,7 +116,7 @@ def render(P: dict, ep, state: str, nxt, prev):
         lines = pr.get("lines") or {}
         fresh, total = counts(lines)
         if s == "locked":
-            flow.locked_row("process")
+            flow.locked_row("process", P=P1)
             return
         if not flow.is_open("process", s, n1):
             flow.done_row("process", summary(pr), n1)

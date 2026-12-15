@@ -285,7 +285,7 @@ def render(P: dict, ep, state: str, nxt, prev):
     cast = flow.sec(P, "cast")
     chars = [c for c in cast.get("chars") or [] if isinstance(c, dict) and c.get("id")]
     if state == "locked":
-        flow.locked_row("cast", f"{len(chars)} characters" if chars else "")
+        flow.locked_row("cast", f"{len(chars)} characters" if chars else "", P=P)
         return
     if not flow.is_open("cast", state, nxt):
         flow.done_row("cast", summary(chars, cast), nxt)

@@ -133,7 +133,7 @@ def test_new_reel_from_ai_checks_and_creates_n_of_m(monkeypatch):
     at.run()
     assert not at.exception, [e.value for e in at.exception]
     assert next(j for m, p, j in calls if p == "/api/packs/check").get("into") is None   # a NEW reel
-    assert next(b for b in at.button if b.key == "nrai_new").label == "Start over"       # verb + object, not "New"
+    assert next(b for b in at.button if b.key == "nrai_new").label == "Start over with another answer"
     apply_btn = next(b for b in at.button if b.key == "nrai_apply")
     assert apply_btn.label == "Create 1 of 2 reels"
     apply_btn.click()

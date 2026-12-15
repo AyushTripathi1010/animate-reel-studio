@@ -164,7 +164,7 @@ def header(P: dict, ep: str | None, eps: list[dict]):
                 st.toggle("Autopilot", key="rs_autopilot", disabled=not allowed,
                           help=AUTOPILOT_HELP if allowed else
                           ("Turns on when the voices are locked. " + (str(blockers[0]) if blockers else
-                                                                      "Lock the voices first (step 2).")),
+                                                                      "Press Lock all voices first (step 2).")),
                           on_change=_toggle_autopilot, args=(ep,))
 
 

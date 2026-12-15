@@ -1057,6 +1057,7 @@ def usage() -> dict[str, list[dict]]:
         except Exception:  # noqa: BLE001
             continue
         per: dict[str, list[str]] = {}
+        nums: dict[str, list[int]] = {}   # the same shots as numbers (Shot 4), for the owner
         for i, s in enumerate(data.get("shots") or []):
             if not isinstance(s, dict):
                 continue
@@ -1071,8 +1072,10 @@ def usage() -> dict[str, list[dict]]:
                     shot = str(s.get("id") or f"{i + 1:02d}")
                     if shot not in per[sid]:
                         per[sid].append(shot)
+                        nums.setdefault(sid, []).append(i + 1)
         for sid, shots in per.items():
-            out.setdefault(sid, []).append({"ep": p.stem, "title": data.get("title") or p.stem, "shots": shots})
+            out.setdefault(sid, []).append({"ep": p.stem, "title": data.get("title") or p.stem, "shots": shots,
+                                            "shot_n": nums.get(sid) or []})
     with _usage_lock:
         _usage_cache.update(sig=key, v=out)
     return out
@@ -1135,6 +1138,15 @@ def _sfx_row(i: int, x: dict, genre: str) -> dict:
             "bake": bake, "playable_url": url}
 
 
+def _char_name(cid) -> str:
+    """The character's name as every other screen shows it ('Sharma Sir' for id 'sir')."""
+    try:
+        c = store.load_character(str(cid))
+        return str((c or {}).get("name") or "").strip() or str(cid).replace("_", " ").title()
+    except Exception:  # noqa: BLE001
+        return str(cid).replace("_", " ").title()
+
+
 def episode_sfx(ep: str) -> dict:
     data = store.load_episode(ep)
     S = sl()
@@ -1147,6 +1159,7 @@ def episode_sfx(ep: str) -> dict:
             if r["sound"] and not S.is_builtin(r["sound"]) and r["sound"] not in lib and r["sound"] not in missing:
                 missing.append(r["sound"])
         shots.append({"id": s.get("id"), "n": n + 1, "speaker": s.get("speaker"),
+                      "speaker_name": _char_name(s.get("speaker")) if s.get("speaker") else None,
                       "dialogue": s.get("dialogue") if isinstance(s.get("dialogue"), str) else
                       (next(iter(s["dialogue"].values()), "") if isinstance(s.get("dialogue"), dict) else ""),
                       "sfx": rows})

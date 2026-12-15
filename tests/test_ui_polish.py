@@ -105,7 +105,26 @@ def test_step_titles_and_numbers():
 def test_locked_cards_say_what_they_wait_for(studio):
     at, _ = studio("voices")
     h = html(at)
-    assert "After step 2" in h and "After step 4" in h and ">Waiting<" not in h
+    # two voices are unlocked: every card after step 2 names step 2, the step that really holds it back
+    assert "After step 2" in h and "After step 4" not in h and ">Waiting<" not in h
+
+
+def test_locked_pill_names_the_real_blocker_not_the_card_above():
+    """Gate: a finished reel with Bunty's voice unlocked showed 'After step 3' on Clean & voice while step 3
+    was done and step 2 (Lock all voices) was the real blocker."""
+    def P(**st):
+        return {"sections": {k: {"state": v} for k, v in st.items()}}
+    unlocked = P(episode="done", cast="ready", record="done", process="locked", render="locked", publish="locked")
+    assert flow.locked_pill("process", unlocked) == "After step 2"
+    assert flow.locked_pill("render", unlocked) == "After step 2"
+    assert flow.locked_pill("publish", unlocked) == "After step 2"
+    takes = P(episode="done", cast="done", record="ready", process="locked", render="locked", publish="locked")
+    assert flow.locked_pill("process", takes) == "After step 3"
+    assert flow.locked_pill("render", takes) == "After step 3"
+    voicing = P(episode="done", cast="done", record="done", process="running", render="locked", publish="locked")
+    assert flow.locked_pill("render", voicing) == "After step 4"   # the optional Sounds step never blocks
+    assert flow.locked_pill("publish", voicing) == "After step 4"
+    assert flow.locked_pill("sounds", P(episode="ready", cast="locked")) == "After step 1"
 
 
 # ------------------------------------------------------------------ hints and labels
@@ -213,7 +232,8 @@ def test_paste_script_explains_why_it_is_disabled(studio):
 def test_cue_sheet_opens_in_a_dialog_with_every_line(snd):
     at, _, stub = snd("done")
     no_errors(at) if False else None
-    assert "2 copied sounds to add in the app yourself" in html(at)
+    assert "2 copied sounds to add in the Instagram or YouTube editor" in html(at)
+    assert "in the app" not in html(at)
     button(at, "vid_cues").click().run()
     assert not at.exception, [e.value for e in at.exception]
     d = at.session_state["dialog"]
@@ -343,8 +363,9 @@ def test_post_card_has_the_download_the_next_strip_promises(studio):
     keys_ = keys(at.main)
     assert "rs_pub_dl" in keys_
     labels_ = [b.proto.label for b in at.get("link_button")]
-    assert labels_.count("Download video (MP4)") == 2   # step 6 and step 7
-    assert "Download beeped video (MP4)" in labels_
+    # both versions exist: every button says which file it downloads, the same on step 6 and step 7
+    assert labels_.count("Download uncensored video (MP4)") == 2
+    assert "Download beeped video (MP4)" in labels_ and "Download video (MP4)" not in labels_
 
 
 def test_blank_new_reel_explains_every_field_and_the_title(studio):

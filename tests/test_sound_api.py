@@ -203,7 +203,7 @@ def test_shot_sfx_edits_usage_delete_restore(lib):
     assert c.post("/api/episodes/snd_ep/shots/s02/sfx", json={"sound": "chappal-hit", "at": 99}).status_code == 400
     # usage + delete
     u = c.get("/api/sounds/chappal-hit/usage").json()["used_in"]
-    assert u == [{"ep": "snd_ep", "title": "Sound test", "shots": ["s02"]}]
+    assert u == [{"ep": "snd_ep", "title": "Sound test", "shots": ["s02"], "shot_n": [2]}]
     assert c.get("/api/sounds?origin=own").json()["sounds"][0]["used"] == 1
     r = c.delete("/api/sounds/chappal-hit")
     assert r.status_code == 409 and r.json()["used_in"][0]["ep"] == "snd_ep"

@@ -71,7 +71,7 @@ One call per full page run. `lite=1` (for the 1.5 s fragments) drops only the bu
                "stale": ["uncensored"],           // wanted variants that are missing or out of date
                "changed": [],                     // line ids whose audio differs from the last uncensored render
                "has_beeps": false, "paused": false, "error": null,
-               "summary": null},                  // "Up to date · uncensored + clean"
+               "summary": null},                  // "Up to date · uncensored + beeped"
     "publish": {"state": "locked", "caption": "...", "hashtags": "#comedy ...", "saved": false}
   }
 }
@@ -86,9 +86,14 @@ One call per full page run. `lite=1` (for the 1.5 s fragments) drops only the bu
 | episode | `ready` (no episode / no lines) · `error` (validation errors) · `done` |
 | cast | `locked` (no episode, script errors) · `ready` (also a reel with no lines yet) · `running` (every missing voice is being made) · `error` (two speakers share a voice) · `done` (every speaker's voice exists and is locked) |
 | record | `locked` · `ready` · `done` |
-| process | `locked` (voices not done or no usable take) · `running` · `error` · `paused` · `waiting` (Autopilot will start it, or takes still missing) · `stale` (manual: some converted lines are out of date) · `ready` (manual: lines to do) · `done` |
-| render | `locked` (lines not all fresh) · `running` · `error` · `paused` · `waiting` (Autopilot) · `stale` (manual, an old video exists) · `ready` (manual, no video yet) · `done` |
+| process | `locked` (no usable take, or work to do while the voices are not all locked) · `running` · `error` · `paused` · `waiting` (Autopilot will start it, or takes still missing) · `stale` (manual: some converted lines are out of date) · `ready` (manual: lines to do) · `done` |
+| render | `locked` (lines not all fresh, or no video yet while the voices are not all locked) · `running` · `error` · `paused` · `waiting` (Autopilot) · `stale` (manual, an old video exists) · `ready` (manual, no video yet) · `done` |
 | publish | `locked` · `ready` |
+
+Unlocking a voice changes nothing by itself: a finished Clean & voice step stays `done` and a finished video stays
+`done` (watchable, downloadable) until the voice really changes. Work that would need the voices waits until
+**Lock all voices**: lines to voice make Clean & voice `locked` (and the video `locked`, as after any changed line);
+a video to make again for another reason (a sound added meanwhile) shows as `stale`, still watchable.
 | line `raw` | `missing` `ok` `warn` `accepted` |
 | line `clean` | `missing` `stale` `fresh` `running` `failed` |
 | line `voice` | `missing` `stale` `fresh` `running` `failed` |
@@ -99,10 +104,10 @@ One call per full page run. `lite=1` (for the 1.5 s fragments) drops only the bu
 
 `next_step()` is pure: the first card in `order` whose state is `ready`, `error`, `stale` or `paused`; otherwise the
 first `running` / `waiting` card; otherwise `publish`. Exactly one card is next. `next.text` is the short label for the
-Next strip, e.g. `New reel`, `Paste the script`, `Make a voice for Bunty`, `Pick another voice for Bunty or Pappu`,
-`Lock the voices`, `Record line 3 of 11`, `Check line 2: too loud`,
+Next strip, e.g. `New reel`, `Paste a script`, `Make a voice for Bunty`, `Pick another voice for Bunty or Pappu`,
+`Lock all voices`, `Record line 3 of 11`, `Check line 2: too loud`,
 `Clean & voice starts in 12 s`, `Clean 11 takes`, `Clean & voice 11 lines`, `Working: Clean & voice (~40 s left)`, `Clean & voice failed on some lines: try again`,
-`Paused: resume Clean & voice`, `Update the video (2 lines changed)`, `Download and post`.
+`Paused: resume Clean & voice`, `Update video (2 lines changed)`, `Download and post`.
 
 ## Actions
 

@@ -77,14 +77,27 @@ def _check(prefix: str, *, text: str | None = None, zfile=None, into: str | None
 def pack_input(prefix: str, into: str | None = None):
     """Step 2: paste area + zip upload; each paste of the same pending pack is a patch / continuation."""
     rep = st.session_state.get(f"{prefix}_rep")
-    st.html('<div class="rs-rowl">Step 2 · ' + ("Paste the AI's fix or the rest of its answer" if rep else
-                                                 "Paste the AI's whole answer") + '</div>')
+    usable = bool(rep) and rep.get("status") != "blocked" and not (rep.get("counts") or {}).get("E")
+    if usable:
+        # the pack is checked and usable: nothing else to paste. The box stays, folded, for a cut-off answer.
+        st.html('<div class="rs-okl">&#10003;&nbsp;Step 2 · Done: the AI\'s answer is pasted and checked</div>')
+        box = st.expander("Add the rest of the AI's answer (only if it was cut off)", expanded=False,
+                          icon=":material/add_notes:")
+    else:
+        st.html('<div class="rs-rowl">Step 2 · ' + ("Paste the AI's fixed answer" if rep else
+                                                     "Paste the AI's whole answer") + '</div>')
+        box = st.container()
     ver = int(st.session_state.get(f"{prefix}_tv", 0))   # a new box after each check: it starts empty again
-    text = st.text_area("Paste the AI's answer", key=f"{prefix}_text" + (f"_{ver}" if ver else ""), height=150,
-                        placeholder="%% REELPACK BEGIN v3 %% ..." if not rep else
-                        "Paste the AI's fix or continuation here: it is merged into the pack above",
-                        label_visibility="collapsed")
-    with st.container(horizontal=True, gap="small", vertical_alignment="center"):
+    with box:
+        if rep:
+            flow.muted("Whatever you paste here is added to the pack you already checked (Step 3 below shows the "
+                       "result). " + ("Only needed when the AI's answer stopped in the middle."
+                                      if usable else "Send the fix request (Step 3 below) to the AI first."))
+        text = st.text_area("Paste the AI's answer", key=f"{prefix}_text" + (f"_{ver}" if ver else ""), height=150,
+                            placeholder="%% REELPACK BEGIN v3 %% ..." if not rep else
+                            "Paste the AI's answer to the fix request here",
+                            label_visibility="collapsed")
+    with box, st.container(horizontal=True, gap="small", vertical_alignment="center"):
         # never greyed out: a pasted text is only sent when the box loses focus, so a grey button would eat the
         # first click; an empty box answers in words instead
         if st.button("Check the pack", icon=":material/fact_check:", key=f"{prefix}_go",
@@ -97,17 +110,17 @@ def pack_input(prefix: str, into: str | None = None):
                 st.session_state[f"{prefix}_err"] = ["Paste the AI's answer into the box first, then press Check "
                                                      "the pack."]
             st.rerun(scope="fragment")
-        if rep and st.button("Start over", icon=":material/restart_alt:", key=f"{prefix}_new", type="tertiary",
-                             help="Forget this pack and paste a different answer"):
-            reset(prefix)
-            st.rerun(scope="fragment")
-    if into is None:
+    if into is None and not usable:
         z = st.file_uploader("Or upload a pack .zip", type=["zip"], key=f"{prefix}_zip",
                              help="A pack the AI gave you as a .zip file (instead of text)")
         if z is not None and st.session_state.get(f"{prefix}_zseen") != (z.name, z.size):
             st.session_state[f"{prefix}_zseen"] = (z.name, z.size)
             _check(prefix, zfile=z)
             st.rerun(scope="fragment")
+    if rep and st.button("Start over with another answer", icon=":material/restart_alt:", key=f"{prefix}_new",
+                         type="tertiary", help="Forget this pack and paste a different answer"):
+        reset(prefix)
+        st.rerun(scope="fragment")
     for m in st.session_state.pop(f"{prefix}_err", []) or []:
         flow.err(m)
 
@@ -129,8 +142,22 @@ def apply_label(n_ok: int, n: int, into: str | None) -> str:
 def result_panel(prefix: str, rep: dict, into: str | None = None, blocked_why: str = "",
                  confirm: str | None = None) -> list[str] | None:
     """Step 3: status, counts, stand-ins, Copy fix request, Apply. Returns the applied episode ids."""
-    st.html('<div class="rs-rowl">Step 3 · Read the check, then ' + ("fill this reel" if into else "create the reel")
-            + '</div>')
+    nerr = (rep.get("counts") or {}).get("E") or 0
+    n_ok = len([r for r in rep.get("reels") or [] if r.get("status") == "ok"])
+    n_all = len(rep.get("reels") or [])
+    go = apply_label(n_ok, n_all, into) if not rep.get("already_imported") else (
+        "Open the reel it made" if n_all <= 1 else "Open the reels it made")
+    if rep.get("already_imported"):
+        step3 = f"Nothing else is needed: press {go}"
+    elif rep.get("status") == "blocked" or not n_ok:
+        step3 = "Fix the errors: send the fix request below to the AI, paste its answer in Step 2, check again"
+    elif nerr:
+        step3 = f"Read the errors in Details: press {go} now, or fix them first"
+    elif confirm:
+        step3 = f"Tick the box below (it replaces this reel's lines), then press {go}"
+    else:
+        step3 = f"Nothing else is needed: press {go}"
+    st.html(f'<div class="rs-rowl">Step 3 · {flow.esc(step3)}</div>')
     icon, cls, label = STATUS.get(rep.get("status"), STATUS["blocked"])
     nw = (rep.get("counts") or {}).get("W") or 0
     if rep.get("status") == "ok" and nw:
@@ -269,7 +296,7 @@ def pack_strip(ep: str):
             flow.muted(f"{cid}: temporary look")
 
 
-@st.dialog("Images", width="large", on_dismiss=lambda: _close_img())
+@st.dialog("Pack images", width="large", on_dismiss=lambda: _close_img())
 def images_dialog(ep: str):
     with flow.guard("Images"):
         slots = (reel_pack(ep) or {}).get("slots") or []

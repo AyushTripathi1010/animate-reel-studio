@@ -163,6 +163,28 @@ def needs_renumber(shots: list[dict]) -> bool:
     return False
 
 
+def speaker_labels(ids: list[str], chars: list[dict]) -> dict[str, str]:
+    """Character id -> the name the owner sees in the Speaker column ('Sharma Sir', never 'sir'). Two
+    characters with the same name get their id in brackets so the choice is never ambiguous."""
+    names = {c.get("id"): str(c.get("name") or "").strip() for c in chars if isinstance(c, dict) and c.get("id")}
+    base = {i: names.get(i) or str(i).replace("_", " ").title() for i in ids}
+    seen: dict[str, int] = {}
+    for v in base.values():
+        seen[v.lower()] = seen.get(v.lower(), 0) + 1
+    out = {i: (f"{v} ({i})" if seen[v.lower()] > 1 or v == SILENT else v) for i, v in base.items()}
+    return out
+
+
+def rows_to_ids(rows: list[dict], label_to_id: dict[str, str]) -> list[dict]:
+    """Speaker names from the table back to character ids (anything unknown is kept as it is)."""
+    out = []
+    for r in rows:
+        if isinstance(r, dict):
+            spk = r.get("speaker")
+            out.append({**r, "speaker": label_to_id.get(spk, spk) if isinstance(spk, str) else spk})
+    return out
+
+
 @st.dialog("Edit lines", width="large", on_dismiss=_dismiss)
 def lines_dialog(ep: str):
     with flow.guard("Episode"):
@@ -174,12 +196,16 @@ def lines_dialog(ep: str):
         # a row of its own above the table: the table's tool icons (add row, search, download) sit at its right
         st.html('<div class="rs-tblh">Lines</div>')
         try:
-            known = [c["id"] for c in all_characters()]
+            chars = all_characters()
         except api.ApiError:
-            known = []
+            chars = []
+        known = [c["id"] for c in chars if c.get("id")]
         speakers = list(dict.fromkeys([*(data.get("characters") or []), *known,
                                        *[s.get("speaker") for s in shots if s.get("speaker")]]))
-        rows = [{"id": s.get("id"), "speaker": s.get("speaker") or SILENT, "dialogue": s.get("dialogue") or "",
+        label = speaker_labels(speakers, chars)          # the table shows names; ids go back on save
+        to_id = {v: k for k, v in label.items()}
+        rows = [{"id": s.get("id"), "speaker": label.get(s.get("speaker"), s.get("speaker")) if s.get("speaker")
+                 else SILENT, "dialogue": s.get("dialogue") or "",
                  "direction": s.get("direction") or "",
                  "style": (s.get("style") if s.get("style") in STYLES else "normal") if s.get("speaker") else "–"}
                 for s in shots if isinstance(s, dict)]
@@ -188,7 +214,8 @@ def lines_dialog(ep: str):
             rows, num_rows="dynamic", hide_index=True, key=f"dl_editor_{ep}_{ver}", width="stretch",
             column_order=("speaker", "dialogue", "direction", "style"),
             column_config={
-                "speaker": st.column_config.SelectboxColumn("Speaker", options=speakers + [SILENT], width="small"),
+                "speaker": st.column_config.SelectboxColumn("Speaker", options=[label[i] for i in speakers] + [SILENT],
+                                                            width="small"),
                 "dialogue": st.column_config.TextColumn("Line", width="large"),
                 "direction": st.column_config.TextColumn("Direction", width="medium"),
                 "style": st.column_config.SelectboxColumn("Style", options=STYLES, width="small"),
@@ -198,7 +225,7 @@ def lines_dialog(ep: str):
             if st.button("Save lines", type="primary", icon=":material/save:", key="dl_save"):
                 try:
                     cur = latest_episode(ep)  # edits go onto the latest copy: beeps etc. saved meanwhile stay
-                    new = build_shots(cur.get("shots") or [], list(edited or []))
+                    new = build_shots(cur.get("shots") or [], rows_to_ids(list(edited or []), to_id))
                     spk = [s["speaker"] for s in new if s.get("speaker")]
                     chars = list(dict.fromkeys([*(cur.get("characters") or []), *spk]))
                     payload = {**cur, "title": title.strip() or cur.get("title") or ep, "shots": new,
@@ -273,7 +300,7 @@ def parse_script(text: str, chars: list[dict]) -> tuple[str, list[str]]:
     return "\n".join(out) + "\n", errors
 
 
-@st.dialog("Paste script", width="large", on_dismiss=_dismiss)
+@st.dialog("Paste a script", width="large", on_dismiss=_dismiss)
 def paste_dialog(ep: str, has_lines: bool = False):
     """Fill this reel: only its lines change (POST /api/episodes/{ep}/script)."""
     with flow.guard("Script"):
@@ -779,7 +806,7 @@ def unique_titles(rows: list[dict]) -> list[str]:
     return [f"{t} · {r.get('id')}" if titles.count(t) > 1 else t for t, r in zip(titles, rows)]
 
 
-@st.dialog("Voice", width="large", on_dismiss=_dismiss)
+@st.dialog("Voice options", width="large", on_dismiss=_dismiss)
 def voice_dialog(ep: str | None, cid: str, char: dict):
     from .sec_voices import avatar_html
     meta = _voice_meta(cid)

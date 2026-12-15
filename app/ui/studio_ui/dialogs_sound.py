@@ -98,6 +98,10 @@ def fmt_dur(x) -> str:
     return f"{x:.1f} s" if x < 60 else f"{int(x // 60)}:{int(x % 60):02d}"
 
 
+CUE_BADGE = ('<span class="snd-b cue" title="Not inside the video: the Cue sheet says when to add it in the '
+             'Instagram or YouTube editor">Cue only</span>')
+
+
 def _badges(s: dict) -> str:
     b = []
     if s.get("builtin"):
@@ -110,7 +114,7 @@ def _badges(s: dict) -> str:
     if s.get("origin_kind") == "copied":
         b.append('<span class="snd-b">Copied</span>')
     if s.get("bake") == "never":
-        b.append('<span class="snd-b cue">Cue only</span>')
+        b.append(CUE_BADGE)
     if s.get("rights_override"):
         b.append('<span class="snd-b ok">Rights noted</span>')
     return "".join(b)
@@ -126,10 +130,21 @@ def reel_sfx(ep: str) -> dict:
     return api.cached(f"sounds:sfx:{ep}", 10.0, lambda: api.get(f"/api/episodes/{ep}/sfx") or {})
 
 
+def char_name(cid) -> str:
+    """A character id as the owner knows it ('sir' -> 'Sharma Sir'): the name every other screen shows."""
+    if not cid:
+        return ""
+    from .dialogs_cast import roster
+    for c in roster().get("characters") or []:
+        if isinstance(c, dict) and c.get("id") == cid and c.get("name"):
+            return str(c["name"])
+    return str(cid).replace("_", " ").title()
+
+
 def shot_label(sh: dict, short: bool = False) -> str:
     """'Shot 2 · Bunty: "Arre yaar!"' (never the internal id). short=True cuts a long line for a dropdown."""
     line = str(sh.get("dialogue") or "").strip()
-    who = str(sh.get("speaker") or "").replace("_", " ").title()
+    who = str(sh.get("speaker_name") or "").strip() or char_name(sh.get("speaker"))
     if short and len(line) > 60:
         line = line[:59] + "…"
     n = sh.get("n")
@@ -280,7 +295,8 @@ def add_form(ep: str, r: dict, s: dict):
                          help="Seconds from the start of the shot; negative = from the end")
     vol = st.slider("Volume (dB)", -24.0, 12.0, float(r.get("gain_db") or 0.0), 0.5, key=f"snd_add_vol_{k}")
     if r.get("bake") == "never":
-        flow.warn_line("Cue only: it stays out of the video; the render lists the time to add it in the app")
+        flow.warn_line("Copied sound: it stays out of your video. After Make video, the Cue sheet (step 6) says "
+                       "when to add it in the Instagram or YouTube editor.")
     if st.button("Add sound to shot", key=f"snd_add_go_{k}", type="primary", icon=":material/add:"):
         n = next((sh.get("n") for sh in shots if sh.get("id") == shot), None)
         out = flow.act("POST", f"/api/episodes/{ep}/shots/{quote(str(shot))}/sfx",
@@ -329,8 +345,11 @@ def delete_dialog(sid: str, back: dict):
         if used:
             parts = []
             for u in used:
-                sh = ", ".join(u.get("shots") or [])
-                parts.append(f"{u.get('title') or u.get('ep')}" + (f" (shots {sh})" if sh else ""))
+                nums = [int(x) for x in u.get("shot_n") or [] if str(x).isdigit()] or \
+                    [int(m) for x in u.get("shots") or [] if (m := str(x).split("_", 1)[0]).isdigit()]
+                where = (f"shot {nums[0]}" if len(nums) == 1 else
+                         "shots " + ", ".join(str(n) for n in nums)) if nums else ""
+                parts.append(f"{u.get('title') or u.get('ep')}" + (f" ({where})" if where else ""))
             flow.warn_line("Used in: " + "; ".join(parts) + ". Deleting breaks those reels until you remove it "
                            "or restore it.")
         else:
@@ -770,18 +789,19 @@ def reel_view(ep: str, s: dict):
     except api.ApiError:
         cu = {}
     if cu.get("cues_text"):
-        st.html('<div class="snd-h">Not in the video (cues)</div>')
-        st.code(cu["cues_text"], language=None)
+        st.html('<div class="snd-h">Copied sounds: not inside the last video (add them in the Instagram or YouTube '
+                'editor)</div>')
+        st.code(human_cues(ep, cu["cues_text"], "uncensored"), language=None, wrap_lines=True)
     if cu.get("credits_text"):
-        st.html('<div class="snd-h">Credits</div>')
-        st.code(cu["credits_text"], language=None)
+        st.html('<div class="snd-h">Credits (paste into the caption)</div>')
+        st.code(cu["credits_text"], language=None, wrap_lines=True)
 
 
 def sfx_row(ep: str, sh: dict, r: dict):
     shot = str(sh.get("id"))
     k = f"{shot}_{r['i']}"
     cols = st.columns([2.4, 1, 1.6, 1.8, 1.4], vertical_alignment="center")
-    badge = {"never": '<span class="snd-b cue">Cue only</span>', "missing": '<span class="snd-b cue">Missing</span>'
+    badge = {"never": CUE_BADGE, "missing": '<span class="snd-b cue">Missing</span>'
              }.get(r.get("bake"), "")
     cols[0].html(f'<div class="snd-name">{flow.esc(r.get("label") or "")} {badge}</div>')
     try:
@@ -812,24 +832,76 @@ def sfx_row(ep: str, sh: dict, r: dict):
 
 
 # ------------------------------------------------------------------ Video card
-def video_cues(ep: str, variant: str, bust):
-    """Under the Video card stats: 'N sounds to add in the app' + the cue sheet, and the credits."""
+def _cues(ep: str, variant: str, bust) -> dict:
+    return api.cached(f"sounds:cues:{ep}:{variant}:{bust}", 30.0,
+                      lambda: api.get(f"/api/episodes/{ep}/cues?variant={variant}") or {})
+
+
+def cue_count(ep: str, variant: str, bust) -> int:
+    """How many copied (cue-only) sounds the owner must add in the Instagram or YouTube editor."""
     try:
-        cu = api.cached(f"sounds:cues:{ep}:{variant}:{bust}", 30.0,
-                        lambda: api.get(f"/api/episodes/{ep}/cues?variant={variant}") or {})
+        cu = _cues(ep, variant, bust)
+    except api.ApiDown:
+        raise
+    except api.ApiError:
+        return 0
+    n = len(cu.get("cues") or [])
+    if not n and cu.get("cues_text"):
+        n = sum(1 for ln in cu["cues_text"].splitlines() if ln[:2].strip().isdigit())
+    return n
+
+
+def human_cues(ep: str, text: str, variant: str = "") -> str:
+    """The engine's cue sheet in the owner's words: the reel's title instead of its id, 'Shot 4' instead of
+    'shot 04_sir', the character's name instead of its id, and the editor named (not 'the app')."""
+    import re
+    if not text:
+        return text
+    P = st.session_state.get("_P_run") or {}
+    title = flow.sec(P, "episode").get("title") if flow.sec(P, "episode").get("id") == ep else None
+    try:
+        shots = reel_sfx(ep).get("shots") or []
+    except api.ApiDown:
+        raise
+    except api.ApiError:
+        shots = []
+    num = {str(sh.get("id")): sh.get("n") for sh in shots if sh.get("id")}
+    spk_ids = {str(sh.get("speaker")) for sh in shots if sh.get("speaker")}
+    names = {i.replace("_", " ").title(): (next((sh.get("speaker_name") for sh in shots
+                                                 if sh.get("speaker") == i and sh.get("speaker_name")), None)
+                                           or char_name(i)) for i in spk_ids}
+    word = {"uncensored": "uncensored video", "clean": "beeped video"}
+    out = []
+    for i, ln in enumerate(text.splitlines()):
+        if i == 0 and ln.startswith("Sounds to add in the app:"):
+            m = re.match(r"Sounds to add in the app: (.*?)(?: \((\w+)(, [\d.]+ s)?\))?$", ln)
+            if m:
+                ln = (f"Sounds to add in the Instagram or YouTube editor: {title or m.group(1)}" +
+                      (f" ({word.get(m.group(2), m.group(2))}{m.group(3) or ''})" if m.group(2) else ""))
+        ln = re.sub(r"\bshot (\S+)", lambda m: f"Shot {num[m.group(1)]}" if m.group(1) in num else
+                    f"Shot {int(m.group(1).split('_', 1)[0])}" if m.group(1).split("_", 1)[0].isdigit()
+                    else m.group(0), ln)
+        ln = re.sub(r"\(after ([^:()]+):", lambda m: f"(after {names.get(m.group(1), m.group(1))}:", ln)
+        out.append(ln)
+    return "\n".join(out) + ("\n" if text.endswith("\n") else "")
+
+
+def video_cues(ep: str, variant: str, bust):
+    """Under the Video card stats: 'N copied sounds to add in the Instagram or YouTube editor' + the cue sheet,
+    and the credits."""
+    try:
+        cu = _cues(ep, variant, bust)
     except api.ApiDown:
         raise
     except api.ApiError:
         return
-    n = len(cu.get("cues") or [])
-    if not n and cu.get("cues_text"):
-        n = sum(1 for ln in cu["cues_text"].splitlines() if ln[:2].strip().isdigit())
+    n = cue_count(ep, variant, bust)
     if not (n or cu.get("credits_text")):
         return
     row = st.container(horizontal=True, gap="small", vertical_alignment="center")
     if n:
-        row.html(f'<div class="rs-warnl">&#9888;&nbsp;{n} copied sound{"s" if n != 1 else ""} to add in the app '
-                 'yourself</div>')
+        row.html(f'<div class="rs-warnl">&#9888;&nbsp;{n} copied sound{"s" if n != 1 else ""} to add in the '
+                 'Instagram or YouTube editor</div>')
     if n or cu.get("credits_text"):
         if row.button("Cue sheet" if n else "Sound credits", key="vid_cues", icon=":material/list_alt:",
                       help="The exact times to add the copied sounds in Instagram or YouTube, and the credits to "
@@ -843,25 +915,26 @@ def video_cues(ep: str, variant: str, bust):
 def cues_dialog(ep: str, variant: str, bust: str = ""):
     """Every line in full (wrapped, never cut off), with a copy button and a .txt download."""
     try:
-        cu = api.cached(f"sounds:cues:{ep}:{variant}:{bust}", 30.0,
-                        lambda: api.get(f"/api/episodes/{ep}/cues?variant={variant}") or {})
+        cu = _cues(ep, variant, bust)
     except api.ApiDown:
         raise
     except api.ApiError as e:
         flow.err(str(e))
         return
-    text, credits = cu.get("cues_text") or "", cu.get("credits_text") or ""
+    text, credits = human_cues(ep, cu.get("cues_text") or "", variant), cu.get("credits_text") or ""
+    vname = "beeped" if variant == "clean" else variant
     if text:
-        st.html('<div class="snd-h">Sounds to add in the Instagram or YouTube editor</div>')
+        st.html('<div class="snd-h">Copied sounds: not inside your video</div>')
         flow.muted("These sounds were copied from other videos, so they are not inside your video. Open the "
-                   "app's editor and add each one at the time shown. Copy: the icon at the top right of the box.")
+                   "Instagram or YouTube editor and add each one at the time shown. Copy: the icon at the top "
+                   "right of the box.")
         st.code(text, language=None, wrap_lines=True)
-        st.download_button("Download cue sheet (.txt)", text, file_name=f"{ep}_{variant}_cues.txt",
+        st.download_button("Download cue sheet (.txt)", text, file_name=f"{ep}_{vname}_cues.txt",
                            mime="text/plain", key="cue_dl", icon=":material/download:", on_click="ignore")
     if credits:
         st.html('<div class="snd-h">Credits (paste into the caption)</div>')
         st.code(credits, language=None, wrap_lines=True)
-        st.download_button("Download credits (.txt)", credits, file_name=f"{ep}_{variant}_credits.txt",
+        st.download_button("Download credits (.txt)", credits, file_name=f"{ep}_{vname}_credits.txt",
                            mime="text/plain", key="cue_cr_dl", icon=":material/download:", on_click="ignore")
     if not (text or credits):
         flow.muted("Nothing to add: every sound is inside the video.")

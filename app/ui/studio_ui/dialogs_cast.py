@@ -323,8 +323,9 @@ def unlock_confirm(ep: str | None, cid: str):
     name = _name(cid, roster().get("characters") or [])
     st.html(f'<div class="nm">{flow.esc(name)}</div>')
     flow.muted(f"Unlocking lets you change {name}'s voice again (pick another, tweak it, add a whisper or loud "
-               "voice). Nothing changes until you do. If you then change it, every line of "
-               f"{name} that is already voiced gets voiced again with the new voice.")
+               "voice). Your takes, the voiced lines and the video stay as they are. Until you press Lock all "
+               "voices (step 2) again, no new line is voiced and the video is not made again. If you change the "
+               f"voice, every line of {name} that is already voiced gets voiced again with the new voice.")
     others = also_in(cid, ep)
     if others:
         flow.muted(f"{name} is also in: " + ", ".join(others))

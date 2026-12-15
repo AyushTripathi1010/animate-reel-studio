@@ -696,7 +696,7 @@ def test_new_reel_dialog_creates_and_selects(studio):
     assert body["genre"] == "comedy" and body["language"] == "hinglish" and body["notes"].startswith("Bunty")
     assert at.session_state["ep_pick"] == "uno_night" and "dialog" not in at.session_state
     assert any(k.startswith("card__episode__ready__next") for k in cards(at))
-    assert "Paste the script" in html(at)
+    assert "Paste a script" in html(at)
     assert {k for k in keys(at.main) if k.startswith("tile__")} == {"tile__bunty__locked", "tile__riya__none"}
 
 
@@ -765,7 +765,7 @@ def test_unlock_asks_for_confirmation(studio):
     button(at, "cast_unlock_bunty").click().run()
     assert at.session_state["dialog"]["name"] == "unlock_confirm" and fake.chars["bunty"]["locked"]
     h = html(at)
-    assert "Unlocking lets you change" in h and "Nothing changes until you do" in h
+    assert "Unlocking lets you change" in h and "the video stay as they are" in h
     # Autopilot is off in every reel here, so the confirm does not claim it turns off
     assert "Autopilot turns off" not in h
     assert button(at, "uc_cancel").label == "Keep it locked"

@@ -723,7 +723,7 @@ def _sections(A: dict, lite: bool) -> dict:
     todo_p = [l for l in usable if l["clean"] != "fresh" or l["voice"] != "fresh"]
     if job:  # first: a running job always shows (with its Stop button), even if a card above is not done
         pstate = "running"
-    elif not cast_done or not usable and not fresh:
+    elif not usable and not fresh:
         pstate = "locked"
     elif failed:
         pstate = "error"
@@ -735,6 +735,10 @@ def _sections(A: dict, lite: bool) -> dict:
         pstate = "waiting"
     else:
         pstate = "done"
+    if not cast_done and pstate not in ("running", "done"):
+        # work is waiting for the voices to be locked again. A finished step stays done: unlocking a voice
+        # changes nothing by itself, so the voiced lines and the video stay reachable.
+        pstate = "locked"
     left_conv = sum(1 for l in usable if l["voice"] != "fresh")
     left_clean = sum(1 for l in usable if l["clean"] != "fresh")
     eta = (int(left_conv * SECONDS_PER_CONVERT + left_clean * SECONDS_PER_CLEAN) or None) \
@@ -775,6 +779,9 @@ def _sections(A: dict, lite: bool) -> dict:
             vstate = "stale" if any(A["videos"][v]["exists"] for v in A["stale_variants"]) else "ready"
     else:
         vstate = "done"
+    if not cast_done and vstate not in ("running", "done", "locked"):
+        # cannot be made again until the voices are locked; an existing video stays watchable (out of date)
+        vstate = "stale" if any(A["videos"][v]["exists"] for v in A["variants"]) else "locked"
     vids = A["videos"]
     S["render"] = {"state": vstate, "auto": bool(ap["render"]), "job": rjob["id"] if rjob else None,
                    "progress": rjob.get("progress") if rjob else None, "message": rjob.get("message") if rjob else None,
@@ -782,7 +789,8 @@ def _sections(A: dict, lite: bool) -> dict:
                    "videos": vids, "wanted": A["variants"], "stale": A["stale_variants"], "changed": A["changed"],
                    "has_beeps": has_beeps(data) if data else False, "paused": vstate == "paused",
                    "error": rfailed.get("error") if rfailed_now else None,
-                   "summary": ("Up to date · " + " + ".join(A["variants"])) if vstate == "done" else None}
+                   "summary": ("Up to date · " + " + ".join({"clean": "beeped"}.get(v, v) for v in A["variants"]))
+                   if vstate == "done" else None}
 
     # publish
     pub = {"state": "ready" if vstate == "done" else "locked"}
@@ -827,7 +835,7 @@ def _next_text(name: str, S: dict) -> str:
             return "New reel"
         if state == "error":
             return f"Fix the script ({_plural(len(s.get('errors') or []), 'problem')})"
-        return "Paste the script"
+        return "Paste a script"
     if name == "cast":
         chars = [c for c in s.get("chars") or [] if c.get("speaks", True)]
         if state == "error" and s.get("shared"):
@@ -839,7 +847,7 @@ def _next_text(name: str, S: dict) -> str:
         c = next((c for c in chars if not c["has_voice"] and not c.get("job")), None)
         if c:
             return f"Make a voice for {c['name']}"
-        return "Lock the voices"
+        return "Lock all voices"
     if name == "record":
         lid = s.get("next_line")
         i, n = s.get("next_index"), s.get("total")
@@ -876,8 +884,8 @@ def _next_text(name: str, S: dict) -> str:
             return "Paused: resume the video"
         if state == "stale":
             k = len(s.get("changed") or [])
-            return "Update the video" + (f" ({_plural(k, 'line')} changed)" if k else "")
-        return "Make the video"
+            return "Update video" + (f" ({_plural(k, 'line')} changed)" if k else "")
+        return "Make video"
     return "Download and post"
 
 

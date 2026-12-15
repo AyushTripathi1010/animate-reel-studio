@@ -30,7 +30,7 @@ One page, read from top to bottom. Open it with `./run.sh`; it runs at http://12
 |---|---|
 | **done** | finished (open it to see or change it) |
 | **your turn** | the one step to do now (pink) |
-| **working** | the app is doing this step by itself; wait or keep working (blue) |
+| **working** | Reel Studio is doing this step by itself; wait or keep working (blue) |
 | **needs you** | something went wrong: open the step to see what (red) |
 | **can start** | you may already do this step, but finish the "your turn" step first |
 | **not yet** | waits for an earlier step (grey) |
@@ -40,7 +40,8 @@ One page, read from top to bottom. Open it with `./run.sh`; it runs at http://12
 
 **Your turn**, **Done**, **Working**, **Starting** (begins by itself in a few seconds), **Can start**, **Needs you**,
 **Out of date** (something changed after it was made: do it again), **Paused**, **Optional**, and **After step N**
-(waits for that step).
+(waits for that step: it always names the step that is really holding it back, which is not always the one just
+above).
 
 ## The steps
 
@@ -50,31 +51,37 @@ one line; press **Open** to see it again and **Fold** to close it. A step that c
 
 | Step | What you do there |
 |---|---|
-| **1 Story** | **Lines:** **Edit lines** (table of all lines), **Paste a script** (`Bunty: Arre yaar! (lazy)`). **AI pack:** **Paste AI pack** (the text an AI chat wrote) and **Import pack file** (a pack .zip) both fill **this** reel (to make a new reel from a pack use **New reel > From AI**); **Export for AI** downloads this reel as a .zip for an AI chat. **Pack images** and **Direction notes and reel type** are below. **Delete this reel** is inside Edit lines and asks first. |
-| **2 Cast & voices** | Each character has a row: pick a voice in the list, play it, **Voice options** (library, generate, upload, tweak, whisper, engine), **Lock voice**. A locked row has **Unlock voice** instead (it explains what unlocking does and asks first). **Add character** puts another character in the reel. **Lock all voices** finishes the step (it says what is missing when it cannot). A yellow "no whisper" / "no loud" means the reel has such lines but the character has no such voice yet, so the normal voice says them (fine to keep); the line under the rows says how to add one. |
+| **1 Story** | **Lines:** **Edit lines** (table of all lines), **Paste a script** (`Bunty: Arre yaar! (lazy)`). **AI pack:** **Paste AI pack** (the text an AI chat wrote) and **Import pack file** (a pack .zip) both fill **this** reel (to make a new reel from a pack use **New reel > From AI**); **Export for AI** downloads this reel as a .zip for an AI chat. **Direction notes and reel type** is below. When the pack asks for pictures (phone screens, photo frames), a **Pack images** button appears there too; a reel without such pictures has none. **Delete this reel** is inside Edit lines and asks first. |
+| **2 Cast & voices** | Each character has a row: pick a voice in the list, play it, **Voice options** (library, generate, upload, tweak, whisper, engine), **Lock voice**. A locked row has **Unlock voice** instead (it explains what unlocking does and asks first). Unlocking keeps your takes, the voiced lines and the video; until you press **Lock all voices** again nothing new is voiced and the video is not made again. **Add character** puts another character in the reel. **Lock all voices** finishes the step (it says what is missing when it cannot). A yellow "no whisper" / "no loud" means the reel has such lines but the character has no such voice yet, so the normal voice says them (fine to keep); the line under the rows says how to add one. |
 | **3 Record** | Press the mic (or Space), read the big line, press again. It moves on by itself. **Previous line** / **Next line** (arrow keys), **Upload a take** (a phone recording for this line, or a .zip with one file per line; it shows the file name for every line), **Edit this line**. A doubtful take asks **Keep this take** or **Record again**. "Saved Line 2 · Pappu" confirms a take; **Undo last take** puts the old one back. |
 | **4 Clean & voice** | Runs by itself with Autopilot on; otherwise press **Clean & voice N lines**. One chip per line (Line 1 · Bunty ...). **Listen** to any line as *My take*, *Cleaned* or *Character voice*; **Redo this line**. **Options:** run by itself, and **Redo all lines** (tick "Yes, redo every line" first). **Stop** keeps finished lines. |
-| **5 Sounds** (optional) | **Add sounds to this reel** (every shot as "Shot 2 · Bunty: ..." and its sounds, with **Add sound** per shot) or **Upload or record a sound**. Never blocks the other steps; the sounds go into the next video. |
-| **6 Video** | Watch it in the phone frame. **Download video (MP4)**; *Uncensored* / *Clean* (beeped words covered). **Beep out words**, **Cue sheet** (copied sounds to add in the app's own editor, every line in full, with copy and download), **Quality tips (optional)**: an automatic check that lists what could look better, in plain words, with what to do; your video is ready to post either way. **Check again**, and tick "I watched it start to end with sound". **Options:** make by itself, **Make video again**. |
-| **7 Post** | **Download video (MP4)** (and the beeped one, when there is one), edit caption and hashtags (they save by themselves), **Copy caption + hashtags**, then post. **Reset caption** asks first. |
+| **5 Sounds** (optional) | **Add sounds to this reel** (every shot as "Shot 2 · Bunty: ..." and its sounds, with **Add sound** per shot) or **Upload or record a sound**. Never blocks the other steps; the sounds go into the next video. A sound marked **Cue only** (copied from someone else's video) stays out of your video: the Cue sheet in step 6 says when to add it in the Instagram or YouTube editor. |
+| **6 Video** | Watch it in the phone frame. With beeped words there are two versions: the switch *Uncensored* / *Beeped* picks which one you watch, and the button under it says which one you download (**Download uncensored video (MP4)** or **Download beeped video (MP4)**; with one version it is just **Download video (MP4)**). **Beep out words**, **Cue sheet** (copied sounds to add in the Instagram or YouTube editor, every line in full as "Shot 4 (after Sharma Sir: ...)", with copy and download), **Quality tips (optional)**: an automatic check that lists what could look better, in plain words, with what to do; your video is ready to post either way. **Check again**, and tick "I watched it start to end with sound". **Options:** make by itself, **Make video again**. |
+| **7 Post** | The same Download buttons as step 6. If the reel uses copied sounds, a yellow line says how many to add in the Instagram or YouTube editor before you post, with **Open cue sheet**. Edit caption and hashtags (they save by themselves), **Copy caption + hashtags**, then post. **Reset caption** asks first. |
 
 ## New reel
 
-- **Blank: write it here** — only the **Title** is needed (Create reel stays grey until you type one). **Reel type**
+- **Blank: write it here** — only the **Title** is needed (press **Create reel** with an empty title and it asks you
+  to type one first). **Reel type**
   picks the house rules and offers its characters first; **Video style** is the pace and mood of the video (the reel
   type sets it for you). **Language** "Hindi + English (2 reels)" makes two reels, one per language, and the button
   then says **Create 2 reels**.
 - **From AI: paste a pack** — Step 1 **Copy the prompt** (Full is best; Short is for a chat that will not take a long
   message), Step 2 paste the AI's answer and press **Check the pack** (or upload a pack .zip), Step 3 read the check
-  and press **Create the reel**. **Copy the fix request for the AI** and **Start over** are there when needed.
+  and press **Create the reel**. When the check finds nothing to fix, Step 2 turns green ("Done") and Step 3 says
+  nothing else is needed. When it finds errors, **Copy the fix request for the AI**, send it to the same chat, and
+  paste the AI's fixed answer into Step 2. **Start over with another answer** forgets the pack.
 
 ## Good to know
 
 - Buttons say what they do ("verb + thing"). Hover any button or the (?) next to a box for a one-line explanation.
 - Anything that throws work away asks first: Delete this reel, Unlock voice, Redo all lines, Reset caption, Delete a
   sound that is used in a reel.
-- Lines are called **Line 1, Line 2 ...** (only spoken shots) and shots **Shot 1, Shot 2 ...** (every camera view).
-  The file names like `01_bunty` only matter for a .zip of takes; Upload a take lists them.
+- Lines are called **Line 1, Line 2 ...** (only spoken shots) and shots **Shot 1, Shot 2 ...** (every camera view),
+  always with the character's name (Sharma Sir, not `sir`). The file names like `01_bunty` only matter for a .zip of
+  takes; Upload a take lists them.
+- **Clean** means one thing: step 4 **Clean & voice** removes room noise from your takes. The video with covered
+  words is the **beeped** video.
 - If something the studio needs is missing, a red **Fix setup** card appears at the top: press **Fix setup**.
 - If the page says "Engine room not running", restart `./run.sh`.
 - The page fits a 1280 x 800 screen; nothing is hidden off to the side.

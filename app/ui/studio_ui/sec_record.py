@@ -133,7 +133,7 @@ def render(P: dict, ep, state: str, nxt, prev):
     rec = flow.sec(P, "record")
     if state == "locked":
         t = rec.get("total")
-        flow.locked_row("record", f"{t} lines" if t else "")
+        flow.locked_row("record", f"{t} lines" if t else "", P=P)
         return
     if not flow.is_open("record", state, nxt):
         flow.done_row("record", summary(rec), nxt)

@@ -223,7 +223,7 @@ def test_delete_shows_used_in_and_forces(snd):
     ok(at)
     assert at.session_state["dialog"]["name"] == "sound_delete"
     h = html(at)
-    assert "Used in: Class Group Disaster (shots 03)" in h
+    assert "Used in: Class Group Disaster (shot 3)" in h and "03" not in h.split("Used in:")[1][:80]
     b = button(at, "snd_del_go")
     assert b.label == "Delete anyway"
     b.click().run()
@@ -298,7 +298,7 @@ def test_recorder_component_keeps_processing_off():
 def test_video_card_shows_the_cue_count(snd):
     at, _, stub = snd("done")
     ok(at)
-    assert "2 copied sounds to add in the app yourself" in html(at)
+    assert "2 copied sounds to add in the Instagram or YouTube editor" in html(at)
     assert stub.find("GET", "/api/episodes/demo/cues")
 
 

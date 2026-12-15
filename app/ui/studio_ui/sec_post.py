@@ -30,8 +30,9 @@ def _reset(ep: str):
 
 
 def downloads(P: dict, ep: str):
-    """The finished video, right where the Next strip says 'Download and post'."""
-    from .sec_render import exists
+    """The finished video, right where the Next strip says 'Download and post'. Same button names as the
+    Video card (sec_render.download_label)."""
+    from .sec_render import download_label, exists
     vids = flow.sec(P, "render").get("videos") or {}
     have = [k for k in ("uncensored", "clean") if exists(vids.get(k))]
     if not have:
@@ -40,16 +41,36 @@ def downloads(P: dict, ep: str):
         for k in have:
             meta = vids.get(k) if isinstance(vids.get(k), dict) else {}
             bust = meta.get("mtime") or meta.get("sha") or ""
-            st.link_button("Download video (MP4)" if k == "uncensored" else "Download beeped video (MP4)",
+            st.link_button(download_label(k, have),
                            api.media_url(f"/api/episodes/{ep}/video/{k}?download=true", bust),
                            type="primary" if k == have[0] else "secondary", icon=":material/download:",
-                           help="Saves the video file to Downloads" + (": the words you beeped are covered"
-                                                                         if k == "clean" else ""))
+                           help="Saves the video file to Downloads: " + (
+                               "the words you beeped are covered" if k == "clean" else "every word as recorded"))
+    copied_sounds(ep, have, vids)
+
+
+def copied_sounds(ep: str, have: list[str], vids: dict):
+    """Copied (cue-only) sounds are not inside the video: say so before posting, with the Cue sheet."""
+    from .dialogs_sound import cue_count
+    k = have[0]
+    meta = vids.get(k) if isinstance(vids.get(k), dict) else {}
+    bust = meta.get("mtime") or meta.get("sha") or ""
+    n = cue_count(ep, k, bust)
+    if not n:
+        return
+    with st.container(key="rs_pub_cues", horizontal=True, gap="small", vertical_alignment="center"):
+        st.html(f'<div class="rs-warnl">&#9888;&nbsp;Before you post: add {n} copied sound{"s" if n != 1 else ""} '
+                'in the Instagram or YouTube editor. They are not inside the video; the Cue sheet says when.</div>')
+        if st.button("Open cue sheet", key="pub_cues", icon=":material/list_alt:",
+                     help="The exact time to add each copied sound in the Instagram or YouTube editor"):
+            from .dialogs import open_dialog
+            open_dialog("cues", ep=ep, variant=k, bust=str(bust))
+            st.rerun(scope="app")
 
 
 def render(P: dict, ep, state: str, nxt, prev):
     if state == "locked":
-        flow.locked_row("publish")
+        flow.locked_row("publish", P=P)
         return
     kit = _kit(P, ep) or {}
     ver = st.session_state.get(f"pub_ver_{ep}", 0)
@@ -60,7 +81,7 @@ def render(P: dict, ep, state: str, nxt, prev):
                             help="Go back to the suggested caption and hashtags. Asks first."):
                 st.html('<div class="rs-warnl">Replace your caption and hashtags with the suggested ones?</div>')
                 st.button("Yes, reset caption", key="pub_reset", type="primary", on_click=_reset, args=(ep,))
-        flow.hint("publish")
+        flow.hint("publish")   # the copied-sounds warning (if any) sits right under the Download buttons
         downloads(P, ep)
         with st.container(key="rs_cap"):
             cap = st.text_area("Caption", kit.get("caption", ""), height=140, key=f"cap_{ep}_{ver}",

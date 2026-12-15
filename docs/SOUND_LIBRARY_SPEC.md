@@ -710,7 +710,7 @@ comes from the dialog args. An **Edit** sub-view replaces the content while a dr
 * One block per shot: `03 · Pappu: "…"`. Its sfx rows: label (built-in name / file / My sound name + badges), At,
   Volume, a play button (small `st.audio`), **Save** (PATCH with `expect`), **Remove** (DELETE with `expect`).
   "+ Add sound" switches to Library with `shot` set.
-* Bottom: "Not in the video (cues)" from the last render, and the credits.
+* Bottom: "Copied sounds: not inside the last video" (the cue sheet of the last render, in the owner's words: `dialogs_sound.human_cues`), and the credits.
 
 ### 7.3 Recorder component (`recorder.py`)
 

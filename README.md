@@ -64,7 +64,7 @@ again if you unlock a voice it depends on. A failed line is not retried until yo
 | 3 | **Record** | read the line on the teleprompter and record (Space starts and stops the mic); **Previous line** / **Next line**, **Upload a take**, **Edit this line** | the page moves to the next missing line; a take that is silent, clipped, too short/long or noisy asks **Keep this take** or **Record again**; **Undo last take** puts the previous take back |
 | 4 | **Clean & voice** | (manual mode) one button; **Listen** to *My take / Cleaned / Character voice* per line, **Redo this line**; **Options**: run by itself, **Redo all lines** (after a tick) | each take is cleaned, then converted into the character's voice |
 | 5 | **Sounds** (optional) | **Add sounds to this reel**, **Upload or record a sound** | never blocks the flow; the sounds go into the next video |
-| 6 | **Video** | **Beep out words**, **Download video (MP4)** (uncensored and clean), **Cue sheet** for copied sounds, **Check again** (quality checklist); **Options**: make by itself, **Make video again** | the video is made and kept up to date |
+| 6 | **Video** | **Beep out words**, **Download video (MP4)** (uncensored and beeped versions), **Cue sheet** for copied sounds, **Check again** (quality checklist); **Options**: make by itself, **Make video again** | the video is made and kept up to date |
 | 7 | **Post** | edit caption and hashtags (saved by themselves), **Copy caption + hashtags**, **Reset caption** (asks first) | |
 
 ![Record](docs/screenshots/studio_record.png)
@@ -74,7 +74,7 @@ again if you unlock a voice it depends on. A failed line is not retried until yo
 
 Everything is checked by content, not file dates: change a take, a line's text or style, a voice, the clean
 settings or the engine, and only the affected lines are cleaned / converted again and the card says
-`Redo 1 changed line` or `Update the video (2 lines changed)`.
+`Redo 1 changed line` or `Update video (2 lines changed)`.
 
 ![A changed line](docs/screenshots/studio_stale.png)
 

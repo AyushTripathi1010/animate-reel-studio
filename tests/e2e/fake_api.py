@@ -391,11 +391,11 @@ class Fake:
         running = next((k for k in ORDER if st_(k) in ("running", "waiting")), None)
         k = target or running or "publish"
         text = {
-            "setup": "Fix setup: Seed-VC models missing", "episode": "Paste the script" if not ids else "Fix the episode",
-            "cast": "Lock the voices" if all(c["has_voice"] for c in S["cast"]["chars"] if c["speaks"])
+            "setup": "Fix setup: Seed-VC models missing", "episode": "Paste a script" if not ids else "Fix the episode",
+            "cast": "Lock all voices" if all(c["has_voice"] for c in S["cast"]["chars"] if c["speaks"])
             else "Give every speaker a voice",
             "record": f"Record line {ids.index(missing[0]) + 1 if missing else len(ids)} of {len(ids)}",
-            "process": "Clean & voice your takes", "render": "Make the video", "publish": "Copy caption and post"}[k]
+            "process": "Clean & voice your takes", "render": "Make video", "publish": "Copy caption and post"}[k]
         if not target and running == "render":
             text = "Video is rendering (~10 s)"
         elif not target and running == "process":
