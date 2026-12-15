@@ -254,7 +254,7 @@ It comes at the very end of this message, after the catalog.
 
 ---
 
-# Reel Studio catalog (version fa1339)
+# Reel Studio catalog (version e58d99)
 
 Use only these values. Anything else is replaced by the nearest value or dropped. Values marked *planned* are accepted and drawn with a fallback until that engine stage.
 
@@ -327,7 +327,7 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 ## Values
 
 - emotions: `idle`, `happy`, `angry`, `scared`, `shocked`, `smug`, `sad`, `cry`, `love`, `determined`, `confused`, `suspicious`, `evil`, `laugh`, `embarrassed`, `secretive`, `dead`, `grin`, `shock`, `thinking`, `shy`
-- gestures: `none`, `point`, `point-up`, `hands-up`, `wave`, `facepalm`, `fist`, `shrug`, `thumbs-up`, `phone`, `texting`, `namaste`, `pray`, `clap`, `snatch`, `chin`, `akimbo`, `salute`, `cower`, `belly`, `arms-crossed`, `scratch-head`, `hand-on-neck`, `open-arms`, `hold`
+- gestures: `none`, `point`, `point-up`, `hands-up`, `wave`, `facepalm`, `fist`, `shrug`, `thumbs-up`, `phone`, `texting`, `namaste`, `pray`, `clap`, `snatch`, `chin`, `akimbo`, `salute`, `cower`, `belly`, `arms-crossed`, `scratch-head`, `hand-on-neck`, `open-arms`, `hold`, `hands-low`
 - sizes: `wide`, `full`, `medium`, `close-up`, `ecu`, `insert`, `two-shot`, `ots`, `pov`, `split`
 - angles: `eye`, `low`, `high`, `dutch`, `top`
 - cameras: `static`, `push-in`, `pull-out`, `pan-left`, `pan-right`, `shake`, `zoom-punch`, `slow-zoom`, `track`
@@ -341,7 +341,7 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - effects: `dark-overlay`, `tint`, `vignette`, `flash-pulse`, `desaturate`, `grain`, `red-pulse`, `speaker-echo`, `phone-voice`, `reverb`, `robot-voice`
 - instruments: `pluck`, `piano`, `pad`, `drone`, `pulse`, `none`
 - ambience: `classroom`, `office`, `home`, `street`, `metro`, `train`, `station`, `market`, `forest`, `jungle`, `temple`, `ashram`, `river`, `rain`, `night`, `wind`, `crowd`, `cafe`, `hospital`, `rooftop`
-- two-hand gestures (they hide a `held` item; with `held` use a one-hand gesture): `akimbo`, `arms-crossed`, `belly`, `clap`, `cower`, `hands-up`, `namaste`, `open-arms`, `pray`, `shrug`, `snatch`, `texting`
+- two-hand gestures (they hide a `held` item; with `held` use a one-hand gesture): `akimbo`, `arms-crossed`, `belly`, `clap`, `cower`, `hands-low`, `hands-up`, `namaste`, `open-arms`, `pray`, `shrug`, `snatch`, `texting`
 - background_people kind: `generic`, `office`, `students`, `commuters`, `devotees`; pose: `standing`, `seated`, `walking`
 
 ## Looks (for new characters)
@@ -469,7 +469,6 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 ## Planned (accepted now, drawn with a fallback until the stage)
 
 - shot_key `location` (G9) -> background
-- shot_key `react` (G7) -> left out
 - emotions `calm` (G15) -> idle
 - emotions `gentle-smile` (G15) -> happy
 - emotions `smile` (G15) -> happy
@@ -576,7 +575,7 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - shoes: sneakers, color #f2f0ea
 
 ## Voice
-- the character's own voice in the Studio (packs never change it)
+- the character's own voice in the Studio (packs never change it) (locked)
 
 ## Emotions and poses
 - emotions: every catalog emotion
@@ -868,7 +867,7 @@ The mouth must stay realistic in every expression: at least 8 mouth shapes with 
 - accessories: name #moustache, color #231916, name #necklace, color #e8b830
 
 ## Voice
-- the character's own voice in the Studio (packs never change it)
+- the character's own voice in the Studio (packs never change it) (locked)
 
 ## Emotions and poses
 - emotions: every catalog emotion
@@ -899,7 +898,7 @@ The mouth must stay realistic in every expression: at least 8 mouth shapes with 
 - accessories: name #moustache, color #d8d5d0, name #tie, color #8a1f2b
 
 ## Voice
-- the character's own voice in the Studio (packs never change it)
+- the character's own voice in the Studio (packs never change it) (locked)
 
 ## Emotions and poses
 - emotions: every catalog emotion
@@ -961,7 +960,7 @@ The mouth must stay realistic in every expression: at least 8 mouth shapes with 
 - accessories: name #round-glasses, color #2b2030, name #moustache, color #2a2028, name #tie, color #8a1f2b
 
 ## Voice
-- the character's own voice in the Studio (packs never change it)
+- the character's own voice in the Studio (packs never change it) (locked)
 
 ## Emotions and poses
 - emotions: every catalog emotion

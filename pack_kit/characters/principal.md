@@ -19,7 +19,7 @@
 - accessories: name #moustache, color #d8d5d0, name #tie, color #8a1f2b
 
 ## Voice
-- the character's own voice in the Studio (packs never change it)
+- the character's own voice in the Studio (packs never change it) (locked)
 
 ## Emotions and poses
 - emotions: every catalog emotion
