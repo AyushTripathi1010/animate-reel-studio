@@ -1,0 +1,144 @@
+Sure! Here’s your reel pack. I’ve kept the swear words in “beep” so the clean version works.
+
+```yaml
+%% REELPACK BEGIN v3 %%
+%% FILE: pack.yaml %%
+reelpack: 3
+pack_id: chanakya_plans_and_platform_ghost
+title: “Never Reveal Your Plans + The Last Train”
+made_with: “ChatGPT”
+genre: motivational
+languages: [hindi, english]
+target_seconds: 30
+reels: [never_reveal_plans, last_train]
+assumptions: [“Reel 1 is Chanakya Niti, 30 s, ashram, Arjun the runner is the listener”, “Reel 2 is horror, 20 s, new ghost Platform Wali in a new abandoned railway waiting room, Riya waits for a train that never comes”, “Both reels are twin Hindi + English because the pack has one language setting”, “Shloka on Chanakya’s scroll, Hindi in Devanagari, English twin starts with the Sanskrit transliteration”, “No image tool: image prompts are kept in the location file”]
+%% FILE: characters/platform_wali.yaml %%
+id: platform_wali
+name: Platform Wali
+role: Waiting-room ghost
+kind: creature
+species: ghost
+gender: female
+age: adult
+personality: “Patient and silent. Has waited for a train since forever and wants company.”
+tags: [horror]
+scope: reel
+look:
+  height: 1.05
+  build: slim
+  skin: fair
+  hair: {style: long, color: “1b1b1f”}
+  top: {style: saree, color: “d8d8e0”}
+  bottom: {style: saree, color: “d8d8e0”}
+  shoes: {style: none, color: “d8d8e0”}
+  accessories: [bindi]
+voice: {want: {gender: female, age: young, style: casual}}
+design: |
+  A tall pale woman in a faded white saree, long black hair hiding half her face, no shoes. She is always
+  seated very still on the end of the bench, hands folded in her lap. Her saree edge floats as if in wind. Her
+  signature move is a slow head turn. She never runs.
+%% FILE: locations/railway_waiting_room.yaml %%
+location: 1
+id: railway_waiting_room
+name: “Abandoned railway waiting room”
+tags: [indoor, transport, night, horror]
+fallback: abandoned-house
+palette: {wall: “5d6b66”, floor: “3a3f3c”, trim: “8a7f5a”, metal: “6f7a7d”, accent: “d9b44a”, dark: “15191c”}
+layers:
+  bg:
+    image: {prompt: “Flat 2D vector style, portrait 1152x2048, abandoned Indian railway waiting room at night, peeling green wall, tall barred window showing a dark empty platform, high ceiling with a dead tube light, empty floor in the middle, muted teal and olive palette, no people, no gradients, no texture, no 3D, no text, no logos.”}
+    pieces:
+      - {piece: wall, at: back-wall, size: full, color: wall}
+      - {piece: window, name: platform_window, at: back-wall, size: large, color: dark, detail: true}
+      - {piece: clock, name: stopped_clock, at: back-wall, size: small, color: trim, detail: true}
+      - {piece: ceiling, size: full, color: dark}
+  mg:
+    image: {prompt: “Flat 2D vector style, only the objects on a flat pure #00FF00 green background, portrait 1152x2048, a long wooden waiting bench along the left, a dusty ticket counter on the right, a dead lamp hanging, empty floor in the middle, same muted teal and olive palette, no people, no gradients, no texture, no 3D, no text, no logos.”}
+    pieces:
+      - {piece: floor, color: floor}
+      - {piece: seat_row, name: waiting_bench, at: left, size: large, color: trim, seat: true}
+      - {piece: counter, at: right, size: medium, color: metal}
+  fg:
+    image: {prompt: “Flat 2D vector style, only the objects on a flat pure #00FF00 green background, portrait 1152x2048, a pillar at the far right edge and a few cobwebs in the top corners, same muted teal and olive palette, no people, no gradients, no texture, no 3D, no text, no logos.”}
+    pieces:
+      - {piece: pillar, at: far-right, size: full, color: metal}
+      - {piece: cobweb, at: foreground-left, size: small, color: metal}
+life: [{type: flicker}, {type: dust}]
+ambience: station
+%% FILE: reels/never_reveal_plans.yaml %%
+key: never_reveal_plans
+title: “Never Reveal Your Plans”
+locations: [ashram]
+direction: |
+  Open on Arjun mid-sentence, boasting, hands wide. Chanakya is calm and still. The scroll opens on the shloka,
+  then a silence before the last line. Warm, low angle on the final shot.
+lines:
+  - speaker: arjun
+    text: {hindi: “गुरुजी, मैंने सबको बता दिया, मैं अगले महीने अपना कारोबार खोलूँगा!”, english: “Guruji, I told everyone I will open my business next month!”}
+    emotion: happy
+    style: loud
+    to: chanakya
+    with: [chanakya]
+    gesture: open-arms
+  - speaker: chanakya
+    text: {hindi: “सबको? तो तुमने अपनी योजना शत्रु को भी बता दी।”, english: “Everyone? Then you told your plan to your enemy too.”}
+    emotion: stern
+    pause_before: “0.5s”
+    held: {item: scroll, text: {hindi: [“मनसा चिन्तितं कार्यं”, “वचसा न प्रकाशयेत्”], english: [“manasa chintitam karyam”, “vachasa na prakashayet”, “Plan in your mind. Do not speak it.”]}, open: {at: “0.3s”, dur: “1.2s”}}
+    reaction: {arjun: shocked}
+  - speaker: arjun
+    text: {hindi: “पर गुरुजी... मैं तो बस उत्साहित था।”, english: “But Guruji... I was just excited.”}
+    emotion: embarrassed
+    gesture: scratch-head
+  - speaker: chanakya
+    text: {hindi: “जो योजना हवा में गई, वह हाथ से गई। चुप रहो, काम करो।”, english: “A plan spoken to the wind is lost from your hands. Stay silent. Work.”}
+    emotion: determined
+    pause_before: “0.7s”
+    punch: true
+    size: close-up
+    angle: low
+    reaction: {arjun: determined}
+publish:
+  title: “Apni yojana kisi ko mat batao”
+  caption: “Chanakya Niti: Never reveal your plans.”
+  hashtags: [“#chanakyaniti”, “#motivation”]
+%% FILE: reels/last_train.yaml %%
+key: last_train
+title: “The Last Train”
+locations: [railway_waiting_room]
+direction: |
+  20 seconds. Slow dread, silence, then the scare. Riya is alone on the bench. The ghost is already on the bench
+  in the very first shot, out of focus. Stop on the ghost’s face.
+lines:
+  - speaker: riya
+    text: {hindi: “आखिरी ट्रेन कब की जा चुकी... मैं यहाँ अकेली हूँ ना?”, english: “The last train left long ago... I am alone here, right?”}
+    emotion: scared
+    style: whisper
+    seated: true
+    sfx: [wind]
+    camera: push-in
+  - speaker: riya
+    text: {hindi: “बेंच ठंडी क्यों है?”, english: “Why is the bench so cold?”}
+    emotion: confused
+    style: whisper
+    gesture: cower
+    sfx: [creak]
+    pause_before: “0.8s”
+  - speaker: platform_wali
+    text: {hindi: “गाड़ी देर से आती है... पर मैं हमेशा यहीं हूँ।”, english: “The train comes late... but I am always here.”}
+    emotion: evil
+    style: whisper
+    with: [riya]
+    size: close-up
+    sfx: [sting]
+    punch: true
+    pause_before: “1.0s”
+    reaction: {riya: shocked}
+publish:
+  title: “Aakhri train”
+  caption: “Kabhi akele waiting room mein mat baithna.”
+  hashtags: [“#horror”, “#hindihorror”]
+%% REELPACK END %%
+```
+
+Let me know if you’d like changes, or say “next image” for the pictures.

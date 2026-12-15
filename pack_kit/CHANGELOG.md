@@ -1,5 +1,23 @@
 # Reel pack kit changelog
 
+## v3.1 (2026-12-15, after two field tests; the pack format is unchanged)
+- Curly quotes (“ ” ‘ ’) that a chat or word processor put where YAML quotes belong are repaired before reading, also
+  inside `[...]` lists and `{...}` maps (colours, assumptions, beep words no longer get lost).
+- Copy fix request lists every warning the AI can fix (colours, times, length, gestures, unused look parts), and its
+  example FILE line names a real file of the pack.
+- Length check: a reel more than 25 % away from its `target_seconds` gets a warning with the words to add or cut;
+  PROMPT.md says "about 2 x target_seconds words".
+- PROMPT.md: one reel = one video; per-reel `genre` / `domain` / `language` / `target_seconds`; how reel ids are made;
+  `part` optional in a series; swear words in `text` + `beep`; `with` per reel and place; reactors need no line;
+  held items and two-hand gestures; `scope`; `seat`; background people kinds; reuse catalog characters; ghosts.
+- Catalog: two-hand gestures, background_people kinds and poses, seat pieces.
+- A ghost (`kind: creature`) with hair or clothes now warns: use `kind: human` with a pale skin for a person-shaped
+  ghost.
+- A new location or prop whose id another pack already wrote is no longer overwritten: the same definition is
+  reused, a different one is saved as `<id>_2`.
+- The short paste (`PASTE_SHORT.md`) now keeps the sections on new characters, locations, images, direction rules,
+  self-check and fix requests (only shots mode is left out).
+
 ## v3 (2026-12-15)
 - Reel pack v3: one text bundle (`%% REELPACK BEGIN v3 %%` ... `%% REELPACK END %%`) or a zip; several reels,
   twins (`languages: [hindi, english]`), series (`part`), new characters, locations, props, image prompts.

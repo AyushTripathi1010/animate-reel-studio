@@ -73,7 +73,7 @@ def probe(line: str) -> str:
 
 def clean_path(raw: str) -> str:
     """A path as an AI wrote it -> canonical lowercase posix path with a slug stem."""
-    p = raw.strip().strip("`'\"*_").strip().replace("\\", "/")
+    p = raw.strip().strip("`'\"*_\u201c\u201d\u2018\u2019").strip().replace("\\", "/")
     p = re.sub(r"/+", "/", p).lstrip("./").lstrip("/")
     parts = [x for x in p.split("/") if x and x not in (".", "..")]
     if not parts:
@@ -175,7 +175,7 @@ def _dedent(block: list[str], indent: int) -> str:
 
 def _pack_id_of(text: str):
     try:
-        d, _ = pack_yaml.load(text)
+        d, _d, _f = pack_yaml.load_lenient(text)
         return d.get("pack_id") if isinstance(d, dict) else None
     except pack_yaml.PackYamlError:
         return None

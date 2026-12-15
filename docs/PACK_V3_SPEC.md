@@ -1,7 +1,8 @@
 # Reel pack v3: the contract between any AI chat, the Reel Studio importer and the engine
 
-Status: **contract 3.0 (final)**, 2026-12-15. Written by the pack-kit workflow; reviewed (R1-R34, O1-O13) and
-extended by the user addendum (A1-A3), see 0.1.
+Status: **contract 3.1**, 2026-12-15. Written by the pack-kit workflow; reviewed (R1-R34, O1-O13), extended by the
+user addendum (A1-A3), see 0.1, and corrected after two field tests with stand-in AIs (F1-F13), see 0.2. The pack
+format itself did not change between 3.0 and 3.1 (`reelpack: 3`): 3.1 only reads more, warns more and explains more.
 Implemented by: the pack-kit Build phase (importer, kit folder, catalog tool, UI) and the engine-v2 workflow
 (G9 locations and pieces, G13 catalog and EPISODE_FORMAT, G15 Chanakya). When the engine needs something different,
 the engine implements this spec and logs the delta in `docs/ENGINE_V2_LOG.md`; this file is then updated.
@@ -120,8 +121,32 @@ Kit files (final): `pack_kit/README.md`, `PROMPT.md`, `PASTE_INTO_AI.md`, `PASTE
 `catalog.json`, `characters/<id>.md`, `FIX_LOOP.md`, `IMAGE_GUIDE.md`, `CHANGELOG.md`, and
 `examples/s1_existing_cast_beeps.txt`, `s2_teacher_student_other_domain.txt`, `s3_new_location_metro.txt`,
 `s4_new_office_characters.txt`, `s5_chanakya_twins_scroll.txt`, `s6_horror_images_ghost.txt`, `s9_series_twins.txt`
-(each imports with 0 errors and 0 warnings; S7, S8 and S10 are built from them in the tests).
+(each imports with 0 errors and 0 warnings, except S4's one soft W `S11` (F12); S7, S8 and S10 are built from them in
+the tests).
 `tools/export_catalog.py --check` fails when a generated file is out of date (test `tests/test_pack_kit.py`).
+
+## 0.2 Field-test corrections (contract 3.1; normative, they override 0.1 and the sections below)
+
+Two stand-in AIs that read only `PROMPT.md` + `CATALOG.md` wrote packs for S3+S4 and S5+S6; their answers, and copies
+degraded the way chat UIs deliver them (prose around the block, a ```` ```yaml ```` fence, every quote curly), are
+regression fixtures in `tests/fixtures/packs/` (`tests/test_pack_field.py`). Each degraded copy must import exactly
+like its clean copy.
+
+| # | Rule (3.1) |
+|---|---|
+| F1 | **Curly quotes as YAML / JSON quotes** (`title: “Metro”`, `[“a, b”, “c”]`, `{color: “1b1214”}`, `{“reelpack”: 3}`) are replaced by straight double-quoted strings **before every parse**, not only after a parse error (such YAML usually parses, with the quote marks kept as text, and colours, times, beep words and list items were lost silently). A pair is replaced only when the opening quote stands where a YAML value starts (after `: `, `- `, `[`, `{`, `,`) and the closing quote where it ends (before `,`, `]`, `}`, `: `, ` #` or the line end). Curly quotes inside a text (`“He said “hi” loudly”`), apostrophes, straight-quoted strings, comments and block scalars (`direction: |`) are left alone. A text value still wholly wrapped in curly quotes after parsing is unwrapped. One F `P07q` item per pack lists the files. The R20 retry (all curly quotes + text-line repair) still runs after a parse error. |
+| F2 | **Fix request = every warning the AI can act on.** Sections: ERRORS; NOT AVAILABLE / DROPPED (the R30 codes); WARNINGS (every other W: colours or times that could not be read, length off target, held item hidden by a gesture, look parts not used, ...); SOFT LIMITS (W `S11`, "keep them if you meant it"); AUTO-FIXED (meaning changes). W items about the user's own uploads (`A02`, `A03`, `P06`) are left out. The example `%% FILE: ... %%` line names the first file that needs a change. A fix request exists whenever there is an E, a non-soft W or a meaning fix. |
+| F3 | **Length vs target.** When `target_seconds` is given (reel or pack), an estimate more than 25 % under or over it is W `D05` with the number of words to add or cut (estimate: words ÷ 2.6 + 0.4 s per spoken shot, at least the preset's `min_seconds`, plus inserted silent shots). PROMPT.md tells the AI "about 2 × target_seconds words of dialogue". The < 10 s / > 60 s rule stays. |
+| F4 | **Per-reel overrides are documented**: a reel file may set its own `domain`, `genre`, `language` / `languages` and `target_seconds` (pack.yaml holds the defaults). sfx are checked against the reel's genre. One pack can hold a Chanakya twin and a Hinglish horror reel. |
+| F5 | **Series parts**: a series reel without `part:` gets its 1-based place in `pack.reels` (so ids `<series>_p1`, `_p2` and `next` links work without `part:`). |
+| F6 | **Reel ids** (unchanged, now in PROMPT.md): keys are labels inside the pack; the id comes from the reel `title` (series: series name + `_p<n>`; twins: + `_hi` / `_en`). |
+| F7 | **background_people kinds** are a catalog list: `generic`, `office`, `students`, `commuters`, `devotees`; poses `standing`, `seated`, `walking`. Other words map by synonym or word containment (`office_crowd` → `office`, F `S04`), else `generic` with W `S04`. G9 draws these kinds. |
+| F8 | **Held item + two-hand gesture**: a cast entry whose `gesture` is in the engine's `contact.TWO_HANDED` set while it holds an item is W `R03` (the item is not drawn while the gesture plays; `texting` / `phone` with a phone are fine). The catalog lists the two-hand gestures. |
+| F9 | **Creatures and animals**: `look` parts other than `height` and `colors` (hair, top, bottom, shoes, face, accessories, build, skin) are not drawn for `kind: creature` / `animal` and are now W `S03` (before: dropped silently). A creature's `look.skin` becomes `colors.skin`. PROMPT.md: a ghost that looks like a person (white saree, long hair) is `kind: human` with a pale skin hex. |
+| F10 | **PROMPT.md clarifications**: one reel = one video; reuse catalog characters (a ghost: `chudail`) unless the user asks for a new one; characters only talked about are not speakers or `with`; outside the code block only questions or `IMAGE` lines; straight quotes; swear words stay in `text` and are listed in `beep` exactly as written; on screen = speaker + `with` (put `to` in `with`), `with` given again at every reel start and location change; reactors need no line; flags default to false; `scope: reel` unless the user says the character comes back; `seat: true` only on seat pieces, sat on with `seated: true, chair: seat`; colours are quoted hex or a catalog name. |
+| F11 | **UI**: status `ok` with warnings shows "Ready · n warnings to check"; report items labelled Error / Warning / Fixed / Note. |
+| F13 | **12.2 for locations and props is enforced** (before: a pack location or prop with the id of one written by another pack, or of an engine `locations/<id>.yaml`, overwrote it silently): an equal definition (ignoring `origin`) is a reference (I `R27`); a different one is written as `<id>_2` (`_3`, ...) with F `R06`, and the pack's references (reel `locations`, line / shot `location`, `held`, `props`) follow the new id. Updating a definition this pack created earlier stays allowed. |
+| F12 | **Examples**: each example's `target_seconds` is its real length (they are short format demos); S4 imports with one W `S11` (5-6 people on screen on purpose); every other example with 0 W. The S6 ghost is the catalog ghost shape with its own colours. |
 
 ---
 
@@ -937,7 +962,7 @@ The importer never lets an engine error through: any error left by `check_episod
 | P03 | E | YAML syntax error | file, line, column, 3 lines of context |
 | P05 | W | the same path twice / file and inline both | last / file wins |
 | P06 | W | several bundles in one paste | the last complete one is used |
-| P07 / P07q | F | text normalised / curly quotes replaced after a parse error | — |
+| P07 / P07q | F | text normalised / curly quotes used as YAML quotes replaced (always, F1) or all curly quotes replaced after a parse error | — |
 | P08 | E | `reelpack` newer than supported | "update Reel Studio" |
 | P09 | W | empty file | ignored |
 | S01 | E | required field missing and no default (speaker+text of a spoken line, reel `lines`/`shots`, location `layers.bg`) | names the field |
@@ -979,7 +1004,7 @@ The importer never lets an engine error through: any error left by `check_episod
 | D02 | F/W | neighbouring shots with the same size and cast: auto-shot mode F (cycle), shots mode W | — |
 | D03 | F | more than 4 characters on screen | first 4 kept (speaker, addressee, order) |
 | D04 | I | `captions: true` while the domain brief says no captions | — |
-| D05 | W | estimated length > 60 s or < 10 s | — |
+| D05 | W | estimated length > 60 s or < 10 s, or more than 25 % off an explicit `target_seconds` (F3) | words to add / cut |
 
 ### 11.4 Nearest match (enums and ids)
 
@@ -1321,7 +1346,7 @@ made_with: "ChatGPT"
 domain: school_comedy
 genre: comedy
 language: hinglish
-target_seconds: 30
+target_seconds: 12
 reels: [main]
 %% FILE: reels/main.yaml %%
 key: main
@@ -1564,7 +1589,7 @@ made_with: "Example"
 languages: [hindi, english]
 domain: chanakya_motivation
 genre: motivational
-target_seconds: 30
+target_seconds: 12
 reels: [main]
 %% FILE: reels/main.yaml %%
 key: main
@@ -1784,7 +1809,7 @@ merges it.
 
 | Stage | Must provide | Catalog hook |
 |---|---|---|
-| G9 | Shot key `location` (alias `background`); `locations/<id>.yaml` loader exactly as section 6 (extent, stand_y, horizon_y, layers with depth/haze/blur, pieces with the bottom-centre anchor in design units, `repeat`, `flip`, `params`, `detail`, `seat`, `over_image`, life, palette roles, light, `fallback`); image layers read from `assets/locations/<id>/<layer>.png` (already safe PNGs) with cover-fit, palette snap, haze, blur, parallax; the stand-in rule of 6.3; unknown piece/life/param → skipped + direction_check warning; the existing sets rewritten as YAML **with the same ids**; detail names usable by `focus`; `chair: seat`; gesture `hold-rail`; `props/<id>.yaml` loader with `held_like`; reserved G9 location ids built | `engine/pieces.py` exposes `PIECES` and `LIFE` metadata (`{id: {family, params: {name: {type, values|range, default}}, seat, full_width, status}}`) for `export_catalog.py` |
+| G9 | `background_people` kinds `generic`, `office`, `students`, `commuters`, `devotees` and poses `standing`, `seated`, `walking` (F7); shot key `location` (alias `background`); `locations/<id>.yaml` loader exactly as section 6 (extent, stand_y, horizon_y, layers with depth/haze/blur, pieces with the bottom-centre anchor in design units, `repeat`, `flip`, `params`, `detail`, `seat`, `over_image`, life, palette roles, light, `fallback`); image layers read from `assets/locations/<id>/<layer>.png` (already safe PNGs) with cover-fit, palette snap, haze, blur, parallax; the stand-in rule of 6.3; unknown piece/life/param → skipped + direction_check warning; the existing sets rewritten as YAML **with the same ids**; detail names usable by `focus`; `chair: seat`; gesture `hold-rail`; `props/<id>.yaml` loader with `held_like`; reserved G9 location ids built | `engine/pieces.py` exposes `PIECES` and `LIFE` metadata (`{id: {family, params: {name: {type, values|range, default}}, seat, full_width, status}}`) for `export_catalog.py` |
 | G10 | camera `whip-pan`, `snap-zoom-out`, `slow-push`; transitions `match-cut`, `object-wipe`, `smash-cut`, `sound-lead` | names added to the engine lists → leave `planned` |
 | G11 | location `ambience` ids | `audio.AMBIENCE` list |
 | G13 | `tools/export_catalog.py` keeps the `catalog.json` shape of 10.1 (extend, do not rename); EPISODE_FORMAT agrees with this spec (format 2, `location`, the time-string rule); direction_check reads `must_show` | test: catalog up to date |

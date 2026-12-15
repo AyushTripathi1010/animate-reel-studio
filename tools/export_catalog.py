@@ -81,6 +81,10 @@ def build(root: Path, voices_path: Path | None, design_dir: Path) -> dict[str, s
                                         "builds", "face_shapes", "moustaches", "accessories", "skin_tones", "effects",
                                         "styles", "languages", "kinds", "ages", "genders", "instruments", "zones",
                                         "zone_sizes", "ambience")}
+    from app.api.pack_model import PEOPLE_KINDS
+    vals["two_handed"] = sorted(voc.v.get("two_handed") or [])
+    vals["background_people"] = list(PEOPLE_KINDS)
+    vals["background_people_poses"] = ["standing", "seated", "walking"]
     planned = [{"section": p["section"], "value": p["value"], "stage": p["stage"], "fallback": p.get("fallback"),
                 "note": p.get("note") or ""} for p in voc.planned]
     genres = {}
@@ -251,6 +255,10 @@ def catalog_md(cat: dict) -> str:
     for k in ("emotions", "gestures", "sizes", "angles", "cameras", "transitions", "held", "chairs", "actions",
               "positions", "styles", "languages", "effects", "instruments", "ambience"):
         L.append(f"- {k}: " + ", ".join(f"`{x}`" for x in v[k]))
+    L.append("- two-hand gestures (they hide a `held` item; with `held` use a one-hand gesture): "
+             + ", ".join(f"`{x}`" for x in v["two_handed"]))
+    L.append("- background_people kind: " + ", ".join(f"`{x}`" for x in v["background_people"]) + "; pose: "
+             + ", ".join(f"`{x}`" for x in v["background_people_poses"]))
     L += ["", "## Looks (for new characters)", ""]
     for k in ("kinds", "ages", "genders", "builds", "face_shapes", "skin_tones", "hair", "tops", "bottoms", "shoes",
               "moustaches", "accessories"):
@@ -261,7 +269,8 @@ def catalog_md(cat: dict) -> str:
         params = ", ".join(f"{n}: {('/'.join(map(str, t)) if isinstance(t, list) else t)}"
                            for n, t in (p.get("params") or {}).items())
         L.append(f"- `{k}` ({p.get('family')}){' full width' if p.get('full_width') else ''}"
-                 + (f": {params}" if params else ""))
+                 + (" seat" if p.get("seat") else "") + (f": {params}" if params else ""))
+    L.append("- `seat: true` only on pieces marked seat; a line sits there with `seated: true, chair: seat`")
     L.append("- zones: " + ", ".join(f"`{z}`" for z in v["zones"]) + "; sizes: "
              + ", ".join(f"`{z}`" for z in v["zone_sizes"]))
     L.append("- life: " + ", ".join(f"`{k}`" for k in cat["life"]))
@@ -287,17 +296,23 @@ def paste_full(prompt: str, catalog: str, pages: dict) -> str:
 
 def paste_short(prompt: str, cat: dict) -> str:
     v = cat["values"]
-    core = prompt.split("<!-- long -->")[0].strip()
+    if "<!-- /long -->" in prompt:      # only the marked part (shots mode) is left out of the short paste
+        core = re.sub(r"\n?<!-- long -->.*?<!-- /long -->\n?", "\n", prompt, flags=re.S).strip()
+    else:
+        core = prompt.split("<!-- long -->")[0].strip()
     L = [core, "", "---", "", f"# Catalog (short, version {cat['version']})", ""]
     L.append("characters: " + "; ".join(f"{c['id']} ({c.get('role') or '-'}{', planned' if c.get('reserved') else ''})"
                                          for c in cat["characters"]))
-    L.append("genres: " + "; ".join(f"{g} (sfx {', '.join(d['sfx'][:12])})" for g, d in cat["genres"].items()))
+    L.append("genres: " + "; ".join(f"{g} (sfx {', '.join(d['sfx'])})" for g, d in cat["genres"].items()))
     L.append("domains: " + ", ".join(d["id"] for d in cat["domains"]))
     L.append("locations: " + ", ".join(loc["id"] + ("*" if loc.get("reserved") else "") for loc in cat["locations"]))
     for k in ("emotions", "gestures", "sizes", "angles", "cameras", "transitions", "held", "chairs", "actions",
-              "positions", "styles", "hair", "tops", "bottoms", "shoes", "builds", "accessories", "ambience"):
+              "positions", "styles", "kinds", "ages", "genders", "builds", "skin_tones", "face_shapes", "hair",
+              "tops", "bottoms", "shoes", "accessories", "ambience", "two_handed", "background_people"):
         L.append(f"{k}: " + ", ".join(v[k]))
-    L.append("pieces: " + ", ".join(cat["pieces"]))
+    L.append("colours: quoted hex \"rrggbb\" or " + ", ".join(cat["colours"]))
+    L.append("life: " + ", ".join(cat["life"]))
+    L.append("pieces: " + ", ".join(k + ("(seat)" if p.get("seat") else "") for k, p in cat["pieces"].items()))
     L.append("zones: " + ", ".join(v["zones"]))
     L.append("voices: " + ", ".join(e["id"] for e in cat["voices"]))
     L.append("planned (ok to use, fallback until the stage): " + ", ".join(

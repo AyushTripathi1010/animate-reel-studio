@@ -9,7 +9,7 @@ from . import api, flow
 DIALOGS = ("ai_pack", "pack_images")
 STATUS = {"ok": ("&#10003;", "rs-okl", "Ready"), "fixable": ("!", "rs-warnl", "Fixable"),
           "blocked": ("&#10007;", "rs-err", "Blocked")}
-LEVEL = {"E": "Error", "W": "Stand-in", "F": "Fixed", "I": "Note"}
+LEVEL = {"E": "Error", "W": "Warning", "F": "Fixed", "I": "Note"}
 
 
 def show(name: str, d: dict, P: dict, ep: str | None):
@@ -94,6 +94,9 @@ def reset(prefix: str):
 def result_panel(prefix: str, rep: dict) -> list[str] | None:
     """Compact result: status, counts, stand-ins, Copy fix request, Apply. Returns the applied episode ids."""
     icon, cls, label = STATUS.get(rep.get("status"), STATUS["blocked"])
+    nw = (rep.get("counts") or {}).get("W") or 0
+    if rep.get("status") == "ok" and nw:
+        icon, cls, label = "!", "rs-warnl", f"Ready · {nw} warning{'s' if nw != 1 else ''} to check"
     st.html(f'<div class="{cls}">{icon}&nbsp;{flow.esc(label)} · {flow.esc(rep.get("title") or "")}</div>'
             f'<div class="rs-muted">{flow.esc(rep.get("summary") or "")}</div>')
     if rep.get("already_imported"):

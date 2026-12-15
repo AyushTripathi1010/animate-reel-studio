@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+import bisect
 import json
 import re
 
@@ -188,12 +189,141 @@ def repair_quotes(text: str) -> tuple[str, list[int]]:
     return "\n".join(out), changed
 
 
+# curly quotes that a chat UI or a word processor put where YAML / JSON quotes belong (R20a)
+DQ_OPEN = "\u201c\u201d\u201e\u201f\u2033"        # “ ” „ ‟ ″ (some autocorrect flips the direction)
+DQ_CLOSE = "\u201d\u201c\u2033\u201f"
+SQ_OPEN = "\u2018\u201b"                         # ‘ ‛
+SQ_CLOSE = "\u2019"                               # ’ (also the apostrophe: only a delimiter in a closing position)
+_OPEN_BEFORE = re.compile(r"(?:^\s*(?:-\s+)*|:\s+|[\[{,]\s*|(?:^|\s)-\s+)$")
+_CLOSE_AFTER = re.compile(r"(?:\s*(?:$|[,\]}]|:(?:\s|$))|\s+#)")
+_BLOCK_START = re.compile(r"(?:^|:\s+|-\s+)[|>][+-]?[0-9]?\s*(?:#.*)?$")
+
+
+def _straight_end(line: str, i: int) -> int:
+    """Index after the straight-quoted YAML string that starts at line[i] (or len(line) when it is not closed)."""
+    q = line[i]
+    j = i + 1
+    while j < len(line):
+        if q == '"' and line[j] == "\\":
+            j += 2
+            continue
+        if line[j] == q:
+            if q == "'" and j + 1 < len(line) and line[j + 1] == "'":
+                j += 2
+                continue
+            return j + 1
+        j += 1
+    return len(line)
+
+
+_OPEN_TAIL = re.compile(r"(?::\s+|[\[{,]\s*|\s-\s+)$")
+_INDENT_ONLY = re.compile(r"^\s*(?:-\s+)*$")
+
+
+def _fix_line(line: str) -> tuple[str, int]:
+    """Linear in the line length (a hostile 512 KB line must not take minutes): closing positions are found once and
+    looked up with bisect; the opening context is read from a short tail of what was written so far."""
+    if not any(c in line for c in DQ_OPEN + SQ_OPEN):
+        return line, 0
+    closers = {}
+    for kind, chars in (("d", DQ_CLOSE), ("s", SQ_CLOSE)):
+        closers[kind] = [k for k, c in enumerate(line) if c in chars and _CLOSE_AFTER.match(line, k + 1)]
+    out: list[str] = []
+    n, i, blank = 0, 0, True                  # blank: only indentation / list dashes written so far
+
+    def opening_context() -> bool:
+        if blank:
+            return bool(_INDENT_ONLY.match("".join(out)))
+        return bool(_OPEN_TAIL.search("".join(out[-40:])[-40:]))
+    while i < len(line):
+        ch = line[i]
+        if ch in "\"'" and opening_context():
+            j = _straight_end(line, i)                  # a straight-quoted string: copied as it is
+            out.append(line[i:j])
+            blank = False
+            i = j
+            continue
+        if ch == "#" and (i == 0 or line[i - 1] in " \t"):
+            out.append(line[i:])                         # a comment
+            break
+        kind = "d" if ch in DQ_OPEN else "s" if ch in SQ_OPEN else None
+        if kind and opening_context():
+            lst = closers[kind]
+            pos = bisect.bisect_right(lst, i)
+            if pos < len(lst):
+                j = lst[pos]
+                out.append(json.dumps(line[i + 1:j], ensure_ascii=False))
+                n += 1
+                blank = False
+                i = j + 1
+                continue
+        out.append(ch)
+        if blank and ch not in " \t-":
+            blank = False
+        i += 1
+    return "".join(out), n
+
+
+def fix_curly_delims(text: str) -> tuple[str, int]:
+    """Curly quotes used AS YAML / JSON quotes (`title: “Metro”`, `[“a, b”, “c”]`, `{color: “1b1214”}`,
+    `{“reelpack”: 3}`) -> straight double-quoted strings. Curly quotes inside a text (`“He said “hi” loudly”`),
+    apostrophes, straight-quoted strings, comments and block scalars (`direction: |`) are left alone.
+    -> (text, number of quoted values replaced). Always run before parsing: curly-quoted YAML usually PARSES (as
+    text with literal quote marks) and would otherwise lose colours, times, beep words and list items silently."""
+    if not any(c in text for c in DQ_OPEN + SQ_OPEN):
+        return text, 0
+    out, total = [], 0
+    block = None                                         # indent of the key line of an open block scalar
+    for line in text.split("\n"):
+        ind = len(line) - len(line.lstrip(" "))
+        if block is not None:
+            if not line.strip() or ind > block:
+                out.append(line)
+                continue
+            block = None
+        fixed, n = _fix_line(line)
+        total += n
+        out.append(fixed)
+        if _BLOCK_START.search(fixed.rstrip()):
+            block = ind
+    return "\n".join(out), total
+
+
+def _unwrap_curly(data) -> tuple[object, int]:
+    """A whole text value still wrapped in curly quotes (“Riya”) -> Riya. -> (data, count)."""
+    n = 0
+
+    def un(x):
+        nonlocal n
+        if isinstance(x, str) and len(x) >= 2 and ((x[0] in DQ_OPEN and x[-1] in DQ_CLOSE)
+                                                   or (x[0] in SQ_OPEN and x[-1] in SQ_CLOSE)):
+            inner = x[1:-1]
+            if not any(c in inner for c in DQ_OPEN):     # `“a” and “b”` is a text with quotes, not a wrapped one
+                n += 1
+                return inner.strip()
+        if isinstance(x, dict):
+            return {un(k): un(v) for k, v in x.items()}
+        if isinstance(x, list):
+            return [un(v) for v in x]
+        return x
+    return un(data), n
+
+
 def load_lenient(text: str) -> tuple[object, list[tuple[str, int]], list[str]]:
-    """load(), then the curly-quote retry, then the quote repair. -> (data, duplicates, fixes applied).
-    Raises the ORIGINAL PackYamlError when nothing helps."""
+    """Curly-quote delimiters fixed, load(), then the full curly-quote retry, then the quote repair.
+    -> (data, duplicates, fixes applied). Raises the ORIGINAL PackYamlError when nothing helps."""
+    text, n_curly = fix_curly_delims(text)
+    pre = [f"curly quotes used as YAML quotes were replaced with straight quotes ({n_curly} value"
+           f"{'s' if n_curly != 1 else ''})"] if n_curly else []
+
+    def done(d, dups, fixes):
+        d, m = _unwrap_curly(d)
+        if m:
+            fixes = fixes + [f"curly quotes around {m} text value{'s' if m != 1 else ''} removed"]
+        return d, dups, fixes
     try:
         d, dups = load(text)
-        return d, dups, []
+        return done(d, dups, pre)
     except PackYamlError as first:
         if "not allowed" in first.msg or "larger than" in first.msg or "nested" in first.msg \
                 or "more than" in first.msg:
@@ -211,7 +341,7 @@ def load_lenient(text: str) -> tuple[object, list[tuple[str, int]], list[str]]:
     for t, fixes in attempts:
         try:
             d, dups = load(t)
-            return d, dups, fixes
+            return done(d, dups, pre + fixes)
         except PackYamlError:
             continue
     raise err

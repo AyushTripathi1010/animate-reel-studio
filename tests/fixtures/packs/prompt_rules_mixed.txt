@@ -1,0 +1,144 @@
+```
+%% REELPACK BEGIN v3 %%
+%% FILE: pack.yaml %%
+reelpack: 3
+pack_id: teen_reels_mix
+title: "Teen Reels Mix"
+made_with: "Stranger test"
+domain: chanakya_motivation
+genre: motivational
+languages: [hindi, english]
+target_seconds: 20
+reels: [niti, metro, ghost]
+assumptions: ["Three separate videos", "Metro and ghost reels are Hinglish"]
+%% FILE: characters/safed_saree.yaml %%
+id: safed_saree
+name: Safed Saree
+role: Ghost
+gender: female
+age: adult
+personality: "Silent, patient, always one seat closer than before."
+tags: [horror]
+scope: reel
+look:
+  height: 1.02
+  build: slim
+  skin: "e6ecf2"
+  hair: {style: long, color: "15121a"}
+  top: {style: saree, color: "f0ece0"}
+  bottom: {style: saree, color: "f0ece0"}
+  shoes: {style: none}
+voice: {want: {gender: female, age: adult, style: narrator}}
+design: |
+  A pale woman in a faded white saree with long open black hair over her face. She never blinks and never stands up.
+%% FILE: locations/metro_coach.yaml %%
+location: 1
+id: metro_coach
+name: "Delhi metro coach (inside)"
+tags: [indoor, transport, day]
+fallback: street
+palette: {wall: "dfe6ea", floor: "8e979c", trim: "e8483a", metal: "b9c2c7", accent: "f2c14e", dark: "2b3340"}
+layers:
+  bg:
+    pieces:
+      - {piece: wall, at: back-wall, size: full, color: wall}
+      - {piece: window, name: windows, at: back-wall, size: medium, color: dark, detail: true}
+      - {piece: display, name: next_station, at: back-wall, size: small, color: accent, detail: true}
+  mg:
+    pieces:
+      - {piece: floor, color: floor}
+      - {piece: seat_row, name: seats, at: left, size: large, color: trim, seat: true}
+      - {piece: handrail, name: rail, at: center, size: full, color: metal}
+  fg:
+    pieces:
+      - {piece: pole, at: far-right, size: full, color: metal}
+life: [{type: shake, amount: 0.3}, {type: window_scroll}]
+ambience: metro
+%% FILE: reels/niti.yaml %%
+key: niti
+title: "Chup Raho, Kaam Karo"
+locations: [jungle_clearing]
+lines:
+  - speaker: arjun
+    text: {hindi: "गुरुजी, मैंने सबको बता दिया कि मैं अगले महीने अपना काम शुरू करूँगा!", english: "Guruji, I told everyone I will start my own work next month!"}
+    emotion: happy
+    gesture: open-arms
+    with: [chanakya]
+  - speaker: chanakya
+    text: {hindi: "सबको? तो तुम्हारे शत्रु भी जानते हैं कि तुम कहाँ वार करोगे।", english: "Everyone? Then your enemies also know where you will strike."}
+    emotion: calm
+    pose: reading-scroll
+    held: {item: scroll, text: {hindi: ["मनसा चिन्तितं कार्यं", "वचसा न प्रकाशयेत्"], english: ["manasa chintitam karyam", "vachasa na prakashayet", "Plan in your mind, not on your tongue."]}, open: {at: "0.3s", dur: "1.2s"}}
+    pause_before: "0.5s"
+  - speaker: arjun
+    text: {hindi: "पर गुरुजी, बताने से तो हिम्मत मिलती है।", english: "But Guruji, telling people gives me courage."}
+    emotion: confused
+    gesture: scratch-head
+  - speaker: chanakya
+    text: {hindi: "हिम्मत काम से आती है, शोर से नहीं। चुप रहो, काम करो।", english: "Courage comes from work, not from noise. Stay silent, and work."}
+    emotion: determined
+    punch: true
+    angle: low
+    reaction: {arjun: determined}
+%% FILE: reels/metro.yaml %%
+key: metro
+title: "Metro Mein Seat"
+domain: office_friends
+genre: comedy
+language: hinglish
+target_seconds: 15
+locations: [metro_coach]
+lines:
+  - speaker: bunty
+    text: "Bhai, ek seat khali hai, saala koi dekh na le!"
+    emotion: secretive
+    style: whisper
+    with: [pappu]
+    beep: ["saala"]
+    background_people: {count: 5, kind: commuters, pose: standing}
+  - speaker: pappu
+    text: "Tu baith ja, main phone pe sab record kar raha hoon."
+    emotion: smug
+    held: phone
+    gesture: point
+  - speaker: bunty
+    text: "Aah, finally! Duniya ka sabse comfortable seat!"
+    emotion: happy
+    seated: true
+    chair: seat
+  - speaker: pappu
+    text: "Bhai... woh ladies seat hai."
+    emotion: shocked
+    punch: true
+    pause_before: "0.6s"
+    reaction: {bunty: embarrassed}
+%% FILE: reels/ghost.yaml %%
+key: ghost
+title: "Aakhri Seat"
+domain: horror
+genre: horror
+language: hinglish
+target_seconds: 15
+locations: [abandoned-house]
+lines:
+  - speaker: riya
+    text: "Itni raat ko yahan koi nahi hota... phir yeh awaaz kaisi?"
+    emotion: scared
+    style: whisper
+    sfx: [creak]
+    with: [safed_saree]
+  - speaker: riya
+    text: "Koi hai? Please, jawab do!"
+    emotion: scared
+    gesture: cower
+    pause_before: "0.8s"
+  - speaker: safed_saree
+    text: "Main toh kab se tumhare saath baithi hoon."
+    emotion: evil
+    style: whisper
+    punch: true
+    pause_before: "1.0s"
+    sfx: [sting]
+    reaction: {riya: shocked}
+%% REELPACK END %%
+```

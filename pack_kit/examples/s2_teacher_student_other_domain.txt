@@ -6,7 +6,7 @@ title: "Sir Ki Seekh"
 made_with: "Example"
 genre: drama
 language: hinglish
-target_seconds: 25
+target_seconds: 12
 reels: [main]
 %% FILE: reels/main.yaml %%
 key: main

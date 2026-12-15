@@ -7,7 +7,7 @@ made_with: "ChatGPT"
 domain: school_comedy
 genre: comedy
 language: hinglish
-target_seconds: 30
+target_seconds: 12
 reels: [main]
 %% FILE: reels/main.yaml %%
 key: main

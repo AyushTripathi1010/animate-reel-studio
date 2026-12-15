@@ -1,4 +1,4 @@
-# Reel Studio catalog (version b0b07a)
+# Reel Studio catalog (version fa1339)
 
 Use only these values. Anything else is replaced by the nearest value or dropped. Values marked *planned* are accepted and drawn with a fallback until that engine stage.
 
@@ -85,6 +85,8 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - effects: `dark-overlay`, `tint`, `vignette`, `flash-pulse`, `desaturate`, `grain`, `red-pulse`, `speaker-echo`, `phone-voice`, `reverb`, `robot-voice`
 - instruments: `pluck`, `piano`, `pad`, `drone`, `pulse`, `none`
 - ambience: `classroom`, `office`, `home`, `street`, `metro`, `train`, `station`, `market`, `forest`, `jungle`, `temple`, `ashram`, `river`, `rain`, `night`, `wind`, `crowd`, `cafe`, `hospital`, `rooftop`
+- two-hand gestures (they hide a `held` item; with `held` use a one-hand gesture): `akimbo`, `arms-crossed`, `belly`, `clap`, `cower`, `hands-up`, `namaste`, `open-arms`, `pray`, `shrug`, `snatch`, `texting`
+- background_people kind: `generic`, `office`, `students`, `commuters`, `devotees`; pose: `standing`, `seated`, `walking`
 
 ## Looks (for new characters)
 
@@ -106,14 +108,14 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 
 - `arch` (built)
 - `bed` (furniture)
-- `bench` (furniture)
+- `bench` (furniture) seat
 - `board` (built): kind: black/white/notice, text: text60, scribbles: bool
 - `building` (built): floors: 1/12, lit: 0/1, style: house/shop/office/haveli/tower
 - `bush` (nature): count: 1/12
 - `cabinet` (furniture)
 - `calendar` (fixtures)
 - `ceiling` (built) full width: lights: tube/panel/bulb/none
-- `chair` (furniture): style: plastic/wooden/stool/office
+- `chair` (furniture) seat: style: plastic/wooden/stool/office
 - `clock` (fixtures)
 - `cloud` (nature): puffs: 2/5
 - `cobweb` (horror)
@@ -139,7 +141,7 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - `hut` (built): style: tile/tin/thatch
 - `lamp` (fixtures): kind: street/ceiling/table/lantern/tube/bulb, on: bool
 - `map` (built): kind: route/city/world
-- `mat` (furniture): kind: dari/chatai/rug
+- `mat` (furniture) seat: kind: dari/chatai/rug
 - `monitor` (fixtures): on: bool
 - `moon` (nature): phase: full/half/crescent
 - `mountains` (nature) full width: ridges: 1/4, snow: bool
@@ -150,14 +152,14 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - `poster` (built): text: text24, shape: rect/round/arrow
 - `printer` (fixtures)
 - `railing` (built)
-- `rock` (nature): shape: round/flat/boulder
+- `rock` (nature) seat: shape: round/flat/boulder
 - `roof` (built): style: tile/tin/thatch
-- `seat_row` (furniture): count: 2/8, style: metro/bus/waiting
+- `seat_row` (furniture) seat: count: 2/8, style: metro/bus/waiting
 - `shelf` (furniture): items: books/bottles/files/pots
 - `shrine` (built)
 - `sign` (built): text: text24, shape: rect/round/arrow
 - `sky` (nature) full width: time: day/dawn/dusk/night, clouds: 0/6, stars: bool
-- `sofa` (furniture)
+- `sofa` (furniture) seat
 - `stairs` (built): steps: 3/20
 - `stall` (built): kind: chai/fruit/paan/snacks/generic, steam: bool
 - `sun` (nature): glow: bool
@@ -171,6 +173,7 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - `well` (built)
 - `window` (built): panes: 1/6, view: sky/city/trees/night/tunnel/none, curtains: none/plain/pattern, bars: bool, broken: bool
 - `wires` (fixtures)
+- `seat: true` only on pieces marked seat; a line sits there with `seated: true, chair: seat`
 - zones: `back-wall`, `floor`, `ceiling`, `left`, `right`, `center`, `far-left`, `far-right`, `foreground-left`, `foreground-right`, `foreground-bottom`; sizes: `small`, `medium`, `large`, `full`
 - life: `birds`, `blink`, `clock_tick`, `crowd_bob`, `dust`, `fan_spin`, `fireflies`, `flame`, `flicker`, `leaves`, `passerby`, `rain`, `shake`, `smoke`, `steam`, `students`, `sway`, `water_flow`, `window_scroll`
 

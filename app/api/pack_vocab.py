@@ -589,6 +589,7 @@ class Vocab:
                     else "pieces"
                 self.locations[p.stem] = {
                     "id": p.stem, "kind": kind, "origin": y.get("origin") or origin, "name": y.get("name"),
+                    "path": str(p),
                     "tags": y.get("tags") or [], "fallback": y.get("fallback") or "plain",
                     "status": "ready" if self.location_engine_ready(p.stem) else "planned:G9",
                     "details": [pc.get("name") for l in (y.get("layers") or {}).values() if isinstance(l, dict)
@@ -602,9 +603,11 @@ class Vocab:
                     y = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
                 except Exception:  # noqa: BLE001
                     continue
-                if isinstance(y, dict):
+                if isinstance(y, dict) and p.stem not in self.pack_props:
                     self.pack_props[p.stem] = {"id": p.stem, "fallback": y.get("fallback") or "none",
-                                               "held_like": y.get("held_like"), "status": "planned:G9"}
+                                               "held_like": y.get("held_like"), "status": "planned:G9",
+                                               "origin": y.get("origin") or ("pack" if sub else "engine"),
+                                               "path": str(p)}
 
     def location_engine_ready(self, lid: str) -> bool:
         if lid in self.v["backgrounds"]:

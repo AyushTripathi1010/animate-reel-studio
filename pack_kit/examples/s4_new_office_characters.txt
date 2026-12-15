@@ -7,7 +7,7 @@ made_with: "Example"
 domain: office_friends
 genre: comedy
 language: hinglish
-target_seconds: 30
+target_seconds: 20
 reels: [main]
 %% FILE: characters/rohan.yaml %%
 id: rohan

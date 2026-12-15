@@ -8,7 +8,7 @@ series: {name: "Chanakya Niti", parts: 3}
 domain: chanakya_motivation
 genre: motivational
 languages: [hindi, english]
-target_seconds: 25
+target_seconds: 12
 reels: [p1, p2, p3]
 %% FILE: reels/p1.yaml %%
 key: p1

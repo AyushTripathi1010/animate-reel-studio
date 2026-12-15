@@ -194,7 +194,7 @@ def pack_id_of(files: dict):
     for p, t in files.items():
         if path_kind(p) == "pack":
             try:
-                d, _ = pack_yaml.load(t)
+                d, _d, _f = pack_yaml.load_lenient(t)
                 return d.get("pack_id") if isinstance(d, dict) else None
             except pack_yaml.PackYamlError:
                 return None
@@ -258,6 +258,7 @@ def build_plan(files: dict, media: dict, pending_id: str | None, into: str | Non
                             f"continue.", truncated)
     parsed: dict[str, object] = {}
     kinds: dict[str, str] = {}
+    curly: list[str] = []
     for path in sorted(files, key=_order_key):
         text = files[path]
         kind = path_kind(path) if path != "_inline.yaml" else None
@@ -281,7 +282,10 @@ def build_plan(files: dict, media: dict, pending_id: str | None, into: str | Non
         for k, ln in dups:
             ctx.add("W", "P10", f"key '{k}' appears twice (line {ln}): the last one is used", path)
         for fx in fixes:
-            ctx.add("F", "P07q", fx, path)
+            if fx.startswith("curly quotes used as YAML quotes"):
+                curly.append(path)
+            else:
+                ctx.add("F", "P07q", fx, path)
         if kind is None:
             kind = classify(data)
             if kind is None:
@@ -291,6 +295,9 @@ def build_plan(files: dict, media: dict, pending_id: str | None, into: str | Non
                 ctx.add("F", "P01f", f"{path} was read as a {kind} file", path)
         parsed[path] = data
         kinds[path] = kind
+    if curly:
+        ctx.add("F", "P07q", "curly quotes (“ ”) were used as YAML quotes: replaced with straight quotes in "
+                             + ", ".join(curly), curly[0])
     # inline / engine episode / lists
     man_raw = None
     reels_raw: list[tuple[str, dict, str]] = []
@@ -446,7 +453,9 @@ def build_plan(files: dict, media: dict, pending_id: str | None, into: str | Non
     taken = taken if taken is not None else existing_reels()
     reels: list[ReelPlan] = []
     keys_seen = set()
-    for stem, d, src in ordered:
+    for pos, (stem, d, src) in enumerate(ordered, 1):
+        if man.get("series") and isinstance(d, dict) and d.get("part") in (None, ""):
+            d = dict(d, part=pos)           # a series reel without `part`: its place in pack.reels
         rp = norm_reel(d, stem, src, ctx, man, taken, into)
         if rp.key in keys_seen:
             ctx.add("E", "S09", f"two reels with the key '{rp.key}'", src)
@@ -800,17 +809,32 @@ def summary_line(rep: dict) -> str:
 
 
 NOT_AVAILABLE = {"R02", "R03", "S04", "R01g", "R07", "R27", "A02", "S06w", "S04p", "X03"}
+USER_SIDE = {"A02", "A03", "P06"}      # warnings about the user's uploads or pastes: nothing the AI can change
+SOFT = {"S11"}                          # soft limits: the AI may keep them on purpose
+
+
+def _file_of(where: str) -> str:
+    return (where or "").split(" > ", 1)[0].strip()
 
 
 def fix_request(rep: dict, plan: Plan, include_warnings: bool = True) -> str:
+    """The text the user pastes back into the AI chat (13.2): every error, every warning the AI can act on (values
+    dropped or replaced, colours or times that could not be read, length off target, ...) and the auto-fixes that
+    changed meaning. The example FILE line names a real file of this pack."""
     items = rep["items"]
     errs = [i for i in items if i["level"] == "E"]
     meaning_fixes = [i for i in items if i["level"] == "F" and i.get("frm") is not None
                      and i["code"] in ("S04", "R01", "R03", "S09", "R08", "S06t", "R01p")]
-    warn = [i for i in items if i["level"] == "W" and i["code"] in NOT_AVAILABLE] if include_warnings else []
-    if not errs and not warn and not meaning_fixes:
+    warn = [i for i in items if i["level"] == "W" and i["code"] not in USER_SIDE] if include_warnings else []
+    gone = [i for i in warn if i["code"] in NOT_AVAILABLE]
+    soft = [i for i in warn if i["code"] in SOFT]
+    other = [i for i in warn if i["code"] not in NOT_AVAILABLE and i["code"] not in SOFT]
+    if not errs and not (gone or other) and not meaning_fixes:
         return ""
     pid = rep["pack_id"] or "(no pack_id)"
+    files = [f for f in (_file_of(i["where"]) for i in errs + gone + other + soft + meaning_fixes)
+             if path_kind(f) in ("pack", "reel", "character", "location", "prop")]
+    example_file = files[0] if files else "reels/main.yaml"
     out = [f"REEL STUDIO FIX REQUEST · pack {pid} · attempt {rep['attempt']} · catalog {rep['catalog_version']}"]
     if rep.get("truncated"):
         out += ["Your answer was cut off. Start a new code block with the %% FILE line of the file that was cut "
@@ -818,9 +842,10 @@ def fix_request(rep: dict, plan: Plan, include_warnings: bool = True) -> str:
                 "%% REELPACK END %%.", ""]
     out += ["Your reel pack was checked. Please fix the items below.",
             "Reply with ONLY the changed files in one code block, like this:",
-            "%% REELPACK BEGIN v3 patch %%", "%% FILE: reels/main.yaml %%", "...the complete corrected file...",
+            "%% REELPACK BEGIN v3 patch %%", f"%% FILE: {example_file} %%", "...the complete corrected file...",
             "%% REELPACK END %%",
-            f"Do not resend unchanged files. Keep pack_id {pid}. Use only values from the catalog.", ""]
+            f"Do not resend unchanged files. Keep pack_id {pid}. Use only values from the catalog. "
+            "Use straight quotes (\") only.", ""]
     budget = 6000
     if errs:
         out.append("ERRORS (must fix):")
@@ -829,9 +854,23 @@ def fix_request(rep: dict, plan: Plan, include_warnings: bool = True) -> str:
         if len(errs) > 25:
             out.append(f"... and {len(errs) - 25} more errors")
         out.append("")
-    if warn:
+    n = 0
+    if gone:
         out.append("NOT AVAILABLE / DROPPED (we used a stand-in; change it if you prefer another catalog value):")
-        for n, i in enumerate(warn[:20], 1):
+        for i in gone[:20]:
+            n += 1
+            out.append(f"W{n} {i['where'] or 'pack'}: {i['msg']}")
+        out.append("")
+    if other:
+        out.append("WARNINGS (accepted with a default; please correct):")
+        for i in other[:20]:
+            n += 1
+            out.append(f"W{n} {i['where'] or 'pack'}: {i['msg']}")
+        out.append("")
+    if soft:
+        out.append("SOFT LIMITS (keep them if you meant it):")
+        for i in soft[:10]:
+            n += 1
             out.append(f"W{n} {i['where'] or 'pack'}: {i['msg']}")
         out.append("")
     if meaning_fixes:

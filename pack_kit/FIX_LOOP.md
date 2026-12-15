@@ -1,7 +1,8 @@
 # Fix loop
 
-The Studio checks every pasted pack and shows: errors (E, must fix), fixes it made itself (F), stand-ins and
-drops (W), and notes (I).
+The Studio checks every pasted pack and shows: errors (E, must fix), fixes it made itself (F), warnings (W:
+stand-ins, dropped or unreadable values, length off target), and notes (I). "Ready · n warnings to check" means
+Apply works, but the fix request would make the reel better.
 
 1. Click **Copy fix request**. The text starts with `REEL STUDIO FIX REQUEST · pack <id> · attempt <n>`.
 2. Paste it into the same chat. The AI answers with a patch: `%% REELPACK BEGIN v3 patch %%`, only the changed files,

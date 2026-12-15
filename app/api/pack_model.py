@@ -9,6 +9,7 @@ import copy
 import hashlib
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from . import pack_vocab as V
 from .pack_parse import clean_inline, item
@@ -28,7 +29,10 @@ PEOPLE_KIND = {"students": "students", "student": "students", "classmates": "stu
                "children": "students", "colleagues": "office", "colleague": "office", "coworkers": "office",
                "co_workers": "office", "staff": "office", "office_people": "office", "commuters": "commuters",
                "commuter": "commuters", "passengers": "commuters", "passenger": "commuters",
-               "devotees": "devotees", "villagers": "generic"}
+               "devotees": "devotees", "villagers": "generic", "worshippers": "devotees", "pilgrims": "devotees",
+               "employees": "office", "workers": "office", "travellers": "commuters", "travelers": "commuters",
+               "crowd": "generic", "people": "generic", "passersby": "generic"}
+PEOPLE_KINDS = ("generic", "office", "students", "commuters", "devotees")      # catalog `background_people`
 LIMITS = {"reels": 12, "reels_expanded": 24, "lines": 120, "shots": 150, "text": 300, "direction": 200,
           "caption": 120, "on_screen": 6, "new_characters": 12, "new_locations": 8, "new_props": 12, "pieces": 120,
           "life": 6, "images": 40, "notes": 32 * 1024, "design": 16 * 1024, "title": 200, "publish_caption": 2200,
@@ -82,6 +86,7 @@ class Ctx:
     own_chars: set = field(default_factory=set)        # catalog ids created earlier by this pack (may be updated)
     char_alias: dict = field(default_factory=dict)     # spelled id -> resolved id (cache)
     loc_alias: dict = field(default_factory=dict)
+    renamed: dict = field(default_factory=dict)        # ("location" | "prop", pack id) -> id written (12.2 R06)
     domain: str | None = None
     media: dict = field(default_factory=dict)          # canonical path -> stored path
 
@@ -427,8 +432,8 @@ def resolve_part(ctx: Ctx, section: str, value, where: str, default):
     if m.how in ("synonym", "fuzzy", "contains"):
         ctx.add("F", "S04", f"{section} '{value}' -> '{m.value}'", where, frm=value, to=m.value)
         return m.value, None
-    ctx.add("W", "S04", f"{section} '{value}' is not in the catalog: using '{default}'", where, frm=value,
-            to=default)
+    ctx.add("W", "S04", f"{section} '{value}' is not in the catalog: "
+                        + (f"using '{default}'" if default is not None else "dropped"), where, frm=value, to=default)
     return default, None
 
 
@@ -586,9 +591,24 @@ def norm_look(look, gender: str, age: str, role: str, cid: str, kind: str, ctx: 
     for k in look:
         ctx.add("W", "S03", f"look.{k} is not a look key (ignored)", where)
     if kind != "human":
+        if kind == "creature" and isinstance(v2.get("skin"), str):     # a ghost's body colour
+            sk_hex = voc.v.get("skin_tones", {}).get(v2["skin"], v2["skin"])
+            if isinstance(sk_hex, str) and re.fullmatch(r"#?[0-9a-fA-F]{6}", sk_hex):
+                v2.setdefault("colors", {}).setdefault("skin", sk_hex.lstrip("#").lower())
+        unused = [k for k in ("hair", "top", "bottom", "shoes", "face", "accessories", "build", "skin")
+                  if v2.get(k) and not (k == "skin" and kind == "creature")]
         for k in ("top", "bottom", "shoes", "hair", "face", "accessories", "skin", "build"):
-            if k in v2 and k not in ("height",):
-                v2.pop(k, None)
+            v2.pop(k, None)
+        if unused:
+            what = ", ".join(f"look.{k}" for k in unused)
+            if kind == "creature":
+                ctx.add("W", "S03", f"{what} not used: a creature is drawn as the catalog's floating ghost shape "
+                                    f"(only height and a skin colour). For a ghost that looks like a person (a "
+                                    f"woman in a white saree, long hair), use kind: human with a pale skin hex "
+                                    f"such as skin: \"e6ecf2\"", where)
+            else:
+                ctx.add("W", "S03", f"{what} not used: an animal is drawn from its species (only height and "
+                                    f"colors.fur, fur2, ear)", where)
     return v2, planned
 
 
@@ -824,9 +844,38 @@ def _zone_geom(zone, size, stand_y, n_same, k):
     return round(x), round(y), round(w), round(h)
 
 
-def norm_location(raw: dict, stem: str, ctx: Ctx, src: str, genre: str):
+def other_origin_clash(kind: str, new_id: str, existing: dict | None, doc: dict, ctx: Ctx, where: str,
+                       taken) -> str | None:
+    """12.2 for a location / prop id that already exists with another origin (another pack, the engine, the user):
+    an equal definition is a reference (I R27, returns ""), a different one is renamed <id>_2, _3, ... (F R06,
+    returns the new id; references in the pack follow it). None: no clash (create or update by this pack)."""
+    if not existing or existing.get("origin") == f"pack:{ctx.pack_id}" or existing.get("kind") == "legacy":
+        return None
+    cur = None
+    try:
+        import yaml
+        cur = yaml.safe_load(Path(existing["path"]).read_text(encoding="utf-8")) if existing.get("path") else None
+    except Exception:  # noqa: BLE001
+        cur = None
+    strip = (lambda d: {k: v for k, v in d.items() if k != "origin"} if isinstance(d, dict) else d)
+    if cur is not None and strip(cur) == strip(doc):
+        ctx.add("I", "R27", f"{kind} '{new_id}' already exists with the same definition: used as it is", where)
+        return ""
+    k = 2
+    while f"{new_id}_{k}"[:40] in taken:
+        k += 1
+    nid = f"{new_id}_{k}"[:40]
+    ctx.add("F", "R06", f"{kind} '{new_id}' already exists ({existing.get('origin') or 'user'}) with a different "
+                        f"definition: this pack's one is written as '{nid}' and the pack's references follow it",
+            where, frm=new_id, to=nid)
+    ctx.renamed[(kind, new_id)] = nid
+    return nid
+
+
+def norm_location(raw: dict, stem: str, ctx: Ctx, src: str, genre: str, _renamed: bool = False):
     where = src
     voc = ctx.voc
+    n_items = len(ctx.items)
     rid = raw.get("id") or stem
     lid = slug_id(rid, LOC_ID_RE, 40)
     if lid and not lid[0].isalpha():
@@ -1004,6 +1053,16 @@ def norm_location(raw: dict, stem: str, ctx: Ctx, src: str, genre: str):
         loc["must_show"] = ms
     if raw.get("notes"):
         loc["notes"] = as_text(raw.get("notes"), ctx, where, 300, "notes")
+    if not _renamed:
+        nid = other_origin_clash("location", lid, existing, loc, ctx, where,
+                                 set(voc.locations) | set(ctx.new_locs))
+        if nid == "":
+            return None
+        if nid:
+            keep = ctx.items[-1]
+            del ctx.items[n_items:]                 # build again under the new id (slots, notes) without duplicates
+            ctx.items.append(keep)
+            return norm_location(dict(raw, id=nid), nid, ctx, src, genre, _renamed=True)
     ctx.add("I", "R05", f"location '{lid}' is drawn as '{fbv}' until engine stage G9 (pieces and images)", where)
     return {"id": lid, "doc": loc, "fallback": fbv, "slots": slots, "details": details, "src": src}
 
@@ -1215,9 +1274,10 @@ def num_or(v, default):
 
 
 # ------------------------------------------------------------------ props (7)
-def norm_prop(raw: dict, stem: str, ctx: Ctx, src: str):
+def norm_prop(raw: dict, stem: str, ctx: Ctx, src: str, _renamed: bool = False):
     where = src
     voc = ctx.voc
+    n_items = len(ctx.items)
     rid = raw.get("id") or stem
     pid = slug_id(rid)
     if not pid or not NEW_ID_RE.match(pid):
@@ -1268,6 +1328,16 @@ def norm_prop(raw: dict, stem: str, ctx: Ctx, src: str):
         doc["text"] = {k: as_text(v, ctx, where, 40, "text") for k, v in lang_map(t).items()} if is_lang_map(t) \
             else as_text(t, ctx, where, 40, "text")
     ctx.add("I", "R05", f"prop '{pid}' is drawn as '{fbv}' until engine stage G9", where)
+    if not _renamed:
+        nid = other_origin_clash("prop", pid, voc.pack_props.get(pid), doc, ctx, where,
+                                 set(voc.pack_props) | set(ctx.new_props))
+        if nid == "":
+            return None
+        if nid:
+            keep = ctx.items[-1]
+            del ctx.items[n_items:]
+            ctx.items.append(keep)
+            return norm_prop(dict(raw, id=nid), nid, ctx, src, _renamed=True)
     return {"id": pid, "doc": doc, "fallback": fbv, "held_like": hl, "slots": slots, "src": src}
 
 

@@ -6,8 +6,8 @@ title: "Station Wali"
 made_with: "Example"
 domain: horror
 genre: horror
-language: hindi
-target_seconds: 30
+language: hinglish
+target_seconds: 12
 reels: [main]
 %% FILE: locations/railway_waiting_room.yaml %%
 location: 1
@@ -49,11 +49,12 @@ gender: female
 age: adult
 personality: "Floats under the flickering tube, tilts her head too far, never blinks."
 tags: [horror]
-look: {height: 0.95}
+look: {height: 0.95, colors: {skin: "dfe8f5", shade: "9fb0c8", brow: "55607a"}}
 voice: {want: {gender: female, age: adult}}
 design: |
-  A pale ghost in a faded white saree, long open hair over one shoulder, feet never touching the floor.
-  Always seen under the flickering tube light. No face of any real person.
+  The catalog's floating ghost shape in a cold blue-white, a little smaller than Saaya, never touching the floor.
+  Always seen under the flickering tube light; she tilts her head too far and never blinks. No face of any real
+  person.
 %% FILE: reels/main.yaml %%
 key: main
 title: "Station Wali"

@@ -1,6 +1,6 @@
 {
  "catalog": 1,
- "version": "b0b07a",
+ "version": "fa1339",
  "reelpack": 3,
  "limits": {
   "reels": 12,
@@ -1076,6 +1076,32 @@
    "cafe",
    "hospital",
    "rooftop"
+  ],
+  "two_handed": [
+   "akimbo",
+   "arms-crossed",
+   "belly",
+   "clap",
+   "cower",
+   "hands-up",
+   "namaste",
+   "open-arms",
+   "pray",
+   "shrug",
+   "snatch",
+   "texting"
+  ],
+  "background_people": [
+   "generic",
+   "office",
+   "students",
+   "commuters",
+   "devotees"
+  ],
+  "background_people_poses": [
+   "standing",
+   "seated",
+   "walking"
   ]
  },
  "locations": [

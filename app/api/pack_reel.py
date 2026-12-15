@@ -9,7 +9,7 @@ import re
 from dataclasses import dataclass, field
 
 from . import pack_vocab as V
-from .pack_model import (GENERIC_PEOPLE, KEY_RE, LANG_SUFFIX, LIMITS, NEW_ID_RE, PEOPLE_KIND, Ctx, as_bool,
+from .pack_model import (GENERIC_PEOPLE, KEY_RE, LANG_SUFFIX, LIMITS, NEW_ID_RE, PEOPLE_KIND, PEOPLE_KINDS, Ctx, as_bool,
                          as_int, as_list, as_text, fold_lang_siblings, is_lang_map, lang_map, norm_domain,
                          norm_genre, norm_languages, seconds, short, slug_id, time_spec)
 
@@ -145,6 +145,7 @@ def resolve_location(v, ctx: Ctx, where: str):
         return ctx.loc_alias[raw]
     s = raw.lower().replace(" ", "-")
     sid = slug_id(raw, re.compile(r".*"), 40)
+    sid = ctx.renamed.get(("location", sid), sid)          # 12.2: this pack's definition was renamed <id>_2
     out = None
     legacy = voc.v["backgrounds"]
     if s in legacy:
@@ -277,6 +278,7 @@ def norm_held(v, ctx: Ctx, where: str, ups: list, entry: dict, shot: dict):
         v = v.get("item") or v.get("name") or "paper"
     name = str(v).strip()
     sid = slug_id(name)
+    sid = ctx.renamed.get(("prop", sid), sid)
     if sid in ctx.new_props or sid in voc.pack_props:
         P = ctx.new_props.get(sid) or voc.pack_props[sid]
         used = P.get("held_like") or (P["fallback"] if P["fallback"] in voc.v["held"] else None)
@@ -664,6 +666,7 @@ def norm_props(v, ctx: Ctx, where: str, shot: dict, ups: list):
         p = dict(p)
         n = str(p.get("name") or "").strip()
         sid = slug_id(n)
+        sid = ctx.renamed.get(("prop", sid), sid)
         if p.get("text") is not None:
             shot.setdefault("_prop_text", []).append(list_value(p.pop("text"), ctx, pw, 120, "prop text"))
             ctx.add("I", "R05", "prop text arrives with engine stage G9: shown as the shot's caption until then", pw)
@@ -701,11 +704,15 @@ def norm_props(v, ctx: Ctx, where: str, shot: dict, ups: list):
 
 
 # ------------------------------------------------------------------ reel
+WORDS_PER_SECOND = 2.6       # speech rate of the estimate (PROMPT.md section 7 tells the AI the same number)
+TARGET_SLACK = 0.25          # an explicit target_seconds is met within +- 25 % (W D05 outside)
+
+
 def est_seconds(text: str | None, min_s=None) -> float:
     if not text:
         return float(min_s or 1.5)
     words = len(re.findall(r"\S+", text))
-    return max(float(min_s or 0), words / 2.6 + 0.4)
+    return max(float(min_s or 0), words / WORDS_PER_SECOND + 0.4)
 
 
 def norm_reel(raw: dict, key: str, src: str, ctx: Ctx, man: dict, taken: dict, into: str | None) -> ReelPlan:
@@ -766,8 +773,9 @@ def norm_reel(raw: dict, key: str, src: str, ctx: Ctx, man: dict, taken: dict, i
     for k in raw:
         if k not in known:
             ctx.add("W", "S03", f"unknown key '{k}' (ignored)", where)
-    target = as_int(raw.get("target_seconds"), 10, 90, None, ctx, where, "target_seconds") or man.get(
-        "target_seconds") or V.GENRE_SECONDS.get(genre, 35)
+    asked = as_int(raw.get("target_seconds"), 10, 90, None, ctx, where, "target_seconds") or man.get(
+        "target_seconds")
+    target = asked or V.GENRE_SECONDS.get(genre, 35)
     captions = as_bool(raw["captions"]) if "captions" in raw else (man.get("captions") or False)
     logline = as_text(raw.get("logline") or raw.get("description"), ctx, where, 300, "logline")
     hook = as_text(raw.get("hook"), ctx, where, 200, "hook")
@@ -835,7 +843,7 @@ def norm_reel(raw: dict, key: str, src: str, ctx: Ctx, man: dict, taken: dict, i
         ctx.add("E", "S01", "no usable lines or shots", where)
         plan.error = True
         return plan
-    finish(plan, protos, ctx, rc, man, target=target, captions=captions, logline=logline, hook=hook,
+    finish(plan, protos, ctx, rc, man, target=target, asked=asked, captions=captions, logline=logline, hook=hook,
            ending=ending, direction=direction, music=music, publish=raw.get("publish"))
     if raw.get("audio"):
         plan.audio = {}
@@ -875,11 +883,27 @@ def norm_people(bp, ctx: Ctx, where: str) -> dict:
         bp = {"kind": bp}
     if not isinstance(bp, dict):
         bp = {}
-    kind = str(bp.get("kind") or "generic").lower()
-    kind = PEOPLE_KIND.get(kind, kind if kind in ("office", "students", "commuters", "devotees", "generic")
-                           else "generic")
+    raw_kind = str(bp.get("kind") or "generic").strip().lower()
+    kind = raw_kind.replace(" ", "_").replace("-", "_")
+
+    def known(w):
+        return w if w in PEOPLE_KINDS else PEOPLE_KIND.get(w)
+    hit = known(kind)
+    if hit is None:                                   # word containment: office_crowd -> office
+        words = [known(w) for w in re.split(r"[_\s]+", kind) if w]
+        found = sorted({w for w in words if w and w != "generic"}) or sorted({w for w in words if w})
+        hit = found[0] if len(found) == 1 else None
+        if hit:
+            ctx.add("F", "S04", f"background_people kind '{raw_kind}' -> '{hit}'", where, frm=raw_kind, to=hit)
+        else:
+            ctx.add("W", "S04", f"background_people kind '{raw_kind}' is not one of {', '.join(PEOPLE_KINDS)} "
+                                f"(generic used)", where)
+            hit = "generic"
+    kind = hit
     pose = str(bp.get("pose") or "standing").lower()
     if pose not in ("standing", "seated", "walking"):
+        ctx.add("W", "S04", f"background_people pose '{pose}' is not standing, seated or walking (standing used)",
+                where)
         pose = "standing"
     try:
         count = max(1, min(20, int(bp.get("count", 3))))
@@ -1638,6 +1662,12 @@ def finish(plan: ReelPlan, protos: list, ctx: Ctx, rc: dict, man: dict, **kw):
             cast = []
             for j, c in enumerate(p.get("cast") or []):
                 c = dict(c)
+                hn = c.get("held") if isinstance(c.get("held"), str) else None
+                if hn and lang == languages[0] and c.get("gesture") in voc.v.get("two_handed", ()) \
+                        and not (hn.startswith("phone") and c["gesture"] in ("texting", "phone")):
+                    ctx.add("W", "R03", f"{c.get('who')}: gesture '{c['gesture']}' uses both hands, so the held "
+                                        f"'{hn}' is not shown while it plays (use a one-hand gesture with a held "
+                                        f"item)", sw)
                 cups = c.pop("_ups", []) or []
                 for u in cups:
                     if isinstance(u.get("set", {}).get("held"), dict):
@@ -1717,10 +1747,20 @@ def finish(plan: ReelPlan, protos: list, ctx: Ctx, rc: dict, man: dict, **kw):
     plan.lines = sum(1 for p in protos if p.get("speaker"))
     plan.shots = len(protos)
     plan.seconds_est = round(total_est, 1)
+    asked = kw.get("asked")
     if total_est > 60:
         ctx.add("W", "D05", f"estimated length {total_est:.0f} s is over 60 s", plan.src)
     elif total_est < 10:
         ctx.add("W", "D05", f"estimated length {total_est:.1f} s is under 10 s", plan.src)
+    elif asked and total_est < asked * (1 - TARGET_SLACK):
+        words = round((asked - total_est) * WORDS_PER_SECOND)
+        ctx.add("W", "D05", f"estimated length {total_est:.0f} s is well under target_seconds {asked}: add about "
+                            f"{words} words of dialogue (speech runs about {WORDS_PER_SECOND} words a second), or "
+                            f"lower target_seconds", plan.src)
+    elif asked and total_est > asked * (1 + TARGET_SLACK):
+        words = round((total_est - asked) * WORDS_PER_SECOND)
+        ctx.add("W", "D05", f"estimated length {total_est:.0f} s is well over target_seconds {asked}: cut about "
+                            f"{words} words, or raise target_seconds", plan.src)
     if kw["captions"] and plan.domain:
         ctx.add("I", "D04", "captions are on: check that the domain brief allows them", plan.src)
     # notes (R34)
