@@ -55,7 +55,8 @@ def test_telemetry_contents(v2_render):
         assert fr["f"] == k and set(fr) >= {"cam", "chars", "objs", "layers", "tr", "caption"}
         assert fr["caption"] is False
     f0 = tel["frames"][0]
-    assert f0["cam"]["punch"] > 1.0 and f0["cam"]["zoom"] >= f0["cam"]["punch"] - 1e-6   # legacy global punch
+    # G10 (S13): the legacy global zoom punch is off by default in format 2 (opt in with zoom_punch: true)
+    assert f0["cam"]["punch"] == 1.0 and f0["cam"]["mv"][0] == 1.0
     ch = f0["chars"][0]
     assert ch["id"] == "bunty" and len(ch["face"]) == 4 and ch["talk"] is True
     x0, y0, x1, y1 = ch["face"]

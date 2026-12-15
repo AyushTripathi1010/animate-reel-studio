@@ -14,6 +14,8 @@ from . import presets as presets_mod
 from . import characters as chars_mod
 from . import figures, backgrounds, props as props_mod, shots as shots_mod, audio as audio_mod
 from . import output as output_mod
+from . import camera as camera_mod, transitions as transitions_mod
+from . import camera as camera_mod, transitions as transitions_mod
 from .anim import is_anim, valid_tspec, EASES
 from .draw import valid_color
 
@@ -27,7 +29,8 @@ _LOUD_RE = re.compile(r"\b(shout(s|ed|ing)?|scream(s|ed|ing)?|yell(s|ed|ing)?|lo
 
 EPISODE_KEYS = {"format", "id", "title", "series", "part", "genre", "language", "target_seconds", "captions",
                 "characters", "character_defs", "shots", "music", "description", "notes", "publish", "created",
-                "updated", "tags", "cliffhanger", "next", "fps", "resolution", "renderer", "background_people"}
+                "updated", "tags", "cliffhanger", "next", "fps", "resolution", "renderer", "background_people",
+                "end"}
 SHOT_KEYS = {"id", "speaker", "dialogue", "direction", "type", "background", "bg", "cast", "camera", "transition",
              "min_seconds", "lead_in", "tail", "sfx", "beep", "props", "effects", "music", "phases", "captions",
              "zoom_punch", "notes", "caption", "style", "pass", "light", "rim",
@@ -341,7 +344,12 @@ def normalize_shots(data, preset=None):
             if not s.get("background"):
                 s["background"] = (preset["backgrounds"].get("by_type") or {}).get(s["type"]) or preset["backgrounds"].get("default", "gradient")
             s.setdefault("camera", sd.get("camera", "static"))
-            s.setdefault("transition", preset.get("transitions", {}).get("default", "cut"))
+            if _is_v2(data):
+                # S14: a hard cut is the format-2 default (skill §6); a preset may set direction: {transition: ...}
+                dr = preset.get("direction") if isinstance(preset.get("direction"), dict) else {}
+                s.setdefault("transition", dr.get("transition", "cut"))
+            else:
+                s.setdefault("transition", preset.get("transitions", {}).get("default", "cut"))
             s.setdefault("min_seconds", pc.get("min_seconds", 2.0))
             s.setdefault("lead_in", pc.get("lead_in", .15) if spk else 0.0)
             s.setdefault("music", True)
@@ -655,6 +663,11 @@ def check_episode(data, root=ROOT):
         errs.append(f"episode: unknown language {_allowed(lang, LANGUAGES)}")
     if "captions" in data and not isinstance(data["captions"], bool):
         errs.append("episode: captions must be true or false")
+    if data.get("end") is not None:
+        if not _is_v2(data):
+            errs.append("episode: end needs format: 2")
+        elif transitions_mod.type_of(data["end"]) not in ("cut", "fade-black"):
+            errs.append("episode: end must be cut or fade-black")
     m = data.get("music")
     if m is not None and not isinstance(m, (bool, str, dict)):
         errs.append("episode: music must be false, a file path (music/bed.mp3) or a mapping of music settings")
@@ -747,8 +760,20 @@ def check_episode(data, root=ROOT):
             _check_track(where, s, data, errs, warns)
         elif mv not in shots_mod.CAMERAS:
             errs.append(f"{where}: unknown camera {_allowed(mv, shots_mod.CAMERAS + ['track (format 2)'])}")
-        if s.get("transition") not in shots_mod.TRANSITIONS:
-            errs.append(f"{where}: unknown transition {_allowed(s.get('transition'), shots_mod.TRANSITIONS)}")
+        elif mv in camera_mod.V2_CAMERAS and not _is_v2(data):
+            errs.append(f"{where}: camera {mv} needs format: 2")
+        if _is_v2(data):
+            if isinstance(cam, dict):
+                e2, w2 = camera_mod.warnings(where, cam)
+                errs += e2; warns += w2
+            if s.get("zoom_punch") is True and mv not in (None, "static", "whip-pan", "track"):
+                warns.append(f"{where}: zoom_punch: true and camera {mv} are two main moves (skill §5: one main "
+                             f"move per shot)")
+            tr = transitions_mod.type_of(s.get("transition"))
+            if mv == "whip-pan" and tr not in (None, "cut", "whoosh-cut", "whip-pan"):
+                warns.append(f"{where}: camera whip-pan is a whip-pan transition into the shot; transition {tr} "
+                             f"wins")
+        transitions_mod.check(where, s.get("transition"), _is_v2(data), errs, warns)
         for k in ("min_seconds", "lead_in", "tail"):
             if k in s and (isinstance(s[k], bool) or not isinstance(s[k], (int, float)) or s[k] < 0):
                 errs.append(f"{where}: {k} must be a number >= 0 (seconds)")

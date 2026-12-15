@@ -247,7 +247,7 @@ It comes at the very end of this message, after the catalog.
 
 ---
 
-# Catalog (short, version c98b18)
+# Catalog (short, version 3ebd14)
 
 characters: arjun (Runner); bunty (Student); chintu (Kid); chudail (Ghost); dadi (Grandmother); mummy (Mother); narrator (Host); pappu (Student); principal (Principal); riya (Student); sir (Teacher); tommy (Dog); chanakya (Acharya (teacher), planned)
 genres: comedy (sfx boing, boom, click, deflate, ding, heartbeat, phone-ping, pop, ring, sad-trombone, slam, soul-rise, swoosh-up, thud, whoosh); drama (sfx bell, ding, heartbeat, phone-ping, slam, sting, thud, whoosh); facts (sfx click, ding, pop, riser, swoosh-up, thud, whoosh); horror (sfx bell, boom, creak, ding, glitch, heartbeat, phone-ping, riser, slam, sting, thud, thunder, whisper, whoosh, wind); kids (sfx boing, ding, phone-ping, pop, slide-down, sparkle, thud, whoosh); motivational (sfx boom, ding, footsteps, heartbeat, impact, riser, sparkle, thud, whoosh); mythology (sfx bell, boom, conch, ding, sting, thud, whoosh); romance (sfx ding, heartbeat, phone-ping, pop, sparkle, thud, whoosh); thriller (sfx boom, ding, glitch, heartbeat, hit, phone-ping, riser, slam, thud, tick, whoosh)
@@ -257,8 +257,8 @@ emotions: idle, happy, angry, scared, shocked, smug, sad, cry, love, determined,
 gestures: none, point, point-up, hands-up, wave, facepalm, fist, shrug, thumbs-up, phone, texting, namaste, pray, clap, snatch, chin, akimbo, salute, cower, belly, arms-crossed, scratch-head, hand-on-neck, open-arms, hold, hands-low, hold-rail
 sizes: wide, full, medium, close-up, ecu, insert, two-shot, ots, pov, split
 angles: eye, low, high, dutch, top
-cameras: static, push-in, pull-out, pan-left, pan-right, shake, zoom-punch, slow-zoom, track
-transitions: cut, whoosh-cut, flash, fade-black, glitch, iris
+cameras: static, push-in, pull-out, pan-left, pan-right, shake, zoom-punch, slow-zoom, slow-push, punch-in, snap-zoom-out, pan, whip-pan, track
+transitions: cut, whoosh-cut, flash, fade-black, glitch, iris, whip-pan, match-cut, object-wipe, smash-cut, sound-lead
 held: phone, report-card, paper, tiffin, note, key, cup
 chairs: plastic, stool, wooden, seat
 actions: give, handshake, hug, sit, stand
@@ -283,7 +283,7 @@ life: birds, blink, clock_tick, crowd_bob, dust, fan_spin, fireflies, flame, fli
 pieces: arch, bed, bench(seat), board, building, bush, cabinet, calendar, ceiling, chair(seat), clock, cloud, cobweb, cooler, counter, crowd, cupboard, curtain, debris, desk, display, door, fan, fence, fire, floor, flowers, frame, grass, ground, handrail, hills, hut, lamp, map, mat(seat), monitor, moon, mountains, path, pillar, plant, pole, poster, printer, railing, rock(seat), roof, seat_row(seat), shelf, shrine, sign, sky, sofa(seat), stairs, stall, sun, table, tree, tulsi, tv, vehicle, wall, water, well, window, wires
 zones: back-wall, floor, ceiling, left, right, center, far-left, far-right, foreground-left, foreground-right, foreground-bottom
 voices: abhay_young, abhay_young_polished, akshat_young, anirban_anchor, anirban_sage, anirban_sage_calm, anirban_sage_en, anirban_sage_en_calm, anirban_sage_en_xling, ishwari_professional, jahnavi_professional, malini_narrator, malini_professional, nivedita_young, nivedita_young_polished, shaunak_young, siddhant_anchor, siddhant_anchor_polished, siddhant_professional, siddhant_professional_deeper, sreekar_professional, svara_pappu_original, svara_sir_original, tanushree_young, vaidehi_narrator, vaidehi_narrator_warm, vasant_sage, vasant_sage_calm, vasant_sage_en, vrinda_young
-planned (ok to use, fallback until the stage): calm, gentle-smile, smile, knowing-smirk, stern, meditative, standing-scroll, reading-scroll, seated-stone, padmasana, scroll, cards, stone, whip-pan, snap-zoom-out, match-cut, object-wipe, smash-cut, sound-lead, shikha, dhoti, angavastram, khadau, tripundra, rudraksha, janeu, cat, monkey, cow, parrot, robot, alien, demon, chanakya, ashram, jungle_clearing, riverside_ghat
+planned (ok to use, fallback until the stage): calm, gentle-smile, smile, knowing-smirk, stern, meditative, standing-scroll, reading-scroll, seated-stone, padmasana, scroll, cards, stone, shikha, dhoti, angavastram, khadau, tripundra, rudraksha, janeu, cat, monkey, cow, parrot, robot, alien, demon, chanakya, ashram, jungle_clearing, riverside_ghat
 Chanakya (`chanakya`, planned G15): emotions calm, gentle-smile, smile, knowing-smirk, stern, meditative; poses standing-scroll, reading-scroll, seated-stone, padmasana; holds a scroll whose text each reel gives per language.
 
 ---

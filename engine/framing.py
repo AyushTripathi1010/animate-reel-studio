@@ -49,7 +49,7 @@ import zlib
 import cairo
 import numpy as np
 
-from . import W, H, rig, flat, bg2, stage2
+from . import W, H, rig, flat, bg2, stage2, camera
 from .anim import val, active
 from . import telemetry as tel_mod
 
@@ -115,8 +115,7 @@ OTS_FG_Y = .70                    # ... its head centre at this share of the hei
 OTS_MIN_HEIGHT = .8               # default `over`: a human at least this share of the subject's height
 TWO_SHOT_HEADROOM = .45           # loose two-shot (full figures fit): share of the spare height above the heads
 # camera move defaults (the skill's moves): zoom amount (share) or pan / shake amplitude (design units)
-MOVE_DEFAULTS = {"push-in": .1, "pull-out": .1, "slow-zoom": .04, "zoom-punch": .2, "pan-left": 50.0,
-                 "pan-right": 50.0, "shake": 10.0}
+MOVE_DEFAULTS = {k: v["amount"] for k, v in camera.DEFAULTS.items() if "amount" in v}     # S13: engine/camera.py
 WORLD = (-1e5, -1e5, 1e5, 1e5)
 FAR_DEPTH = .3                    # S6: the view through a window is this share of the wall's depth (scrolls slower)
 SAFE = stage2.SAFE
@@ -369,41 +368,28 @@ class Cam:
         return self.layer(lam, (g - self.A[1]) * (self.Rh - 1))
 
     def dyn(self, t, d, mvol=0.0, si=0):
-        """Camera move (S5 keeps the skill's moves, applied about the subject) then roll."""
-        mv, amount, follow = self.move
-        amount = move_amount(mv, amount)
-        k = t / d if d > 0 else 0.0
-        z, dx, dy = 1.0, 0.0, 0.0
-        if mv == "push-in":
-            z = 1 + amount * k
-        elif mv == "pull-out":
-            z = 1 + amount * (1 - k)
-        elif mv == "slow-zoom":
-            z = 1 + amount * k
-        elif mv in ("pan-left", "pan-right"):
-            a = amount
-            dx = (-a + 2 * a * k) * (1 if mv == "pan-left" else -1)
-        elif mv == "zoom-punch":
-            z = 1 + amount * max(0.0, 1 - t / .25)
-        elif mv == "shake":
-            a = amount
-            sh = a * math.sin(t * 40) * (mvol if follow else 1)
-            if follow:
-                dx, dy = sh, sh * .5
-            else:
-                rng = random.Random(int(t * 24) + si * 1000)
-                dx = sh + rng.uniform(-a, a) * .3
-                dy = a * .5 * math.sin(t * 33) + rng.uniform(-a, a) * .3
+        """Camera move (S13: engine/camera.py curves, applied about the zoom centre) then roll."""
+        z, dx, dy, sx, sy = self.move_state(t, d, mvol, si)
         if self.punch:
             st, du, dr = self.punch
             z *= 1 + st * max(0.0, 1 - t / max(du, 1e-3)) + dr * t
-        qx, qy = self.Q
-        mm = M_(z, 0, 0, z, qx * (1 - z) + dx, qy * (1 - z) + dy)
+        qx, qy = self.zoom_centre()
+        mm = M_(z, 0, 0, z, qx * (1 - z) + dx + sx, qy * (1 - z) + dy + sy)
         if self.roll:
             c_, s_ = math.cos(self.roll), math.sin(self.roll)
             rx, ry = self.rc
             mm = then(mm, M_(c_, s_, -s_, c_, rx - c_ * rx + s_ * ry, ry - s_ * rx - c_ * ry))
         return mm, z
+
+    def move_state(self, t, d, mvol=0.0, si=0):
+        """-> (z, dx, dy, sx, sy) of the shot's move at t (engine/camera.state)."""
+        return camera.state(self.move, t, d, getattr(self, "fps", 30), mvol, si)
+
+    def zoom_centre(self):
+        """The zoom's fixed point: Q (the solver's), or the subject's face for a snap zoom out (it starts tight on
+        the face and opens up around it)."""
+        qz = getattr(self, "Qz", None)
+        return qz if qz is not None else self.Q
 
     def zoom_at(self, t, d):
         return self.dyn(t, d)[1]
@@ -669,10 +655,8 @@ def _at_state(cam, b, z, dx, dy):
 
 
 def _move_spec(shot):
-    cam = shot.get("camera", "static")
-    if isinstance(cam, dict):
-        return cam.get("move", "static"), cam.get("amount"), bool(cam.get("follow_voice", False))
-    return cam or "static", None, False
+    """The shot's camera move as an engine/camera.py spec (every default filled)."""
+    return camera.parse(shot.get("camera", "static"))
 
 
 def move_amount(mv, amount):
@@ -683,25 +667,12 @@ def move_amount(mv, amount):
 
 
 def _move_reach(move):
-    mv, amount, _ = move
-    amount = move_amount(mv, amount)
-    z, dx, dy = 1.0, 0.0, 0.0
-    if mv in ("push-in", "pull-out", "slow-zoom", "zoom-punch"):
-        z = 1 + amount
-    elif mv in ("pan-left", "pan-right"):
-        dx = amount
-    elif mv == "shake":
-        dx, dy = amount * 1.3, amount * .8
-    return z, dx, dy
+    return camera.reach(move)
 
 
 def _scaled_move(move, reach):
     """The move with its amount scaled by reach (0..1): the size band's share of the asked move (solve)."""
-    mv, amount, follow = move
-    a = move_amount(mv, amount)
-    if a is None or reach >= 1.0:
-        return move
-    return mv, round(a * reach, 5), follow
+    return camera.scaled(move, reach)
 
 
 def _subject_box(sz, meas, part, detail_box):
@@ -1157,11 +1128,17 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
     cam.has_reach = has_reach
     cam.move_fit = None
     if reach < 1.0 and has_reach:
-        a0, a1 = move_amount(asked[0], asked[1]), move_amount(move[0], move[1])
-        cam.move_fit = {"move": asked[0], "asked": a0, "used": a1, "share": round(reach, 4)}
+        a0, a1 = asked.get("amount"), move.get("amount")
+        cam.move_fit = {"move": asked["move"], "asked": a0, "used": a1, "share": round(reach, 4)}
         if shot.get("zoom_punch") is True:
             cam.move_fit["zoom_punch_share"] = round(reach, 4)
     cam.band_ok, cam.band_worst = band_eval(cam, SH, foc, zr, pdx, pdy)
+    cam.Qz = None
+    if move["move"] == "snap-zoom-out" and foc:
+        # S13: a snap zoom out starts tight on the subject's face and opens up around it (only the rest frame is
+        # solved; the tight start crops the rest of the frame on purpose)
+        sb_ = box_through(then(cam.layer(foc[0]["lam"]), rest_dyn(cam)), foc[0]["face"])
+        cam.Qz = ((sb_[0] + sb_[2]) / 2, (sb_[1] + sb_[3]) / 2)
     clear_lines(cam, SH, owner)
     clear_set(cam, SH, owner, bgp, d)
     cam.track = None
@@ -1897,6 +1874,7 @@ def _pane_cam(R, si, d, shot, view, vp, j, maskinfo, bgname, bgp, style):
     if sp["angle"] == "top":
         from . import topview
         cam = topview.solve(R, shot, view, d, vp, bgname, bgp, sp, owner)
+        cam.fps = R["out"].fps if R.get("out") else 30
         cache[key] = cam
         return cam
     rest = {}
@@ -1908,6 +1886,7 @@ def _pane_cam(R, si, d, shot, view, vp, j, maskinfo, bgname, bgp, style):
                 ms["back_box"] = back_box(st)
             rest[st["i"]] = _merge(rest[st["i"]], ms) if st["i"] in rest else ms
     cam = solve(R, shot, view, d, vp, bgname, bgp, rest, sp, mask, owner)
+    cam.fps = R["out"].fps if R.get("out") else 30
     cache[key] = cam
     return cam
 
@@ -2142,6 +2121,7 @@ def _pane_layers(R, si, t, d, m, shot, view, vp, j, cam, bgname, bgp, style):
             out.append(("fg", f"{bgname}:fg", _wrap(lambda cc, M=fgM: locs.draw_fg(cc, bgname, t, d, bgp, then(M, cc.get_matrix())), M_(), clip)))
         loc_rec = {"id": locs.get(bgname)["id"], "wall_M": wall_M, "life": locs.life_state(bgname, t)}
     return out, shown, {"dyn": dyn, "subj": then(subj, dyn), "absent": absent, "wall_M": wall_M,
+                        "mv": cam.move_state(t, d, m, si),
                         "floor_M": floor_M, "tdx": tdx, "loc": loc_rec, "grip": grip_rec}
 
 
@@ -2299,12 +2279,18 @@ def _ks_px(b, cam, k):
 def _telemetry(c, tel, R, shot, view, recs, t, d, layout):
     k, (tw, th) = _out(tel)
     base = M_(k, 0, 0, k, 0, 0)
+    if tel.get("_match") is not None:            # S14: a match cut's constant reframing (design space)
+        base = then(M_(*tel["_match"]), base)
     cam0, _, rec0 = recs[0]
     focus_M = then(rec0["subj"], base)
     sp = spec(view)
-    rec = tel_mod.camera_record(focus_M, k, tw, th, 1.0, _move_spec(shot)[0])
+    rec = tel_mod.camera_record(focus_M, k, tw, th, 1.0, _move_spec(shot)["move"])
     z = cam0.zoom_at(t, d) if cam0.view != "top" else 1.0
     rec["zoom"] = round(float(cam0.mag * z), 4)
+    if rec0.get("mv") is not None:
+        rec["mv"] = [round(float(v), 5) for v in rec0["mv"]]
+        if cam0.move.get("move") == "snap-zoom-out" and rec0["mv"][0] > 1.001:
+            rec["snap"] = True          # S13: the snap zoom out's tight start (crops the frame on purpose)
     rec["mag"] = round(float(cam0.mag), 4)
     rec["roll"] = round(float(cam0.roll), 4)
     rec["view"] = cam0.view

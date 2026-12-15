@@ -278,27 +278,44 @@ def build_audio(R, audio_dir, censor, tmp, levels=True):
         else:
             clips.append(np.zeros(1, np.float32)); mouth_clips.append(clips[-1])
             durs.append(shot_length(s, preset, fps=fps))
+    v2 = bool(R.get("v2"))
+    from . import transitions as trn
+    if v2:        # S14: sound leads and smash-cut quiets move the cuts (engine/transitions.py retime)
+        durs = trn.retime(R, durs, fps)
+    shifts = [trn.audio_shift(R, i) for i in range(len(shots))]
     starts, t0 = [], 0.0
     for d in durs:
         starts.append(t0); t0 += d
     total = t0
     mix = audio.Mix(total)
     pc = preset["pacing"]
+    events = []
     for i, s in enumerate(shots):
         if s.get("speaker"):
-            mix.put(clips[i], starts[i] + float(s.get("lead_in", pc["lead_in"])))
-        if i:
+            at = starts[i] + float(s.get("lead_in", pc["lead_in"])) - shifts[i]
+            mix.put(clips[i], at)
+            events.append({"kind": "line", "shot": i, "name": s["id"], "at": round(at, 4)})
+        if i and not v2:
             name = (preset["transitions"].get("sfx") or {}).get(s.get("transition"))
             if name and name in preset["sfx"]:
                 mix.put(audio.synth(_recipe({"name": name}, preset), R["bases"]),
                         starts[i] + float(preset["transitions"].get("sfx_offset", -.1)))
+    if v2:
+        for at, name, rec, ty, i in trn.sound_events(R, starts, durs, fps):
+            a = audio.synth(rec, R["bases"])
+            mix.put(a, at)
+            events.append({"kind": "transition", "type": ty, "shot": i, "name": name, "at": round(at, 4),
+                           "onset": round(at + trn.onset(a), 4), "recipe": rec})
     for i, s in enumerate(shots):
         for e in s.get("sfx") or []:
             a = audio.synth(_recipe(e, preset), R["bases"])
-            at = tsec(e.get("at", 0), durs[i], unit="sec")
+            at = tsec(e.get("at", 0), durs[i], unit="sec") - trn.sfx_shift(R, i)
             g = float(e.get("gain", 1.0))
             for k in range(int(e.get("repeat", 1))):
                 mix.put(a, starts[i] + at + k * float(e.get("every", .5)), g)
+                if v2:
+                    events.append({"kind": "sfx", "shot": i, "name": e.get("name") or e.get("file"),
+                                   "at": round(starts[i] + at + k * float(e.get("every", .5)), 4)})
     if R.get("v2"):                          # contact actions (engine/contact.py): tap, pats, plop, creak
         from . import contact
         for i, s in enumerate(shots):
@@ -310,6 +327,9 @@ def build_audio(R, audio_dir, censor, tmp, levels=True):
         return i >= 0 and i < len(shots) and shots[i].get("music", True) is False
     bed = audio.music_bed(preset.get("music"), total, muted, R["bases"])
     mix.put(bed[:len(mix.a)], 0)
+    quiet = trn.quiet_windows(R, starts)
+    if quiet:            # S14 smash cut: near silence before the cut, the hit on it
+        trn.duck(mix.a, quiet, SR)
     out = mix.finish(float(preset.get("master", {}).get("drive", 1.1)))
     loud = None
     ms = mix_settings(preset) if levels else None
@@ -320,6 +340,7 @@ def build_audio(R, audio_dir, censor, tmp, levels=True):
         from . import lipsync
         lip = lipsync.analyze_lines(lip_lines, fps)       # {shot index: analysis}; a speaker's lines share a profile
     return {"clips": mouth_clips, "durs": durs, "starts": starts, "total": total, "mix": out, "loudness": loud,
+            "shifts": shifts, "events": events, "quiet": [[round(a, 4), round(b, 4)] for a, b in quiet],
             "styles": {s["id"]: s.get("style", "normal") for s in shots if s.get("speaker")}, "lipsync": lip}
 
 
@@ -355,9 +376,29 @@ def draw_full_frame(surf, R, si, t, d, m, frame_no, tel=None):
             tel["grade"] = g
     tr_in = shot.get("transition") if si > 0 else None
     tr_out = R["shots"][si + 1].get("transition") if si + 1 < len(R["shots"]) else None
-    shots_mod.transition_overlay(surf, cairo.Context(surf), tr_in, tr_out, t, d, frame_no)
+    lead = float(shot.get("lead_in", 0))
+    if R.get("v2"):
+        # S14 (engine/transitions.py): fade to black, whip-pan smear, the sound lead's caption timing
+        from . import transitions as trn
+        fps = R["out"].fps
+        tr_in, tr_out = trn.type_of(tr_in), trn.type_of(tr_out)
+        tr_in = None if tr_in == "fade-black" else tr_in
+        tr_out = None if tr_out == "fade-black" else tr_out
+        shots_mod.transition_overlay(surf, cairo.Context(surf), tr_in, tr_out, t, d, frame_no)
+        fa = trn.fade_alpha(R, si, t, d, fps)
+        if fa > 0:
+            cc = cairo.Context(surf)
+            cc.set_source_rgba(0, 0, 0, fa); cc.paint()
+            if tel is not None:
+                tel["fade"] = round(fa, 4)
+        trn.post_frame(surf, R, si, t, d, fps, tel)
+        lead -= trn.audio_shift(R, si)
+        tr_in = trn.type_of(trn.into(R, si) or {"type": None}) if si > 0 or trn.into(R, si) else None
+        tr_out = trn.type_of(trn.out_of(R, si) or {"type": None})
+    else:
+        shots_mod.transition_overlay(surf, cairo.Context(surf), tr_in, tr_out, t, d, frame_no)
     cap = shot.get("captions", R["ep"].get("captions", False))
-    show_cap = bool(cap and shot.get("speaker") and t >= float(shot.get("lead_in", 0)) - .05)
+    show_cap = bool(cap and shot.get("speaker") and t >= lead - .05)
     if show_cap:
         shots_mod.draw_caption(cairo.Context(surf), shot.get("caption") or shot.get("dialogue"), R["preset"]["captions"])
     if tel is not None:
@@ -375,7 +416,7 @@ def frame_plan(R, A):
     plan, done = [], 0
     for i, s in enumerate(R["shots"]):
         a = A["clips"][i]; peak = np.abs(a).max() + 1e-6
-        lead = float(s.get("lead_in", 0))
+        lead = float(s.get("lead_in", 0)) - (A.get("shifts") or [0.0] * len(R["shots"]))[i]
         d = A["durs"][i]
         L = lip.get(i) if s.get("speaker") else None
         if L is not None:
@@ -427,8 +468,10 @@ def _draw_task(surf, R, task, want_tel, matte_every):
     return bytes(surf.get_data()), (_clean_record(rec, i, t, n) if rec is not None else None), mat
 
 
-def _worker_init(episode, root, fps, resolution, want_tel, matte_every=0):
+def _worker_init(episode, root, fps, resolution, want_tel, matte_every=0, durs=None):
     R = prepare(episode, root, fps, resolution)
+    if durs is not None:
+        R["_durs"] = list(durs)         # S14: the match cut measures its anchors at the real cut frames
     spec = R["out"]
     _WORKER.update(R=R, surf=cairo.ImageSurface(cairo.FORMAT_ARGB32, spec.width, spec.height), tel=want_tel,
                    matte_every=matte_every)
@@ -541,12 +584,16 @@ def render_episode(episode, audio_dir, out_mp4, *, censor=True, progress=None, r
     with tempfile.TemporaryDirectory(prefix="reel_render_") as tmp:
         prog(0.02, "loading audio")
         A = build_audio(R, Path(audio_dir), censor, tmp, levels=levels)
+        R["_durs"] = list(A["durs"])
         wav = Path(tmp) / "mix.wav"
         audio.write_wav(wav, A["mix"])
         prog(0.08, "drawing frames")
         if want_tel:
             tel_data = tel_mod.header(R, spec, A["durs"])
             tel_data["renderer_version"] = RENDERER_VERSION
+            if R.get("v2"):
+                tel_data["audio_events"] = A.get("events") or []
+                tel_data["audio_quiet"] = A.get("quiet") or []
             if A.get("lipsync"):
                 from . import lipsync
                 tel_data["lipsync"] = lipsync.tel_block(R, A)
@@ -567,7 +614,8 @@ def render_episode(episode, audio_dir, out_mp4, *, censor=True, progress=None, r
                 yield _draw_task(surf, R, task, want_tel, matte_every)
         if nw > 1:   # the matte pass runs in the workers too (it is drawn per frame like the picture)
             frames = _parallel_frames(plan, nw, (copy.deepcopy(episode) if isinstance(episode, dict) else episode,
-                                                 root, fps, resolution, want_tel, matte_every), serial, stats)
+                                                 root, fps, resolution, want_tel, matte_every, list(A["durs"])),
+                                         serial, stats)
         else:
             frames = serial(plan)
         try:
@@ -624,6 +672,9 @@ def preview_lengths(R):
     for s in R["shots"]:
         out.append(shot_length(s, R["preset"], estimate_voiced(s.get("dialogue", "")) if s.get("speaker") else None,
                                fps))
+    if R.get("v2"):
+        from . import transitions
+        out = transitions.retime(R, out, fps)
     return out
 
 

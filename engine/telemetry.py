@@ -153,6 +153,16 @@ def header(R, spec, durs, starts=None):
             shots[-1].update(scene=ey[i]["scene"], sides=list(ey[i]["seq"]), cross=bool(ey[i]["cross"]),
                              addressee=ey[i].get("addressee"))
         if v2:
+            # S13/S14: the move's full spec and timing, the transition into the shot, the sound lead
+            from . import camera as cam_mod, transitions as trn
+            csp = cam_mod.parse(cam)
+            shots[-1]["camera_spec"] = {k: v for k, v in csp.items() if v is not None}
+            shots[-1]["camera_timing"] = {k: round(float(v), 4) for k, v in cam_mod.timing(csp, d, fps).items()}
+            shots[-1]["zoom_punch"] = s.get("zoom_punch") is True
+            tin = trn.into(R, i)
+            shots[-1]["transition"] = tin["type"] if tin else ("cut" if i else None)
+            shots[-1]["transition_spec"] = tin
+            shots[-1]["audio_shift"] = round(trn.audio_shift(R, i), 4)
             shots[-1]["location"] = s.get("background")
             if s.get("grade") is not None:
                 shots[-1]["grade"] = s.get("grade")
@@ -165,6 +175,8 @@ def header(R, spec, durs, starts=None):
         used = sorted({s.get("background") for s in R["shots"] if s.get("background")})
         extra["locations"] = {"used": {lid: locations.describe(lid) or {"id": lid, "kind": "legacy"} for lid in used},
                               "warnings": list(R.get("loc_warnings") or [])}
+    if R.get("v2") and R["ep"].get("end"):
+        extra["end"] = R["ep"].get("end")
     return {**extra, "version": VERSION, "renderer": "reel_studio.engine", "renderer_version": None,
             "format": int(ep.get("format", 1) or 1), "episode": ep["id"], "genre": ep.get("genre"),
             "width": spec.width, "height": spec.height, "fps": fps, "design": [W, H], "scale": spec.scale,

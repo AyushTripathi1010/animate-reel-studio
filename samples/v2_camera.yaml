@@ -1,0 +1,127 @@
+# Engine v2 (G10 / S13 + S14) proof: camera moves with the skill's timings and the transitions. One main move per
+# shot: a slow push, a punch in, a snap zoom out, a pan, an impact shake accent; transitions: whip pan (smear +
+# whoosh), sound lead, match cut, smash cut (quiet to loud), object wipe, hard cuts, fade to black at the end.
+# Original story and art.
+format: 2
+id: v2_camera
+title: "Aloo Paratha Case"
+series: "Engine v2 proofs"
+part: 1
+genre: comedy
+language: hinglish
+target_seconds: 28
+captions: false
+end: fade-black
+characters: [sir, bunty, pappu, riya, mummy]
+shots:
+  - id: 01_sir
+    speaker: sir
+    dialogue: "Mera aloo paratha! Kisne khaya mera aloo paratha?"
+    direction: "Slow burn, then loud"
+    background: classroom
+    size: wide
+    camera: {move: slow-push, amount: 0.08}
+    cast:
+      - {who: sir, mood: angry, gesture: point}
+      - {who: pappu, mood: scared}
+      - {who: bunty, mood: idle}
+      - {who: riya, mood: shocked}
+    min_seconds: 3.2
+
+  - id: 02_pappu
+    speaker: pappu
+    dialogue: "Sir, maine toh bas khushboo li thi!"
+    direction: "Too innocent, fast"
+    background: classroom
+    size: medium
+    transition: {type: whip-pan, frames: 5, dir: left}
+    cast:
+      - {who: pappu, mood: smug, gesture: hands-up}
+    min_seconds: 2.0
+
+  - id: 03_sir
+    speaker: sir
+    dialogue: "Khushboo?!"
+    direction: "Realisation"
+    background: classroom
+    size: close-up
+    camera: {move: punch-in, amount: 0.2, at: 0.45s, frames: 4}
+    cast:
+      - {who: sir, mood: shocked}
+    min_seconds: 1.6
+
+  - id: 04_bunty
+    speaker: bunty
+    dialogue: "Sir! Pappu ke muh pe aloo laga hai!"
+    direction: "Shouting so the whole class hears"
+    style: loud
+    background: classroom
+    size: wide
+    camera: {move: snap-zoom-out, amount: 0.45, at: 0.5s, frames: 5}
+    focus: bunty
+    cast:
+      - {who: pappu, mood: scared}
+      - {who: bunty, mood: angry, gesture: point}
+      - {who: riya, mood: shocked}
+      - {who: sir, mood: shocked}
+    min_seconds: 2.6
+
+  - id: 05_pappu
+    speaker: pappu
+    dialogue: "Gaddar! Tu bhi toh tha mere saath!"
+    direction: "Betrayed"
+    background: classroom
+    size: two-shot
+    focus: [pappu, bunty]
+    camera: {move: pan-right, amount: 40, at: 0.9s, dur: 0.6}
+    cast:
+      - {who: pappu, mood: angry, gesture: point}
+      - {who: bunty, mood: smug}
+    min_seconds: 2.6
+
+  - id: 06_mummy
+    speaker: mummy
+    dialogue: "Pappu! School se phone aaya hai!"
+    direction: "Sweet but dangerous"
+    background: home
+    size: close-up
+    transition: {type: sound-lead, lead: 0.6}
+    cast:
+      - {who: mummy, mood: angry}
+    min_seconds: 2.4
+
+  - id: 07_pappu
+    speaker: pappu
+    dialogue: "Mummy ko kaise pata chala?"
+    direction: "Whisper, scared"
+    style: whisper
+    background: home
+    size: close-up
+    transition: {type: match-cut, from: mummy, to: pappu, part: face}
+    cast:
+      - {who: pappu, mood: scared}
+    min_seconds: 2.0
+
+  - id: 08_mummy
+    speaker: mummy
+    dialogue: "ALOO PARATHA CHOR!"
+    direction: "Explodes"
+    style: loud
+    background: home
+    size: wide
+    transition: {type: smash-cut, quiet: 0.6}
+    camera: {move: static, shake: {at: 0.2s, dur: 0.3, amount: 9}}
+    cast:
+      - {who: mummy, mood: angry, gesture: hands-up}
+    min_seconds: 2.0
+
+  - id: 09_bunty
+    speaker: bunty
+    dialogue: "Asli chor toh main hoon. Shh."
+    direction: "Smug, chewing"
+    background: classroom
+    size: medium
+    transition: {type: object-wipe, object: person, frames: 8, dir: right}
+    cast:
+      - {who: bunty, mood: smug, held: tiffin}
+    min_seconds: 2.6

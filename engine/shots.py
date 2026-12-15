@@ -14,8 +14,11 @@ from . import backgrounds, props as props_mod, figures
 from . import telemetry as tel_mod
 
 SHOT_TYPES = ["close-up", "two-shot", "phone-screen", "reaction", "doorway", "face-off", "group", "wide"]
-CAMERAS = ["static", "push-in", "pull-out", "pan-left", "pan-right", "shake", "zoom-punch", "slow-zoom"]
-TRANSITIONS = ["cut", "whoosh-cut", "flash", "fade-black", "glitch", "iris"]
+# S13/S14: the format-2-only names (engine/camera.py V2_CAMERAS, engine/transitions.py V2_TRANSITIONS) come last
+CAMERAS = ["static", "push-in", "pull-out", "pan-left", "pan-right", "shake", "zoom-punch", "slow-zoom",
+           "slow-push", "punch-in", "snap-zoom-out", "pan", "whip-pan"]
+TRANSITIONS = ["cut", "whoosh-cut", "flash", "fade-black", "glitch", "iris",
+               "whip-pan", "match-cut", "object-wipe", "smash-cut", "sound-lead"]
 VISUAL_EFFECTS = ["dark-overlay", "tint", "vignette", "flash-pulse", "desaturate", "grain", "red-pulse"]
 AUDIO_EFFECTS = ["speaker-echo", "phone-voice", "reverb", "robot-voice"]
 EFFECTS = VISUAL_EFFECTS + AUDIO_EFFECTS
@@ -254,6 +257,21 @@ def camera_transform(c, cam, t, d, m, shot_index):
         c.translate(dx, dy)
 
 
+def camera_transform_v2(c, cam, t, d, m, shot_index, fps=30):
+    """Format-2 staged shots (no size/angle): the S13 move curves of engine/camera.py about the legacy zoom centre
+    (W/2, 0.45 H). Pans keep the legacy 1.12 overscan. -> (z, dx, dy, sx, sy)."""
+    from . import camera
+    sp = camera.parse(cam)
+    z, dx, dy, sx, sy = camera.state(sp, t, d, fps, m, shot_index)
+    if sp["move"] in camera.PAN_MOVES:
+        z *= 1.12
+    if z != 1.0:
+        c.translate(W / 2, H * .45); c.scale(z, z); c.translate(-W / 2, -H * .45)
+    if dx or dy or sx or sy:
+        c.translate(dx + sx, dy + sy)
+    return z, dx, dy, sx, sy
+
+
 def draw_visual_effects(c, effects, t, d, m, flat=False):
     for e in effects or []:
         name = e.get("name")
@@ -475,26 +493,51 @@ FX_PROPS = {"doorway-light", "souls-leaving", "sweat-drops", "question-marks", "
 def build_scene(c, R, si, t, d, m, tel=None):
     """Clear the frame, set the camera on `c` and return (view, layers, cast) without drawing the layers.
 
-    layers: ordered [(kind, key, draw(ctx))], kind in bg|prop|char; every draw function uses only its ctx, so the
-    same layers draw the picture, the matte pass (one mask per layer) and telemetry boxes. tel: a dict to fill
-    with this frame's camera and character records (see engine/telemetry.py), or None."""
+    layers: ordered [(kind, key, draw(ctx))], kind in bg|prop|char|fg|wipe; every draw function uses only its ctx,
+    so the same layers draw the picture, the matte pass (one mask per layer) and telemetry boxes. tel: a dict to fill
+    with this frame's camera and character records (see engine/telemetry.py), or None.
+
+    Format 2 (S14): a match cut's constant reframing is set on `c` first, and an object wipe adds its layer last."""
     shot = R["shots"][si]
-    if R.get("v2"):
-        from . import framing
-        if framing.is_camera(shot):     # S5: format-2 shot sizes and angles are framed by a camera
-            return framing.build_scene(c, R, si, t, d, m, tel)
+    if not R.get("v2"):
+        return _build_staged(c, R, si, t, d, m, tel)
+    from . import framing, transitions
+    mm = transitions.match_matrix(R, si)
+    if mm is not None:
+        c.transform(cairo.Matrix(*mm))
+        if tel is not None:
+            tel["_match"] = mm
+    base = c.get_matrix()
+    if framing.is_camera(shot):     # S5: format-2 shot sizes and angles are framed by a camera
+        view, layers, cast = framing.build_scene(c, R, si, t, d, m, tel)
+    else:
+        view, layers, cast = _build_staged(c, R, si, t, d, m, tel)
+    fps = R["out"].fps if R.get("out") else 30
+    layers = list(layers) + transitions.wipe_layers(R, si, t, d, fps, base)
+    if tel is not None and mm is not None and isinstance(tel.get("cam"), dict):
+        tel["cam"]["match"] = [round(float(v), 4) for v in mm]
+    return view, layers, cast
+
+
+def _build_staged(c, R, si, t, d, m, tel=None):
+    shot = R["shots"][si]
     preset = R["preset"]
     c.set_source_rgb(0, 0, 0); c.paint()
     base_M = c.get_matrix()          # G9: the fg layer is anchored to the frame (device scale only)
     zp = preset.get("zoom_punch", {})
     punch = 1.0
-    if shot.get("zoom_punch", True):
+    # S13: the global zoom punch is off by default in format 2 (`zoom_punch: true` turns it on)
+    if shot.get("zoom_punch", not R.get("v2")):
         z = 1 + zp.get("strength", 0) * max(0, 1 - t / max(zp.get("duration", .18), 1e-3)) + zp.get("drift", 0) * t
         punch = z
         c.translate(W / 2, H * .45); c.scale(z, z); c.translate(-W / 2, -H * .45)
     view = phase_view(shot, t, d)
     cam = view.get("camera", "static")
-    camera_transform(c, cam, t, d, m, si)
+    mv_state = None
+    if R.get("v2"):
+        mv_state = camera_transform_v2(c, cam, t, d, m, si, R["out"].fps if R.get("out") else 30)
+    else:
+        camera_transform(c, cam, t, d, m, si)
     bgname = view.get("background") or preset["backgrounds"].get("default", "gradient")
     bgp = dict(view.get("bg") or {})
     pal = backgrounds.palette_for(bgname, preset["backgrounds"].get("colors"), bgp.get("colors"), si, preset)
@@ -608,6 +651,11 @@ def build_scene(c, R, si, t, d, m, tel=None):
                           "must_show": list(L_["must_show"])}
     if tel is not None:
         _scene_telemetry(c, tel, cam, punch, shown, view, t, d)
+        if mv_state is not None:
+            tel["cam"]["mv"] = [round(float(v), 5) for v in mv_state]
+            mvn = cam.get("move") if isinstance(cam, dict) else cam
+            if mvn == "snap-zoom-out" and mv_state[0] > 1.001:
+                tel["cam"]["snap"] = True
         if v2:
             M = c.get_matrix()
             ev = stage2.frame_events(shown, t, R["out"].fps if R.get("out") else 30, lambda st: M)

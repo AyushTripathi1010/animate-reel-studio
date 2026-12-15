@@ -1,6 +1,6 @@
 {
  "catalog": 1,
- "version": "c98b18",
+ "version": "3ebd14",
  "reelpack": 3,
  "limits": {
   "reels": 12,
@@ -893,6 +893,11 @@
    "shake",
    "zoom-punch",
    "slow-zoom",
+   "slow-push",
+   "punch-in",
+   "snap-zoom-out",
+   "pan",
+   "whip-pan",
    "track"
   ],
   "transitions": [
@@ -901,7 +906,12 @@
    "flash",
    "fade-black",
    "glitch",
-   "iris"
+   "iris",
+   "whip-pan",
+   "match-cut",
+   "object-wipe",
+   "smash-cut",
+   "sound-lead"
   ],
   "held": [
    "phone",
@@ -2293,48 +2303,6 @@
    "stage": "G15",
    "fallback": "stool",
    "note": "sit on a flat rock"
-  },
-  {
-   "section": "cameras",
-   "value": "whip-pan",
-   "stage": "G10",
-   "fallback": "push-in",
-   "note": "fast pan (transition whoosh-cut until then)"
-  },
-  {
-   "section": "cameras",
-   "value": "snap-zoom-out",
-   "stage": "G10",
-   "fallback": "pull-out",
-   "note": "fast zoom out"
-  },
-  {
-   "section": "transitions",
-   "value": "match-cut",
-   "stage": "G10",
-   "fallback": "cut",
-   "note": ""
-  },
-  {
-   "section": "transitions",
-   "value": "object-wipe",
-   "stage": "G10",
-   "fallback": "cut",
-   "note": ""
-  },
-  {
-   "section": "transitions",
-   "value": "smash-cut",
-   "stage": "G10",
-   "fallback": "cut",
-   "note": ""
-  },
-  {
-   "section": "transitions",
-   "value": "sound-lead",
-   "stage": "G10",
-   "fallback": "cut",
-   "note": ""
   },
   {
    "section": "hair",

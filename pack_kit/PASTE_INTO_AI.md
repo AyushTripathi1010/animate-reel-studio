@@ -254,7 +254,7 @@ It comes at the very end of this message, after the catalog.
 
 ---
 
-# Reel Studio catalog (version c98b18)
+# Reel Studio catalog (version 3ebd14)
 
 Use only these values. Anything else is replaced by the nearest value or dropped. Values marked *planned* are accepted and drawn with a fallback until that engine stage.
 
@@ -336,8 +336,8 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - gestures: `none`, `point`, `point-up`, `hands-up`, `wave`, `facepalm`, `fist`, `shrug`, `thumbs-up`, `phone`, `texting`, `namaste`, `pray`, `clap`, `snatch`, `chin`, `akimbo`, `salute`, `cower`, `belly`, `arms-crossed`, `scratch-head`, `hand-on-neck`, `open-arms`, `hold`, `hands-low`, `hold-rail`
 - sizes: `wide`, `full`, `medium`, `close-up`, `ecu`, `insert`, `two-shot`, `ots`, `pov`, `split`
 - angles: `eye`, `low`, `high`, `dutch`, `top`
-- cameras: `static`, `push-in`, `pull-out`, `pan-left`, `pan-right`, `shake`, `zoom-punch`, `slow-zoom`, `track`
-- transitions: `cut`, `whoosh-cut`, `flash`, `fade-black`, `glitch`, `iris`
+- cameras: `static`, `push-in`, `pull-out`, `pan-left`, `pan-right`, `shake`, `zoom-punch`, `slow-zoom`, `slow-push`, `punch-in`, `snap-zoom-out`, `pan`, `whip-pan`, `track`
+- transitions: `cut`, `whoosh-cut`, `flash`, `fade-black`, `glitch`, `iris`, `whip-pan`, `match-cut`, `object-wipe`, `smash-cut`, `sound-lead`
 - held: `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup`
 - chairs: `plastic`, `stool`, `wooden`, `seat`
 - actions: `give`, `handshake`, `hug`, `sit`, `stand`
@@ -487,12 +487,6 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - held `scroll` (G15) -> paper
 - held `cards` (G9) -> note
 - chairs `stone` (G15) -> stool
-- cameras `whip-pan` (G10) -> push-in
-- cameras `snap-zoom-out` (G10) -> pull-out
-- transitions `match-cut` (G10) -> cut
-- transitions `object-wipe` (G10) -> cut
-- transitions `smash-cut` (G10) -> cut
-- transitions `sound-lead` (G10) -> cut
 - hair `shikha` (G15) -> bald
 - bottoms `dhoti` (G15) -> pyjama
 - tops `angavastram` (G15) -> kurta

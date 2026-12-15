@@ -100,6 +100,8 @@ def faces_out_of_zone(tel, zone_frac, key="face", max_frames=3, skip_entering=Fa
     z = _zone_px(zone_frac, w, h)
     counts = {}
     for fr in tel["frames"]:
+        if (fr.get("cam") or {}).get("snap"):
+            continue                 # S13: a snap zoom out's tight start crops the frame on purpose
         for ch in fr.get("chars", []):
             if skip_entering and ch.get("enter"):
                 continue
@@ -452,7 +454,7 @@ def check_set_lines(tel, ds):
     the frame, no room) is a warning; any other is a failure."""
     from . import framing
     title = "No strong set line along a big face's crown, chin or neck (close shots)"
-    frs = [fr for fr in tel["frames"] if fr.get("set_lines")]
+    frs = [fr for fr in tel["frames"] if fr.get("set_lines") and not (fr.get("cam") or {}).get("snap")]
     if not frs:
         return _item("set_lines", title, "not-checked", detail="telemetry has no set lines (format 1, or no redrawn "
                                                                "location)")
@@ -751,6 +753,7 @@ def check_shot_sizes(tel, ds):
             items.append({"shot": sh["id"], "size": sh.get("size"), "framing": sh.get("framing"), "status": "info"})
             continue
         n_cam += 1
+        frs = [fr for fr in frs if not (fr.get("cam") or {}).get("snap")] or frs    # S13: the snap's tight start
         res = [size_metrics(tel, sh, fr) for fr in frs]
         share = sum(1 for r in res if r[0]) / len(res)
         mid = res[len(res) // 2]
@@ -1002,7 +1005,10 @@ def neighbour_pairs(tel, ds, ssims=None):
         fa, fb = _focus_face_h(tel, a), _focus_face_h(tel, b)
         ratio = (max(fa, fb) / max(1.0, min(fa, fb))) if fa and fb else None
         it["face_ratio"] = round(ratio, 3) if ratio else None
-        if a.get("size") != b.get("size") or a.get("angle") != b.get("angle"):
+        match = b.get("transition") == "match-cut"
+        if match:
+            v, why = "pass", "match cut (the frames match on purpose, S14)"
+        elif a.get("size") != b.get("size") or a.get("angle") != b.get("angle"):
             v, why = "pass", "size or angle changes"
         elif ratio is not None and ratio >= ds["neighbour_face_ratio"]:
             v, why = "pass", f"face height changes x{ratio:.2f}"
@@ -1010,9 +1016,13 @@ def neighbour_pairs(tel, ds, ssims=None):
             v, why = "warn", "same size and angle, different subject (reverse shot)"
         else:
             v, why = "fail", "same size, angle and subject"
+        # S14: a cut hidden under a wipe object, inside a whip's smear or in black is alike on both sides on purpose
+        hidden = b.get("transition") in ("match-cut", "object-wipe", "whip-pan", "fade-black")
         if ssims is not None and b["index"] in ssims:
             it["ssim"] = round(ssims[b["index"]], 3)
-            if ssims[b["index"]] >= ds["neighbour_ssim"]:
+            if hidden:
+                it["ssim_exempt"] = b.get("transition")
+            if ssims[b["index"]] >= ds["neighbour_ssim"] and not hidden:
                 v, why = "fail", why + f"; SSIM across the cut {ssims[b['index']]:.2f} >= {ds['neighbour_ssim']}"
         it["verdict"], it["reason"] = v, why
         out.append(it)
@@ -1050,9 +1060,59 @@ def punch_shots(tel):
             continue
         a = frames[f0]["cam"]
         b = frames[f0 + min(n - 1, int(round(.3 * fps)))]["cam"]
+        if a["move"] == "snap-zoom-out":        # S13: starts tight on purpose and snaps out (not a punch)
+            continue
         if a["move"] in ("zoom-punch", "punch-in") or a["zoom"] >= b["zoom"] * 1.02 or a.get("punch", 1) > 1.01:
             out.append(sh["index"])
     return out
+
+
+def check_camera_moves(tel, ds):
+    """S13 (skill §5): one main camera move per shot, and every timed move on the skill's timing (punch in 3-5
+    frames to <= 125 % then held, snap zoom out 4-6 frames, slow push 5-12 % over the whole shot, pan 0.3-0.8 s,
+    shake 0.2-0.4 s). engine/camera_gate.py measures the curves."""
+    from . import camera_gate
+    title = "Camera: one main move per shot, moves on the skill's timing (S13)"
+    mm = camera_gate.main_moves(tel)
+    zt = camera_gate.zoom_timing(tel)
+    over = {k: v for k, v in mm.items() if v["n"] > 1}
+    bad_t = [x for x in zt if not x["ok"]]
+    if tel.get("format") != 2:
+        return _item("camera_moves", title, "info", {"shots_over": len(over)},
+                     f"format 1 (legacy moves and the global zoom punch): {len(over)} shot(s) with 2+ moves",
+                     [{"shot": k, **v} for k, v in over.items()])
+    st = "fail" if over else ("warn" if bad_t else "pass")
+    det = (f"max {max((v['n'] for v in mm.values()), default=0)} main move(s) per shot; "
+           f"{len(zt) - len(bad_t)}/{len(zt)} timed moves on the skill's timing")
+    return _item("camera_moves", title, st, {"shots_over": len(over), "timed": len(zt), "off_timing": len(bad_t)},
+                 det, [{"shot": k, **v} for k, v in over.items()] + bad_t)
+
+
+def check_transitions(tel, ds, video=None):
+    """S14 (skill §6): whooshes only on whip pans; match cuts line their anchors up; with the video, the whip's
+    smear and whoosh (+-2 frames), smash-cut loudness jump (>= 12 LU) and fade to black (luma <= 3)."""
+    from . import camera_gate
+    title = "Transitions: whip smear + whoosh, match, smash, fade (S14)"
+    if tel.get("format") != 2:
+        return _item("transitions", title, "info", None, "format 1 (legacy transitions)")
+    items = []
+    sfx = camera_gate.transition_sfx(tel)
+    if not sfx["ok"]:
+        items.append({"check": "transition_sfx", **sfx})
+    items += [dict(x, check="match_cut") for x in camera_gate.match_cuts(tel) if not x["ok"]]
+    n_pix = 0
+    if video:
+        frames = camera_gate._gray_frames(video)
+        audio = camera_gate.decode_audio(video)
+        for name, res in (("whip", camera_gate.whips(video, tel, frames, audio)),
+                          ("smash", camera_gate.smash_cuts(video, tel, audio, frames)),
+                          ("fade", camera_gate.fades(video, tel, frames))):
+            n_pix += len(res)
+            items += [dict({k: v for k, v in x.items() if k != "ratios"}, check=name) for x in res if not x["ok"]]
+    kinds = sorted({sh.get("transition") for sh in tel["shots"][1:] if sh.get("transition")})
+    det = f"transitions used: {', '.join(kinds) or 'cut'}; whooshes {sfx['whooshes']} (whips + whoosh-cuts " \
+          f"{sfx['whips_and_whoosh_cuts']})" + (f"; {n_pix} measured on the video" if video else "; no video")
+    return _item("transitions", title, "fail" if items else "pass", {"failed": len(items)}, det, items)
 
 
 def check_zoom_punch(tel, ds):
@@ -1215,6 +1275,8 @@ def check(episode, video=None, telemetry=None, root=ROOT, audio_dir=None):
         check_angles(tel, ds),
         check_neighbour_shots(tel, ds, video),
         check_zoom_punch(tel, ds),
+        check_camera_moves(tel, ds),
+        check_transitions(tel, ds, video),
         check_captions(tel, ep),
         check_frame1_motion(video, ds),
         check_still_windows(video, tel["fps"], ds),

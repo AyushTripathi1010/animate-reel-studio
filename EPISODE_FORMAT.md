@@ -81,6 +81,7 @@ Only these folders and file types are used. Paths inside the YAML are **relative
 | `character_defs` | no | inline characters: `{id: {kind: human, ...}}` (same fields as a character file) |
 | `music` | no | `false` (no music), a file `music/bed.mp3`, or a mapping overriding the preset music (see Music) |
 | `shots` | yes | list of shots (below) |
+| `end` | no | format 2: `fade-black` fades the last shot out to black (time passes, or the end); default a hard end |
 
 ## Shot fields
 
@@ -95,9 +96,9 @@ Only these folders and file types are used. Paths inside the YAML are **relative
 | `background` | background name. Default from the genre preset |
 | `bg` | background options: `colors` (mapping, or `[c1, c2]` for `burst`), `shift` (px, anim; parallax pan), `dark` (0..1), `speed` (animation speed), `flicker` (dark-corridor) |
 | `cast` | who is on screen (default: just the speaker). List of cast entries (below), drawn in order |
-| `camera` | camera move, or `{move: shake, amount: 14, follow_voice: true}` |
+| `camera` | camera move, or `{move: shake, amount: 14, follow_voice: true}`. Format 2: the skill's timed moves, one main move per shot (see Camera moves and transitions) |
 | `camera: {move: track, who: <id>}` | format 2: the camera trucks with a walker (cast `walk:`): the walker stays put on screen, the room scrolls past by depth (far window view slowest, wall, ceiling fans faster, floor sheared under the feet) |
-| `transition` | how this shot starts. Default from the preset |
+| `transition` | how this shot starts (the cut into it). Default from the preset; format 2: a hard `cut` (see Camera moves and transitions) |
 | `min_seconds` | minimum shot length (seconds) |
 | `lead_in` | seconds of picture before the voice starts (reaction time) |
 | `tail` | seconds after the voice ends (preset default 0.25) |
@@ -280,6 +281,60 @@ Nothing to write in the episode: the mouth follows each line's recorded audio (e
 A render writes `<video>.lipsync.json` (every line's shapes, pauses and stressed syllables); `tools/lipsync.py`
 writes the same per line (`<line>.lipsync.json`) and `tools/lipsync_gate.py` checks a render.
 
+## Camera moves and transitions (format 2)
+
+The video-direction skill's camera (§5) and cuts (§6). **One main move per shot**: a shot's `camera` has one
+`move`; the only extra is a `shake:` accent (an impact). The old global zoom punch is **off** in format 2
+(`zoom_punch: true` turns it back on, and the checker then counts it as a second move when the shot also moves).
+Do not zoom on every cut: a punch means something only when the shots around it are calm.
+
+| `camera` move | what it does (format 2) | keys (defaults) |
+|---|---|---|
+| `static` | no move | |
+| `push-in`, `slow-push` | slow push in over the whole shot (tension, intimacy); skill 5-12 % | `amount` (0.1 / 0.08) |
+| `slow-zoom` | the same, gentle | `amount` (0.06) |
+| `pull-out` | slow pull back over the whole shot | `amount` (0.1) |
+| `punch-in` | holds, then at `at` punches in to 100-125 % in 3-5 frames and holds (realisation, punchline) | `amount` (0.2), `at` (0.3 s), `frames` (4) |
+| `snap-zoom-out` | starts tight on the subject's face, at `at` snaps out to the framed size in 4-6 frames ("everyone heard it") | `amount` (0.4), `at` (0.3 s), `frames` (5) |
+| `pan-left`, `pan-right`, `pan` | holds, then pans in 0.3-0.8 s and holds (connect two things); `pan` takes `dir: left\|right` | `amount` (50 design px), `dur` (0.6 s), `at` (centred) |
+| `shake` | an impact shake of 0.2-0.4 s that dies away (`follow_voice: true` shakes with the voice instead, the whole line) | `amount` (10), `at` (0), `dur` (0.3 s) |
+| `track` | follows a walker (see Shot sizes and angles / cast `walk:`) | `who` |
+| `whip-pan` | no move inside the shot: the shot opens with a whip-pan transition (below) | `dir`, `frames` |
+| `zoom-punch` | legacy: starts zoomed and relaxes over 0.25 s (reads as a punch out; prefer `punch-in`) | `amount` (0.2) |
+
+`at` is seconds (`"1.2s"` or `1.2`) or a share of the shot (`"40%"`); negative seconds count from the end. Add an
+impact shake to any move: `camera: {move: slow-push, shake: {at: "1.4s", dur: 0.3, amount: 8}}`. On sized shots the
+camera solver may shorten a move so the faces stay in the safe box and the size band (the telemetry records the
+fit). A snap zoom out frames only its end: its tight start may crop the rest of the frame.
+
+`transition` is the cut **into** the shot. A value is a name or `{type: ..., keys}`:
+
+| `transition` | picture | sound | keys (defaults) |
+|---|---|---|---|
+| `cut` | hard cut (the format-2 default) | | `lead` (a J-cut, see sound-lead) |
+| `whip-pan` | over `frames` (4-6) frames across the cut the old shot whips away and the new one whips in, smeared sideways | a whoosh whose onset is on the whip's midpoint | `frames` (5), `dir` (`left`), `dist` (0.5 of the width) |
+| `object-wipe` | a passer-by's back (`person`), a `pillar` or a `dark` shape crosses right in front of the lens over `frames` frames; it covers the whole frame at the cut (change of place) | | `object` (`person`), `frames` (8), `dir` (`right`), `colour` |
+| `match-cut` | the new shot is reframed (a constant zoom, at most 1.6x) so its `to` anchor lands where the `from` anchor was on the last frame; when the new anchor is the bigger one, the old shot is zoomed instead | | `from`, `to` (cast ids; default the subjects), `part` (`face` or `body`) |
+| `sound-lead` | hard cut; the old shot holds `lead` s longer | the new shot's line (and its sfx) starts `lead` s before the cut (the next scene is heard early) | `lead` (0.5 s, max 1.5) |
+| `smash-cut` | hard cut; the old shot holds `quiet` s longer | near silence (-40 dB) for `quiet` s, then a hit on the cut (quiet to loud) | `quiet` (0.6 s; skill 0.4-1), `sfx` |
+| `fade-black` | 0.3 s fade to black and back (time passes) | | `out`, `in` (0.3 s) |
+| `whoosh-cut` | hard cut | a whoosh at the cut (format 1's comedy default; in format 2 only when written) | |
+| `flash`, `glitch`, `iris` | allowed, but the skill says avoid random effects: format 2 warns | | |
+
+Whooshes go only on whip pans (and an explicit `whoosh-cut`). A preset can rename the transition sounds with
+`direction: {transition_sfx: {whip-pan: whoosh, smash-cut: slam}}`; a name missing from the preset's `sfx` uses a
+built-in whoosh / thud. `sfx: null` on a transition silences it. Example:
+
+```yaml
+end: fade-black
+shots:
+  - {id: 02_pappu, ..., size: medium, transition: {type: whip-pan, frames: 5, dir: left}}
+  - {id: 03_sir, ..., size: close-up, camera: {move: punch-in, amount: 0.2, at: 0.45s, frames: 4}}
+  - {id: 06_mummy, ..., transition: {type: sound-lead, lead: 0.6}}
+  - {id: 08_mummy, ..., transition: {type: smash-cut, quiet: 0.6}, camera: {move: static, shake: {at: 0.2s, dur: 0.3}}}
+  - {id: 09_bunty, ..., transition: {type: object-wipe, object: person, frames: 8}}
+```
+
 ## Time specs and animations
 
 - **Time spec:** a plain number in `t`, `start`, `end`, `show`, `hide` is a **fraction of the shot** (0.5 = half-way;
@@ -421,9 +476,9 @@ v2:
 
 **Named positions (`cast[].position`):** `center`, `left`, `right`, `far-left`, `far-right`, `front`, `back`, `back-left`, `back-right`
 
-**Camera moves (`camera:`):** `static`, `push-in`, `pull-out`, `pan-left`, `pan-right`, `shake`, `zoom-punch`, `slow-zoom`
+**Camera moves (`camera:`):** `static`, `push-in`, `pull-out`, `pan-left`, `pan-right`, `shake`, `zoom-punch`, `slow-zoom`, `slow-push`, `punch-in`, `snap-zoom-out`, `pan`, `whip-pan`
 
-**Transitions (`transition:`):** `cut`, `whoosh-cut`, `flash`, `fade-black`, `glitch`, `iris`
+**Transitions (`transition:`):** `cut`, `whoosh-cut`, `flash`, `fade-black`, `glitch`, `iris`, `whip-pan`, `match-cut`, `object-wipe`, `smash-cut`, `sound-lead`
 
 **Props (`props[].name`):** `phone`, `phone-recorder`, `voice-note`, `speaker`, `cable`, `doorway-light`, `door`, `glint`, `souls-leaving`, `sweat-drops`, `question-marks`, `speed-lines`, `hearts`, `rain`, `lightning`, `candle`, `fog`, `sparkles`, `sun-rays`, `chalkboard`, `eyes-in-dark`, `shadow-figure`, `confetti`, `trophy`
 

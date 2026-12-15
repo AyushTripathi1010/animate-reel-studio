@@ -500,13 +500,19 @@ def sidecar(L, audio_path=None, out=None, line_id=None):
     return p
 
 
+def _lead(R, i):
+    """The line's start in its shot: lead_in less a sound lead (S14: the line starts before the cut)."""
+    from . import transitions
+    return float(R["shots"][i].get("lead_in", 0)) - transitions.audio_shift(R, i)
+
+
 def tel_block(R, A):
     """The telemetry header's `lipsync` block: per spoken shot (index as a string) its line id, lead-in, the
     analysis fps, length, shape track, pauses and stressed syllables (line time; engine/lipsync_gate.py)."""
     out = {"version": VERSION, "lead_frames": LEAD_FRAMES, "pause_min": PAUSE_MIN, "shots": {}}
     for i, L in sorted((A.get("lipsync") or {}).items()):
         s = R["shots"][i]
-        out["shots"][str(i)] = {"id": s["id"], "speaker": s.get("speaker"), "lead": float(s.get("lead_in", 0)),
+        out["shots"][str(i)] = {"id": s["id"], "speaker": s.get("speaker"), "lead": _lead(R, i),
                                 "fps": L["fps"], "dur": L["dur"], "frames": L["frames"], "vis": L["vis"],
                                 "pauses": [list(p) for p in L["pauses"]],
                                 "stress": [[float(t), float(v)] for t, v in L["stress"]],
@@ -522,7 +528,7 @@ def write_episode(out_mp4, R, A):
     lines = {}
     for i, L in sorted((A.get("lipsync") or {}).items()):
         s = R["shots"][i]
-        lines[s["id"]] = dict(L, shot=i, speaker=s.get("speaker"), lead=float(s.get("lead_in", 0)),
+        lines[s["id"]] = dict(L, shot=i, speaker=s.get("speaker"), lead=_lead(R, i),
                               summary=summary(L))
     p.write_text(json.dumps(_jsonable({"version": VERSION, "episode": R["ep"].get("id"), "lines": lines}),
                             indent=1))

@@ -2096,3 +2096,146 @@ every 6 frames). Warm single-frame preview at 1080x1920: v2_contact max 0.101 s,
 - A hold-rail grip is chosen again on every frame. Two straps that are nearly equally good could swap between
   frames. This was not seen in the proof.
 - A track camera's truck is not part of `view_extent`. Past the fit, the plates show mirrored, not stretched.
+
+## G10: camera moves and transitions (S13 + S14)
+
+### What was built
+
+- **`engine/camera.py` (new): one model for every camera move.** `parse` turns a `camera:` value into a spec.
+  `state(spec, t, d, fps)` returns zoom, pan and shake, and both the framing path and the staged path use it.
+  - `slow-push`: 5-12 % over the whole shot (default 8 %). Linear, so the zoom per frame is constant.
+    `push-in`, `slow-zoom` and `pull-out` use the same curve.
+  - `punch-in`: 3-5 frames (default 4) to 100-125 % with a cubic ease-out, then holds. `at:` sets the start,
+    default 30 % of the shot.
+  - `snap-zoom-out`: starts tight on the focus face and snaps out in 4-6 frames (default 5). The framing solver
+    validates only the rest frame.
+  - `pan` / `pan-left` / `pan-right`: 0.3-0.8 s (default 0.6 s), smoothstep. `amount` is the travel in design px.
+  - `shake`: as a move, or as a `shake:` accent on top of another move. It decays, is deterministic per shot,
+    and lasts 0.2-0.4 s (or follows the voice).
+  - `track` and the G9 foreground parallax are unchanged.
+  - `RANGES` holds the skill's limits. Out-of-range values warn; a punch-in above 60 % or a bad shake is an error.
+  - **The zoom punch is off by default in v2.** `zoom_punch: true` brings it back, with a "two main moves" warning
+    when it is combined with a move. Format 1 keeps it, as before.
+- **`engine/transitions.py` (new): S14 types** `whip-pan`, `match-cut`, `object-wipe`, `smash-cut`, `sound-lead`,
+  plus `cut` and `fade-black` (episode `end: fade-black`). Each is set per shot with `transition:` (a string or a
+  dict), and `camera: whip-pan` on a shot means a whip-pan transition into it.
+  - **Whip pan:** N frames (default 5) straddle the cut, with N//2 frames of A and the rest of B. Each frame is
+    shifted with an ease-in-out curve and smeared horizontally (a box blur, cumsum). A whoosh is placed so that
+    its own onset (10 % of its peak 5 ms RMS) lands on the whip midpoint.
+  - **Object wipe:** an original foreground shape (a person's back in a checked shirt, a pillar, or a dark
+    shape) crosses the frame in N frames (default 8) with a 5-copy motion blur. It covers the whole frame at the
+    cut, and the cut is hidden behind it. Its matte kind is `wipe`.
+  - **Sound lead (J-cut):** `retime` lengthens the previous shot by L. The next speaker's line onset and the
+    shot's sfx start L before the picture cut. The lip sync and captions shift with the line.
+  - **Smash cut:** quiet before the cut (default 0.6 s of the previous shot, ducked by −40 dB; the previous shot
+    is lengthened by that time), then a hard hit on the cut. The preset can rename the sfx in
+    `direction.transition_sfx`; built-in recipes are used otherwise.
+  - **Match cut:** the anchor (`from` / `to`, the face or body) is measured at A's last frame and B's first frame
+    with a probe `build_scene`. One side gets a constant reframing matrix so the anchors line up in centre and
+    size. The limits are hard: the frame stays covered, the zoom is at most 1.6 and may grow only 15 % past the
+    size ratio, and every face that was in the platform safe box stays inside it (union of 16 probe frames plus
+    a 1 % margin). The smaller-anchor side is reframed by default; the other side is used when it lines up more
+    than 1 px better.
+  - **Fade to black:** a fade in at the start or a fade out that is fully black on the last frame.
+  - `flash`, `glitch` and `iris` stay available but are listed in `AVOID` for v2 (the skill leaves them out).
+  - The v2 default transition is `preset.direction.transition`, or `cut`.
+- **Engine plumbing:**
+  - `framing.Cam.dyn` and `shots._build_staged` both call `camera.state`.
+  - `shots.build_scene` is now a wrapper. It applies the match matrix, builds the scene, then adds the wipe
+    layers.
+  - `render.build_audio` (v2) retimes the shots and shifts the lines and sfx. It places the transition sfx with
+    their recipe and ducks the smash quiet windows.
+  - `render.draw_full_frame` paints the fade and runs `post_frame` (the whip) before captions.
+  - The telemetry adds `mv`, `trfx`, `fade`, `snap`, `match`, `audio_events` and `audio_quiet`, plus header
+    `camera_spec`, `camera_timing`, `transition_spec` and `audio_shift`.
+- **Schema / direction check / vocab:**
+  - The v2 names are format 2 only.
+  - `end:` is a new episode key: `cut` or `fade-black`.
+  - `direction_check` gains `check_camera_moves` and `check_transitions`. Hidden cuts (match, wipe, whip, fade)
+    are exempt from the across-cut SSIM rule. Snap-zoom frames (`cam.snap`) are exempt from the safe-zone, size
+    band and set-line checks.
+  - The pack vocab has synonyms: punch in, crash zoom, snap out, whip, swish, wipe, j-cut, sound bridge, smash.
+  - `pack_kit/` and `EPISODE_FORMAT.md` are regenerated. The format doc has a new section "Camera moves and
+    transitions (format 2)".
+- **Gate: `engine/camera_gate.py` + `tools/camera_gate.py`.**
+  - It measures from the telemetry, the decoded video frames (270x480 grey), the matte and the decoded mp4
+    audio.
+  - `--voices` writes deterministic proof voices, which are synthetic and non-periodic, so the onsets can be
+    located.
+- **Proof episode `samples/v2_camera.yaml`** ("Aloo Paratha Case", comedy, 9 shots): one move or transition per
+  shot.
+
+### Gate results (`videos/v2_proofs/G10/camera_gate.json`, ALL PASS)
+
+| Gate | Result |
+|---|---|
+| Main moves per shot | max **1** (01=1, 03=1, 04=1, 05=1, others 0; the shake on 08 is an accent) |
+| Slow push 01_sir | amount **0.0792** (asked 0.08), spread 1.0 (constant zoom per frame) |
+| Punch-in 03_sir | **4 frames**, to **1.125**, holds 30 frames (asked 0.2: `move_fit` gave 0.625 of it to keep the close-up band) |
+| Snap zoom out 04_bunty | **5 frames**, amount 0.45 |
+| Pan 05_pappu | **0.6 s**, travel 80 px |
+| Shake accent 08_mummy | 100 % of the energy inside its 0.3 s window, peak 5.4 px |
+| Pixel zoom (phase correlation) | 03: 4 moving frames, **1.1237** vs telemetry 1.125; 04: 5 moving frames, 0.6924 vs 0.6897 |
+| Whip pan + whoosh 02_pappu | smear frames 97-101 (5), midpoint 98.93, whoosh onset 99.0: **0.07 frames** off (gate ±2) |
+| Object wipe 09_bunty | coverage **1.0 / 1.0** at the two cut frames (gate ≥ 0.95) |
+| Sound lead 06_mummy | asked 0.6 s, measured 0.6 s, **0.0 frames** off (gate ±1) |
+| Smash cut 08_mummy | −82.0 → −11.2 LUFS, jump **70.8 LU** (gate ≥ 12) |
+| Match cut 07_pappu | anchor distance **0.009 W**, size ratio 0.966 (gate ≤ 0.02 W, 0.8-1.25); A (06) reframed 1.025 |
+| End fade | luma **0.0** on the last frame |
+| Transition whooshes | 1 ≤ 1 |
+
+- **Direction check (`direction_report.json`):** everything passes except `lipsync`, which fails on the synthetic
+  proof voice (the same known issue as the earlier proofs), and `set_lines`, which warns (known tangents).
+  - The safe zone passes on all shots. Before the match reframe respected the safe box, 07_pappu's face left it
+    for 6 frames.
+- **Legacy SSIM vs G0:** part1 732/732, horror 434/434, motivational 464/464 frames at SSIM **1.0**
+  (`legacy_ssim_gate.json`).
+- **Tests:** **1077 passed, 2 skipped**. There are 31 new tests in `tests/test_engine_v2_camera.py`:
+  - move curves and the main-move count
+  - schema
+  - whip frames, smear, fade and retime
+  - a 720x1280 render of 5 shots with the gate, plus a dry-telemetry match cut
+
+### Timings (`timings.json`)
+
+- Full render: 21.93 s of video in 7.3-7.9 s with 6 workers and the matte pass, **0.33-0.36 s per second of
+  video**.
+- Single-frame preview at 1080x1920: warm max **0.049 s**. The first frame of a shot is at most 0.107 s; that
+  includes the match-cut solve (34 probe scenes on a 1x1 surface).
+- The camera gate takes 5.3 s and the frame strip 3.2 s.
+
+### Proofs (`videos/v2_proofs/G10/`)
+
+- `v2_camera.mp4`, plus its `.direction.json`, `.lipsync.json` and `.matte.npz`.
+- `camera_gate.json`, `direction_report.json`, `legacy_ssim_gate.json` and `timings.json`.
+- `v2_camera_strip.png`: 4 fps with the telemetry overlay. `v2_camera_shots.png`: the first, middle and last
+  frame of each shot.
+- `keys/key_t*.png` and `keys_sheet.png` cover these moments:
+  - whip: −2, mid, +2
+  - punch: before and after
+  - snap: tight and out
+  - pan: start and end
+  - sound lead: before the cut and on it
+  - match: A and B
+  - smash: A and B
+  - wipe: in, cut and out
+  - fade, and the last frame
+
+### Known issues
+
+- **Punch-in shortened by the band fit:** a punch-in that would push a close-up out of its size band is scaled
+  down by `move_fit`. The proof asked for 0.2 and got 0.125. This is reported in `move_fit`, but the zoom is not
+  re-timed.
+- **No multiplane pan:** a pan moves the set and the cast together. Only the G9 foreground plate moves with
+  depth, and the 40 px pan in 05 is subtle.
+- **Snap zoom out:** its tight start is not validated by design (it is exempt from the safe-zone, band and
+  set-line checks while `snap` is on).
+- **Match reframe:** it applies to a whole shot and gives way to the safe box. When both shots fill the box
+  (two close-ups of jittery faces), the match falls back toward the identity and the anchors can miss by more
+  than 0.02 W. Pick compatible sizes. In the proof, 06 was changed to a close-up and A is the side that gets
+  reframed.
+- **Sound lead:** it shifts the line and the shot sfx, but not contact sfx (they stay on the picture).
+- **Shake:** a `follow_voice` shake runs for the whole line, not a 0.2-0.4 s window.
+- **Lipsync:** the check fails on the synthetic proof voices.
+- **`RENDERER_VERSION`:** it was not bumped. v2 output changed, because the zoom punch is now off by default,
+  but format 1 output is identical. Bump it if cached v2 renders must be invalidated.
