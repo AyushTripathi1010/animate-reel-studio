@@ -1,0 +1,99 @@
+# Engine v2 (G14 / S18) motivation sample (skill §12 motivation: struggle first, cold and small in the frame; the
+# turning action; the rise, warm and at a low angle). Arjun comes last again at the dawn practice; the coach's one
+# line turns him round. Original story and art.
+format: 2
+id: v2_motivation_short
+title: "Ek Baar Aur"
+series: "Engine v2 samples"
+part: 1
+genre: motivational
+language: hinglish
+target_seconds: 18
+captions: false
+characters: [arjun, sir]
+shots:
+  - id: 01_arjun
+    beat: hook
+    speaker: arjun
+    dialogue: "Phir se last. Teesri baar."
+    direction: "Out of breath, defeated"
+    location: track
+    grade: cool
+    size: close-up
+    camera: {move: slow-push, amount: 0.06}
+    cast:
+      - {who: arjun, mood: sad, look: down, gesture: hands-low}
+    fx:
+      - {id: sweat, of: arjun, at: "0.4s"}
+    min_seconds: 2.4
+
+  - id: 02_sir
+    beat: trouble
+    speaker: sir
+    dialogue: "Haar ke baithne waale ko medal nahi milta, Arjun."
+    direction: "Coach, firm but kind"
+    location: track
+    grade: cool
+    size: wide
+    angle: high
+    cast:
+      - {who: arjun, mood: sad, position: left, seated: true, chair: stool}
+      - {who: sir, mood: determined, position: right, gesture: arms-crossed}
+    min_seconds: 3.2
+
+  - id: 03_arjun
+    beat: turn
+    speaker: arjun
+    dialogue: "Toh phir... ek baar aur."
+    direction: "Stands up slowly, jaw set"
+    location: track
+    size: wide
+    camera: static
+    cast:
+      - {who: arjun, mood: [{t: 0, mood: sad}, {t: "50%", mood: determined}], seated: true, chair: stool, gesture: fist}
+    action:
+      - {stand: arjun, at: "0.5s", dur: "0.9s"}
+    min_seconds: 2.8
+
+  - id: s04_run
+    beat: escalation
+    location: track
+    size: full
+    camera: {move: track, who: arjun}
+    cast:
+      - {who: arjun, mood: determined, walk: {dir: right, pace: 1.5, phase: 0.25}}
+    sfx:
+      - {name: riser, at: 0.2}
+    min_seconds: 2.5
+
+  - id: 05_arjun
+    beat: climax
+    speaker: arjun
+    dialogue: "Aaj main nahi rukunga!"
+    direction: "Fierce, chin up"
+    style: loud
+    location: track
+    grade: golden
+    size: close-up
+    angle: low
+    sound: {climax: true}
+    lead_in: 0.5
+    camera: {move: slow-push, amount: 0.1}
+    cast:
+      - {who: arjun, mood: [{t: 0, mood: determined}, {t: "65%", mood: happy}], gesture: fist, look: [0.6, -0.4]}
+    fx:
+      - {id: sparkles, of: arjun, part: head, at: "0.9s"}
+    sfx:
+      - {name: impact, at: 0.25}
+    min_seconds: 2.4
+
+  - id: s06_sir
+    beat: reaction
+    location: track
+    grade: golden
+    size: medium
+    cast:
+      - {who: sir, mood: [{t: 0, mood: idle}, {t: "25%", mood: happy}], gesture: thumbs-up}
+    sfx:
+      - {name: ding, at: 0.3}
+    min_seconds: 1.2

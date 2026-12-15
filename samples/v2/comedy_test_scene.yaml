@@ -1,0 +1,97 @@
+# Engine v2 (G14 / S18): the renderer prototype's TEST SCENE rebuilt from data, with no scene code
+# (lab/renderer_proto/cairo/scene.py and remotion/src/TestScene.tsx drew it by hand). Same beats: Bunty walks
+# into the classroom to Pappu, who is on a phone; they talk eye to eye; a whip pan; Pappu passes the phone (the
+# Remotion staging: hand to hand under the board); a handshake Bunty hesitates over. The prototype's look
+# verdict holds: Remotion's composition (board writing, window, clock, fan, framing) and pycairo's faces and
+# background life (whisperers, the sleeping kid). A close-up hook was added in front so frame 1 has a face.
+# Original story and art.
+format: 2
+id: v2_comedy_test_scene
+title: "Papa Ka Call"
+series: "Engine v2 samples"
+part: 1
+genre: comedy
+language: hinglish
+target_seconds: 15
+captions: false
+characters: [pappu, bunty]
+shots:
+  - id: 01_pappu
+    beat: hook
+    speaker: pappu
+    dialogue: "Bunty! Tere phone pe Papa ka call!"
+    direction: "Panicked whisper-shout, waving the ringing phone"
+    style: loud
+    location: classroom
+    size: medium
+    camera: {move: push-in, amount: 0.08}
+    cast:
+      - {who: pappu, mood: scared, held: phone, look: [-0.6, 0]}
+    sfx:
+      - {name: ring, at: 0.0}
+    min_seconds: 2.0
+
+  - id: 02_bunty
+    beat: setup
+    speaker: bunty
+    dialogue: "Kya?! Toh utha kyun nahi raha?"
+    direction: "Walks in fast, stops in front of Pappu"
+    location: classroom
+    size: wide
+    cast:
+      - {who: bunty, mood: [{t: 0, mood: confused}, {t: "45%", mood: shocked}], walk: {from: off-left, start: "0s", end: "1.3s"}}
+      - {who: pappu, mood: scared, position: right, held: phone}
+    min_seconds: 2.8
+
+  - id: 03_pappu
+    beat: trouble
+    speaker: pappu
+    dialogue: "Le, tu hi sun. Main toh gaya!"
+    direction: "Shoves the phone over, hands shaking"
+    location: classroom
+    size: two-shot
+    transition: {type: whip-pan, frames: 5, dir: left}
+    cast:
+      - {who: bunty, mood: confused, position: left}
+      - {who: pappu, mood: scared, position: right, held: phone}
+    action:
+      - {give: {from: pappu, to: bunty, item: phone}, at: "0.5s", dur: "1.2s"}
+    min_seconds: 2.6
+
+  - id: 04_bunty
+    beat: escalation
+    speaker: bunty
+    dialogue: "Haan Papa... main toh library mein hoon."
+    direction: "Sweet as sugar, into the phone"
+    location: classroom
+    size: medium
+    angle: high
+    cast:
+      - {who: bunty, mood: [{t: 0, mood: embarrassed}, {t: "40%", mood: happy}], gesture: phone}
+    min_seconds: 2.4
+
+  - id: 05_pappu
+    beat: punchline
+    speaker: pappu
+    dialogue: "Library? Shabaash! Itna safed jhooth!"
+    direction: "Deadpan, offers a handshake of respect"
+    location: classroom
+    size: two-shot
+    sound: {climax: true}
+    cast:
+      - {who: bunty, mood: confused, position: left, held: phone}
+      - {who: pappu, mood: smug, position: right}
+    action:
+      - {handshake: [pappu, bunty], at: "0.9s", hesitate: "0.5s", bounces: 3, hold: "0.4s"}
+    min_seconds: 3.0
+
+  - id: s06_bunty
+    beat: reaction
+    location: classroom
+    size: close-up
+    angle: low
+    cast:
+      - {who: bunty, mood: [{t: 0, mood: embarrassed}, {t: "35%", mood: smug}], gesture: thumbs-up}
+    sfx:
+      - {name: ding, at: 0.45}
+    min_seconds: 1.3

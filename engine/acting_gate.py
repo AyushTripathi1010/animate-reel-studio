@@ -304,7 +304,7 @@ OVER_CH = ("p0", "p4", "p7", "p11", "p12", "eyes", "brows", "mouth", "body")
 
 
 def emotion(tel, trans=None, eps=.6):
-    """Every mood change moves >= 2 acting channels that start within CHANNEL_START_FRAMES frames of the first one
+    """Every mood change moves >= 2 acting channels that start within CHANNEL_START_FRAMES frames of each other
     (a channel starts on the first frame it has covered 5 % of its move, either way: the anticipation counts)."""
     trans = transitions(tel) if trans is None else trans
     rows, bad, busy = [], [], 0
@@ -332,8 +332,14 @@ def emotion(tel, trans=None, eps=.6):
                     starts[k] = f - tr["onset_f"]
                     break
         sp = (max(starts.values()) - min(starts.values())) if starts else None
-        first = min(starts.values()) if starts else None
-        together = sorted(k for k, v in starts.items() if v <= first + CHANNEL_START_FRAMES) if starts else []
+        # the largest group of channels starting within CHANNEL_START_FRAMES of each other (G14: a hand nudged a
+        # few px by the head turn of a react wave can start a frame or two before a shocked freeze ends; the face
+        # and body still act together after it)
+        together = []
+        for v0 in sorted(set(starts.values())):
+            grp = sorted(k for k, v in starts.items() if v0 <= v <= v0 + CHANNEL_START_FRAMES)
+            if len(grp) > len(together):
+                together = grp
         ok = len(together) >= 2
         row = {"shot": tr["shot"], "who": tr["who"], "from": tr["from"], "to": tr["mood"], "channels": moved,
                "starts": starts, "together": together, "start_spread": sp, "pass": ok}

@@ -205,7 +205,7 @@ def _hands(C, gesture, sw, t):
         return [(-sw - 4, 26), (-sw * .2, sw * 2.4)], "R"
     if gesture in ("hands-up", "open-arms", "shrug"):
         return [(-sw - 52, 18), (sw + 52, 18)], None
-    if gesture in ("phone", "texting", "hold", "snatch"):
+    if gesture in ("phone", "texting", "hold", "hold-up", "snatch"):
         return [(-16, 52), (16, 52)], "both"
     if gesture == "arms-crossed":
         return [(-sw * .45, 30), (sw * .45, 30)], None

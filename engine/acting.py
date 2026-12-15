@@ -363,9 +363,11 @@ def apply(out, shot, t, d, R):
         st["mood"] = mood
         human = C["kind"] == "human"
         if human and ks and len(ks) > 1 and st.get("stance_crouch") is None and "crouch" not in e and \
-                not e.get("walk") and not e.get("seated"):
+                not e.get("walk"):
             # the feet are set once for the shot from the deepest knee bend of all its moods (a scared cower, a
-            # sad slump), so a mood change bends the knees with the feet planted instead of re-spacing them
+            # sad slump), so a mood change bends the knees with the feet planted instead of re-spacing them (G14:
+            # also for a seated entry: the feet keep the standing stance on the chair, and after a `stand` the
+            # mood change must not slide them)
             from . import rig
             g0 = e.get("gesture") if "gesture" in e else None
             cs, g = [], g0

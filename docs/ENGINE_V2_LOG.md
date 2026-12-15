@@ -2648,3 +2648,130 @@ pymunk (a small built-in integrator). Format 1 ignores the new keys with a warni
   earlier v2 stages did not bump it either.
 - The Manim text telemetry replays the native layout, not Manim's own glyphs.
 - Cut detection for reference reels (skill §16) was not built.
+
+## G14: integration, v2 sample reels (S18)
+
+### What was built
+
+- **Synthetic test voice** (`engine/synthvoice.py`). A deterministic, text-driven voice built on
+  `lipsync.synth_segment`:
+  - vowels become formant vowels (long aa / ee / oo; ai -> e; au / aw / ou -> o);
+  - m / b / p become a closure, s / sh / ch / z / f / j become a hiss, t / d / k / g a burst, and the soft
+    consonants a weak schwa;
+  - punctuation pauses are `,` 0.18 s, `.!?` 0.26 s and `...` 0.42 s;
+  - CAPS words and words before "!" are stressed;
+  - the pitch falls over a phrase;
+  - the voice comes from the character's age / gender / kind (animals and creatures have their own).
+
+  API: `line(text, who)`, `segments(text)`, `voice_of(who)` and `write_episode(episode, out_dir)`, which writes one
+  `<shot id>.wav` per spoken shot. It is not TTS: it only gives the lipsync and sound gates real speech structure.
+- **Sample runner** (`tools/v2_samples.py [IDS] [--out DIR] [--keys] [--workers N] [--no-strip]`). For each sample it
+  synthesises the voices, renders, runs the direction checker, writes the report (json + txt), a 4 fps strip, a shot
+  sheet and (with `--keys`) key frames, and adds a row to `samples.json`. It exits 1 when any automated checklist
+  line is not `pass`.
+- **Seven v2 samples** (`samples/v2/`). All use format 2, are schema-clean (0 errors, 0 warnings), use only the
+  permanent cast, and mark the climax:
+
+  | File | Reel | Genre | Cast, location | Length |
+  |---|---|---|---|---|
+  | `comedy_test_scene.yaml` | "Papa Ka Call" | comedy | Pappu, Bunty; classroom | 16.5 s |
+  | `classroom_hook.yaml` | "Galat Group" | comedy | Bunty, Pappu, Riya, Sharma Sir; classroom | 9.6 s |
+  | `horror_short.yaml` | "Peeche Kaun?" | horror | Arjun, Chudail; dark corridor | 15.8 s |
+  | `facts_short.yaml` | "Purana Sooraj" | facts | Narrator, Chintu; rooftop at sunrise | 22.1 s |
+  | `romance_short.yaml` | "Ek Cutting" | romance | Riya, Arjun; chai tapri | 17.1 s |
+  | `motivation_short.yaml` | "Ek Baar Aur" | motivational | Arjun, Sharma Sir; track | 15.5 s |
+  | `kids_short.yaml` | "Poore Sau!" | kids | Chintu, Dadi, Tommy; kids' room | 15.8 s |
+
+  - **Comedy test scene**: the prototype test scene rebuilt from data. It has a phone hook, a walk-in, a whip-pan,
+    a give, a handshake punchline and a reaction close-up.
+  - **Classroom hook**: the skill §15 hook. An insert of the send, then "Kisko gaya?!", a snap-zoom-out class
+    react wave, the "yeh meme mera hai?" punchline, and an ECU reaction.
+  - **Horror**: a whisper hook, then a scare two-shot with a punch-in and a sting, and a fade to black on a
+    cliffhanger.
+  - **Facts**: count-up inserts and a timeline insert. The figures are from NASA and BIPM; the sources are in the
+    file.
+  - **Romance**: a cup hand-off, then a cliffhanger with a hearts accent.
+  - **Motivation**: a cool grade turning golden, a sit-to-stand turn, a track shot of the run, and the climax at a
+    low angle.
+  - **Kids**: a walk-in, a report-card give, the punchline "yeh sau nahi, das hai!", a laugh wave led by Tommy, and a
+    cliffhanger.
+- **Engine fixes the samples drove** (format 1 untouched):
+  - `rig.py` / `stage2.py`: a new internal gesture, `hold-up`. In a medium shot, a small held item (phone, cup,
+    note, key, tiffin: `rig.hold_up_ok`) is raised to the upper chest, so the key action sits inside the safe box
+    above the lower UI band. Tall items (report card, paper) stay at `hold`, because raised they cover the mouth.
+  - `framing.py`, three changes:
+    - Held objects are a soft safe-box constraint. Wides and fulls pull back down to `HELD_PULL`; mediums go down
+      to the face band and the knee limit.
+    - Set-line retries. A `no-room` close-up or medium tries the zoom lens. A feet-visible tangent tries camera
+      heights (`LINE_HEIGHT_STEPS`) and wide pull-backs, but only while the eye-level rule holds (`_eye_level_ok`).
+      The height tries run on eye-level shots only. A dutch shot keeps its height, because its rolled horizon
+      must stay through the eye line.
+    - The rest measures also sample the deepest lean of each sit / stand (`ACTION_LEAN_U`). A standing-up face no
+      longer dips under the safe box.
+  - `acting.py`: a seated entry with a mood change keeps its stance, so the feet no longer slide after a stand.
+  - `locations.py`: the grades `dawn`, `dusk` and `day` (no grade) now exist. The doc and the catalog already
+    advertised them. EPISODE_FORMAT.md's grade row lists every grade.
+  - Gate fixes, so the gates match the engine and the skill:
+    - `lipsync_gate`: the time comes from the frame number, not the 3-decimal `t`. This removes off-by-one pause
+      frames. The flicker check compares families: a mood blend switching wide <-> grin or closed <-> pursed is
+      one shape.
+    - `acting_gate`: "together" now means the largest group of channels starting within 4 frames, not "within 4
+      frames of the first channel". A hand nudged at onset no longer splits a shocked freeze.
+    - `rig_gate`: the height ratio skips walkers, which are shorter mid-stride by design.
+    - `direction_check`: `set_clear` and `set_lines` say `info` (instead of `not-checked`) on library locations
+      without such pieces or lines. `set_lines` skips faces whose centre is off the frame, as framing does.
+      `key_action_safe` skips held items of a walker entering or leaving, as the face check does.
+
+### Gate
+
+| Gate | Result |
+|---|---|
+| All v2 samples render and pass every automated checklist item | PASS, 7 of 7. Frame 1, Shots differ, Always moving, Eyelines, World, Contact, Emotion, Punchline, Ending, Safe box, Text size, Sound and Format all pass. Watched is manual. |
+| Loudness | -14.0 to -14.3 LUFS, true peak <= -4.5 dBTP |
+| Climax silence | 0.7 s at -70 to -74 LUFS in every sample |
+| Punchline | Pause before the hit 1.15-4.87 s (time without voice), and a reaction shot within 1 s in every sample |
+| Ending tail | 0.30-0.95 s |
+| Lipsync | Every line has >= 3 shapes (drawn 3-4). Mouths are closed in every pause frame, and brows rise on stressed syllables. |
+| Text | The facts sample has 14 texts, the smallest 56.1 px, all inside the safe box |
+| Legacy SSIM >= 0.99 | PASS. `tools/golden.py check`: part1, horror_sample and motivational_sample SSIM min **1.0** |
+| Single-frame preview at 1080x1920 | 0.10 s warm, 0.15 s cold (limit 0.3 s) |
+| Tests | **1250 passed, 2 skipped** in 5 min 40 s (baseline 1215). The 35 new tests are in `tests/test_engine_v2_samples.py`: the sample set and genres, schema-clean samples, shot-list round trip, synthvoice determinism / pauses / voices / >= 3 shapes, hold-up, grades, lipsync families, framing constants, and the checker's library-location info. Three samples are rendered and must pass every automated line; `REEL_TEST_V2_SAMPLES=all` renders all seven. |
+
+Proofs are in `videos/v2_proofs/G14/`: for each sample `<id>.mp4`, `<id>.strip.png` (4 fps), `<id>.shots.png`,
+`keys_<id>/`, `<id>.direction_report.txt|json`, and `samples.json`. The key frames and shot sheets were checked
+by eye. That review led to these changes:
+
+- the kids report card was moved off the mouth, and the walk-in no longer overlaps Dadi;
+- the facts timeline labels no longer touch;
+- the motivation stand no longer leaves the safe box.
+
+### Timings
+
+Wall time for 6 workers on this Mac, with checker times of 1.6-2.9 s per sample:
+
+| Sample | Render | Per second of video |
+|---|---|---|
+| Classroom hook | 4.3 s | 0.45 s |
+| Comedy test scene | 7.4 s | 0.45 s |
+| Kids | 10.4 s | 0.66 s |
+| Facts | 15.6 s | 0.71 s |
+| Motivation | 15.4 s | 1.0 s |
+| Romance | 17.0 s | 0.99 s |
+| Horror | 17.7 s | 1.12 s (the dark grade, fx and the punch-in) |
+
+All seven samples with strips and keys: about 2 minutes. `tests/test_engine_v2_samples.py`: about 33 s.
+
+### Known issues
+
+- The Chudail reads cute rather than scary. That is the G1 character design, which was not changed here.
+- The kids report card shows a red cross mark (the drawn item), not the score.
+- `hold-up` exists only in medium shots. A held item in a close-up is not raised, so the samples keep held items
+  out of close-ups. A tall item in a medium with a big-headed kid (Chintu) cannot be kept in the safe box, so
+  that hook is a close-up without the card.
+- The zoom-lens fallback for set lines changes the background scale relative to a dolly. It is used only when the
+  dolly has no room.
+- `render.py` muxes with `-shortest`. When the mix is a few ms shorter than the frame plan, the last video frame
+  is dropped (facts and romance: 1 frame). This predates G14. It is not changed because format 1 shares the mux.
+- The classroom hook sets `sound: {ambience_lu: 22}`, because the classroom chatter bed was 0.4 LU over the floor
+  range in the tail gap.
+- `RENDERER_VERSION` was not bumped (format 1 is identical).

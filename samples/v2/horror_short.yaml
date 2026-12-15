@@ -1,0 +1,102 @@
+# Engine v2 (G14 / S18) horror sample (skill §12 horror: hook with something wrong, calm ordinary detail, then one
+# thing changes; slow push-ins, held shots, foreground framing; reveal in stages: sound, part, whole; one big scare
+# after silence; no gore). Arjun on night duty in the hostel corridor hears his name; Riya's message says she is
+# already home. Then who called him? Original story and art.
+format: 2
+id: v2_horror_short
+title: "Peeche Kaun?"
+series: "Engine v2 samples"
+part: 1
+genre: horror
+language: hinglish
+target_seconds: 18
+captions: false
+characters: [arjun, chudail]
+cliffhanger: "Kaun hai jo Arjun ka naam le raha hai?"
+end: fade-black
+shots:
+  - id: 01_arjun
+    beat: hook
+    speaker: arjun
+    dialogue: "Kisi ne... abhi mera naam liya?"
+    direction: "Whisper, frozen, eyes to the side"
+    style: whisper
+    location: dark_corridor
+    size: close-up
+    camera: {move: slow-push, amount: 0.08}
+    cast:
+      - {who: arjun, mood: scared, look: [-0.8, 0]}
+    min_seconds: 2.8
+
+  - id: s02_corridor
+    beat: setup
+    location: dark_corridor
+    size: wide
+    camera: {move: slow-push, amount: 0.06}
+    cast:
+      - {who: arjun, mood: scared, position: right, held: phone}
+    sfx:
+      - {name: creak, at: 0.6}
+      - {name: wind, at: 1.4}
+    min_seconds: 2.6
+
+  - id: 03_arjun
+    beat: trouble
+    speaker: arjun
+    dialogue: "Riya ka message... 'Main toh ghar pahunch gayi.'"
+    direction: "Reads slowly, then the penny drops"
+    style: whisper
+    location: dark_corridor
+    size: medium
+    angle: high
+    cast:
+      - {who: arjun, mood: [{t: 0, mood: confused}, {t: "70%", mood: scared}], held: phone, look: down}
+    sfx:
+      - {name: phone-ping, at: 0.15}
+    min_seconds: 3.0
+
+  - id: 04_arjun
+    beat: escalation
+    speaker: arjun
+    dialogue: "Toh corridor mein... kaun bula raha tha?"
+    direction: "Barely audible, turning his head"
+    style: whisper
+    location: dark_corridor
+    size: close-up
+    angle: dutch
+    cast:
+      - {who: arjun, mood: scared, look: [{t: 0, look: down}, {t: "50%", look: right}]}
+    fx:
+      - {id: sweat, of: arjun, at: "0.6s"}
+    sfx:
+      - {name: heartbeat, at: 0.2}
+    min_seconds: 2.8
+
+  - id: 05_chudail
+    beat: scare
+    speaker: chudail
+    dialogue: "Arjun..."
+    direction: "A breath right behind him: the cut shows her already there, still"
+    style: whisper
+    location: dark_corridor
+    size: two-shot
+    angle: low
+    lead_in: 0.6
+    camera: {move: punch-in, amount: 0.2, at: "0.62s", frames: 4}
+    sound: {climax: true}
+    cast:
+      - {who: arjun, mood: [{t: 0, mood: scared}, {t: "0.7s", mood: shocked}], position: left, look: "at:chudail"}
+      - {who: chudail, mood: evil, position: right, look: "at:arjun"}
+    sfx:
+      - {name: sting, at: 0.6}
+    min_seconds: 1.9
+
+  - id: s06_arjun
+    beat: reaction
+    location: dark_corridor
+    size: close-up
+    cast:
+      - {who: arjun, mood: shocked, look: camera}
+    sfx:
+      - {name: boom, at: 0.05}
+    min_seconds: 1.0

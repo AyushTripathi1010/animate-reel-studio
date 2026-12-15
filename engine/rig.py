@@ -729,6 +729,8 @@ def stance_feet(C, f, stance=1.0, crouch=0.0, x=0.0, ground=0.0):
     return {"R": (x - stw * max(.35, ct) - 4 * (1 - ct), ay), "L": (x + stw * max(.35, ct) + 4 * (1 - ct), ay)}
 
 
+HOLD_UP = .1                  # G14: "hold-up" grip height below the chest point (torso lengths; "hold": .32)
+HOLD_UP_MAX = 1.2            # G14: only items reaching at most this far above the grip (HOLD_OFF, hand radii) rise
 SWING_RAD = .42               # walk: the largest arm swing about the shoulder (radians)
 
 
@@ -1111,12 +1113,14 @@ def gesture_targets(C, J, pose, gesture, side, t):
         hands[gk] = (head[0] + gs * rx * 1.05, head[1] + ry * .2)
         kinds[gk] = "grip"
         held[gk] = "phone-ear"
-    elif gesture in ("texting", "hold"):
-        # the item sits in the NEAR hand (drawn over the body), the far hand supports it from behind
+    elif gesture in ("texting", "hold", "hold-up"):
+        # the item sits in the NEAR hand (drawn over the body), the far hand supports it from behind. "hold-up"
+        # (G14, set by engine/stage2.py for a held item in a medium shot): the same grip raised to the upper chest,
+        # so the object (key action) shows inside the platform safe box above the frame's lower UI band
         nk = "R" if J["depth"]["R"] <= J["depth"]["L"] else "L"
         fk = "L" if nk == "R" else "R"
         ns = 1 if J["sh"][nk][0] >= J["sh"][fk][0] else -1
-        cy = chest[1] + C["torso"] * .32
+        cy = chest[1] + C["torso"] * (HOLD_UP if gesture == "hold-up" else .32)
         hands[nk] = (chest[0] + ns * 16 + dirx * 26 * abs(J["st"]), cy)
         hands[fk] = (chest[0] - ns * 22 + dirx * 26 * abs(J["st"]), cy + 6)
         kinds[nk], kinds[fk] = "grip", "grip"
@@ -1387,6 +1391,12 @@ def draw_hand(c, C, J, pose, s_, lw, light, layer="all"):
 # ------------------------------------------------------------------ held objects
 HOLD_OFF = {"phone": (0.0, -.9), "report-card": (0.0, -1.6), "paper": (0.0, -1.6), "tiffin": (0.0, -.2),
             "note": (0.0, -1.0), "key": (0.0, -1.05), "cup": (0.0, -1.0)}
+
+
+def hold_up_ok(item):
+    """G14: may a medium shot raise this held item to the upper chest ("hold-up")? Only a small one: a tall item (a
+    report card, a paper) reaching more than HOLD_UP_MAX hand radii above the grip would cover the mouth."""
+    return -HOLD_OFF.get(item or "phone", (0.0, 0.0))[1] <= HOLD_UP_MAX
 
 
 def draw_held(c, C, J, pose, s_, item, lw):

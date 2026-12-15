@@ -109,6 +109,8 @@ MEDIUM_HANDS_FACE = .255          # ... unless the face would drop below this sh
 MEDIUM_KNEE_MARGIN = 1.02         # ... or the knees would come within 2 % of the frame bottom
 WIDE_FIG_REACH = .44              # wide: tallest figure's screen bounds at the move's full reach (band <= .45)
 BAND_MARGIN = .005                # the solver aims this far inside a size band (shares of H / W)
+HELD_PULL = .88                   # G14: a wide / full pulls back at most to this share to keep held objects safe
+ACTION_LEAN_U = (.3, .4, .5)      # sit / stand: where in the action the head dips lowest (extra framing samples)
 REACH_STEPS = 6                   # bisection steps when a camera move is fitted to the size band (solve)
 OTS_FG_W = .30                    # over the shoulder: the foreground's visible share of the width (band .18-.42)
 OTS_FG_Y = .70                    # ... its head centre at this share of the height
@@ -132,6 +134,10 @@ LINE_CHIN = .3                    # ... mouth, jaw, chin and neck (from this sha
 LINE_NECK = .3                    # ... to this share below it: a cut through the neck); through the eyes is fine
 LINE_SOLVE_PAD = .03              # the solver clears the band by this much more (the check's tolerance: acting)
 LINE_CHEAT = .25                  # the set may be cheated up / down by at most this share of the frame height
+LINE_RETRY_PAD = .07              # G14: the margin (share of the face height) a feet-visible tangent is cleared by
+LINE_WIDE_PULLS = (.95, .9, .85)  # G14: a wide's looser frames tried when no camera height clears a tangent
+LINE_HEIGHT_STEPS = (.96, 1.04, .92, 1.08, .88, 1.12, .84, 1.16)   # G14: camera height tries (x the eye height)
+LINE_ZOOM_SIZES = ("close-up", "ecu", "medium", "ots")   # G14: sizes re-solved on a long lens when no cheat fits
 LINE_FEET_MARGIN = .04            # ... only while every figure's feet are this share of the height below the frame
 FRAME = (0.0, 0.0, float(W), float(H))
 SPLIT_GAP = 8.0
@@ -734,6 +740,24 @@ def _solve_height(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask, owner,
     explicit `angle: {height: ...}` is kept)."""
     cam = _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask, owner, reach=reach)
     ang = sp["angle"]
+    if ang == "eye" and sp.get("height") is None and getattr(cam, "line_hit", False):
+        # G14: feet in the frame pin the set (no cheat), but a wall line runs along a face's crown or chin: raise or
+        # lower the camera a little (the wall and the cast sit at different depths, so their lines part), staying
+        # within the eye-level rule (horizon within HORIZON_EYE_TOL of the eyes). Not for dutch: its rolled horizon
+        # is measured through the eye line on screen, which a height change moves off
+        for k_ in LINE_HEIGHT_STEPS:
+            alt = _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, dict(sp, height=cam.Rh * k_), mask, owner,
+                         reach=reach)
+            if not alt.line_hit and alt.band_ok is not False and _eye_level_ok(alt, vp):
+                return alt
+        if sp["size"] == "wide":
+            for wp in LINE_WIDE_PULLS:
+                for k_ in (1.0,) + LINE_HEIGHT_STEPS[:2]:
+                    alt = _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, dict(sp, height=cam.Rh * k_), mask,
+                                 owner, wide_pull=wp, reach=reach)
+                    if not alt.line_hit and alt.band_ok is not False and _eye_level_ok(alt, vp):
+                        return alt
+        return cam
     if ang not in ("low", "high") or sp.get("height") is not None or cam.horizon is None:
         return cam
     vy, vh = vp[1], vp[3]
@@ -749,6 +773,19 @@ def _solve_height(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask, owner,
         if cam.horizon is None:
             break
     return cam
+
+
+def _eye_level_ok(cam, vp):
+    """The eye-level rule on a solved camera (as engine/direction_check.py angle_metrics measures it): a wide keeps
+    the camera within 5 % of adult eye height, an ECU / insert within 0.3-2x; other sizes keep the horizon within
+    HORIZON_EYE_TOL (less a margin) of the focus figure's eye line on screen (cam.eye_y, set by _solve)."""
+    if cam.size == "wide":
+        return abs(cam.Rh - 1.0) <= .045
+    if cam.size in ("ecu", "insert"):
+        return .3 <= cam.Rh <= 2.0
+    if cam.horizon is None or getattr(cam, "eye_y", None) is None:
+        return False
+    return abs(cam.horizon - cam.eye_y) <= (HORIZON_EYE_TOL - .015) * vp[3]
 
 
 def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=None, wide_pull=1.0, reach=1.0):
@@ -876,15 +913,16 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
     if not foc and detail_box is None:          # nobody and nothing to frame: the set at eye level
         lam_s = lam_w
         Mag, anchor, target = 1.0, (W / 2, yh), (vx + vw / 2, vy + vh * .45)
-        sub_boxes, soft_boxes, frame_boxes = [], [], []
-        soft_floor = None
+        sub_boxes, soft_boxes, frame_boxes, held_boxes = [], [], [], []
+        soft_floor = held_floor = None
     else:
         f = foc[0] if foc else None
         lam_s = f["lam"] if f is not None else lam_w
         sub_boxes = []
         soft_boxes = []
         frame_boxes = []
-        soft_floor = None
+        held_boxes = []                         # G14: held objects (key action) kept in the safe box when that fits
+        soft_floor = held_floor = None
         if sz == "wide":
             allm = [SH[i] for i in sorted(SH) if SH[i]["who"] != owner]
             U, figmax, figreach = None, 1.0, 1.0
@@ -903,6 +941,10 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
             lam_s = sum(ms["lam"] for ms in allm) / len(allm)
             # the whole cast, each face through its own layer (characters may stand at different depths)
             sub_boxes = [(ms["face"], ms["lam"]) for ms in allm]
+            # G14: what they hold is key action too (PLATFORM_SPECS): the frame moves to keep it in the safe box,
+            # pulling back at most HELD_PULL when only that fits
+            held_boxes = [(hb, ms["lam"]) for ms in allm for hb in ms["held"]]
+            held_floor = Mag * HELD_PULL
         elif sz == "full":
             top = f["face"][1]
             Mag = ((vy + vh * .955) - (S[1] + vh * .012)) / max(1.0, f["ground"] - top)
@@ -916,6 +958,8 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
                 anchor = (f["head"][0], top)
                 target = ((S[0] + S[2]) / 2, S[1] + vh * .012)
             sub_boxes = [(b, f["lam"]) for b in [f["face"]] + f["key_hands"]]
+            held_boxes = [(hb, f["lam"]) for hb in f["held"]]
+            held_floor = max(Mag * HELD_PULL, (BANDS["full"]["face"][0] + BAND_MARGIN) * vh / max(1.0, box_h(f["face"])))
             # head to feet: the soles stay in the frame through the camera move (a push-in pulls back first)
             bb = f["body"]
             frame_boxes = [((bb[0], f["ground"] - 2.0, bb[2], f["ground"]), f["lam"])]
@@ -957,6 +1001,11 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
                     slack = (vy + vh * .96) - (S[1] + vh * .02) - span
                     if slack > 0:
                         target = (target[0], target[1] + TWO_SHOT_HEADROOM * slack)
+            if sz == "medium" and f["held"]:
+                # G14: a held object is key action: pull back (inside the medium band) until it is in the safe box
+                held_boxes = [(hb, f["lam"]) for hb in f["held"]]
+                held_floor = max((BANDS["medium"]["face"][0] + BAND_MARGIN) * vh / max(1.0, box_h(f["face"])),
+                                 MEDIUM_KNEE_MARGIN * ((vy + vh) - (S[1] + vh * .02)) / max(1.0, f["knee"] - top))
             if sz == "medium" and f["gesture_hands"]:
                 # a medium keeps a gesture's hands inside the frame (not the safe box: body language, not key
                 # action) when that fits without leaving the size band: pull back down to MEDIUM_HANDS_FACE at
@@ -1033,6 +1082,7 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
     frame_in = (vx + FRAME_INSET * vw, vy, vx + vw * (1 - FRAME_INSET), vy + vh)
     frame_v = (vx, vy, vx + vw, vy + vh - 1.0)
     use_soft = [bool(soft_boxes)]
+    use_held = [bool(held_boxes) and held_floor is not None]
 
     def focus_shift(cam):
         """-> (dx, dy) that brings every subject box into the allowed region (the safe box through the whole
@@ -1040,7 +1090,8 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
         rolled = rest_dyn(cam)
         lo_x, hi_x, lo_y, hi_y = -1e9, 1e9, -1e9, 1e9
         boxes = [(b, lm, S) for b, lm in sub_boxes] + [(b, lm, frame_v) for b, lm in frame_boxes] + \
-            ([(b, lm, frame_in) for b, lm in soft_boxes] if use_soft[0] else [])
+            ([(b, lm, frame_in) for b, lm in soft_boxes] if use_soft[0] else []) + \
+            ([(b, lm, S) for b, lm in held_boxes] if use_held[0] else [])
         for b, lm, reg in boxes:
             allowed = move_region(reg, cam.Q, zr, pdx, pdy)
             sb_ = box_through(then(cam.layer(lm), rolled), b)
@@ -1067,6 +1118,12 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
                     Mag *= .97                  # pull back (inside the band) until the gesture's hands fit
                     continue
                 use_soft[0] = False             # they do not fit inside the band: let the frame cut them
+                continue
+            if use_held[0]:
+                if Mag * .97 >= held_floor:
+                    Mag *= .97                  # pull back (inside the band) until the held object is safe
+                    continue
+                use_held[0] = False             # it does not fit: the faces' safety decides alone
                 continue
             Mag *= .96
             continue
@@ -1128,6 +1185,10 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
     else:
         cam.horizon = None
         cam.horizon_span = None
+    cam.eye_y = None
+    if foc and foc[0].get("eyes"):
+        eb_ = box_through(then(cam.layer(foc[0]["lam"]), rolled), foc[0]["eyes"])
+        cam.eye_y = (eb_[1] + eb_[3]) / 2
     cam.has_reach = has_reach
     cam.move_fit = None
     if reach < 1.0 and has_reach:
@@ -1143,6 +1204,14 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
         sb_ = box_through(then(cam.layer(foc[0]["lam"]), rest_dyn(cam)), foc[0]["face"])
         cam.Qz = ((sb_[0] + sb_[2]) / 2, (sb_[1] + sb_[3]) / 2)
     clear_lines(cam, SH, owner)
+    if cam.line_why == "no-room" and not sp.get("lens") and sz in LINE_ZOOM_SIZES and not is_track(shot):
+        # G14: a dolly close-up grows the face faster than the far wall, so the wall's strong lines end up closer
+        # together than a face's chin-and-neck band and no set cheat clears them. A long lens (zoom) keeps the
+        # wall's proportions to the face, as a film crew shoots a close-up on a longer lens
+        alt = _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, dict(sp, lens="zoom"), mask, owner, wide_pull,
+                     reach)
+        if alt.line_why != "no-room" and alt.band_ok:
+            return alt
     clear_set(cam, SH, owner, bgp, d)
     cam.track = None
     if is_track(shot):
@@ -1367,7 +1436,7 @@ def clear_lines(cam, SH, owner):
     big face (up to LINE_CHEAT of the frame height, while the frame stays on the drawn set), as a crew re-sets the
     camera height for a close-up. cam.set_dy: the cheat (wall design units, added to the wall layer's shift);
     cam.line_why: None, 'cheated', 'feet-visible' or 'no-room' (a tangent left in)."""
-    cam.set_dy, cam.line_why, cam.lines = 0.0, None, []
+    cam.set_dy, cam.line_why, cam.lines, cam.line_hit = 0.0, None, [], False
     lines = bg2.set_lines(cam.bg) if bg2.has(cam.bg) else []
     if not lines or cam.view != "front":
         return
@@ -1399,6 +1468,15 @@ def clear_lines(cam, SH, owner):
     # at rest or from the acting, are then known and reported, not cheated)
     if any(fig[3] < vy + vh * (1 + LINE_FEET_MARGIN) and fig[2] > vx and fig[0] < vx + vw for _, fig in figs):
         cam.line_why = "feet-visible"
+        # G14: is there a tangent at rest, with a wider margin for the acting and a walk's bob? (_solve_height then
+        # tries a slightly higher / lower camera, a wide also a slightly looser frame)
+        full = then(cam.layer(cam.lam_w, cam.shift_w), rolled)
+        for b0, b1, fb in line_bands(faces, vh, LINE_RETRY_PAD):
+            xc = (fb[0] + fb[2]) / 2
+            for ln in lines:
+                ya, yb = sorted((_line_y(full, ln["y0"], xc), _line_y(full, ln["y1"], xc)))
+                if vy <= yb and ya <= vy + vh and yb > b0 and ya < b1:
+                    cam.line_hit = True
         return
     hits = [h for h in screen(0.0) if h[1] > h[2] and h[0] < h[3]]
     if not hits:
@@ -1881,7 +1959,13 @@ def _pane_cam(R, si, d, shot, view, vp, j, maskinfo, bgname, bgp, style):
         cache[key] = cam
         return cam
     rest = {}
-    samples = sorted({round(min(.35, d * .5), 4), round(d * .5, 4), round(max(0.0, d - .15), 4)})
+    samples = {round(min(.35, d * .5), 4), round(d * .5, 4), round(max(0.0, d - .15), 4)}
+    # a sit / stand leans the body forward and down mid-action: the framing measures that lean too
+    from . import contact
+    for a in contact.actions(shot, d):
+        if a["kind"] in ("sit", "stand") and 0.0 <= a["at"] < d:
+            samples.update(round(min(d, a["at"] + a["dur"] * u), 4) for u in ACTION_LEAN_U)
+    samples = sorted(samples)
     for ts in samples:
         for st in _stage(R, shot, view, ts, d, .3 if shot.get("speaker") else 0.0, bgname, bgp, style):
             ms = measure(st)

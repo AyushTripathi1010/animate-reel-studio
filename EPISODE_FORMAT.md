@@ -197,7 +197,7 @@ Only these folders and file types are used. Paths inside the YAML are **relative
 | `fx` | format 2: flat accents: `[{id: pow, at: 0.5s, text: "DHADAAM!"}, {id: sweat, of: pappu}, {id: rain}]` |
 | `beat` | format 2: the story beat of the shot (see Allowed values: `hook`, `setup`, `trouble`, `escalation`, `turn`, `climax`, `cliffhanger`, `recap`, `punchline`, `scare`, `reaction`, `fact`, `clue`, `gag`). `punchline` / `scare` get a pause before the line and the checklist looks for a reaction after it; the last shot's beat is the ending's peak |
 | `location` | format 2: a location id (`locations/<id>.yaml`: layers, pieces, background life, must-show details); `background` is the same key (format 1 names map onto locations) |
-| `grade` | format 2: colour grade of the shot: `night`, `dusk`, `dawn`, `day` |
+| `grade` | format 2: colour grade of the shot (a flat tint over the finished frame): `warm`, `cool`, `night`, `dawn`, `dusk`, `day` (none), `golden`, `sepia`, `dread`, `romance`, a mood palette name (`horror`, `romance`, ... skill §10), a hex colour, or `{color, amount: 0-0.6, mode: soft-light\|multiply\|overlay}` |
 | `background_people` | format 2: extras for this shot (overrides the episode's) |
 | `zoom_punch` | `true` / `false`: the genre's automatic zoom punch on this shot (off in format 2 unless written) |
 | `time` | shot-list metadata: the planned time range, `"3.7-5.6s"` (not used for timing) |

@@ -22,6 +22,8 @@ from .acting_gate import _visible
 MIN_SHAPES = 3
 BROW_MIN = .2
 CLOSED_DRAWN = {"closed", "flat", "smirk", "crooked", "pursed", "wavy"}
+# the drawn mouths of one audio shape in different moods (engine/rig.py VIS_WIDE / VIS_SMALL): one family each
+DRAWN_FAMILY = {"grin": "wide", "shout": "wide", "teeth": "small"}
 
 
 def _speaker_frames(tel):
@@ -75,11 +77,18 @@ def check(tel):
                 seq.append(None)
                 continue
             act = ch["act"]
-            tl = fr["t"] - lead
+            # the shot time from the frame number (telemetry rounds t to 1 ms: t - lead could land a hair under a
+            # frame boundary the renderer, with the exact time, put on the other side)
+            tl = round(fr["t"] * fps) / fps - lead
             j = int(math.floor(tl * fps + 1e-6)) + lead_frames       # the analysis frame shown (lipsync.at)
             if a <= j < b and act.get("vis") is not None:
                 drawn.append(act["mouth_shape"])
-            seq.append((act["mouth_shape"], ch.get("mood"), act.get("vis") is not None))
+            # the hold check compares shape families: the closed-lip drawings (closed, pursed, flat, ...) are one
+            # shape, and so are a mood's drawings of one open shape (wide / grin / shout): a mood blend may switch
+            # the drawing of a held shape from one frame to the next
+            fam = "closed" if act["mouth_shape"] in CLOSED_DRAWN else DRAWN_FAMILY.get(act["mouth_shape"],
+                                                                                        act["mouth_shape"])
+            seq.append((fam, ch.get("mood"), act.get("vis") is not None))
             # gaps: the frame's audio (shifted by the lead) lies wholly inside a pause
             for s0, e0 in L["pauses"]:
                 if s0 - 1e-6 <= j / fps and (j + 1) / fps <= e0 + 1e-6:

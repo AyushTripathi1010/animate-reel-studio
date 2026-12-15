@@ -181,7 +181,7 @@ def stand_line(bgname, bgp=None):
 # gestures whose hand IS the key action (skill: key action inside the safe box): a thumbs-up, a point, a wave,
 # something held up. Their hands join the face in the horizontal safe fit. Whole-body reactions (hands-up, shrug,
 # open arms, cower) are body language, not key action: their hands may reach past the safe edge, as before.
-ACTION_GESTURES = {"point", "point-up", "thumbs-up", "wave", "phone", "snatch", "texting", "hold"}
+ACTION_GESTURES = {"point", "point-up", "thumbs-up", "wave", "phone", "snatch", "texting", "hold", "hold-up"}
 _ACT_CACHE = {}
 
 
@@ -449,8 +449,11 @@ def place_cast(cast, shot, view, R, t, d, bgname=None, bgp=None, allowed=None, w
         st["x"], st["y"] = st["root"][0], st["root"][1] - hc * k
         st["face"] = (st["x"], st["y"])
         st["s"] = 80 * k / 175          # legacy-equivalent scale for props anchored to a character (`of:`)
+    hold_up = bool(R.get("v2")) and shot.get("size") == "medium"
     for st in out:
         st["type_gesture"] = tg
+        if hold_up:
+            st["hold_up"] = True
     # reach clearance first on the plain poses: the contact verbs build their before / after poses (where a hand
     # comes from and goes back to) from cleared poses, so an action never starts from a hand on the partner
     _reach_clearance(out)
@@ -961,6 +964,9 @@ def _pose_kw(st):
     if item and (not given or gesture in (None, "none")):
         gesture = "hold"                     # holding something at the chest, fingers over it (an explicit
                                              # `gesture: none` must not drop the object: it would vanish)
+    if gesture == "hold" and st.get("hold_up") and rig.hold_up_ok(item):
+        gesture = "hold-up"                  # G14: a medium shot shows a small held object at the upper chest (a
+                                             # tall one, a report card, would cover the mouth: it stays at "hold")
     if st.get("act_gesture") is not None:
         gesture = st["act_gesture"]          # S8/S9 contact: the gesture of the pre / post state of an action
     kw = dict(f=st["f"], ht=st["ht"], mood=st["mood"], gesture=gesture, side=st["side"], t=st["t"],

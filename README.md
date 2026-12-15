@@ -185,6 +185,46 @@ nothing in them is ever executed. Put `style: whisper` / `style: loud` on whispe
 - Render from the command line: `app-env/bin/python -m engine.render episodes/part1.yaml converted/part1 videos/part1.mp4 [--no-censor]`
 - Architecture notes: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Episode schema: [`EPISODE_FORMAT.md`](EPISODE_FORMAT.md).
 
+## Engine v2 (format 2)
+
+An episode with `format: 2` is drawn by the new pycairo engine at 1080x1920, 30 fps. Format-1 episodes (Part 1,
+the old samples) still render exactly as before. Format 2 adds:
+
+- full-body rigged characters;
+- shot sizes, angles and camera moves solved per shot;
+- eyelines, contact (give, handshake, hug, sit, stand) and acting;
+- audio-driven lipsync;
+- redrawn locations with colour grades;
+- generated sound (stems, ducking, ambience, climax silence);
+- data inserts and FX accents.
+
+Every render writes a telemetry sidecar (`<video>.direction.json`). The direction checker turns it into the 14-line
+checklist that the Video card shows. The schema, with every key, is in [`EPISODE_FORMAT.md`](EPISODE_FORMAT.md). The
+stage-by-stage log is [`docs/ENGINE_V2_LOG.md`](docs/ENGINE_V2_LOG.md).
+
+- **Model sheets**: `characters/sheets/<id>.png` (2400x1560) shows front, 3/4 and side views on one ground line
+  with a height ruler, six expressions and the colour swatches for each of the 12 permanent characters:
+  - Bunty, Pappu, Sharma Sir, the Principal, Riya and Mummy;
+  - the Narrator, Dadi, Chintu and Arjun;
+  - Tommy and the Chudail.
+
+  To redraw them, run `app-env/bin/python -m engine.sheets`. Add `--golden` to re-bless the regression goldens after an intended change.
+- **Samples**: `samples/v2/*.yaml` holds one short reel per genre, each 10-22 s with the permanent cast:
+  - comedy test scene;
+  - classroom hook;
+  - horror;
+  - facts;
+  - romance;
+  - motivation;
+  - kids.
+
+  To render them all, run `app-env/bin/python tools/v2_samples.py [IDS] [--out DIR] [--keys]`. The voices are synthetic and text-driven
+  (`engine/synthvoice.py`), so no recordings are needed. The tool renders each sample, runs the checker and writes
+  a 4 fps strip, a shot sheet and (with `--keys`) key frames. It exits 1 if any automated checklist line does not
+  pass.
+- **Check one video**: `app-env/bin/python tools/direction_check.py EPISODE.yaml --video VIDEO.mp4` (no video: a dry run).
+- **Shot list text** (skill §14) <-> YAML: `app-env/bin/python tools/shotlist.py export|import`.
+
 Your data stays out of git: `voices/`, `raw/`, `clean/`, `converted/`, `videos/`, `state/`, `jobs/`, venvs, `seed-vc/`,
 `tools/iso/iso` and model caches are ignored. Videos are `videos/<episode>/uncensored.mp4` and `videos/<episode>/clean.mp4`
 (older `videos/<episode>.mp4` / `<episode>_clean.mp4` files are moved there once).
@@ -194,6 +234,10 @@ Your data stays out of git: `voices/`, `raw/`, `clean/`, `converted/`, `videos/`
 ```bash
 app-env/bin/python -m pytest tests -q
 ```
+
+Engine v2 tests are `tests/test_engine_v2_*.py`. `tests/test_engine_v2_samples.py` renders three of the v2 samples
+and requires every automated checklist line to pass. Set `REEL_TEST_V2_SAMPLES=all` to render all seven (about 2
+minutes).
 
 Covers script parsing, line styles, file naming, job queues, upload/zip safety, pack import, the pipeline states
 and the Autopilot timing (with fake clean / Seed-VC workers that speak the real protocol), the Studio page

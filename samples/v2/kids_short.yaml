@@ -1,0 +1,94 @@
+# Engine v2 (G14 / S18) kids sample (skill §12 kids: clear shapes, bigger gestures, gentler cuts of 2-3 s). Chintu
+# runs to Dadi with his maths test: a hundred! Dadi reads it upside down. Tommy the dog laughs first. Original story
+# and art.
+format: 2
+id: v2_kids_short
+title: "Poore Sau!"
+series: "Engine v2 samples"
+part: 1
+genre: kids
+language: hinglish
+target_seconds: 17
+captions: false
+characters: [chintu, dadi, tommy]
+shots:
+  - id: 01_chintu
+    beat: hook
+    speaker: chintu
+    dialogue: "Dadi! Maths mein poore sau!"
+    direction: "Bursting with pride, fists up (the test comes into view as he runs in, next shot)"
+    style: loud
+    location: kids_room
+    size: close-up        # a kid's big head and a tall card: a held card would sit under the UI band here
+    camera: {move: push-in, amount: 0.08}
+    cast:
+      - {who: chintu, mood: happy, gesture: hands-up, look: [0.7, 0]}
+    fx:
+      - {id: sparkles, of: chintu, part: head, at: "0.4s"}
+    min_seconds: 2.4
+
+  - id: 02_dadi
+    beat: setup
+    speaker: dadi
+    dialogue: "Sach mein? Dikhao toh, beta!"
+    direction: "Delighted, opening her arms"
+    location: kids_room
+    size: wide
+    cast:
+      - {who: dadi, mood: happy, position: right, gesture: open-arms}
+      - {who: chintu, mood: happy, position: left, held: report-card, walk: {from: off-left, start: "0s", end: "1.2s"}}
+    min_seconds: 2.6
+
+  - id: 03_chintu
+    beat: turn
+    speaker: chintu
+    dialogue: "Yeh lo! Dekho, dekho!"
+    direction: "Hands it over, bouncing"
+    location: kids_room
+    size: two-shot
+    cast:
+      - {who: chintu, mood: happy, position: left, held: report-card}
+      - {who: dadi, mood: happy, position: right}
+    action:
+      - {give: {from: chintu, to: dadi, item: report-card}, at: "0.3s", dur: "1.2s"}
+    min_seconds: 2.4
+
+  - id: 04_dadi
+    beat: punchline
+    speaker: dadi
+    dialogue: "Arre beta... yeh sau nahi, das hai!"
+    direction: "Peering through her glasses, sweetly"
+    location: kids_room
+    size: medium
+    angle: low
+    sound: {climax: true}
+    cast:
+      - {who: dadi, mood: [{t: 0, mood: confused}, {t: "55%", mood: laugh}], held: report-card}
+    min_seconds: 2.6
+
+  - id: s05_room
+    beat: reaction
+    location: kids_room
+    size: wide
+    cast:
+      - {who: chintu, mood: embarrassed, position: left}
+      - {who: tommy, mood: idle, position: center}
+      - {who: dadi, mood: happy, position: right}
+    react: {at: "0.1s", mood: laugh, who: [tommy, dadi], leader: tommy}
+    sfx:
+      - {name: boing, at: 0.15}
+    min_seconds: 1.8
+
+  - id: 06_chintu
+    beat: cliffhanger
+    speaker: chintu
+    dialogue: "Toh agli baar... hazaar laaunga!"
+    direction: "Determined, fist up"
+    location: kids_room
+    size: close-up
+    angle: low
+    cast:
+      - {who: chintu, mood: determined, gesture: fist, look: [0.6, -0.3]}
+    fx:
+      - {id: sparkles, of: chintu, part: head, at: "0.8s"}
+    min_seconds: 2.4

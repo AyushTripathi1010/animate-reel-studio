@@ -87,7 +87,9 @@ def height_ratio(tel, tol=HEIGHT_TOL, humans_only=True):
     (breathing, a lean, a cower) stays in and must fit the tolerance. -> (max relative error, pairs checked, bad)."""
     worst, n, bad = 0.0, 0, []
     for fr in tel["frames"]:
-        chs = [ch for ch in fr.get("chars", []) if _standing(ch) and ch.get("height")
+        # a walker mid-stride is shorter by design (legs apart, the body bob: the walk gate measures that), so
+        # only figures standing in place are compared
+        chs = [ch for ch in fr.get("chars", []) if _standing(ch) and ch.get("height") and not ch.get("walk")
                and (not humans_only or ch["rig"].get("j")) and ch["rig"].get("crouch", 0.0) <= CROUCH_SKIP]
         for i in range(len(chs)):
             for j in range(i + 1, len(chs)):

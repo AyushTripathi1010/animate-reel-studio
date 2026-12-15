@@ -30,7 +30,10 @@ reel_studio/
   roster/roster.yaml     character roles + domain tags (app-writable, tracked: edits show as git diffs)
   directions/<domain>.md domain briefs (front matter label/genre/languages; _TEMPLATE.md); read-only in the app
   tools/seed_cast.py     idempotent seeding of the cast voices (writes only voices/**)
-  samples/               shipped sample episodes (horror, motivational)
+  samples/               shipped sample episodes (format 1: horror, motivational; format 2: v2_*.yaml)
+  samples/v2/            engine v2 sample reels, one per genre (tools/v2_samples.py renders + checks them)
+  locations/<id>.yaml    engine v2 location library (layers, set pieces, grade, ambience)
+  characters/sheets/     engine v2 model sheets (python -m engine.sheets)
   assets/                user uploaded music / sfx / images (gitignored: assets/user/)
   voices/<char>.wav      reference voice, normal style          (gitignored)
   voices/<char>__whisper.wav, voices/<char>__loud.wav   optional per-style references
@@ -115,6 +118,46 @@ render.render_shot_preview(episode: dict, shot_index: int, out_png, t: float | N
       # single frame, no audio needed (fake mouth level)
 python -m engine.render EPISODE.yaml AUDIO_DIR OUT.mp4 [--no-censor]       # CLI
 ```
+
+## Engine v2 (format 2)
+
+`format: 2` episodes take the v2 path in `render.render_episode`. Format 1 is unchanged and kept by the legacy
+SSIM gate (`tools/golden.py check`, SSIM >= 0.99). The stage-by-stage log, with gates and known issues, is
+`docs/ENGINE_V2_LOG.md`.
+
+The engine runs these stages for each frame:
+
+1. **Staging.** `shots.resolve_cast` -> `stage2.place_cast` places the cast in the world with positions, rows,
+   walks (`walk.py`), eyelines and turns (`eyeline.py`), contact actions (`contact.py`: give, handshake, hug, sit,
+   stand, held items) and acting (`acting.py`: mood blends, react waves, holds).
+2. **Rig.** `rig.py` builds full-body characters from `characters/<id>.yaml` (`v2:` block). It poses them with
+   gestures, hand kinds, held items and audio visemes (`lipsync.py`), then draws them flat (`flat.py`).
+3. **Camera.** `framing.py` solves each shot once, from rest measures of the cast sampled over the shot,
+   including the lean of a sit / stand. The solve covers the size band, angle, camera height and horizon, the
+   lens (dolly or zoom), the platform safe box for faces and held objects, and set-line tangents.
+   `camera.py` adds the moves (push, pan, track, punch, shake) and `transitions.py` the cuts. `topview.py`
+   handles `angle: top`.
+4. **World.** `locations.py` + `bg2.py` + `pieces.py` draw the redrawn location layers, set pieces, background
+   life and colour grade. The art is all original and flat.
+5. **Extras.** `inserts.py` (data cards, native or Manim), `physics.py` (baked props), `fx.py` (accents).
+6. **Sound.** `sound.py` builds the stems (voice, music, ambience, sfx, foley), ducking, climax silence and the
+   beat grid, then mixes to -14 LUFS.
+7. **Telemetry.** `telemetry.py` and `textlog.py` write `<video>.direction.json`: per-frame boxes for faces,
+   hands, held objects and texts, plus the camera, mouths, moods and the audio events. The picture, the telemetry
+   and the matte come from one layer list.
+
+Gates read the telemetry, never the pixels alone:
+
+- `direction_check.py` gives the skill §17 checklist (14 lines). It uses `*_gate.py` for the rig, eyeline, contact,
+  acting, lipsync, camera, location, sound and extras. Thresholds live in `DEFAULT_DIRECTION` and in
+  `presets/<genre>.yaml` `direction:`.
+- `shotlist.py` converts skill §14 text <-> YAML.
+- `synthvoice.py` is a deterministic, text-driven synthetic voice (formant vowels, closures, hiss, pauses at
+  punctuation, stressed CAPS / "!" words). Tests and `tools/v2_samples.py` use it to render samples without
+  recordings. It is not a TTS: it only gives the lipsync and sound gates realistic audio structure.
+
+Genre values live in `presets/<genre>.yaml`. Locations live in `locations/<id>.yaml` and characters in
+`characters/<id>.yaml`. The engine code holds none of them.
 
 ## Backend (FastAPI, 127.0.0.1:8765)
 

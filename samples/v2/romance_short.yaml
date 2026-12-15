@@ -1,0 +1,90 @@
+# Engine v2 (G14 / S18) romance sample (skill §12 drama and romance: longer holds of 2-3 s, eyes and hands, slow
+# push, warm light, meaningful silence). At the chai tapri, Arjun brings Riya a chai every evening. Today she tells
+# him she does not even drink chai. Original story and art.
+format: 2
+id: v2_romance_short
+title: "Ek Cutting"
+series: "Engine v2 samples"
+part: 1
+genre: romance
+language: hinglish
+target_seconds: 18
+captions: false
+characters: [riya, arjun]
+shots:
+  - id: 01_riya
+    beat: hook
+    speaker: riya
+    dialogue: "Yeh ladka roz, theek chhe baje, do chai lekar aata hai."
+    direction: "Soft, amused, watching him come"
+    location: chai_tapri
+    size: close-up
+    camera: {move: slow-push, amount: 0.08}
+    cast:
+      - {who: riya, mood: [{t: 0, mood: idle}, {t: "60%", mood: embarrassed}], look: [0.8, 0]}
+    min_seconds: 3.0
+
+  - id: 02_arjun
+    beat: setup
+    speaker: arjun
+    dialogue: "Ek cutting aapke liye."
+    direction: "Walks up, a little nervous"
+    location: chai_tapri
+    size: wide
+    cast:
+      - {who: riya, mood: embarrassed, position: left}
+      - {who: arjun, mood: happy, position: right, held: cup, walk: {from: off-right, start: "0s", end: "1.4s"}}
+    min_seconds: 2.8
+
+  - id: 03_riya
+    beat: turn
+    speaker: riya
+    dialogue: "Thank you..."
+    direction: "Takes it, their hands touch"
+    location: chai_tapri
+    size: two-shot
+    cast:
+      - {who: riya, mood: embarrassed, position: left}
+      - {who: arjun, mood: love, position: right, held: cup}
+    action:
+      - {give: {from: arjun, to: riya, item: cup}, at: "0.3s", dur: "1.4s"}
+    min_seconds: 2.6
+
+  - id: 04_riya
+    beat: punchline
+    speaker: riya
+    dialogue: "Waise... main chai peeti hi nahi."
+    direction: "Gentle, guilty smile"
+    location: chai_tapri
+    size: medium
+    angle: high
+    sound: {climax: true}
+    cast:
+      - {who: riya, mood: [{t: 0, mood: embarrassed}, {t: "50%", mood: happy}], held: cup}
+    min_seconds: 2.6
+
+  - id: s05_arjun
+    beat: reaction
+    location: chai_tapri
+    size: close-up
+    angle: low
+    cast:
+      - {who: arjun, mood: [{t: 0, mood: shocked}, {t: "55%", mood: embarrassed}], gesture: hand-on-neck}
+    sfx:
+      - {name: pop, at: 0.1}
+    min_seconds: 1.6
+
+  - id: 06_riya
+    beat: cliffhanger
+    speaker: riya
+    dialogue: "Par kal bhi... zaroor aana."
+    direction: "Looks away, smiling"
+    location: chai_tapri
+    size: two-shot
+    camera: {move: slow-push, amount: 0.06}
+    cast:
+      - {who: riya, mood: love, position: left, held: cup}
+      - {who: arjun, mood: happy, position: right}
+    fx:
+      - {id: hearts, of: arjun, part: head, at: "1.0s"}
+    min_seconds: 2.2

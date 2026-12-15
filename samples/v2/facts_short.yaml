@@ -1,0 +1,122 @@
+# Engine v2 (G14 / S18) facts sample (skill §12 facts: hook with the most surprising verified point; one fact per
+# beat, shown with a data card; a host reacts and points; end with the biggest fact). On a rooftop at sunrise.
+# Facts and sources (checked):
+#   Sunlight takes about 8 minutes 20 seconds (about 8.3 minutes) to reach the Earth (NASA, "Sun: Facts";
+#   1 au = 149,597,870.7 km, IAU 2012).
+#   The speed of light in vacuum is exactly 299,792.458 km/s (SI definition of the metre, BIPM).
+#   Moonlight takes about 1.3 s (384,400 km mean distance, NASA Moon fact sheet / 299,792 km/s).
+#   The next nearest star, Proxima Centauri, is about 4.2 light-years away (NASA).
+format: 2
+id: v2_facts_short
+title: "Purana Sooraj"
+series: "Engine v2 samples"
+part: 1
+genre: facts
+language: hinglish
+target_seconds: 18
+captions: false
+characters: [narrator, chintu]
+shots:
+  - id: 01_narrator
+    beat: hook
+    speaker: narrator
+    dialogue: "Jo sooraj tum abhi dekh rahe ho, woh aath minute purana hai!"
+    direction: "Excited, pointing up at the card"
+    location: rooftop_sunrise
+    size: full
+    cast:
+      - {who: narrator, mood: happy, gesture: point-up}
+    insert:
+      kind: count_up
+      title: "सूरज की रोशनी को पृथ्वी तक"
+      from: 0
+      to: 8.3
+      decimals: 1
+      suffix: " मिनट"
+      label: "लगभग 8 मिनट 20 सेकंड"
+      box: top
+      source: "NASA; 1 au = 149,597,870.7 km (IAU)"
+    min_seconds: 3.6
+
+  - id: 02_chintu
+    beat: setup
+    speaker: chintu
+    dialogue: "Aath minute? Matlab roshni late aati hai?"
+    direction: "Confused, scratching his head"
+    location: rooftop_sunrise
+    size: two-shot
+    camera: {move: slow-push, amount: 0.06}
+    cast:
+      - {who: chintu, mood: confused, position: left, gesture: scratch-head}
+      - {who: narrator, mood: smug, position: right}
+    min_seconds: 2.6
+
+  - id: 03_narrator
+    beat: fact
+    speaker: narrator
+    dialogue: "Roshni ek second mein teen lakh kilometre chalti hai."
+    direction: "Proud, counting along with the card"
+    location: rooftop_sunrise
+    size: full
+    angle: low
+    cast:
+      - {who: narrator, mood: determined, gesture: point-up}
+    insert:
+      kind: count_up
+      title: "रोशनी की रफ़्तार"
+      from: 0
+      to: 299792
+      grouping: indian
+      suffix: " km/s"
+      label: "एक सेकंड में"
+      box: top
+      source: "BIPM, SI definition of the metre"
+    min_seconds: 3.4
+
+  - id: 04_narrator
+    beat: fact
+    speaker: narrator
+    dialogue: "Chaand tak sava second, sooraj tak aath minute, aur agle taare tak... chaar saal!"
+    direction: "Building up, one stop at a time"
+    location: rooftop_sunrise
+    size: wide
+    cast:
+      - {who: narrator, mood: happy, position: right, gesture: point-up}
+      - {who: chintu, mood: shocked, position: left}
+    insert:
+      kind: timeline
+      title: "रोशनी का सफ़र"
+      events:
+        - {label: "चाँद", text: "1.3 सेकंड"}       # short labels: three long ones touch on a 3-stop line
+        - {label: "सूरज", text: "8.3 मिनट"}
+        - {label: "तारा", text: "4.2 साल"}
+      box: top
+      source: "NASA (Moon fact sheet, Proxima Centauri)"
+    min_seconds: 4.4
+
+  - id: 05_chintu
+    beat: fact
+    speaker: chintu
+    dialogue: "Matlab hum hamesha purana aasmaan dekhte hain?!"
+    direction: "Mind blown, looking up"
+    style: loud
+    location: rooftop_sunrise
+    sound: {climax: true}
+    size: close-up
+    angle: low
+    camera: {move: slow-push, amount: 0.08}
+    cast:
+      - {who: chintu, mood: shocked, look: up}
+    fx:
+      - {id: sparkles, of: chintu, part: head, at: "0.3s"}
+    min_seconds: 2.6
+
+  - id: s06_narrator
+    beat: reaction
+    location: rooftop_sunrise
+    size: medium
+    cast:
+      - {who: narrator, mood: [{t: 0, mood: smug}, {t: "30%", mood: happy}], gesture: point-up, look: camera}
+    sfx:
+      - {name: ding, at: 0.3}
+    min_seconds: 1.2

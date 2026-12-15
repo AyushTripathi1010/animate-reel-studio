@@ -1484,13 +1484,14 @@ def draw_prop(c, p, t, d, ctx=None):
 
 # ------------------------------------------------------------------ per-beat colour grade (S15)
 GRADES = {"warm": "ffb347", "cool": "6fa8dc", "night": "1f3a6a", "sepia": "c08a5a", "golden": "ffd27a",
-          "dread": "3a4a5e", "romance": "ff9ec0", "neutral": None, "none": None}
+          "dread": "3a4a5e", "romance": "ff9ec0", "dawn": "ffc48a", "dusk": "f2875a", "day": None, "neutral": None,
+          "none": None}
 
 
 def grade_spec(g):
     """shot `grade:` -> {color, amount, mode} or None. A mood name (skill section 10 palettes: comedy, horror, ...),
     a GRADES name, a hex, or {color, amount (0-0.6), mode (soft-light|multiply|overlay)}."""
-    if g in (None, False, "", "none", "neutral"):
+    if g in (None, False, "", "none", "neutral", "day"):
         return None
     amount, mode = .28, "soft-light"
     if isinstance(g, dict):
@@ -1511,7 +1512,7 @@ def grade_spec(g):
 
 
 def grade_known(g):
-    return g in (None, False, "", "none", "neutral") or grade_spec(g) is not None
+    return g in (None, False, "", "none", "neutral", "day") or grade_spec(g) is not None
 
 
 def apply_grade(surf, g):

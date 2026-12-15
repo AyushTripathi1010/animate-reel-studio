@@ -375,6 +375,10 @@ def check_set_clear(tel, ds):
     title = "Set pieces keep clear of faces and figures (no fan through a head, no sliver props)"
     frs = [fr for fr in tel["frames"] if fr.get("set")]
     if not frs:
+        used = _redrawn_locations(tel)
+        if used:
+            # G14: format 2 on library locations that have no thin / small pieces to keep clear: nothing to check
+            return _item("set_clear", title, "info", detail=f"no thin or small set pieces in {', '.join(used)}")
         return _item("set_clear", title, "not-checked", detail="telemetry has no set pieces (format 1, or no redrawn "
                                                                "location)")
     Wp, Hp = float(tel["width"]), float(tel["height"])
@@ -411,6 +415,14 @@ def check_set_clear(tel, ds):
     return _item("set_clear", title, "fail" if bad else "pass",
                  {"meets": len(items), "cheated": {f"{tel['shots'][s_]['id']}:{pid}": v for (s_, pid), v in cheats.items()},
                   "left_out": {f"{tel['shots'][s_]['id']}:{pid}": w for (s_, pid), w in hidden.items()}}, det, items)
+
+
+def _redrawn_locations(tel):
+    """-> sorted ids of the format-2 library locations the shots use (empty: format 1 / legacy backgrounds only)."""
+    used = (tel.get("locations") or {}).get("used") or {}
+    if tel.get("format") != 2:
+        return []
+    return sorted(k for k, d in used.items() if d and d.get("kind") != "legacy")
 
 
 LAYER_WIDE = {"wide", "extreme-wide", "full", "ews", "ws", "fs", "medium-wide", "mws"}
@@ -492,6 +504,10 @@ def check_set_lines(tel, ds):
     title = "No strong set line along a big face's crown, chin or neck (close shots)"
     frs = [fr for fr in tel["frames"] if fr.get("set_lines") and not (fr.get("cam") or {}).get("snap")]
     if not frs:
+        used = _redrawn_locations(tel)
+        if used:
+            return _item("set_lines", title, "info", detail=f"no strong set lines (cornice, dado, skirting) in "
+                                                            f"{', '.join(used)}")
         return _item("set_lines", title, "not-checked", detail="telemetry has no set lines (format 1, or no redrawn "
                                                                "location)")
     Hp = float(tel["height"])
@@ -505,10 +521,15 @@ def check_set_lines(tel, ds):
         chars = [ch for ch in fr.get("chars", []) if not ch.get("offscreen") and not ch.get("fg")
                  and ch.get("opacity", 1.0) > .05]
         for ln in fr["set_lines"]:
-            vh = (vps[ln["pane"]][3] - vps[ln["pane"]][1]) if vps and ln["pane"] < len(vps) else Hp
+            vp = vps[ln["pane"]] if vps and ln["pane"] < len(vps) else (0.0, 0.0, float(tel["width"]), Hp)
+            vh = vp[3] - vp[1]
             for ch in chars:
                 if ch.get("pane", 0) != ln["pane"]:
                     continue
+                fc = ((ch["face"][0] + ch["face"][2]) / 2, (ch["face"][1] + ch["face"][3]) / 2)
+                if not (vp[0] <= fc[0] <= vp[2] and vp[1] <= fc[1] <= vp[3]):
+                    continue        # as engine/framing.py clear_lines: a face whose centre is off the frame (an
+                                    # insert's owner, the chin at the top edge) is not a face the shot shows
                 for b0, b1, fb in framing.line_bands([ch["face"]], vh):
                     xc = (fb[0] + fb[2]) / 2
                     ya, yb = sorted((y_at(ln["e0"], xc), y_at(ln["e1"], xc)))
@@ -1635,9 +1656,12 @@ def check_key_action_safe(tel, ds):
     for fr in tel["frames"]:
         if (fr.get("cam") or {}).get("snap"):
             continue
+        entering = {c["id"] for c in fr.get("chars", []) if c.get("enter")}
         for o in fr.get("objs", []):
             if o.get("kind") != "held" or not o.get("holder"):
                 continue
+            if o["holder"] in entering:
+                continue            # a walker carrying it on its way in or out (as the platform face check)
             n += 1
             if _outside(o["box"], sb):
                 counts.setdefault((fr["s"], f"{o['holder']}:{o['id']}"), []).append(fr["f"])
