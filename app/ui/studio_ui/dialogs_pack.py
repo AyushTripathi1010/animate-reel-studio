@@ -158,13 +158,14 @@ def from_ai(prefix: str, into: str | None = None) -> list[str] | None:
     return None
 
 
-@st.dialog("Paste pack", width="large", on_dismiss=lambda: _close_ai())
+@st.dialog("Paste AI pack", width="large", on_dismiss=lambda: _close_ai())
 def ai_pack_dialog(ep: str | None):
     from .dialogs import close
     with flow.guard("Pack"):
         into = None
         if ep:
-            if st.toggle("Into this reel", key="ap_into", value=False):
+            if st.toggle("Into this reel", key="ap_into", value=False,
+                         help="Off: the pack becomes a new reel. On: it fills the open reel instead."):
                 into = ep
         done = from_ai("ap", into)
         if done:
@@ -199,20 +200,23 @@ def pack_strip(ep: str):
     ready = ups.get("ready") or []
     with st.container(horizontal=True, gap="small", vertical_alignment="center"):
         if slots:
-            lab = f"Images · {len(empty)} empty" if empty else f"Images · {len(slots)}"
-            if st.button(lab, icon=":material/image:", key="ep_images"):
+            lab = f"Pack images · {len(empty)} to add" if empty else f"Pack images · {len(slots)}"
+            if st.button(lab, icon=":material/image:", key="ep_images",
+                         help="Pictures the pack asked for (phone screens, photo frames): add or replace them"):
                 from .dialogs import open_dialog
                 open_dialog("pack_images", ep=ep)
         if ready:
-            if st.button(f"Upgrades ready · {len(ready)}", icon=":material/upgrade:", key="ep_upgrades",
-                         type="primary"):
+            if st.button(f"Apply {len(ready)} pack upgrade{'s' if len(ready) != 1 else ''}", icon=":material/upgrade:",
+                         key="ep_upgrades", type="primary",
+                         help="Parts of the pack the engine can now draw: apply them to this reel"):
                 out = flow.act("POST", f"/api/reels/{ep}/upgrades/apply", ok="Upgraded")
                 if out is not None:
                     api.invalidate(f"reelpack:{ep}")
                     api.invalidate(f"reel:{ep}")
                     st.rerun()
         elif ups.get("waiting"):
-            flow.muted(f"{len(ups['waiting'])} upgrades waiting for the engine")
+            flow.muted(f"{len(ups['waiting'])} pack item{'s' if len(ups['waiting']) != 1 else ''} will be used when "
+                       "the engine can draw them (nothing to do now)")
         for cid in ups.get("temporary_look") or []:
             flow.muted(f"{cid}: temporary look")
 

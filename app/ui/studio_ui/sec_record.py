@@ -9,6 +9,7 @@ from . import api, dialogs, flow
 
 RECORDED = ("ok", "warn", "accepted")
 STYLES = ("normal", "whisper", "loud")
+DOT_WORD = {"ok": "recorded", "warn": "recorded, check it", "cur": "showing now", "todo": "not recorded yet"}
 
 
 def shot_lines(shots: list[dict]) -> list[dict]:
@@ -147,8 +148,9 @@ def render(P: dict, ep, state: str, nxt, prev):
                         nxt)
         with row:
             flow.close_button("record")
+        flow.hint("record")
         if not lines:
-            flow.muted("No lines")
+            flow.muted("No lines to record yet: add them in step 1 Story.")
             return
         cmap = _cur_map()
         cur = cmap.get(ep)
@@ -165,8 +167,9 @@ def render(P: dict, ep, state: str, nxt, prev):
             for i, l in enumerate(lines):
                 s = status.get(l["id"], "missing")
                 tag = "cur" if l["id"] == cur else "warn" if s == "warn" else "ok" if s in ("ok", "accepted") else "todo"
-                st.button(str(i + 1), key=f"dot__{i}__{tag}", help=l["dialogue"][:80], on_click=_go,
-                          args=(ep, l["id"]))
+                st.button(str(i + 1), key=f"dot__{i}__{tag}",
+                          help=f"Line {i + 1} ({DOT_WORD[tag]}): {l['dialogue'][:80]}",
+                          on_click=_go, args=(ep, l["id"]))
 
         # ---- teleprompter
         sty = line.get("style") or "normal"
@@ -181,8 +184,10 @@ def render(P: dict, ep, state: str, nxt, prev):
         if pending:
             with st.container(key="rs_warn", horizontal=True, vertical_alignment="center"):
                 st.html(f'<div class="rs-warnl">&#9888;&nbsp;{flow.esc(" · ".join(pending["msgs"][:2]))}</div>')
-                st.button("Keep", key="rec_keep", icon=":material/check:", on_click=_keep, args=(ep, cur, ids, status))
-                st.button("Redo", key="rec_redo", type="primary", icon=":material/mic:", on_click=_redo)
+                st.button("Keep this take", key="rec_keep", icon=":material/check:", on_click=_keep,
+                          args=(ep, cur, ids, status), help="Use it anyway and go to the next line")
+                st.button("Record again", key="rec_redo", type="primary", icon=":material/mic:", on_click=_redo,
+                          help="Throw this take away and record the line again")
             with st.container(key="rs_take"):
                 st.audio(api.media_url(f"/api/episodes/{ep}/audio/raw/{cur}", bust))
         else:
@@ -202,10 +207,13 @@ def render(P: dict, ep, state: str, nxt, prev):
 
         # ---- nav row
         with st.container(key="rs_nav", horizontal=True, vertical_alignment="center", horizontal_alignment="distribute"):
-            st.button("Back", key="rec_back", type="tertiary", shortcut="Left",
+            st.button("Previous line", key="rec_back", type="tertiary", shortcut="Left", help="Left arrow key",
                       on_click=_step, args=(ep, ids, cur, -1), disabled=ids.index(cur) == 0)
             with st.container(horizontal=True, width="content", gap="small"):
-                with st.popover("Upload", icon=":material/upload:", type="tertiary"):
+                with st.popover("Upload a take", icon=":material/upload:", type="tertiary",
+                                help="Recorded on your phone? Upload the file for this line, or a .zip with all "
+                                     "lines (files named like the line ids)"):
+                    flow.muted("One file for this line, or a .zip with a file per line.")
                     f = st.file_uploader("Take or zip", type=["wav", "m4a", "mp3", "webm", "ogg", "zip"],
                                          key=f"upl_{ep}_{cur}_{take_no}", label_visibility="collapsed")
                     if f is not None:
@@ -222,9 +230,11 @@ def render(P: dict, ep, state: str, nxt, prev):
                             failed = st.session_state.get("_take_err")
                             if failed and failed[:2] == (ep, cur):
                                 flow.err(st.session_state.get("_take_err_msg") or "Not saved")
-                if st.button("Fix text", key="rec_fix", icon=":material/edit:", type="tertiary"):
+                if st.button("Edit this line", key="rec_fix", icon=":material/edit:", type="tertiary",
+                             help="Fix a typo or change the words, direction or style of this line"):
                     dialogs.open_dialog("line", ep=ep, lid=cur)
-            st.button("Skip", key="rec_skip", type="tertiary",
+            st.button("Next line", key="rec_skip", type="tertiary", help="Right arrow key. The take is not needed "
+                      "now; you can come back to it.",
                       shortcut="Right", on_click=_step, args=(ep, ids, cur, 1), disabled=ids.index(cur) == len(ids) - 1)
 
         # ---- the current take (when re-recording) / last saved
@@ -234,10 +244,11 @@ def render(P: dict, ep, state: str, nxt, prev):
         last = st.session_state.get("rec_last")
         if last and last.get("ep") == ep and last.get("lid") != cur and last.get("lid") in ids:
             with st.container(key="rs_last", horizontal=True, vertical_alignment="center"):
-                st.html(f'<div class="rs-muted">Last · <b>{flow.esc(last["lid"])}</b> '
+                st.html(f'<div class="rs-muted">Saved <b>{flow.esc(last["lid"])}</b> '
                         f'<span class="rs-okl">&#10003;</span></div>')
                 prev_take = next((l.get("has_prev") for l in lines if l["id"] == last["lid"]), True)
                 if prev_take is not False:  # Undo puts the previous take back
-                    st.button("Undo", key="rec_undo", icon=":material/undo:", type="tertiary", on_click=_undo,
-                              args=(ep, last["lid"]))
+                    st.button("Undo last take", key="rec_undo", icon=":material/undo:", type="tertiary",
+                              on_click=_undo, args=(ep, last["lid"]),
+                              help="Put the take you had before back for that line")
         flow.flash_errors()

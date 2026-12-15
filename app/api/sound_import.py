@@ -142,6 +142,15 @@ def _guess_kind(path: Path) -> str:
         return "unknown"
 
 
+def fmt_time(x: float) -> str:
+    """12.0 -> "12.0 s", 72.5 -> "1:12.5" (how the owner types Start at)."""
+    x = max(0.0, float(x))
+    if x < 60:
+        return f"{x:.1f} s"
+    m, sec = divmod(x, 60)
+    return f"{int(m)}:{sec:04.1f}"
+
+
 def decode(path: Path, info: dict, work: Path, offset: float = 0.0) -> Path:
     """Decode the first audio stream to work/out.part.wav (48 kHz mono s16), at most SOUND_DECODE_WINDOW_S."""
     out = work / "out.part.wav"
@@ -186,6 +195,10 @@ def import_file(src: Path, work: Path, original_name: str, offset: float = 0.0) 
         shutil.copyfile(src, tmp)
         src = tmp
     info = probe(src, w)
+    off = max(0.0, float(offset or 0))
+    if off > 0 and info.get("duration") and off >= float(info["duration"]) - 0.01:
+        raise SoundImportError(f"Start at {fmt_time(off)} is after the end of this sound "
+                               f"({fmt_time(float(info['duration']))}). Set Start at to an earlier time, or 0:00.")
     out = decode(src, info, w, offset)
     try:
         a, sr, raw = read_decoded(out)
@@ -195,6 +208,9 @@ def import_file(src: Path, work: Path, original_name: str, offset: float = 0.0) 
         raise SoundImportError("The sound in this file could not be decoded (wrong output rate).")
     dur = len(a) / SR
     if dur < config.SOUND_MIN_S:
+        if off > 0:
+            raise SoundImportError(f"Only {dur:.2f} s of sound is left after Start at {fmt_time(off)} (the sound is "
+                                   f"{fmt_time(float(info.get('duration') or 0))} long). Set Start at earlier.")
         raise SoundImportError(f"The sound is shorter than {config.SOUND_MIN_S:g} s.")
     peak = float(np.abs(a).max()) if len(a) else 0.0
     if peak < 10 ** (-54 / 20):

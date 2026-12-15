@@ -296,7 +296,7 @@ def test_recorder_component_keeps_processing_off():
 def test_video_card_shows_the_cue_count(snd):
     at, _, stub = snd("done")
     ok(at)
-    assert "2 sounds to add in the app" in html(at)
+    assert "2 copied sounds to add in the app yourself" in html(at)
     assert stub.find("GET", "/api/episodes/demo/cues")
 
 

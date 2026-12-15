@@ -89,7 +89,10 @@ def beep_popover(P: dict, ep: str):
     lines = [l for l in lines_of(P, ep) if l.get("dialogue")]
     if not lines:
         return
-    with st.popover("Beep words", icon=":material/volume_off:", width="stretch"):
+    with st.popover("Beep out words", icon=":material/volume_off:", width="stretch",
+                    help="Pick swear words to cover with a beep in the Clean version"):
+        flow.muted("Pick a line, then click the words to beep. Saved as you click; the video updates next time it "
+                   "is made.")
         ids = [l["id"] for l in lines]
         text = {l["id"]: l["dialogue"] for l in lines}
         lid = st.selectbox("Line", ids, key=f"beep_line_{ep}", format_func=lambda i: f"{i} · {text[i][:42]}",
@@ -138,10 +141,12 @@ def checklist_block(ep: str, variant: str):
     groups = rep.get("checklist") or []
     with st.container(key=f"rs_chk_{ep}"):
         with st.container(horizontal=True, gap="small", vertical_alignment="center"):
-            st.html('<div class="vchk-h">Checklist'
-                    + (' <span class="vchk-old">old</span>' if d.get("state") == "stale" else "") + "</div>")
-            if st.button("", key=f"chk_run_{ep}_{variant}", icon=":material/refresh:", type="tertiary",
-                         help="Run the checklist"):
+            st.html('<div class="vchk-h">Quality checklist'
+                    + (' <span class="vchk-old">from an older video</span>' if d.get("state") == "stale" else "")
+                    + "</div>")
+            if st.button("Check again", key=f"chk_run_{ep}_{variant}", icon=":material/refresh:", type="tertiary",
+                         help="Run the checklist on this video (takes a few seconds). Hover an item to see what "
+                              "it checks."):
                 with st.spinner(""):
                     _run_checklist(ep, variant)
                 st.rerun(scope="app")
@@ -152,8 +157,9 @@ def checklist_block(ep: str, variant: str):
                 for g in groups if g["id"] != "watched") + "</div>")
             if d.get("variant"):
                 st.session_state[f"chk_watched_{ep}_{variant}"] = bool(rep.get("watched"))
-                st.checkbox("Watched with sound", key=f"chk_watched_{ep}_{variant}", on_change=_set_watched,
-                            args=(ep, variant))
+                st.checkbox("I watched it start to end with sound", key=f"chk_watched_{ep}_{variant}",
+                            on_change=_set_watched, args=(ep, variant),
+                            help="The last check only you can do. Tick it after watching.")
 
 
 def player(P: dict, ep: str, rd: dict, s: str, ap: dict):
@@ -165,7 +171,8 @@ def player(P: dict, ep: str, rd: dict, s: str, ap: dict):
             choice = "uncensored"
             if len(have) > 1:
                 lab = st.segmented_control("Version", list(VARIANTS), default="Uncensored", key=f"vid_variant_{ep}",
-                                           label_visibility="collapsed", required=True)
+                                           label_visibility="collapsed", required=True,
+                                           help="Uncensored: as recorded. Clean: the beeped words are covered.")
                 choice = VARIANTS.get(lab or "Uncensored", "uncensored")
             elif have:
                 choice = have[0]
@@ -185,9 +192,12 @@ def player(P: dict, ep: str, rd: dict, s: str, ap: dict):
             if remake:
                 flow.action_button("Update video" if have else "Make video", "vid_make", "POST",
                                    f"/api/episodes/{ep}/pipeline/run", json={"stage": "render"}, type="primary",
-                                   icon=":material/movie:", width="stretch")
+                                   icon=":material/movie:", width="stretch",
+                                   help="Make the video again with the latest voices, sounds and beeps")
             if choice in have:
-                st.link_button("Download MP4", api.media_url(f"/api/episodes/{ep}/video/{choice}?download=true", bust),
+                st.link_button("Download video (MP4)",
+                               api.media_url(f"/api/episodes/{ep}/video/{choice}?download=true", bust),
+                               help="Save the video file to Downloads, ready to post",
                                type="secondary" if remake or s == "error" else "primary",
                                icon=":material/download:", width="stretch")
             if s == "error":
@@ -220,7 +230,7 @@ def player(P: dict, ep: str, rd: dict, s: str, ap: dict):
             if choice in have:
                 st.video(api.media_url(f"/api/episodes/{ep}/video/{choice}", bust))
             else:
-                st.html('<div class="rs-noprev">No video yet</div>')
+                st.html('<div class="rs-noprev">No video yet: it appears here when it is made</div>')
 
 
 def render(P: dict, ep, state: str, nxt, prev):
@@ -257,12 +267,20 @@ def render(P: dict, ep, state: str, nxt, prev):
                 if s in ("running", "waiting"):
                     flow.action_button("Stop", "vid_stop", "POST", f"/api/episodes/{ep}/pipeline/stop",
                                        json={"stage": "render"}, ok="Stopped", type="tertiary",
-                                       icon=":material/stop_circle:")
-                with st.popover("", icon=":material/more_horiz:", type="tertiary"):
+                                       icon=":material/stop_circle:", help="Stop making the video")
+                with st.popover("Options", icon=":material/settings:", type="tertiary",
+                                help="Make the video by itself, or make it again"):
                     st.session_state["auto_render"] = bool(ap.get("render", ap.get("on")))
-                    st.toggle("Auto", key="auto_render", on_change=_set_auto, args=(ep,), disabled=not ap.get("on"))
-                    flow.action_button("Make again", "vid_again", "POST", f"/api/episodes/{ep}/pipeline/run",
-                                       json={"stage": "render", "force": True}, icon=":material/replay:")
+                    st.toggle("Make the video by itself", key="auto_render", on_change=_set_auto, args=(ep,),
+                              disabled=not ap.get("on"),
+                              help="Part of Autopilot (top right): turn Autopilot on first" if not ap.get("on") else
+                              "Off: the video waits for you to press Make video")
+                    flow.action_button("Make video again", "vid_again", "POST", f"/api/episodes/{ep}/pipeline/run",
+                                       json={"stage": "render", "force": True}, icon=":material/replay:",
+                                       help="Render again even if nothing changed (the old video is replaced)")
+            flow.hint("render", None if ap.get("on") and ap.get("render", True) else
+                      "Press Make video once every line is voiced (Autopilot is off). Watch it with sound, then "
+                      "download it.")
             if any(exists(vids.get(k)) for k in ("uncensored", "clean")) or s in ("done", "stale"):
                 player(P1, ep, rd, s, ap)
             else:

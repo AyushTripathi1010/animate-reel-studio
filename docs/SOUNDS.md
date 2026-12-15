@@ -3,8 +3,8 @@
 My sounds is your own library of sound effects. You add a sound once, by uploading a file or by recording it, and
 then use it in any reel. Everything stays on this Mac. These notes are a practical guide, not legal advice.
 
-Open it with **Sounds** in the top bar (the whole library), or with **Sounds** on the Episode card (the sounds of the
-open reel).
+Open it with **Sounds** in the top bar (the whole library), or from step 5 **Sounds** on the page: **Add sounds to
+this reel** (the sounds of the open reel) or **Upload or record a sound**.
 
 ## Adding sounds
 
@@ -14,7 +14,8 @@ open reel).
   **video** (MP4, MOV, MKV, WebM ...) also works: only its sound is kept. A **zip** of sounds is unpacked (nested
   zips are skipped).
 * Up to 50 files at once, 500 MB each. A zip may hold 300 files (1 GB unpacked).
-* For a long video, write **Start at (mm:ss)**: the 10 minutes from that point are read. Trim to the exact moment in
+* For a long video, write **Start at (mm:ss)**: the 10 minutes from that point are read. A time after the end of the
+  file is refused in plain words ("Start at 12.0 s is after the end of this sound (8.4 s)"). Trim to the exact moment in
   the next step.
 * Each file becomes a **draft**. A draft that is already in My sounds says "Already in My sounds as ...": press
   **Skip** or **Keep both**. Drafts that you do not save are deleted after 48 hours.
@@ -56,7 +57,8 @@ browser may then clean up the sound).
 **Edit & save** on a draft opens the editor:
 
 * **Trim**: the waveform shows the kept part in pink. The trim starts where the app found the sound (silence cut at
-  both ends). **Auto trim** cuts the silence again after noise reduction.
+  both ends). **Auto trim** cuts the silence again after noise reduction. A steady sound (a fan hum, rain, a crowd)
+  has no quiet start or end, so nothing is cut: the note says "Steady sound", not "Very short".
 * **Fade in / Fade out** (ms): blank = automatic for the category (short fades for hits, longer for beds).
 * **Volume**: on top of the automatic level. Every sound is brought to the loudness of its category (a hit is
   louder than a whoosh, ambience is a quiet bed), so sounds from different sources match.
@@ -65,7 +67,7 @@ browser may then clean up the sound).
 * **Speech cleanup (AI)**: only for spoken meme lines. It removes everything that is not speech. It needs the voice
   cleaner (Setup: Svara environment) and runs on the GPU queue; then turn on **Use cleaned version**.
 * **Preview** plays the sound exactly as it will be saved, with its loudness and any warning.
-* **Details**: name, category, tags (type new ones), genres (empty = all genres), a one-line description, and
+* **Details**: name (a new upload gets a name no other sound or waiting upload has: "Sound 6", "Fahh 2"), category, tags (type new ones), genres (empty = all genres), a one-line description, and
   "has a voice in it".
 
 The original is kept, so **Edit sound** in the library can trim or clean it again later.
@@ -96,7 +98,7 @@ version instead (your voice, the voice converter, a prop), or keep the original 
 
 * **From the library**: a sound's **Add to reel** menu picks the shot (`03 · Pappu: "Arre yaar..."`), the time (**At**,
   seconds from the start of the shot; a negative number counts from the end) and the volume.
-* **This reel** (Sounds on the Episode card) lists every shot with its sounds: change At or Volume and press the
+* **This reel** (step 5: **Add sounds to this reel**) lists every shot with its sounds: change At or Volume and press the
   check mark, remove a sound with the cross, or press **Add sound** to pick one from the library for that shot.
 * **In the YAML** (any format):
 
@@ -107,7 +109,8 @@ version instead (your voice, the voice converter, a prop), or keep the original 
     - {name: thud, at: 0.0}                        # a sound of the reel's own genre (as before)
   ```
 
-  `gain_db` changes the loudness in dB (-40..+20). An unknown id is an error that names the nearest ids.
+  `gain_db` changes the loudness in dB (-40..+20). An unknown id is an error that names the nearest ids; the app's
+  add-sound route answers an unknown id with "Did you mean 'chappal-hit' (Chappal hit)?".
 * **In packs** (written by an AI): `pack_kit/CATALOG.md` lists your sounds under "My sounds" (only sounds that go into
   the video and have **Show in AI catalog** on). Regenerate it with `app-env/bin/python tools/export_catalog.py`. A
   misspelled id is corrected to the nearest one; a pack never adds sounds to the library.
@@ -117,9 +120,11 @@ Built-in sounds (the genre presets' sounds) appear in the library too, marked **
 ## After the render: cues and credits
 
 * `videos/<reel>/<variant>.cues.txt`: one line per Cue only sound: time (mm:ss.d), the sound, where it came from, the
-  nearest line. The Video card shows "N sounds to add in the app" and the sheet.
+  nearest line. The Video card shows "N copied sounds to add in the app yourself" and a **Cue sheet** button: it
+  opens every line in full (long lines wrap), with a copy icon and **Download cue sheet (.txt)**.
 * `videos/<reel>/<variant>.credits.txt`: the credit lines for CC BY and ZapSplat sounds. Paste them into the
-  description. The Video card has a **Credits** button.
+  description. They are in the same **Cue sheet** window (or **Sound credits** when there are no cues), with
+  **Download credits (.txt)**.
 
 ## Deleting and restoring
 

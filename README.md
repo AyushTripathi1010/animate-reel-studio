@@ -40,10 +40,12 @@ Both listen on 127.0.0.1 only. Press Ctrl+C in that Terminal window to stop. Fro
 
 ## The Studio: one page, top to bottom
 
-There is no sidebar and there are no separate pages. Each step is a card; the cards flow down the page joined
-by arrows. Exactly one card is marked **Your turn**, the strip at the top always says what comes next
-(`Next: Record line 3 of 11`, `Working: cleaning + converting (~40 s)`, `Next: Download and post`), and the page
-scrolls to that card. Finished cards fold into one row with an **Edit** button.
+There is no sidebar and there are no separate pages. The **top bar** holds the three libraries (**Characters**,
+**Voices**, **Sounds**); under it the **reel bar** picks the open reel and has **New reel**. Then a 7-step
+**progress bar** (it stays at the top while you scroll; click a step to jump to it) and the "Next" strip, which
+always says what comes next (`Next: Record line 3 of 11`, `Working: cleaning + converting (~40 s)`). Each step is
+a card with a one-line hint; exactly one card is marked **Your turn**, and the page scrolls to it. Finished cards
+fold into one row with an **Open** button. Where everything is: [`docs/UI_GUIDE.md`](docs/UI_GUIDE.md).
 
 ![Voices](docs/screenshots/studio_voices.png)
 
@@ -56,13 +58,14 @@ again if you unlock a voice it depends on. A failed line is not retried until yo
 
 | # | Card | What you do | What happens by itself |
 |---|---|---|---|
-| 0 | **Fix setup** | press **Fix it** (only shown when a tool, environment or model is missing) | the matching `setup.sh` step runs with a progress bar |
-| 1 | **Reel** | pick a reel at the top or press **New reel**; **Edit lines**, **Paste script** (`Name: line (direction)`), **Import pack**, **Export**, **Direction** notes | the script is checked; problems are listed in red |
-| 2 | **Voices** | pick a voice per character (My voices first), listen, **Lock for all reels**; the tune icon opens generate / upload / tweak / whisper / engine; **Lock all voices** | |
-| 3 | **Record** | read the line on the teleprompter and record (Space starts and stops the mic) | the page moves to the next missing line; a take that is silent, clipped, too short/long or noisy asks **Keep** or **Redo**; **Undo** puts the previous take back |
-| 4 | **Clean & voice** | (manual mode) one button; listen to *Mine / Cleaned / Character* per line, **Redo** a line | each take is cleaned, then converted into the character's voice |
-| 5 | **Video** | **Beep words**, **Download MP4** (uncensored and clean) | the video is made and kept up to date |
-| 6 | **Post** | edit caption and hashtags, **Copy caption + hashtags** | |
+| 0 | **Fix setup** | press **Fix setup** (only shown when a tool, environment or model is missing) | the matching `setup.sh` step runs with a progress bar |
+| 1 | **Story** | **Lines:** **Edit lines**, **Paste a script** (`Name: line (direction)`); **AI pack:** **Paste AI pack**, **Import pack file**, **Export for AI**; **Direction notes and reel type** | the script is checked; problems are listed in red |
+| 2 | **Cast & voices** | pick a voice per character (My voices first), listen, **Lock voice**; **Voice options** opens library / generate / upload / tweak / whisper / engine; **Add character**; **Lock all voices** | |
+| 3 | **Record** | read the line on the teleprompter and record (Space starts and stops the mic); **Previous line** / **Next line**, **Upload a take**, **Edit this line** | the page moves to the next missing line; a take that is silent, clipped, too short/long or noisy asks **Keep this take** or **Record again**; **Undo last take** puts the previous take back |
+| 4 | **Clean & voice** | (manual mode) one button; **Listen** to *My take / Cleaned / Character voice* per line, **Redo this line**; **Options**: run by itself, **Redo all lines** (after a tick) | each take is cleaned, then converted into the character's voice |
+| 5 | **Sounds** (optional) | **Add sounds to this reel**, **Upload or record a sound** | never blocks the flow; the sounds go into the next video |
+| 6 | **Video** | **Beep out words**, **Download video (MP4)** (uncensored and clean), **Cue sheet** for copied sounds, **Check again** (quality checklist); **Options**: make by itself, **Make video again** | the video is made and kept up to date |
+| 7 | **Post** | edit caption and hashtags (saved by themselves), **Copy caption + hashtags**, **Reset caption** (asks first) | |
 
 ![Record](docs/screenshots/studio_record.png)
 ![Clean and voice running](docs/screenshots/studio_waiting.png)
@@ -109,22 +112,23 @@ style, and the renderer uses it too (whispers are quieter and get a secretive lo
 
 A character can have up to three reference voices: `voices/<id>.wav` (normal), `voices/<id>__whisper.wav` and
 `voices/<id>__loud.wav`. A line is converted with the reference of its style, or the normal one when that style
-has none (the Voices card marks missing styles a line needs with `whisper?`). In **Change** you can generate a
+has none (the Cast & voices card marks a style a line needs but the character lacks with `no whisper` / `no loud`).
+In **Voice options** you can generate a
 style with Svara, upload one, or **Make whisper from normal** (`workers/whisperize.py`, LPC whisperisation).
 **Lock** covers all styles of a character.
 
 ### Voice library and tweaks
 
-**Change → Library** lists ready reference voices (urban, educated Hindi / Hinglish / English: young, professional,
+**Voice options → Library** lists ready reference voices (urban, educated Hindi / Hinglish / English: young, professional,
 anchor, narrator, calm sage) from `voices/library/`; **Use** makes one the character's voice. Fill the library with
-`app-env/bin/python tools/seed_voice_library.py`. **Change → Tweak** reshapes a voice (pitch, voice size, warmth,
+`app-env/bin/python tools/seed_voice_library.py`. **Voice options → Tweak** reshapes a voice (pitch, voice size, warmth,
 reverb and presets such as Deeper, Younger, Calm sage, Polished urban): **Save as voice** makes a new reference,
 **Apply as effect** colours every converted line of the character (room, hall, temple, phone, radio, ghost, ...).
 Details: docs/VOICE_FX.md.
 
 ### Voice conversion engines
 
-**Change → Engine** picks the converter per character: `seedvc_v1` (default), `seedvc_v1_indic` (only offered when
+**Voice options → Engine** picks the converter per character: `seedvc_v1` (default), `seedvc_v1_indic` (only offered when
 an Indic fine-tune is in `lab/ckpt/indic/`) and `seedvc_v2`. Quality = diffusion steps (Fast 15, Normal 30, Best 50).
 
 ### Sharing the GPU
@@ -145,17 +149,19 @@ Horror, Chanakya, Office friends, or any roster tag), the characters, optional d
 language; a domain whose brief has two languages (Chanakya) can make a Hindi + English twin in one go. Then paste
 the script or import a pack into it.
 
-- **Cast:** the Voices card lists the speakers, then characters placed in shots, then characters you added
-  (**+ Character** opens the roster, filtered by domain tag; roles and tags live in `roster/roster.yaml`).
+- **Cast:** the Cast & voices card lists the speakers, then characters placed in shots, then characters you added
+  (**Add character** opens the roster, filtered by domain tag; roles and tags live in `roster/roster.yaml`; the
+  **Characters** library in the top bar shows every character, also without a reel).
 - **One voice per character, for every reel.** Pick a voice from the row (My voices first, **Browse library** for the
-  rest) and press **Lock for all reels**. A voice another character of the same reel already has is shown "used by X"
+  rest) and press **Lock voice**. A voice another character of the same reel already has is shown "used by X"
   and cannot be picked; the same speaker in a variant or a voice used in other reels only warns. If a change re-converts
-  lines in other reels, the Studio asks first; **Unlock** asks too, because Autopilot stops in every reel that uses the
+  lines in other reels, the Studio asks first; **Unlock voice** asks too, because Autopilot stops in every reel that uses the
   character. The Studio never edits `characters/*.yaml` for voice actions.
-- **My voices** is your starred shortlist of the library (the star in the Library tab).
+- **My voices** is your starred shortlist of the library (the star in the Library tab, or in the **Voices** library
+  of the top bar, which also shows who uses each voice).
 - **Direction:** each reel has notes (`episodes/<id>.direction.md`), each domain a brief (`directions/<domain>.md`).
   Precedence: reel notes > domain brief > genre preset > the video-direction skill, whose hard rules always hold.
-  **Export → Pack for Claude** downloads a zip with the episode, `BRIEF.md` (cast, notes, brief, rules),
+  **Export for AI → Download reel pack (.zip)** downloads a zip with the episode, `BRIEF.md` (cast, notes, brief, rules),
   `EPISODE_FORMAT.md` and the skill, ready for a Claude chat; a pack that comes back with a `direction.md` fills the notes.
 - **First-time cast:** after updating, restart `run.sh`, then run `app-env/bin/python tools/seed_cast.py --dry-run` and
   `app-env/bin/python tools/seed_cast.py --api http://127.0.0.1:8765` (adds the two Svara originals to the library,
@@ -166,12 +172,12 @@ Details: docs/CAST_SPEC.md.
 ### Episode packs
 
 Write scripts outside the app (for example in a Claude chat: paste [`EPISODE_FORMAT.md`](EPISODE_FORMAT.md) and
-ask for a pack), then use **Import pack** on the Episode card to upload the zip. Packs are data and media only;
+ask for a pack), then use **Import pack file** on the Story card to upload the zip. Packs are data and media only;
 nothing in them is ever executed. Put `style: whisper` / `style: loud` on whispered and shouted lines.
 
 ### My sounds
 
-**Sounds** (top bar, and on the Episode card) keeps your own sound effects for every reel: upload any audio or video
+**Sounds** (top bar, and step 5 of the page) keeps your own sound effects for every reel: upload any audio or video
 file or a zip, or record a sound played from a phone speaker with the built-in recorder; trim, clean and save it, then
 add it to a shot (or write `sfx: [{sound: <id>, at: 1.2}]`). Sounds copied from someone else's video stay out of the
 render and are listed as cues to add in Instagram / YouTube. Guide: [`docs/SOUNDS.md`](docs/SOUNDS.md).

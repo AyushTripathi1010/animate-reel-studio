@@ -55,7 +55,8 @@ def render(P: dict, ep, state: str, nxt, prev):
             row = flow.head("setup", st_, f"{first} missing{more}" if items else "", nxt,
                             pill="Installing" if jobs else "Fix needed")
             with row:
-                with st.popover("Details", type="tertiary", icon=":material/info:"):
+                with st.popover("Details", type="tertiary", icon=":material/info:",
+                                help="What is missing, and the install log while it runs"):
                     for i in items:
                         st.markdown(f"**{i.get('label')}**  \n`{i.get('detail') or i.get('key') or ''}`")
                     for j in jobs:
@@ -69,7 +70,10 @@ def render(P: dict, ep, state: str, nxt, prev):
                         f'<small>{flow.esc(j.get("message") or "")}</small></div>'
                         f'<div class="rs-bar"><span style="width:{max(3, int(p * 100))}%"></span></div>')
             else:
-                if st.button("Fix it", type="primary", icon=":material/build:", key="setup_fix"):
+                flow.hint("setup", "Something the studio needs is missing on this Mac. Fix setup installs it by "
+                                   "itself (it can take a few minutes). Details shows what is missing.")
+                if st.button("Fix setup", type="primary", icon=":material/build:", key="setup_fix",
+                             help="Install what is missing. You can keep working while it runs."):
                     _fix(items)
                     st.rerun(scope="app")
                 flow.flash_errors()

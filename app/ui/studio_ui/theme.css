@@ -23,14 +23,58 @@ header[data-testid="stHeader"]{background:transparent;height:2.4rem}
   color:#fff;font-size:12px;box-shadow:0 4px 16px rgba(255,79,135,.35)}
 .rs-title{font-size:2rem;font-weight:700;letter-spacing:-.02em;line-height:1.12;margin:.1rem 0 0}
 .rs-sub{color:var(--rs-muted);font-size:.9rem;margin-top:.25rem}
-.st-key-rs_top{align-items:center}
+/* top bar: brand + Libraries (Characters, Voices, Sounds); reel bar: switcher + New reel */
+.st-key-rs_top{align-items:center;flex-wrap:nowrap!important;padding-bottom:.55rem;border-bottom:1px solid var(--rs-line)}
+.st-key-rs_top button{white-space:nowrap}
+.st-key-rs_reelbar{align-items:center;flex-wrap:nowrap!important;margin-top:.15rem}
+.st-key-rs_reelbar > div:has(.st-key-rs_picker),.st-key-rs_picker{flex:1 1 auto;min-width:0}
+.st-key-rs_reelbar button{white-space:nowrap}
+.rs-libl{color:var(--rs-dim);font-size:.7rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap}
 .st-key-rs_picker [data-baseweb="select"]>div{background:var(--rs-surface);border-radius:999px;border-color:var(--rs-line);
   min-height:36px;font-size:.88rem}
 .st-key-rs_auto{justify-content:flex-end}
 .st-key-rs_auto label p{font-weight:700}
 
+/* ---------------------------------------------------------------- progress (7 steps) */
+/* sticky must sit on the page-level wrapper (a direct child of the tall main block), not inside the fragment */
+[data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"]:has(.st-key-rs_progress){
+  position:sticky;top:0;z-index:100}
+/* an open dialog covers the sticky bar like everything else */
+body:has([role="dialog"]) [data-testid="stLayoutWrapper"]:has(.st-key-rs_progress){z-index:0}
+body:has([role="dialog"]) header[data-testid="stHeader"]{visibility:hidden}
+/* the transparent Streamlit header sits above the sticky bar: let clicks through to the steps */
+header[data-testid="stHeader"]{pointer-events:none}
+header[data-testid="stHeader"] [data-testid="stToolbar"],header[data-testid="stHeader"] button{pointer-events:auto}
+.st-key-rs_progress{background:var(--rs-bg);padding:.6rem 0 .5rem;
+  box-shadow:0 0 0 .7rem var(--rs-bg),0 22px 18px -14px rgba(0,0,0,.9)}
+.rs-steps{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.3rem;margin:0 0 .4rem;position:relative}
+.rs-step{all:unset;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:.12rem;padding:.2rem .1rem;
+  border-radius:12px;position:relative;min-width:0;text-align:center}
+.rs-step:hover{background:var(--rs-surface)}
+.rs-step:focus-visible{outline:2px solid var(--rs-pink)}
+.rs-step::after{content:"";position:absolute;top:calc(.2rem + 13px);left:calc(50% + 16px);right:calc(-50% + 16px);height:2px;
+  background:var(--rs-line)}
+.rs-step:last-child::after{display:none}
+.rs-step.done::after{background:var(--rs-done)}
+.rs-step i{font-style:normal;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:.78rem;
+  font-weight:800;background:transparent;border:1.5px solid var(--rs-line2);color:var(--rs-dim);flex:none}
+.rs-step span{font-size:.76rem;font-weight:700;color:var(--rs-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  max-width:100%}
+.rs-step small{font-size:.64rem;color:var(--rs-dim);text-transform:uppercase;letter-spacing:.06em;font-weight:700}
+.rs-step.done i{background:rgba(52,211,153,.16);border-color:transparent;color:var(--rs-done)}
+.rs-step.done small{color:var(--rs-done)}
+.rs-step.next i{background:var(--rs-next-h);border-color:transparent;color:#fff;box-shadow:0 0 0 4px rgba(255,79,135,.18)}
+.rs-step.next span{color:var(--rs-text)}.rs-step.next small{color:#FF8FB1}
+.rs-step.running i,.rs-step.waiting i{border-color:rgba(124,140,255,.3);border-top-color:var(--rs-run);color:var(--rs-run)}
+.rs-step.running small,.rs-step.waiting small{color:var(--rs-run)}
+.rs-step.error i{background:var(--rs-err);border-color:transparent;color:#fff}.rs-step.error small{color:var(--rs-err)}
+.rs-step.stale i,.rs-step.paused i{background:rgba(245,184,65,.16);border-color:transparent;color:var(--rs-stale)}
+.rs-step.stale small,.rs-step.paused small{color:var(--rs-stale)}
+.rs-step.ready i{border-color:rgba(255,79,135,.5);color:#FF8FB1}
+.rs-step.optional i{border-style:dashed}
+
 /* ---------------------------------------------------------------- next strip */
-.rs-next{display:flex;align-items:center;gap:.65rem;padding:.72rem 1rem;border-radius:14px;flex-wrap:wrap;
+.rs-next{display:flex;align-items:center;gap:.65rem;padding:.55rem 1rem;border-radius:14px;flex-wrap:wrap;
   background:linear-gradient(90deg,rgba(255,79,135,.16),rgba(255,154,61,.05));border:1px solid rgba(255,79,135,.38);
   font-weight:700;font-size:.98rem}
 .rs-next .ar{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--rs-next-h);
@@ -49,7 +93,7 @@ header[data-testid="stHeader"]{background:transparent;height:2.4rem}
 
 /* ---------------------------------------------------------------- cards */
 [class*="st-key-card__"]{position:relative;background:var(--rs-surface);border:1px solid var(--rs-line);border-radius:18px;
-  padding:1rem 1.2rem 1.15rem 1.45rem;overflow:hidden;scroll-margin-top:5.5rem;transition:border-color .25s,box-shadow .25s}
+  padding:1rem 1.2rem 1.15rem 1.45rem;overflow:hidden;scroll-margin-top:11rem;transition:border-color .25s,box-shadow .25s}
 [class*="st-key-card__"]::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--rs-dim)}
 [class*="st-key-card__"][class*="__next"]{border-color:rgba(255,79,135,.55);
   box-shadow:0 0 0 1px rgba(255,79,135,.22),0 20px 50px -18px rgba(255,79,135,.38)}
@@ -67,6 +111,9 @@ header[data-testid="stHeader"]{background:transparent;height:2.4rem}
 [class*="st-key-card__"][class*="__locked"]{background:transparent;border-style:dashed;opacity:.5;
   padding:.62rem 1rem .62rem 1.3rem}
 [class*="st-key-card__"][class*="__locked"]::before{background:transparent}
+[class*="st-key-card__"][class*="__optional"]::before{background:repeating-linear-gradient(180deg,var(--rs-dim) 0 6px,transparent 6px 12px)}
+.ch.optional .n{background:transparent;border:1.5px dashed var(--rs-line2);color:var(--rs-muted)}
+.ch.optional .pill{background:transparent;border:1px dashed var(--rs-line2);color:var(--rs-muted)}
 
 /* card header (html) */
 .ch{display:flex;align-items:center;gap:.8rem;min-width:0;flex:1}
@@ -119,6 +166,13 @@ header[data-testid="stHeader"]{background:transparent;height:2.4rem}
 .rs-okl{color:var(--rs-done);font-weight:700;font-size:.9rem}
 .rs-muted{color:var(--rs-muted);font-size:.86rem}
 .rs-label{color:var(--rs-muted);font-size:.74rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase}
+.rs-hint{color:#AEB5C4;font-size:.86rem;line-height:1.4;margin:-.1rem 0 .15rem;padding:.45rem .7rem;border-radius:10px;
+  background:var(--rs-surface2);border-left:3px solid var(--rs-line2)}
+.rs-rowl{color:var(--rs-dim);font-size:.68rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;min-width:4.6rem;
+  white-space:nowrap}
+.rs-legend{display:flex;flex-wrap:wrap;gap:.3rem;align-items:center;margin-top:.25rem;opacity:.7;font-size:.9em}
+.rs-legend .rs-rowl{min-width:0;margin-right:.2rem}
+.rs-legend .rs-c{font-size:.66rem;padding:.1rem .45rem}
 
 /* ---------------------------------------------------------------- record */
 .st-key-rs_dots{gap:.38rem!important}
@@ -241,6 +295,7 @@ header[data-testid="stHeader"]{background:transparent;height:2.4rem}
 
 /* ---------------------------------------------------------------- generic polish */
 [data-testid="stPopoverBody"]{border-radius:14px}
+[data-testid="stPopover"] button{min-width:max-content}   /* the chevron never squeezes the label */
 [data-testid="stDialog"] [role="dialog"]{border-radius:20px;border:1px solid var(--rs-line);background:#12151C}
 div[data-testid="stSegmentedControl"] button{font-weight:600}
 .stButton button[kind="primary"],[data-testid="stLinkButton"] a[kind="primary"]{background:var(--rs-next-h);border:0;font-weight:700;
@@ -251,6 +306,8 @@ div[data-testid="stSegmentedControl"] button{font-weight:600}
 
 .vt .vs.in{display:none}
 @media (max-width:640px){
+  .rs-step span,.rs-step small{display:none}.rs-step.next span{display:block}
+  .st-key-rs_top .rs-libl,.st-key-rs_reelbar .rs-libl{display:none}
   .tp-line{font-size:1.6rem}.rs-title{font-size:1.6rem}
   .rs-next small{margin-left:0;width:100%}
   .ch .s{display:none}

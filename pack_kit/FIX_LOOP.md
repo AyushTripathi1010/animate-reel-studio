@@ -7,7 +7,7 @@ Apply works, but the fix request would make the reel better.
 1. Click **Copy fix request**. The text starts with `REEL STUDIO FIX REQUEST · pack <id> · attempt <n>`.
 2. Paste it into the same chat. The AI answers with a patch: `%% REELPACK BEGIN v3 patch %%`, only the changed files,
    `%% REELPACK END %%`.
-3. Paste the answer into the same Paste pack box. The patch is merged into the pending pack and checked again.
+3. Paste the answer into the same Paste AI pack box. The patch is merged into the pending pack and checked again.
 4. Repeat until the panel shows no errors, then Apply. Warnings do not block Apply.
 
 Cut-off answers: the panel shows E `P02` and the fix request asks the AI to restart the cut file. You can also type

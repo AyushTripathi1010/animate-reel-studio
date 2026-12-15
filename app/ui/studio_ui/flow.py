@@ -11,14 +11,29 @@ import streamlit as st
 
 from . import api
 
-# order on the page; setup only shows when broken
-SECTIONS = [("setup", "Fix setup"), ("episode", "Reel"), ("cast", "Voices"), ("record", "Record"),
-            ("process", "Clean & voice"), ("render", "Video"), ("publish", "Post")]
+# order on the page; setup only shows when broken. "sounds" is optional: it never blocks and is never "next".
+SECTIONS = [("setup", "Fix setup"), ("episode", "Story"), ("cast", "Cast & voices"), ("record", "Record"),
+            ("process", "Clean & voice"), ("sounds", "Sounds"), ("render", "Video"), ("publish", "Post")]
 TITLES = dict(SECTIONS)
-NUM = {"episode": 1, "cast": 2, "record": 3, "process": 4, "render": 5, "publish": 6}
+NUM = {"episode": 1, "cast": 2, "record": 3, "process": 4, "sounds": 5, "render": 6, "publish": 7}
+STEPS = [k for k, _t in SECTIONS if k in NUM]
 PILL = {"ready": "Ready", "next": "Your turn", "done": "Done", "running": "Working", "waiting": "Starting",
-        "stale": "Out of date", "error": "Needs you", "locked": "Waiting", "paused": "Paused"}
+        "stale": "Out of date", "error": "Needs you", "locked": "Waiting", "paused": "Paused", "optional": "Optional"}
 NEXT_STATES = ("ready", "error", "stale", "paused")
+# one plain line under each open card: what the step does and what happens after it
+HINTS = {
+    "episode": "Write the lines here, paste a script, or bring a pack made by an AI chat. "
+               "Next: give every character a voice.",
+    "cast": "Pick a voice for each speaking character and press Lock all voices. Locked voices stay the same in "
+            "every reel. Next: record the lines.",
+    "record": "Read the line out loud: press the mic (or the Space key), speak, press it again. "
+              "It moves to the next line by itself.",
+    "process": "Runs by itself: removes room noise from your takes and turns them into each character's voice. "
+               "Listen to any line below.",
+    "sounds": "Optional. Add hits, whooshes and ambience to any shot. They go into the next video you make.",
+    "render": "Made by itself once every line is voiced. Watch it with sound, then download it.",
+    "publish": "Edit the caption and hashtags (they save by themselves), copy them, then post the video.",
+}
 HIDDEN_SETUP = (None, "", "ok", "done", "hidden", "ready_ok")
 
 CSS = (Path(__file__).with_name("theme.css")).read_text()
@@ -42,7 +57,23 @@ def state_of(P: dict, name: str) -> str:
     s = sec(P, name).get("state")
     if name == "setup":
         return "hidden" if s in HIDDEN_SETUP else str(s)
+    if name == "sounds" and not s:   # UI-only step: open once the story has lines
+        e = sec(P, "episode")
+        return "optional" if e.get("lines") and state_of(P, "episode") == "done" else "locked"
     return str(s or "locked")
+
+
+def prev_step(name: str) -> str | None:
+    i = STEPS.index(name) if name in STEPS else 0
+    return STEPS[i - 1] if i > 0 else None
+
+
+def locked_pill(name: str) -> str:
+    """'After step 2' instead of a bare 'Waiting' (waiting for what?)."""
+    p = "episode" if name == "sounds" else prev_step(name)   # sounds only needs the story
+    while p == "sounds":                                        # nothing waits for the optional step
+        p = prev_step(p)
+    return f"After step {NUM[p]}" if p else "Waiting"
 
 
 def next_section(P: dict) -> str | None:
@@ -78,10 +109,12 @@ def card(name: str, state: str, nxt: str | None, folded: bool = False):
 def head_html(name: str, state: str, summary: str = "", nxt: str | None = None, pill: str | None = None) -> str:
     cls = "next" if name == nxt and state not in ("running", "waiting", "error") else state
     badge = "&#10003;" if state == "done" else "!" if state in ("error",) or name == "setup" else str(NUM.get(name, ""))
+    if pill is None and state == "locked":
+        pill = locked_pill(name)
     pill_txt = pill if pill is not None else PILL.get("next" if cls == "next" else state, state)
     pill_html = f'<span class="pill">{esc(pill_txt)}</span>' if pill_txt else ""
     return (f'<div class="ch {cls}"><span class="n">{badge}</span><span class="tt"><span class="t">{esc(TITLES[name])}'
-            f'</span><span class="s">{esc(summary)}</span></span>{pill_html}</div>')
+            f'</span><span class="s" title="{esc(summary)}">{esc(summary)}</span></span>{pill_html}</div>')
 
 
 def head(name: str, state: str, summary: str = "", nxt: str | None = None, pill: str | None = None):
@@ -92,9 +125,17 @@ def head(name: str, state: str, summary: str = "", nxt: str | None = None, pill:
     return row
 
 
+def hint(name: str, text: str | None = None):
+    """The plain-English line under an open card's header."""
+    t = text if text is not None else HINTS.get(name, "")
+    if t:
+        st.html(f'<div class="rs-hint">{esc(t)}</div>')
+
+
 def close_button(name: str):
     if st.session_state.get("open") == name:
-        if st.button("Close", key=f"close_{name}", type="tertiary", icon=":material/expand_less:"):
+        if st.button("Fold", key=f"close_{name}", type="tertiary", icon=":material/expand_less:",
+                     help="Fold this finished step back to one line"):
             st.session_state["open"] = None
             st.rerun()
 
@@ -103,7 +144,8 @@ def done_row(name: str, summary: str, nxt: str | None):
     with card(name, "done", nxt, folded=True):
         row = head(name, "done", summary, nxt, pill="")
         with row:
-            if st.button("Edit", key=f"edit_{name}", type="tertiary", icon=":material/edit:"):
+            if st.button("Open", key=f"edit_{name}", type="tertiary", icon=":material/expand_more:",
+                         help="This step is done. Open it to see or change it."):
                 st.session_state["open"] = name
                 st.rerun()
 
@@ -116,7 +158,7 @@ def locked_row(name: str, summary: str = ""):
 def arrow(above: str | None, below: str, below_is_next: bool = False):
     cls = ("running" if below in ("running", "waiting") or above in ("running",) else
            "next" if below_is_next else
-           "done" if above == "done" and below in ("done", "stale") else "")
+           "done" if above == "done" and below in ("done", "stale", "optional") else "")
     st.html(f'<div class="rs-arrow {cls}"><i></i><b></b></div>')
 
 
@@ -218,6 +260,35 @@ def next_html(P: dict) -> str:
             f'<span>{esc(label)}</span>{right}</div>')
 
 
+STEP_WORD = {"done": "done", "next": "your turn", "running": "working", "waiting": "starting", "error": "needs you",
+             "stale": "out of date", "paused": "paused", "ready": "ready", "locked": "not yet", "optional": "optional"}
+
+
+def step_class(P: dict, name: str, nxt: str | None) -> str:
+    s = state_of(P, name)
+    if name == nxt and s not in ("running", "waiting", "error"):
+        return "next"
+    if name == "sounds" and s == "optional" and (sec(P, "sounds").get("count") or st.session_state.get("_snd_now")):
+        return "done"
+    return s if s in STEP_WORD else "ready"
+
+
+def stepper_html(P: dict) -> str:
+    """The progress bar of the 7 steps: done (green tick), your turn (pink), working (blue), not yet (grey).
+    A click scrolls to that step's card (listener in install_keys)."""
+    nxt = next_section(P)
+    done = sum(1 for k in STEPS if k != "sounds" and state_of(P, k) == "done")
+    total = len([k for k in STEPS if k != "sounds"])
+    items = []
+    for k in STEPS:
+        c = step_class(P, k, nxt)
+        mark = "&#10003;" if c == "done" else "!" if c == "error" else str(NUM[k])
+        items.append(f'<button type="button" class="rs-step {c}" data-card="{k}" title="Step {NUM[k]}: {esc(TITLES[k])}'
+                     f' ({STEP_WORD.get(c, c)}). Click to go there."><i>{mark}</i><span>{esc(TITLES[k])}</span>'
+                     f'<small>{STEP_WORD.get(c, c)}</small></button>')
+    return (f'<div class="rs-steps" aria-label="Progress: {done} of {total} steps done">{"".join(items)}</div>')
+
+
 # ------------------------------------------------------------------ scrolling + keys
 def scroll_to(name: str | None, token: str = ""):
     """Scroll the 'next' card into view, only when it changes."""
@@ -264,6 +335,13 @@ if (!window.__rsKeys) {
         a.currentTime = 0; a.play(); p.classList.add('on');
         a.onended = () => p.classList.remove('on');
       } else { a.pause(); p.classList.remove('on'); }
+      return;
+    }
+    const sp = e.target.closest && e.target.closest('.rs-step');
+    if (sp) {
+      e.preventDefault();
+      const el = document.querySelector('[class*="st-key-card__' + sp.dataset.card + '__"]');
+      if (el) el.scrollIntoView({behavior: 'smooth', block: 'start'});
       return;
     }
     const c = e.target.closest && e.target.closest('.rs-copy');

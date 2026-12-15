@@ -1,4 +1,4 @@
-"""Cast dialogs: New reel, Characters (roster), voice change confirm, unlock confirm.
+"""Cast dialogs: New reel, Characters (roster), Voices library, voice change confirm, unlock confirm.
 
 Opened with dialogs.open_dialog(name, ...) and re-opened by dialogs.show_pending (never from inside another dialog).
 """
@@ -8,7 +8,7 @@ import streamlit as st
 
 from . import api, flow
 
-DIALOGS = ("new_reel", "roster", "voice_confirm", "unlock_confirm")
+DIALOGS = ("new_reel", "roster", "voices_library", "voice_confirm", "unlock_confirm")
 TWIN = "Hindi + English"
 LANG_LABEL = {"hinglish": "Hinglish", "hindi": "Hindi", "english": "English"}
 
@@ -17,8 +17,10 @@ def show(name: str, d: dict, P: dict, ep: str | None):
     from .dialogs import _dismiss
     if name == "new_reel":
         new_reel_dialog()
-    elif name == "roster" and d.get("ep"):
-        roster_dialog(d["ep"], d.get("tag"))
+    elif name == "roster":
+        roster_dialog(d.get("ep"), d.get("tag"))
+    elif name == "voices_library":
+        voices_library_dialog(d.get("ep"))
     elif name == "voice_confirm" and d.get("cid") and d.get("lid"):
         voice_confirm(d.get("ep"), d["cid"], d["lid"], d.get("affected") or [])
     elif name == "unlock_confirm" and d.get("cid"):
@@ -155,9 +157,12 @@ def _save_entry(cid: str):
 
 
 @st.dialog("Characters", width="large", on_dismiss=lambda: _close_roster())
-def roster_dialog(ep: str, tag: str | None = None):
+def roster_dialog(ep: str | None, tag: str | None = None):
     from .sec_voices import avatar_html
     with flow.guard("Characters"):
+        flow.muted("Every character you can use. Add one to the open reel, or change its role and tags "
+                   "(the pencil). Voices are picked in step 2." if ep else
+                   "Every character you can use. Open or make a reel to add characters to it.")
         r = roster()
         chars = [c for c in r.get("characters") or [] if isinstance(c, dict) and c.get("id")]
         tags = list(r.get("tags") or [])
@@ -170,7 +175,7 @@ def roster_dialog(ep: str, tag: str | None = None):
                                                                                          t.replace("_", " ").title()))
         try:
             in_reel = {c["id"] for c in api.cached(f"reel:{ep}", 30.0, lambda: api.get(f"/api/reels/{ep}") or {})
-                       .get("cast") or []}
+                       .get("cast") or []} if ep else set()
         except api.ApiDown:
             raise
         except api.ApiError:
@@ -192,17 +197,46 @@ def roster_dialog(ep: str, tag: str | None = None):
                             f'<div class="rs-muted">{flow.esc(c.get("role") or "")} {chips(c.get("tags") or [], 3)}'
                             f'</div></div></div>')
                     st.html(f'<div class="rs-muted">{flow.esc(v.get("name") or "no voice")}</div>', width="content")
-                    with st.popover("", icon=":material/edit:", type="tertiary", key=f"ro_edit_{cid}"):
+                    with st.popover("", icon=":material/edit:", type="tertiary", key=f"ro_edit_{cid}",
+                                    help=f"Change {c.get('name') or cid}'s role and tags"):
                         st.text_input("Role", value=c.get("role") or "", key=f"ro_role_{cid}", max_chars=40)
                         st.multiselect("Tags", sorted(set(tags) | set(c.get("tags") or [])),
                                        default=c.get("tags") or [], key=f"ro_tags_{cid}", accept_new_options=True)
                         st.button("Save", key=f"ro_save_{cid}", type="primary", on_click=_save_entry, args=(cid,))
-                    if cid in in_reel:
-                        st.button("In reel", key=f"ro_add_{cid}", disabled=True)
+                    if not ep:
+                        pass
+                    elif cid in in_reel:
+                        st.button("In this reel", key=f"ro_add_{cid}", disabled=True)
                     else:
-                        st.button("Add", key=f"ro_add_{cid}", type="secondary", icon=":material/add:",
-                                  on_click=_add, args=(ep, cid))
-        flow.muted("Extras appear where the shot list places them.")
+                        st.button("Add to reel", key=f"ro_add_{cid}", type="secondary", icon=":material/add:",
+                                  on_click=_add, args=(ep, cid), help="Put this character in the open reel")
+        if ep:
+            flow.muted("A character you add appears in the shots where the story places them. It only needs a "
+                       "voice if it speaks.")
+
+
+@st.dialog("Voices", width="large", on_dismiss=lambda: _close_roster())
+def voices_library_dialog(ep: str | None):
+    """Every library voice in one list: listen, star, and see who already uses it. Picking a voice for a
+    character happens in step 2 (the row's list or Voice options), so there is one way to do it."""
+    from .dialogs import _library_rows, filter_library, library_for
+    with flow.guard("Voices"):
+        d = library_for([])
+        voices = [v for v in d.get("voices") or [] if isinstance(v, dict) and v.get("id")]
+        flow.muted("Every voice in your library. Press play to listen, the star to keep a voice at the top of "
+                   "the lists. To give a character a voice, go to step 2 Cast & voices.")
+        if not voices:
+            flow.muted("No voices in the library yet.")
+            return
+        picks = {}
+        with st.container(horizontal=True, gap="small"):
+            for field in ("gender", "age", "style"):
+                opts = sorted({str(v.get(field)) for v in voices if v.get(field)})
+                picks[field] = st.pills(field.title(), opts, key=f"ro_vf_{field}", label_visibility="collapsed") \
+                    if len(opts) > 1 else None
+        shown = filter_library(voices, picks["gender"], picks["age"], picks["style"])
+        shown = sorted(shown, key=lambda v: (not v.get("starred"), str(v.get("name") or v["id"]).lower()))
+        _library_rows(None, "", shown, {}, "browse", "ro_vlist")
 
 
 def _close_roster():

@@ -7,7 +7,7 @@ The reference voice sets the character's *timbre* (register, voice size, tone co
 come from your own take: Seed-VC keeps them. A cleaner reference and the tweaks make the sound urban and polished,
 but the accent depends on how you perform the line.
 
-## Voices card → Change
+## Cast & voices card → Voice options
 
 | Tab | What it does |
 |---|---|

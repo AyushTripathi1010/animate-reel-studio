@@ -137,9 +137,10 @@ def test_setup_fix_runs_failing_step(studio):
 def test_card_order_and_locked_cards(studio):
     at, _ = studio("voices")
     order = [k.split("__")[1] for k in cards(at)]
-    assert order == ["episode", "cast", "record", "process", "render", "publish"]
+    assert order == ["episode", "cast", "record", "process", "sounds", "render", "publish"]
     states = dict(k.split("__")[1:3] for k in cards(at))
     assert states["record"] == states["process"] == states["render"] == states["publish"] == "locked"
+    assert states["sounds"] in ("optional", "done")      # optional: it never blocks the flow
 
 
 def test_done_cards_fold_and_edit_opens(studio):

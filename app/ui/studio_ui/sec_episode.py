@@ -1,4 +1,5 @@
-"""Card 1: Reel. The switcher and New reel live in the top bar; here: lines, script, pack, export, direction."""
+"""Card 1: Story. The switcher and New reel live in the reel bar; here, in two labelled rows: the lines (edit,
+paste a script) and AI packs (paste, import a .zip, export one), then pack images and direction notes."""
 from __future__ import annotations
 
 import re
@@ -37,10 +38,18 @@ def domains() -> list[dict]:
 
 
 def export_popover(ep: str):
-    with st.popover("Export", icon=":material/ios_share:", key="ep_export"):
-        st.download_button("Pack for Claude (.zip)", key="ep_zip", icon=":material/folder_zip:",
+    with st.popover("Export for AI", icon=":material/ios_share:", key="ep_export",
+                    help="Download this reel as a .zip to give to an AI chat, so it can improve the story or "
+                         "make the next part"):
+        flow.muted("A .zip with the story, cast and notes. Attach it in an AI chat, then bring its answer back with "
+                   "Paste AI pack.")
+        st.download_button("Download reel pack (.zip)", key="ep_zip", icon=":material/folder_zip:",
                            data=lambda: api.get(f"/api/episodes/{ep}/export?fmt=zip", timeout=120),
                            file_name=f"{ep}_pack.zip", mime="application/zip", on_click="ignore")
+
+
+def row_label(text: str):
+    st.html(f'<div class="rs-rowl">{flow.esc(text)}</div>', width="content")
 
 
 def _save_notes(ep: str):
@@ -62,7 +71,10 @@ def direction(ep: str, e: dict):
     brief = (brief_doc or {}).get("id") or (r.get("brief") if isinstance(r.get("brief"), str) else None)
     label = r.get("domain_label") or e.get("domain_label")
     sub = " · ".join(x for x in ("notes" if (r.get("notes") or "").strip() else "", label or "") if x)
-    with st.expander("Direction" + (f" · {sub}" if sub else ""), icon=":material/movie_edit:", key="ep_dir"):
+    with st.expander("Direction notes and reel type" + (f" · {sub}" if sub else " · optional"),
+                     icon=":material/movie_edit:", key="ep_dir"):
+        flow.muted("Notes for how this reel should feel (used by the AI pack and the checklist). The type picks "
+                   "the brief and the characters offered first.")
         doms = domains()
         ids = [d["id"] for d in doms]
         names = {d["id"]: d.get("label") or d["id"] for d in doms}
@@ -71,21 +83,22 @@ def direction(ep: str, e: dict):
             k = f"ep_domain_{ep}"
             if k not in st.session_state or st.session_state[k] not in [*ids, None]:
                 st.session_state[k] = cur if cur in ids else None
-            st.selectbox("Domain", ids, key=k, format_func=lambda i: names.get(i, i),
-                         placeholder="Domain", on_change=_save_domain, args=(ep,))
+            st.selectbox("Reel type", ids, key=k, format_func=lambda i: names.get(i, i),
+                         placeholder="Pick a type", on_change=_save_domain, args=(ep,),
+                         help="Saved as soon as you pick it")
         nk = f"ep_notes_{ep}"
         if nk not in st.session_state:
             st.session_state[nk] = r.get("notes") or ""
-        st.text_area("Notes", key=nk, height=120, placeholder="Direction for this reel",
-                     label_visibility="collapsed")
+        st.text_area("Direction notes", key=nk, height=120,
+                     placeholder="e.g. Bunty panics more and more; end on the principal's deadpan look")
         with st.container(horizontal=True, vertical_alignment="center", gap="small"):
-            st.button("Save", key="ep_notes_save", type="primary", icon=":material/save:",
+            st.button("Save notes", key="ep_notes_save", type="primary", icon=":material/save:",
                       disabled=(st.session_state.get(nk) or "") == (r.get("notes") or ""),
                       on_click=_save_notes, args=(ep,))
             st.space("stretch")
             if brief:
-                with st.popover(f"{label or brief} brief", icon=":material/menu_book:", type="tertiary",
-                                key="ep_brief"):
+                with st.popover(f"Read the {label or brief} brief", icon=":material/menu_book:", type="tertiary",
+                                key="ep_brief", help="The house rules for this type of reel"):
                     try:
                         b = brief_doc if brief_doc and brief_doc.get("text") else api.cached(
                             f"brief:{brief}", 300.0, lambda: api.get(f"/api/directions/{brief}"))
@@ -95,7 +108,7 @@ def direction(ep: str, e: dict):
                     except api.ApiError as ex:
                         flow.err(str(ex))
             else:
-                flow.muted("No brief")
+                flow.muted("No brief for this type")
 
 
 def render(P: dict, ep, state: str, nxt, prev):
@@ -119,24 +132,31 @@ def render(P: dict, ep, state: str, nxt, prev):
         if errors:
             flow.err(errors[0], errors[1:])
         if not ep:
+            flow.hint("episode", "Start a reel: a blank one you write here, or one made from an AI pack.")
             if st.button("New reel", icon=":material/add:", key="ep_new", type="primary"):
                 dialogs.open_dialog("new_reel")
             flow.flash_errors()
             return
+        flow.hint("episode")
         empty = not e.get("lines")
-        with st.container(horizontal=True, gap="small"):
+        with st.container(key="ep_lines_row", horizontal=True, gap="small", vertical_alignment="center"):
+            row_label("Lines")
             if st.button("Edit lines", icon=":material/edit_note:", key="ep_edit",
-                         type="primary" if errors else "secondary"):
+                         type="primary" if errors or not empty else "secondary",
+                         help="Change who says what, the direction and the style of every line"):
                 dialogs.open_dialog("lines", ep=ep)
-            if st.button("Paste script", icon=":material/content_paste:", key="ep_paste",
-                         type="primary" if empty and not errors else "secondary"):
+            if st.button("Paste a script", icon=":material/content_paste:", key="ep_paste",
+                         type="primary" if empty and not errors else "secondary",
+                         help="Paste lines like  Bunty: Arre yaar!  and they become the reel's lines"):
                 dialogs.open_dialog("paste", ep=ep, has_lines=not empty)
-            if st.button("Paste pack", icon=":material/smart_toy:", key="ep_aipack"):
+        with st.container(key="ep_pack_row", horizontal=True, gap="small", vertical_alignment="center"):
+            row_label("AI pack")
+            if st.button("Paste AI pack", icon=":material/smart_toy:", key="ep_aipack",
+                         help="Paste the text an AI chat wrote from the pack kit: story, shots, props, sounds"):
                 dialogs.open_dialog("ai_pack", ep=ep)
-            if st.button("Import pack", icon=":material/folder_zip:", key="ep_pack"):
+            if st.button("Import pack file", icon=":material/folder_zip:", key="ep_pack",
+                         help="Load a pack saved as a .zip file"):
                 dialogs.open_dialog("pack", ep=ep, has_lines=not empty)
-            if st.button("Sounds", icon=":material/library_music:", key="ep_sounds"):
-                dialogs.open_dialog("sounds", ep=ep, view="reel")
             export_popover(ep)
         with flow.guard("Pack"):
             dialogs_pack.pack_strip(ep)

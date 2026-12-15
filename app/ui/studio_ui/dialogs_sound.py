@@ -15,11 +15,11 @@ import streamlit as st
 
 from . import api, flow
 
-DIALOGS = ("sounds", "sound_delete")
+DIALOGS = ("sounds", "sound_delete", "cues")
 VIEWS = {"reel": "This reel", "library": "Library", "add": "Add sounds"}
-ORIGIN_FILTER = {"": "All", "own": "My recordings", "free-library": "Free library", "copied": "Copied",
+ORIGIN_FILTER = {"": "All origins", "own": "My recordings", "free-library": "Free library", "copied": "Copied",
                  "builtin": "Built-in"}
-SORTS = {"new": "Newest", "name": "Name", "used": "Most used"}
+SORTS = {"new": "Newest first", "name": "By name", "used": "Most used first"}
 ORIGIN_KINDS = ["own", "free-library", "copied"]
 PAGE = 15
 COPIED_NOTE = ("Kept out of your videos. When you use it, the render lists the exact time so you can add it in "
@@ -32,6 +32,8 @@ def show(name: str, d: dict, P: dict, ep: str | None):
         sounds_dialog(d.get("ep") or ep, d)
     elif name == "sound_delete" and d.get("sid"):
         delete_dialog(d["sid"], d.get("back") or {})
+    elif name == "cues" and d.get("ep"):
+        cues_dialog(d["ep"], d.get("variant") or "uncensored", d.get("bust") or "")
     else:
         _dismiss()
 
@@ -173,8 +175,9 @@ def library_view(ep: str | None, s: dict):
     c1, c2, c3 = st.columns([3, 1.4, 1.2])
     q = c1.text_input("Search", key="snd_q", placeholder="Search name, tag, description", label_visibility="collapsed")
     origin = c2.selectbox("Origin", list(ORIGIN_FILTER), key="snd_origin", format_func=ORIGIN_FILTER.get,
-                          label_visibility="collapsed")
-    sort = c3.selectbox("Sort", list(SORTS), key="snd_sort", format_func=SORTS.get, label_visibility="collapsed")
+                          label_visibility="collapsed", help="Where the sound came from")
+    sort = c3.selectbox("Sort", list(SORTS), key="snd_sort", format_func=SORTS.get, label_visibility="collapsed",
+                        help="Order of the list")
     pick = st.pills("Category", list(cats), key="snd_cats", selection_mode="multi", format_func=cats.get,
                     label_visibility="collapsed") or []
     key = (q, origin, sort, tuple(pick), tuple(st.session_state.get("snd_tags") or []))
@@ -387,7 +390,8 @@ def add_view(ep: str | None, s: dict):
         off = parse_start(start)
         if off is None:
             flow.err("Start at: write mm:ss or seconds")
-        if st.button("Import", key="snd_import", type="primary", icon=":material/upload:", disabled=not up or off is None):
+        if st.button("Import sounds", key="snd_import", type="primary", icon=":material/upload:",
+                     disabled=not up or off is None, help="Read the chosen files; each one becomes a draft to edit below"):
             files = [("files", (f.name, f.getvalue())) for f in up or []]
             with st.spinner("Reading the files…"):
                 res = _post_files(files, "upload", off or 0.0)
@@ -802,9 +806,40 @@ def video_cues(ep: str, variant: str, bust):
         return
     row = st.container(horizontal=True, gap="small", vertical_alignment="center")
     if n:
-        row.html(f'<div class="rs-warnl">&#9888;&nbsp;{n} sound{"s" if n != 1 else ""} to add in the app</div>')
-        with row.popover("Cue sheet", key="vid_cues"):
-            st.code(cu.get("cues_text") or "", language=None)
-    if cu.get("credits_text"):
-        with row.popover("Credits", key="vid_credits"):
-            st.code(cu["credits_text"], language=None)
+        row.html(f'<div class="rs-warnl">&#9888;&nbsp;{n} copied sound{"s" if n != 1 else ""} to add in the app '
+                 'yourself</div>')
+    if n or cu.get("credits_text"):
+        if row.button("Cue sheet" if n else "Sound credits", key="vid_cues", icon=":material/list_alt:",
+                      help="The exact times to add the copied sounds in Instagram or YouTube, and the credits to "
+                           "paste in the caption"):
+            from .dialogs import open_dialog
+            open_dialog("cues", ep=ep, variant=variant, bust=str(bust))
+            st.rerun(scope="app")
+
+
+@st.dialog("Cue sheet and credits", width="large", on_dismiss=_close)
+def cues_dialog(ep: str, variant: str, bust: str = ""):
+    """Every line in full (wrapped, never cut off), with a copy button and a .txt download."""
+    try:
+        cu = api.cached(f"sounds:cues:{ep}:{variant}:{bust}", 30.0,
+                        lambda: api.get(f"/api/episodes/{ep}/cues?variant={variant}") or {})
+    except api.ApiDown:
+        raise
+    except api.ApiError as e:
+        flow.err(str(e))
+        return
+    text, credits = cu.get("cues_text") or "", cu.get("credits_text") or ""
+    if text:
+        st.html('<div class="snd-h">Sounds to add in the Instagram or YouTube editor</div>')
+        flow.muted("These sounds were copied from other videos, so they are not inside your video. Open the "
+                   "app's editor and add each one at the time shown. Copy: the icon at the top right of the box.")
+        st.code(text, language=None, wrap_lines=True)
+        st.download_button("Download cue sheet (.txt)", text, file_name=f"{ep}_{variant}_cues.txt",
+                           mime="text/plain", key="cue_dl", icon=":material/download:", on_click="ignore")
+    if credits:
+        st.html('<div class="snd-h">Credits (paste into the caption)</div>')
+        st.code(credits, language=None, wrap_lines=True)
+        st.download_button("Download credits (.txt)", credits, file_name=f"{ep}_{variant}_credits.txt",
+                           mime="text/plain", key="cue_cr_dl", icon=":material/download:", on_click="ignore")
+    if not (text or credits):
+        flow.muted("Nothing to add: every sound is inside the video.")

@@ -38,15 +38,19 @@ def render(P: dict, ep, state: str, nxt, prev):
     with flow.card("publish", state, nxt):
         row = flow.head("publish", state, "Caption + hashtags", nxt, pill="Your turn" if nxt == "publish" else "")
         with row:
-            st.button("Reset", key="pub_reset", icon=":material/restart_alt:", type="tertiary", on_click=_reset,
-                      args=(ep,), help="Back to the suggested caption")
+            with st.popover("Reset caption", icon=":material/restart_alt:", type="tertiary",
+                            help="Go back to the suggested caption and hashtags. Asks first."):
+                st.html('<div class="rs-warnl">Replace your caption and hashtags with the suggested ones?</div>')
+                st.button("Yes, reset caption", key="pub_reset", type="primary", on_click=_reset, args=(ep,))
+        flow.hint("publish")
         with st.container(key="rs_cap"):
             cap = st.text_area("Caption", kit.get("caption", ""), height=140, key=f"cap_{ep}_{ver}",
-                               on_change=_save, args=(ep, ver))
+                               on_change=_save, args=(ep, ver), help="Saved by itself when you click outside the box")
         with st.container(key="rs_tags"):
             tags = st.text_area("Hashtags", kit.get("hashtags", ""), height=76, key=f"tags_{ep}_{ver}",
-                                on_change=_save, args=(ep, ver))
+                                on_change=_save, args=(ep, ver), help="Saved by itself when you click outside the box")
         n_tags = len([w for w in (tags or "").split() if w.startswith("#")])
-        st.html(f'<div class="rs-count">{len(cap or "")} / 2200 · {n_tags} tags</div>')
+        st.html(f'<div class="rs-count">{len(cap or "")} of 2200 letters · {n_tags} hashtag'
+                f'{"s" if n_tags != 1 else ""}</div>')
         st.html(COPY_HTML)
         flow.flash_errors()

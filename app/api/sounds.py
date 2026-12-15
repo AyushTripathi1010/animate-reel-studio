@@ -31,7 +31,8 @@ WARNING_TEXT = {
     "clipped": "Too loud (clipped): turn the phone down a little or move it back from the mic.",
     "quiet": "Very quiet: hold the phone closer or turn it up.",
     "long_input": "Only 10 min were loaded. Set 'Start at' to load another part.",
-    "too_short": "Very short: nothing was trimmed.",
+    "too_short": "Very short sound (the loud part is under 30 ms): nothing was trimmed.",
+    "steady": "Steady sound (no quiet start or end to cut): nothing was trimmed.",
     "duplicate_in_batch": "The same sound was in this upload twice: it was imported once.",
     "denoise_no_profile": "Noise reduction skipped: there is no quiet part to learn the noise from.",
     "gain_capped": "Volume capped so the sound does not clip.",
@@ -70,6 +71,25 @@ def sl():
     return eng.get("soundlib")
 
 
+def is_steady(a) -> bool:
+    """True when no 10 ms window rises above the engine's trim threshold: a hum, a drone or an ambience bed with
+    no quiet head or tail. The engine reports that case as "too_short" (it trims nothing either way)."""
+    import numpy as np
+    a = np.asarray(a, np.float32)
+    if len(a) < int(.3 * LIB_SR):          # under 0.3 s it really is a short sound
+        return False
+    db, _n = sl()._rms_windows(a, LIB_SR)
+    thr = max(-60.0, float(db.max()) - 45.0, float(np.percentile(db, 10)) + 8.0)
+    return not bool((db > thr).any())
+
+
+def relabel_trim(warns: list, a) -> list:
+    """Replace the engine's "too_short" by "steady" when the sound is long and level (what really happened)."""
+    if "too_short" in (warns or []) and a is not None and is_steady(a):
+        return ["steady" if w == "too_short" else w for w in warns]
+    return list(warns or [])
+
+
 def root() -> Path:
     return settings.root
 
@@ -88,6 +108,45 @@ def check_sid(sid: str, builtin_ok: bool = True) -> str:
     if isinstance(sid, str) and (SOUND_ID_RE.match(sid) or (builtin_ok and BUILTIN_RE.match(sid))):
         return sid
     raise SoundError(400, f"Invalid sound id '{sid}'")
+
+
+def nearest_sound(q: str, genre: str | None = None, names: list[str] | None = None) -> dict | None:
+    """The closest My sounds / built-in sound to an unknown id or name -> {id, name} (or a built-in name of the
+    reel's genre: {name}). For "did you mean" in errors; None when nothing is close."""
+    import difflib
+    q = str(q or "").strip().lower()
+    if not q:
+        return None
+    S = sl()
+    cands: dict[str, dict] = {}
+    for n in names or []:
+        cands.setdefault(str(n).lower(), {"name": str(n)})
+    try:
+        for sid, e in S.index(root()).items():
+            nm = str(e.get("name") or sid)
+            for k in (sid, nm.lower(), re.sub(r"[^a-z0-9]+", "-", nm.lower()).strip("-")):
+                cands.setdefault(k, {"id": sid, "name": nm})
+        for b in S.builtins(root()):
+            if b["id"].split(".")[1] == "ambience":
+                continue
+            for k in (b["id"], b["id"].split(".")[-1], str(b.get("name") or "").lower()):
+                if k:
+                    cands.setdefault(k, {"id": b["id"], "name": str(b.get("name") or b["id"])})
+    except Exception:  # noqa: BLE001  (a hint must never turn a 404 into a 500)
+        pass
+    m = difflib.get_close_matches(q, list(cands), 1, 0.6)
+    return cands[m[0]] if m else None
+
+
+def unknown_sound(q: str, what: str = "Sound", genre: str | None = None, names: list[str] | None = None,
+                  status: int = 404) -> "SoundError":
+    """404 with "Did you mean ...?" (and a did_you_mean field) for an unknown sound id or name."""
+    near = nearest_sound(q, genre, names)
+    msg = f"{what} '{q}' not found"
+    if near:
+        label = f"'{near['id']}' ({near['name']})" if near.get("id") else f"'{near['name']}'"
+        msg += f". Did you mean {label}?"
+    return SoundError(status, msg, did_you_mean=near)
 
 
 def check_did(did: str) -> str:
@@ -115,16 +174,45 @@ def meta() -> dict:
 
 
 # ------------------------------------------------------------------ suggestions
+def taken_names() -> set[str]:
+    """Lower-case names already used in My sounds or suggested for a draft still waiting to be saved: a batch of
+    uploads must not all be called "Sound 5"."""
+    out = {str(e.get("name") or "").strip().lower() for e in sl().index(root()).values()}
+    d = drafts_dir()
+    if d.is_dir():
+        for mp in d.glob("*/meta.json"):
+            try:
+                m = json.loads(mp.read_text())
+            except (OSError, ValueError):
+                continue
+            out.add(str((m.get("suggest") or {}).get("name") or "").strip().lower())
+    out.discard("")
+    return out
+
+
+def unique_name(name: str, taken: set[str]) -> str:
+    """"Fahh shout" -> "Fahh shout 2" when the name is taken."""
+    if name.lower() not in taken:
+        return name
+    n = 2
+    while f"{name} {n}".lower() in taken:
+        n += 1
+    return f"{name} {n}"
+
+
 def suggest(original_name: str, duration: float) -> dict:
     S = sl()
     stem = Path(original_name or "sound").stem
     words = [w for w in re.split(r"[^a-zA-Z0-9]+", stem) if w]
     low = " ".join(words).lower()
+    taken = taken_names()
     if GENERIC_NAME.match(stem.strip()) or not re.search(r"[a-zA-Z]{3}", stem):
         n = sum(1 for _ in S.index(root())) + 1
+        while f"sound {n}" in taken:
+            n += 1
         name = f"Sound {n}"
     else:
-        name = " ".join(words)[:60].strip().capitalize() or "Sound"
+        name = unique_name(" ".join(words)[:60].strip().capitalize() or "Sound", taken)
     cat = "other"
     for pat, c in CATEGORY_WORDS:
         if re.search(pat, low):
@@ -200,6 +288,7 @@ def new_draft(res: dict, how: str, replace: str | None = None, edit: dict | None
         sug.update(suggest_over)
     warns = list(res.get("warnings") or [])
     s, e = S.suggest_trim(a, LIB_SR, sug["category"], warns)
+    warns = relabel_trim(warns, a)
     sug["trim"] = [float(s), float(e)]
     m = {"draft_id": did, "created": time.time(), "how": how, "original_name": res.get("original_name"),
          "original_format": res.get("original_format"), "duration": res.get("duration"),
@@ -355,6 +444,7 @@ def preview(did: str, category: str, edit: dict | None) -> dict:
         out, rep = S.process(a, e, category, LIB_SR, cleaned=c)
         S.write_wav24(p, out)
         rep = {k: v for k, v in rep.items() if k != "edit"}
+        rep["warnings"] = relabel_trim(rep.get("warnings") or [], _edit_slice(a, c, e))
         rp.write_text(json.dumps(rep))
         olds = sorted(d.glob("preview-*.wav"), key=lambda q: q.stat().st_mtime, reverse=True)
         for q in olds[5:]:
@@ -365,6 +455,14 @@ def preview(did: str, category: str, edit: dict | None) -> dict:
     _write_meta(did, m)
     return {"hash": h, "audio": f"/api/sounds/drafts/{did}/audio?variant=preview&h={h}", **rep,
             "messages": [WARNING_TEXT.get(w, w) for w in rep.get("warnings") or []]}
+
+
+def _edit_slice(a, c, e: dict):
+    """The part of the draft an edit keeps (before processing): what the engine's auto trim looked at."""
+    src = c if (e.get("use_cleaned") and c is not None) else a
+    st_ = int(round(max(0.0, float(e.get("start") or 0.0)) * LIB_SR))
+    en = e.get("end")
+    return src[st_:] if en is None else src[st_:int(round(float(en) * LIB_SR))]
 
 
 # ------------------------------------------------------------------ save / validation
@@ -535,6 +633,7 @@ def save(did: str, body: dict) -> dict:
                 raise SoundError(507, f"My sounds is full ({config.SOUND_LIBRARY_MAX} sounds). Delete some first.")
         sid = replace or S.make_id(fields["name"], rt, taken=set(lib))
         out, rep = S.process(a, e, cat, LIB_SR, cleaned=c)
+        rep["warnings"] = relabel_trim(rep.get("warnings") or [], _edit_slice(a, c, e))
         ldir = S.lib_dir(rt)
         (ldir / "files").mkdir(parents=True, exist_ok=True)
         (ldir / "source").mkdir(parents=True, exist_ok=True)
@@ -682,11 +781,11 @@ def get_entry(sid: str) -> dict:
     if S.is_builtin(sid):
         b = next((x for x in S.builtins(root()) if x["id"] == sid), None)
         if b is None:
-            raise SoundError(404, f"Sound '{sid}' not found")
+            raise unknown_sound(sid)
         return b
     e = S.get(sid, root())
     if e is None:
-        raise SoundError(404, f"Sound '{sid}' not found")
+        raise unknown_sound(sid)
     return dict(e)
 
 
@@ -743,7 +842,7 @@ def patch(sid: str, body: dict) -> dict:
         doc = S.load_index(rt)
         e = doc["sounds"].get(sid)
         if e is None:
-            raise SoundError(404, f"Sound '{sid}' not found")
+            raise unknown_sound(sid)
         if "origin" in body and body["origin"] is not None:
             origin, oerr = build_origin(body["origin"], fields.get("name") or e.get("name"), e.get("origin"))
             errs += oerr
@@ -846,7 +945,7 @@ def delete(sid: str, force: bool = False) -> dict:
         doc = S.load_index(rt)
         e = doc["sounds"].pop(sid, None)
         if e is None:
-            raise SoundError(404, f"Sound '{sid}' not found")
+            raise unknown_sound(sid)
         ldir = S.lib_dir(rt)
         t = ldir / "trash" / f"{sid}-{int(time.time())}"
         t.mkdir(parents=True, exist_ok=True)
@@ -1095,9 +1194,14 @@ def add_sfx(ep: str, shot_id: str, body: dict) -> dict:
     if bool(sid) == bool(name):
         raise SoundError(400, "Give a sound id or a built-in name")
     if sid:
-        check_sid(str(sid))
+        try:
+            check_sid(str(sid))
+        except SoundError:
+            raise unknown_sound(str(sid), status=400)
         if S.is_builtin(sid):
-            if not S.builtin_exists(sid, root()) or sid.split(".")[1] == "ambience":
+            if not S.builtin_exists(sid, root()):
+                raise unknown_sound(sid, "Built-in sound")
+            if sid.split(".")[1] == "ambience":
                 raise SoundError(404, f"Built-in sound '{sid}' cannot be added to a shot")
             g, n = sid.split(".")[1:]
             entry = {"name": n} if g in (genre, "synth") else {"sound": sid}
@@ -1105,14 +1209,16 @@ def add_sfx(ep: str, shot_id: str, body: dict) -> dict:
         else:
             e = S.get(sid, root())
             if e is None:
-                raise SoundError(404, f"Sound '{sid}' not found")
+                raise unknown_sound(sid)
             entry = {"sound": sid}
             dflt = float(e.get("gain_db") or 0.0)
     else:
         n = str(name)
         known = set((eng.rooted("presets", "load_preset")(genre).get("sfx") or {})) | set(eng.get("audio").SFX_TYPES)
         if n not in known:
-            raise SoundError(404, f"'{n}' is not a built-in sound of {genre}")
+            near = nearest_sound(n, genre, sorted(known))
+            raise SoundError(404, f"'{n}' is not a built-in sound of {genre}" + (
+                f". Did you mean '{near.get('id') or near['name']}'?" if near else ""), did_you_mean=near)
         entry = {"name": n}
         dflt = 0.0
     entry["at"] = at

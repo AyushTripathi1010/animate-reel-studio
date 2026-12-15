@@ -701,6 +701,25 @@ def make_app(fake: Fake) -> FastAPI:
         shot["beep"] = beep
         return {"beep": beep, "warnings": []}
 
+    @app.get("/api/episodes/{ep}/cues")
+    def get_cues(ep: str, variant: str = "uncensored"):
+        """The cue sheet of a made video (long lines on purpose: the dialog must show them in full)."""
+        if fake.scenario not in ("done", "stale"):
+            raise HTTPException(404, "Not rendered yet")
+        text = ("Sounds to add in the app: demo (uncensored, 0:31). These sounds were copied from other videos, so "
+                "they are not inside the video file.\n"
+                '01  00:05.2  "Fahh shout (the loud one)"  near Bunty: "Delete kar usko, abhi!"  for 1.4 s  -3 dB\n'
+                '02  00:17.8  "Vine boom (copied)"  near Sharma Sir: "Sab sunenge. Pura class group sunega aaj."  '
+                'for 0.9 s  0 dB\n')
+        return {"cues": [{"t0": 5.2}, {"t0": 17.8}], "credits": [], "cues_text": text, "credits_text": ""}
+
+    @app.get("/api/episodes/{ep}/sfx")
+    def get_sfx(ep: str):
+        return {"genre": "comedy", "sounds_missing": [], "shots": [
+            {"id": "01_bunty", "n": 1, "speaker": "bunty", "dialogue": "Delete kar usko, abhi!", "sfx": [
+                {"i": 0, "kind": "name", "sound": None, "name": "boing", "file": None, "label": "Boing",
+                 "at": 0.2, "gain_db": 0.0, "bake": "yes", "playable_url": None}]}]}
+
     @app.get("/api/episodes/{ep}/publish")
     def get_publish(ep: str):
         return {**fake.publish, "saved": True}
