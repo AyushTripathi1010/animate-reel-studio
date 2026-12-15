@@ -36,7 +36,7 @@ Rules of the video-direction skill, with the numbers the direction checker (`eng
 10. **Sound:** the voice is loudest (others at least 6 LU under it), ambience per location, a sound for every visible action, silence before the biggest moment (`sound: {climax: true}`), master at -14 LUFS (true peak <= -1.5 dBTP).
 11. **Ending:** end on the peak (`cliffhanger`, `climax`, `punchline`, ...), then stop within 1 s of the last voice or sound. Part 2+ opens with a recap of at most 2 s (`beat: recap`). A `loop: true` ending must match frame 1 (SSIM >= 0.6).
 12. **Text:** captions are off by default (`captions: false`); any text on screen (a caption, an insert card, a `pow` word) is at least 56 px at 1080x1920 and inside the safe box.
-13. **Genre:** tone, swearing, colours, music, sfx and genre numbers come from the genre preset; never assume comedy. Original characters, music and art only.
+13. **Genre:** tone, swearing, colours, music, sfx and genre numbers come from the genre preset; never assume comedy. Original characters, music and art only; recorded sounds only from My sounds (copied ones become cues, never part of the video).
 <!-- RULES:END -->
 
 Lines are short (one breath, 1-3 s spoken). Hinglish is written in Latin script. Target 15-60 s (`target_seconds`).
@@ -548,14 +548,27 @@ Shot types add props automatically: `phone-screen` adds `phone-recorder`, `doorw
 
 ## Sound effects
 
-`sfx: [{name: thud, at: 0.0}, {name: heartbeat, at: 0, repeat: 12, every: 0.28}, {file: sfx/boom.wav, at: 0.2}]`
+`sfx: [{name: thud, at: 0.0}, {name: heartbeat, at: 0, repeat: 12, every: 0.28}, {file: sfx/boom.wav, at: 0.2},
+{sound: chappal-hit, at: 1.2, gain_db: -3}, {sound: builtin.horror.creak, at: -0.5}]`
 
-Keys: `name`, `at`, `file`, `gain`, `vol`, `repeat` + `every` (repeat a sound), `snap: beat` (format 2), and the synth
-parameters `type`, `freq`, `freqs`, `dur`, `decay`, `f0`, `f1`, `parts`, `seed`, `smooth`.
+Keys: `name`, `sound`, `at`, `file`, `gain`, `gain_db`, `vol`, `repeat` + `every` (repeat a sound), `snap: beat`
+(format 2), and the synth parameters `type`, `freq`, `freqs`, `dur`, `decay`, `f0`, `f1`, `parts`, `seed`, `smooth`.
 
 - `name` is a named sfx of the genre preset (list below) or a synth type with parameters
   (`{name: tone, freq: 880, dur: 0.2}`, `{name: slide, f0: 300, f1: 900, dur: 0.3}` …). Extra keys override the recipe (`vol`, `freq` …).
 - `file:` plays an uploaded file from the pack's `sfx/` folder. `gain` scales loudness.
+- `sound:` plays a sound from the library (formats 1 and 2): a **My sounds** id (the owner's uploads and recordings,
+  added with the Sounds button in the Studio; see `docs/SOUNDS.md`), `builtin.<genre>.<name>` (a named sound of any
+  genre, e.g. `builtin.horror.creak` in a comedy reel) or `builtin.synth.<type>`. `sound` cannot be combined with
+  `name`, `file` or `type`. An unknown id is an error that names the nearest ids. Files inside `sounds/` are never
+  used with `file:`.
+- `gain_db` (-40..+20, a warning outside -24..+12) changes the loudness in dB on top of the sound's level; it
+  multiplies with `gain`. A My sound's own default volume is applied first.
+- **Cue only.** A My sound copied from a video, a film or someone's reel (or under a licence that is not cleared for
+  monetized videos) is never mixed into the video. The render ducks the music and ambience at its time and writes
+  `<video>.cues.txt` next to the MP4 (the exact times and the nearest line, to add the sound in Instagram or
+  YouTube); the Video card shows "N sounds to add in the app". Sounds under CC BY or the ZapSplat licence write
+  `<video>.credits.txt` with the credit lines to paste into the description.
 - Cuts get the preset's transition sound automatically (e.g. a whoosh on `whoosh-cut`).
 
 ## Beeps (censoring)
@@ -731,7 +744,7 @@ Every key the engine reads, set by set (any other key is reported as unknown):
 - **Walk (`cast[].walk`):** `at`, `dir`, `end`, `facing`, `from`, `lead`, `pace`, `phase`, `start`, `steps`, `to`
 - **Phase (`phases[]`):** `background`, `bg`, `camera`, `cast`, `effects`, `location`, `props`, `start`, `type`
 - **Split pane (`split.panes[]`):** `angle`, `background`, `bg`, `cast`, `focus`, `location`, `over`, `props`, `size`
-- **Sound effect (`sfx[]`):** `at`, `decay`, `dur`, `every`, `f0`, `f1`, `file`, `freq`, `freqs`, `gain`, `name`, `parts`, `repeat`, `seed`, `smooth`, `snap`, `type`, `vol`
+- **Sound effect (`sfx[]`):** `at`, `decay`, `dur`, `every`, `f0`, `f1`, `file`, `freq`, `freqs`, `gain`, `gain_db`, `name`, `parts`, `repeat`, `seed`, `smooth`, `snap`, `sound`, `type`, `vol`
 - **Beep (`beep[]`):** `end`, `occurrence`, `start`, `word`
 - **Camera (`camera:` mapping):** `amount`, `at`, `dir`, `dur`, `follow_voice`, `frames`, `lens`, `move`, `shake`, `who`
 - **Shot sound (`sound:` on a shot):** `ambience`, `climax`, `events`, `snap`
@@ -889,6 +902,8 @@ Every key the engine reads, set by set (any other key is reported as unknown):
 - `mythology`: `bell`, `boom`, `conch`, `ding`, `sting`, `thud`, `whoosh`
 - `romance`: `ding`, `heartbeat`, `phone-ping`, `pop`, `sparkle`, `thud`, `whoosh`
 - `thriller`: `boom`, `ding`, `glitch`, `heartbeat`, `hit`, `phone-ping`, `riser`, `slam`, `thud`, `tick`, `whoosh`
+
+**Library sounds (`sfx[].sound`):** `builtin.<genre>.<name>` (a named sound of any genre preset above, e.g. `builtin.horror.creak` in a comedy reel), `builtin.synth.<type>` (a synth type), or a My sounds id (the owner's own library: the Sounds button in the Studio, `docs/SOUNDS.md`; ids are listed in pack_kit/CATALOG.md under My sounds). This document never lists the owner's library.
 
 **Genre direction blocks (`presets/<genre>.yaml` `direction:`; genre values live only there):**
 

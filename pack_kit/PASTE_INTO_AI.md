@@ -122,7 +122,9 @@ publish:
   warns when its estimate is more than 25 % off the target.
 
 Other line fields (leave out what you do not need; `false` is the default of every flag): `gesture`, `location`
-(change of place), `caption` (on-screen text), `sfx: [name]` (from the reel genre's sfx list), `voiceover: true`,
+(change of place), `caption` (on-screen text), `sfx: [name]` (a name from the reel genre's sfx list, or a My sounds
+id from the catalog as `{sound: <id>, at, gain_db}`; never name a film, song or meme clip: the owner adds those in
+the app), `voiceover: true`,
 `silent: true` (a shot without dialogue; `text` = what we see), `seated: true` + `chair` (a catalog chair, or `seat`
 for a seat piece of the location), `pose`, `size` (shot size wish), `angle`, `camera`, `transition`, `focus`,
 `background_people: {count, kind, pose}` (unnamed people from the catalog kinds; never give them ids).
@@ -254,7 +256,7 @@ It comes at the very end of this message, after the catalog.
 
 ---
 
-# Reel Studio catalog (version f71c37)
+# Reel Studio catalog (version 529077)
 
 Use only these values. Anything else is replaced by the nearest value or dropped. Values marked *planned* are accepted and drawn with a fallback until that engine stage.
 
@@ -466,6 +468,10 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - genre presets (direction keys): `comedy` (light, mood_palette, rim_color); `drama` (mood_palette); `facts` (light, mood_palette, rim_color); `horror` (light, mood_palette, rim_color); `kids` (mood_palette); `motivational` (mood_palette); `mythology` (light, mood_palette, rim_color); `romance` (light, mood_palette, rim_color); `thriller` (mood_palette)
 - direction checklist: Frame 1: Does frame 1 stop a scroll with sound off?; Shots differ: Is every shot different from the one before?; Always moving: Any frame with nothing happening for more than 1 second?; Eyelines: Do characters look at each other correctly and keep their sides?; World: Are location, background life and foreground present?; Contact: Do hands and objects actually touch?; Emotion: Does emotion show without dialogue?; Punchline: Is the punchline or scare preceded by a pause and followed by a reaction?; Ending: Does the ending make the viewer want the next part?; Safe box: Faces, key action and text inside the platform safe box?; Text size: Readable text at least 56 px, no captions unless asked?; Sound: Voice loudest, a sound for every action, -14 LUFS?; Format: 1080x1920, H.264 High + AAC 48 kHz stereo?; Watched: Watched in full with sound, frame strip checked?
 
+## My sounds (the owner's library: write sfx: [{sound: <id>, at: "1.2s", gain_db: -3}])
+
+- (none yet)
+
 ## Voices (library ids for new characters)
 
 - `abhay_young`: male, young, casual, hinglish
@@ -573,7 +579,7 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - shoes: sneakers, color #f2f0ea
 
 ## Voice
-- the character's own voice in the Studio (packs never change it) (locked)
+- the character's own voice in the Studio (packs never change it)
 
 ## Emotions and poses
 - emotions: every catalog emotion
@@ -862,7 +868,7 @@ The mouth must stay realistic in every expression: at least 8 mouth shapes with 
 - accessories: name #moustache, color #231916, name #necklace, color #e8b830
 
 ## Voice
-- the character's own voice in the Studio (packs never change it) (locked)
+- the character's own voice in the Studio (packs never change it)
 
 ## Emotions and poses
 - emotions: every catalog emotion
@@ -893,7 +899,7 @@ The mouth must stay realistic in every expression: at least 8 mouth shapes with 
 - accessories: name #moustache, color #d8d5d0, name #tie, color #8a1f2b
 
 ## Voice
-- the character's own voice in the Studio (packs never change it) (locked)
+- the character's own voice in the Studio (packs never change it)
 
 ## Emotions and poses
 - emotions: every catalog emotion
@@ -955,7 +961,7 @@ The mouth must stay realistic in every expression: at least 8 mouth shapes with 
 - accessories: name #round-glasses, color #2b2030, name #moustache, color #2a2028, name #tie, color #8a1f2b
 
 ## Voice
-- the character's own voice in the Studio (packs never change it) (locked)
+- the character's own voice in the Studio (packs never change it)
 
 ## Emotions and poses
 - emotions: every catalog emotion

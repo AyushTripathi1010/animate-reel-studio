@@ -170,6 +170,9 @@ def _run():
             flow.err(f"Episodes: {e}")
         ep = pick_episode(eps)
         new_reel_button()
+        if st.button("Sounds", key="rs_sounds", icon=":material/library_music:", type="secondary",
+                     help="My sounds: upload, record and add sounds to any reel"):
+            dialogs.open_dialog("sounds", ep=ep, view="library")
     if not api.api_version_ok():
         st.html('<div class="rs-banner">Engine room updated · restart run.sh</div>')
     try:

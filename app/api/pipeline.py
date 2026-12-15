@@ -334,10 +334,19 @@ def _renderer_v() -> str | None:
     return str(getattr(r, "RENDERER_VERSION", None) or getattr(r, "__version__", None) or "1")
 
 
+def _sounds_sha(data: dict) -> str | None:
+    """My sounds an episode uses (engine/soundlib.sounds_sha): None for reels without library sounds, so their
+    old render records (no such key) still match."""
+    try:
+        return eng.get("soundlib").sounds_sha(data, settings.root)
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def render_expect(data: dict, audio: dict[str, str | None], audio_kind: str = "converted") -> dict:
     """{variant: fingerprint} for the variants this episode wants."""
     base = {"chars_sha": _chars_sha(data), "preset_sha": _preset_sha(data), "renderer_v": _renderer_v(),
-            "audio": dict(audio), "audio_kind": audio_kind}
+            "audio": dict(audio), "audio_kind": audio_kind, "sounds_sha": _sounds_sha(data)}
     out = {}
     for v in store.VARIANTS:
         ep_data = data if v == "clean" else _strip_beeps(data)
@@ -345,7 +354,7 @@ def render_expect(data: dict, audio: dict[str, str | None], audio_kind: str = "c
     return out
 
 
-RENDER_KEYS = ("episode_sha", "chars_sha", "preset_sha", "audio", "audio_kind", "renderer_v")
+RENDER_KEYS = ("episode_sha", "chars_sha", "preset_sha", "audio", "audio_kind", "renderer_v", "sounds_sha")
 
 
 def render_matches(rec: dict | None, exp: dict) -> bool:

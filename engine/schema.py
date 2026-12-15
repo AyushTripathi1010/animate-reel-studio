@@ -61,7 +61,7 @@ WALK_KEYS = {"from", "to", "start", "end", "pace", "dir", "facing", "phase", "le
 HELD_ITEMS = ["phone", "report-card", "paper", "tiffin", "note", "key", "cup"]
 PHASE_KEYS = {"start", "background", "bg", "cast", "props", "effects", "camera", "type", "location"}
 SFX_KEYS = {"name", "at", "file", "repeat", "every", "gain", "vol", "type", "freq", "dur", "decay", "f0", "f1",
-            "freqs", "parts", "seed", "smooth", "snap"}
+            "freqs", "parts", "seed", "smooth", "snap", "sound", "gain_db"}
 BEEP_KEYS = {"word", "start", "end", "occurrence"}
 
 
@@ -886,12 +886,24 @@ def check_episode(data, root=ROOT):
                 _check_props(pw, ph["effects"], errs, warns, "effects")
         for x in s["sfx"]:
             n = x.get("name")
-            if x.get("file"):
+            if x.get("sound") is not None:
+                n = x.get("sound")
+                _check_sfx_sound(where, x, root, errs, warns)
+            elif x.get("file"):
                 p = Path(str(x["file"]))
                 if p.is_absolute() or ".." in p.parts:
                     errs.append(f"{where}: sfx file '{x['file']}' must be a relative path like sfx/boom.wav")
             elif n not in sfx_names and n not in audio_mod.SFX_TYPES and x.get("type") not in audio_mod.SFX_TYPES:
-                errs.append(f"{where}: unknown sfx {_allowed(n, sorted(sfx_names) + audio_mod.SFX_TYPES)}")
+                if isinstance(n, str) and _my_sound(n, root) is not None:
+                    warns.append(f"{where}: sfx '{n}' is a My sounds id: write it as `sound: {n}`")
+                else:
+                    errs.append(f"{where}: unknown sfx {_allowed(n, sorted(sfx_names) + audio_mod.SFX_TYPES)}")
+            if "gain_db" in x:
+                g = x["gain_db"]
+                if isinstance(g, bool) or not isinstance(g, (int, float)) or not -40 <= g <= 20:
+                    errs.append(f"{where}: sfx '{n}': gain_db must be a number of dB in -40..20")
+                elif not -24 <= g <= 12:
+                    warns.append(f"{where}: sfx '{n}': gain_db {g} is outside the usual -24..+12 dB")
             if "at" in x and not valid_tspec(x["at"]):
                 errs.append(f"{where}: sfx '{n}': bad time {x['at']!r} (seconds, negative = from the end)")
             for k in x:
@@ -1038,6 +1050,46 @@ def bg2_details():
         dd = locations.details(lid)
         out[lid] = {**dd, **{k.replace("_", "-"): v for k, v in dd.items()}}
     return out
+
+
+def _my_sound(sid, root):
+    from . import soundlib
+    try:
+        return soundlib.get(sid, root)
+    except Exception:       # noqa: BLE001  (a broken library never breaks validation)
+        return None
+
+
+def _check_sfx_sound(where, x, root, errs, warns):
+    """`sfx: [{sound: <My sounds id | builtin.<genre>.<name> | builtin.synth.<type>>, at, gain_db}]`."""
+    from . import soundlib
+    sid = x.get("sound")
+    if any(x.get(k) is not None for k in ("name", "file", "type")):
+        errs.append(f"{where}: sfx sound '{sid}': write either `sound:` or `name:` / `file:` / `type:`, not both")
+        return
+    if not isinstance(sid, str) or not sid.strip():
+        errs.append(f"{where}: sfx sound must be a sound id (text)")
+        return
+    if soundlib.is_builtin(sid):
+        if sid.startswith("builtin.ambience."):
+            errs.append(f"{where}: sfx sound '{sid}' is an ambience bed: use shot `sound: {{ambience: "
+                        f"{sid.split('.')[-1]}}}`")
+        elif not soundlib.builtin_exists(sid, root):
+            near = soundlib.nearest(sid, root)
+            errs.append(f"{where}: sfx sound '{sid}' is not in My sounds or the built-in sounds."
+                        + (f" Nearest: {', '.join(near)}" if near else ""))
+        return
+    e = _my_sound(sid, root)
+    if e is None:
+        try:
+            near = soundlib.nearest(sid, root)
+        except Exception:   # noqa: BLE001
+            near = []
+        errs.append(f"{where}: sfx sound '{sid}' is not in My sounds or the built-in sounds."
+                    + (f" Nearest: {', '.join(near)}" if near else " (deleted? restore it in the Sounds window)"))
+    elif soundlib.bake_of(e) == "never":
+        warns.append(f"{where}: sfx sound '{sid}' is copied / not cleared: it will not be in the video; the render "
+                     "lists it as a cue to add in Instagram / YouTube")
 
 
 def validate_episode(data, root=None):

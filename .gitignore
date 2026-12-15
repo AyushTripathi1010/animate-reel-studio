@@ -43,3 +43,7 @@ tools/iso/iso.tmp
 /assets/props/
 /locations/_user/
 /props/_user/
+
+# My sounds: the owner's uploaded / recorded audio (user data, never committed)
+/sounds/
+/assets/sounds/

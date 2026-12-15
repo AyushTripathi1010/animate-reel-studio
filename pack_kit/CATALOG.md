@@ -1,4 +1,4 @@
-# Reel Studio catalog (version f71c37)
+# Reel Studio catalog (version 529077)
 
 Use only these values. Anything else is replaced by the nearest value or dropped. Values marked *planned* are accepted and drawn with a fallback until that engine stage.
 
@@ -209,6 +209,10 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - synth sfx: `tone`, `slide`, `thud`, `whoosh`, `noise`, `riser`, `chord`, `heartbeat`, `beep`, `bell`, `glitch`, `wind`, `sub-drop`, `hit`, `file`; music instruments: `pluck`, `piano`, `pad`, `drone`, `pulse`, `none`
 - genre presets (direction keys): `comedy` (light, mood_palette, rim_color); `drama` (mood_palette); `facts` (light, mood_palette, rim_color); `horror` (light, mood_palette, rim_color); `kids` (mood_palette); `motivational` (mood_palette); `mythology` (light, mood_palette, rim_color); `romance` (light, mood_palette, rim_color); `thriller` (mood_palette)
 - direction checklist: Frame 1: Does frame 1 stop a scroll with sound off?; Shots differ: Is every shot different from the one before?; Always moving: Any frame with nothing happening for more than 1 second?; Eyelines: Do characters look at each other correctly and keep their sides?; World: Are location, background life and foreground present?; Contact: Do hands and objects actually touch?; Emotion: Does emotion show without dialogue?; Punchline: Is the punchline or scare preceded by a pause and followed by a reaction?; Ending: Does the ending make the viewer want the next part?; Safe box: Faces, key action and text inside the platform safe box?; Text size: Readable text at least 56 px, no captions unless asked?; Sound: Voice loudest, a sound for every action, -14 LUFS?; Format: 1080x1920, H.264 High + AAC 48 kHz stereo?; Watched: Watched in full with sound, frame strip checked?
+
+## My sounds (the owner's library: write sfx: [{sound: <id>, at: "1.2s", gain_db: -3}])
+
+- (none yet)
 
 ## Voices (library ids for new characters)
 

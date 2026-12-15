@@ -212,6 +212,8 @@ def player(P: dict, ep: str, rd: dict, s: str, ap: dict):
                 st.html('<div class="vstats">' + "".join(f"<span>{flow.esc(a)}</span><b>{flow.esc(b)}</b>"
                                                          for a, b in stats) + "</div>")
             if choice in have and s != "running":
+                from .dialogs_sound import video_cues
+                video_cues(ep, choice, bust)
                 checklist_block(ep, choice)
     with left:
         with st.container(key="rs_phone"):

@@ -123,6 +123,11 @@ def options_block():
         p = presets.load_preset(g, ROOT)
         out.append(f"- `{g}`: " + ", ".join(f"`{n}`" for n in sorted(p.get("sfx", {}))))
     out.append("")
+    out.append("**Library sounds (`sfx[].sound`):** `builtin.<genre>.<name>` (a named sound of any genre preset "
+               "above, e.g. `builtin.horror.creak` in a comedy reel), `builtin.synth.<type>` (a synth type), or a My "
+               "sounds id (the owner's own library: the Sounds button in the Studio, `docs/SOUNDS.md`; ids are "
+               "listed in pack_kit/CATALOG.md under My sounds). This document never lists the owner's library.")
+    out.append("")
     out.append("**Genre direction blocks (`presets/<genre>.yaml` `direction:`; genre values live only there):**")
     out.append("")
     for g in presets.list_presets(ROOT):
@@ -209,7 +214,8 @@ def rules_block():
         f"12. **Text:** captions are off by default (`captions: false`); any text on screen (a caption, an insert "
         f"card, a `pow` word) is at least {D['text_min_px']:g} px at 1080x1920 and inside the safe box.",
         "13. **Genre:** tone, swearing, colours, music, sfx and genre numbers come from the genre preset; never "
-        "assume comedy. Original characters, music and art only.",
+        "assume comedy. Original characters, music and art only; recorded sounds only from My sounds (copied "
+        "ones become cues, never part of the video).",
     ])
 
 

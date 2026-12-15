@@ -1,6 +1,6 @@
 {
  "catalog": 1,
- "version": "f71c37",
+ "version": "529077",
  "reelpack": 3,
  "limits": {
   "reels": 12,
@@ -810,6 +810,7 @@
    "persona": "vrinda"
   }
  ],
+ "my_sounds": [],
  "values": {
   "emotions": [
    "idle",
@@ -3221,6 +3222,11 @@
     "hit",
     "file"
    ],
+   "sfx_forms": [
+    "{name, at}",
+    "{file: sfx/<file>, at}",
+    "{sound: <my sound id>, at, gain_db}"
+   ],
    "instruments": [
     "pluck",
     "piano",
@@ -3933,12 +3939,14 @@
     "freq",
     "freqs",
     "gain",
+    "gain_db",
     "name",
     "parts",
     "repeat",
     "seed",
     "smooth",
     "snap",
+    "sound",
     "type",
     "vol"
    ],

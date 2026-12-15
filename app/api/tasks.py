@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from . import engine_bridge as eng
-from . import pipeline, records, store, vc_engines, voicefx
+from . import config, pipeline, records, store, vc_engines, voicefx
 from .config import settings
 from .jobs import Cancelled, Job, JobError
 from .safety import tmpdir
@@ -501,6 +501,9 @@ def render_job(ep_id: str, variants: list[str], audio: str = "converted", force:
             except Exception as e:  # noqa: BLE001
                 job.log(f"{v}: checklist not run: {type(e).__name__}: {e}")
         msg = f"Video ready ({', '.join(made)})" if made else "Video already up to date"
+        ncues = max([int((o.get("info") or {}).get("cue_count") or 0) for o in outputs.values()] or [0])
+        if ncues:
+            msg += f" · {ncues} sound{'s' if ncues != 1 else ''} to add in the app"
         return {"message": msg, "outputs": outputs}
     return run
 
@@ -542,4 +545,35 @@ def setup_job(step: str):
             raise JobError(f"Setup step '{step}' failed (exit {code}). See the log below.")
         pipeline.clear_setup_cache()
         return {"message": f"{SETUP_STEPS[step]}: done"}
+    return run
+
+
+# ------------------------------------------------------------------ My sounds: speech cleanup of a draft (gpu queue)
+def sound_cleanup_job(did: str):
+    """DeepFilterNet on a sound draft (spoken meme lines only: it removes non-speech sounds). Runs the clean worker
+    on the gpu queue, so config.GPU_LOCK_CMD (REEL_GPU_LOCK_CMD / lab/tools/gpu_lock.py) wraps it like every gpu
+    job. Writes jobs/sound_drafts/<did>/cleaned.wav (48 kHz mono, not trimmed)."""
+    def run(job: Job):
+        from . import sounds
+        d = sounds._draft_path(did)
+        src = d / "source.wav"
+        if not src.exists():
+            raise JobError("The draft is gone (it expired or was saved)")
+        work = tmpdir("sndclean_")
+        try:
+            cfg = pipeline.clean_cfg("normal")
+            cfg.update(engine="dfn", model=config.DFN_MODEL, sample_rate=48000, peak_dbfs=-1.0, max_gain_db=0.0,
+                       trim={"above_noise_db": 999.0})
+            dest = work / "cleaned.wav"
+            items_file = work / "items.json"
+            items_file.write_text(json.dumps([{"id": "sound", "src": str(src), "dest": str(dest), "cfg": cfg}]))
+            job.progress(0.05, "Speech cleanup")
+            code = job.run(clean_command(items_file), cwd=settings.code, timeout=15 * 60)
+            if code != 0 or not dest.exists():
+                raise JobError(f"Speech cleanup failed (cleaner exit {code})")
+            shutil.copyfile(dest, d / ".cleaned.tmp.wav")
+            os.replace(d / ".cleaned.tmp.wav", d / "cleaned.wav")
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+        return {"message": "Speech cleaned", "draft": did}
     return run

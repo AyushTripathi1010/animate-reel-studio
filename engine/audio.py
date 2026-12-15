@@ -1,6 +1,7 @@
 """Audio: voice loading, voice effects, beep censoring, synthesized sfx and music beds, mixing.
 
-Everything is generated in code (numpy) or loaded from user-uploaded files. No copied music.
+Everything is generated in code (numpy), loaded from user-uploaded files, or taken from My sounds
+(engine/soundlib.py: `sound: <id>`); sounds marked copied are never mixed in (they become cues). No copied music.
 """
 import math
 import shutil
@@ -142,6 +143,10 @@ def resolve_asset(path, bases=None, root=None):
     if bases is None or isinstance(bases, (str, Path)):
         bases = [bases] if bases else []
     r = Path(root or ROOT)
+    import os
+    data_roots = {r.resolve()} | ({Path(os.environ["REEL_STUDIO_ROOT"]).resolve()}
+                                  if os.environ.get("REEL_STUDIO_ROOT") else set())
+    private = [d / sub for d in data_roots for sub in ("sounds", "jobs")]
     for base in list(bases) + [r, r / "assets"]:
         if base is None:
             continue
@@ -151,6 +156,8 @@ def resolve_asset(path, bases=None, root=None):
             q.relative_to(base)
         except ValueError:
             raise AudioError(f"unsafe asset path {path!r}")
+        if any((q == d or d in q.parents) and not (base == d or d in base.parents) for d in private):
+            raise AudioError(f"asset path {path!r}: My sounds are used with `sound: <id>`, not `file:`")
         if q.is_file():
             return q
     raise AudioError(f"asset file not found: {path}")

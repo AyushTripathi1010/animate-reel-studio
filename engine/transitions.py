@@ -187,10 +187,11 @@ def sfx_recipe(R, name):
     return dict(BUILTIN_SFX.get(name) or {"type": name})
 
 
-def onset(a, frac=.1):
+def onset(a, frac=.1, sr=None):
     """Seconds from the start of a clip to its onset: the first 5 ms window whose RMS reaches frac x the clip's
-    loudest window."""
+    loudest window. sr: the clip's rate (default engine.SR)."""
     from . import SR
+    SR = sr or SR
     n = max(1, int(.005 * SR))
     m = len(a) // n
     if m == 0:

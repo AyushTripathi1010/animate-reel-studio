@@ -13,7 +13,7 @@ import streamlit as st
 
 API = os.environ.get("REEL_API", "http://127.0.0.1:8765").rstrip("/")
 TIMEOUT = 60
-API_VERSION = 3   # the engine room this page needs (GET /api/health api_version); older -> restart banner
+API_VERSION = 4   # the engine room this page needs (GET /api/health api_version); older -> restart banner
 
 # counts calls per path prefix (tests assert "one /pipeline call per rerun")
 CALLS: list[tuple[str, str]] = []
