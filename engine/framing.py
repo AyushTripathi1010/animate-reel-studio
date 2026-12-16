@@ -91,13 +91,17 @@ BANDS = {
 BAND_SCALED = ("full", "medium", "two-shot")      # G15: face bands that scale with the head share (rig.face_band_k)
 
 
-def face_band(sz, C=None):
+def face_band(sz, C=None, cu_k=1.0):
     """(lo, hi) face band of a size for a character (the full / medium / two-shot bands scale by
-    rig.face_band_k: a realistic, smaller-headed figure keeps the same body framing)."""
+    rig.face_band_k: a realistic, smaller-headed figure keeps the same body framing). cu_k: a close-up's scale
+    (measure()["cu_k"]: a realistic figure showing a held item keeps the cartoon close-up's body framing, so the
+    item has room beside its small head; rig_record band_k_cu)."""
     lo, hi = BANDS[sz]["face"]
     if C is not None and sz in BAND_SCALED:
         k = rig.face_band_k(C)
         return lo * k, hi * k
+    if sz == "close-up" and cu_k < 1.0:
+        return lo * cu_k, hi * cu_k
     return lo, hi
 
 
@@ -513,7 +517,7 @@ def measure(st):
            "held": [mv(b) for _, b in a["held"]], "crown": r["crown"] - oy, "ground": st["root"][1] - oy,
            "page_text": mv(a["page_text"]) if a.get("page_text") else None,
            "head": (hx_, hy_), "k": k, "lam": k / stage2.K0, "who": st["who"], "i": st["i"], "C": C,
-           "root_x": st["root"][0] - ox}
+           "root_x": st["root"][0] - ox, "cu_k": float(r.get("band_k_cu") or 1.0)}
     rx, ry = C.get("head_rx", 70) * k, C.get("head_ry", 78) * k
     s = C.get("hs", 1.0) * k
     if C["kind"] == "human":
@@ -1062,6 +1066,8 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
         elif sz in ("close-up", "ots", "pov"):
             fb = f["face"]
             tgt = TARGET["close-up"] if sz == "close-up" else TARGET[sz]
+            if sz == "close-up":
+                tgt *= f.get("cu_k", 1.0)      # a realistic figure showing a held item (face_band cu_k)
             if sz == "pov" and mask == "phone":
                 tgt = .34
             Mag = tgt * vh / max(1.0, box_h(fb))
@@ -1077,7 +1083,8 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
                 # (the measured poses miss a little of the body's sway: aim CLOSE_HELD_PAD of the face width inside)
                 pd_ = CLOSE_HELD_PAD * box_w(fb)
                 held_boxes = [((hb[0] - pd_, hb[1] - pd_, hb[2] + pd_, hb[3] + pd_), f["lam"]) for hb in f["held"]]
-                held_floor = (face_band("close-up", f["C"])[0] + BAND_MARGIN) * vh / max(1.0, box_h(fb))
+                held_floor = (face_band("close-up", f["C"], f.get("cu_k", 1.0))[0] + BAND_MARGIN) * vh / \
+                    max(1.0, box_h(fb))
         else:                                   # ecu / insert
             sub_boxes_page = None
             sb, kind = _subject_box(sz, [f] if f is not None else [None], part, detail_box) if (f is not None or
@@ -1117,7 +1124,8 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
             sub_boxes = sub_boxes_page or [(sb, lam_s)]
     fband = (BANDS.get(sz) or {}).get("face")
     if fband and foc and sz != "pov" and not page_clear:
-        fband = face_band(sz, foc[0]["C"]) if sz in BAND_SCALED else fband
+        fband = face_band(sz, foc[0]["C"], foc[0].get("cu_k", 1.0)) if sz in BAND_SCALED + ("close-up",) \
+            else fband
         # the face stays under the band's top through the move (a push-in or a zoom-punch grows it by zr)
         fh = max(box_h(x["face"]) for x in (foc if sz == "two-shot" else foc[:1]))
         Mag_hi = (fband[1] - BAND_MARGIN) * vh / (zr * max(1.0, fh))
@@ -1800,7 +1808,8 @@ def band_eval(cam, SH, foc, zr, pdx, pdy):
             fhm = fh_ * sh_
             fw_ = (fbm[2] - fbm[0]) / vw
             human = ms["C"].get("kind", "human") == "human"
-            lo, hi = face_band(sz, ms["C"]) if sz in BAND_SCALED else BANDS[sz]["face"]
+            lo, hi = face_band(sz, ms["C"], ms.get("cu_k", 1.0)) if sz in BAND_SCALED + ("close-up",) \
+                else BANDS[sz]["face"]
             ok_f = lo + tol <= fhm and fh_ <= hi - tol
             if not human and sz in ("medium", "close-up"):
                 ok_f = ok_f or (fhm >= lo * .8 + tol and fw_ >= .7 + tol and fh_ <= hi - tol)

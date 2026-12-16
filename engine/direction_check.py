@@ -724,6 +724,9 @@ def size_metrics(tel, sh, fr):
         bk = float((ch.get("rig") or {}).get("band_k", 1.0))     # G15: a realistic figure's smaller head
         if size in framing.BAND_SCALED and bk < 1.0:
             lo, hi = lo * bk, hi * bk
+        bkc = float((ch.get("rig") or {}).get("band_k_cu", 1.0))  # a realistic figure's held-item close-up
+        if size == "close-up" and bkc < 1.0:
+            lo, hi = lo * bkc, hi * bkc
         ok = lo - 1e-3 <= f <= hi + 1e-3
         m = {"face_h": round(f, 3)}
         note = f"face {lo:.0%}-{hi:.0%} H"

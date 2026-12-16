@@ -100,6 +100,8 @@ def rig_out(m, r):
         extra["leg_fs"] = r["leg_fs"]
     if r.get("band_k"):
         extra["band_k"] = r["band_k"]
+    if r.get("band_k_cu"):
+        extra["band_k_cu"] = r["band_k_cu"]     # a realistic figure's close-up band showing a held item
     if r.get("scroll"):
         # G15: the open scroll in output px (text em size, hand-to-roller grip distance)
         q = r["scroll"]

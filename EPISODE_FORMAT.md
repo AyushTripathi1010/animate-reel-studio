@@ -282,10 +282,18 @@ nearest item (`jhaadu` -> `broom`, `specs` -> `glasses`; the check names what it
 - **Held in a close-up:** a close-up has no room under the chin inside the safe box, so with `gesture: hold` /
   `hold-up` (and a mic, cup, phone, tiffin ...) the item comes up beside the chin in the near hand, the elbow down
   under it (never across the face), and the other hand lets go; the framing keeps the face and the item's shown
-  part in the frame. `gesture: fist` with a strike item raises it at the ear, upright (beside the head there is no
-  room in a close-up). In a medium a long raised item (ruler, lathi, belan) is held lower so its tip ends near the
-  crown and leans out less; the safe-box check measures the raised item itself. A detail-tier (`v2.detail: high`)
-  close-up may let the item overlap the jaw: give it a medium shot.
+  part in the frame. `gesture: fist` with a strike item raises it at the ear, upright, in the NEAR hand (a turned
+  body's far hand would be behind the head): the item stands clear of the face, and a long one (ruler, belan) is
+  held lower, the fist down to the jaw, so the face and the raised item fit the close-up's safe box. An item too
+  long for a close-up of that character (a lathi; a ruler for principal) stays upright at the ear and the frame
+  cuts it: the episode check warns "a close-up has no room for the raised ...: use `size: medium`". In a medium a
+  long raised item is held lower so its tip ends near the crown and leans out less; the safe-box check measures
+  the raised item itself. A detail-tier figure (`v2.detail: high`, chanakya: a small head, big hands and items)
+  holds the item under the mouth and out past the mouth corner, never over the eyes, its elbow out at its side
+  (the upper arm drawn foreshortened); its close-up with a held or raised item is framed looser, like a cartoon
+  close-up (the face band scales like the medium's, `band_k_cu` in the telemetry), so the item has room beside
+  the face. In a medium, an item held up at the chest (`hold-up`) stays under the chin and the shoulders (an open
+  book is held at its lower edge, the thumb on the spine, not the fist on the pages).
 - **Raised to hit:** `gesture: fist` with an item listed under "Items raised to hit" (`slipper`, `ruler`, `belan`,
   `lathi`, `frying-pan`, `spatula`) raises the hand holding it beside the head, the item pointing up and out (the
   chappal's sole faces out): mummy's chappal, the teacher's ruler. With one item per hand the hand holding the

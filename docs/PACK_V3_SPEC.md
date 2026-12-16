@@ -1872,6 +1872,8 @@ Item drawing (Stage Props): every new and upgraded item is data (shapes, `when: 
 included (its closed look is a three-tin carrier with clamp rods and a grip, no code drawer). Keys an item file
 may carry besides `hold`, `box`, `states`, `carry: side` and `strike`: `lift: [<state>...]` (a side-carried item
 held at the chest in those states, the hand beside the head: the open umbrella), `place: {r}` (its size when
-placed: the reception bell reads at phone size). Hand-frame variables in shapes: `hu`, `hx`, `hb`, `hf` and `ha`
+placed: the reception bell reads at phone size), `state_hold: {<state>: [x, y]}` and `state_box: {<state>: [x0, y0,
+x1, y1]}` (a state gripped at another point or with another size: the open book is held at its lower edge, so the
+fist is on the spine, not on the pages; its box is the object the framing keeps in the safe box). Hand-frame variables in shapes: `hu`, `hx`, `hb`, `hf` and `ha`
 (the shaft's lean, radians; `rotate: {ha: .55}` tilts a canopy with it). The stethoscope's tubes are a light
 stroke over an ink outline, so they read on a dark suit and on a white coat.

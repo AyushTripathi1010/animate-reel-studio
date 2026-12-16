@@ -41,7 +41,7 @@ FRAME_VARS = {"hand": ("r", "w", "h", "hu", "hx", "hb", "hf", "ha"), "head": ("r
 PHYS_MATERIALS = ("plastic", "soft", "metal", "clay", "wood", "rubber", "chalk", "stone", "glass", "cloth")
 KEYS = {"id", "aliases", "family", "summary", "needs", "fallback", "sort", "legacy", "holdable", "v2_only", "hold",
         "box", "grips2", "hold_up", "two_hand", "physics", "params", "states", "draw", "attach", "views", "place",
-        "sound", "text_slots", "units", "hide_talking", "carry", "strike", "lift"}
+        "sound", "text_slots", "units", "hide_talking", "carry", "strike", "lift", "state_hold", "state_box"}
 ATTACH_ORDER = {"back": 0, "waist": 1, "chest": 2, "neck": 3, "wrist": 4, "ears": 5, "head": 6, "face": 7,
                 "mouth": 8}
 PLACE_R = 11.0          # design px per drawing unit of a placed item (about an adult's hand radius)
@@ -71,6 +71,12 @@ def _check(raw, e, warns):
     e["hold"] = _pair(raw.get("hold"), (0.0, -1.0))
     box = raw.get("box")
     e["box"] = tuple(float(x) for x in box[:4]) if isinstance(box, list) and len(box) >= 4 else None
+    # state_hold / state_box: {state: ...}: a state held at another point or with another size (an open book is
+    # gripped at its lower edge, under the pages, and is wider than the closed one)
+    sh_, sb_ = raw.get("state_hold"), raw.get("state_box")
+    e["state_hold"] = {str(k): _pair(v, e["hold"]) for k, v in sh_.items()} if isinstance(sh_, dict) else {}
+    e["state_box"] = {str(k): tuple(float(x) for x in v[:4]) for k, v in sb_.items()
+                      if isinstance(v, list) and len(v) >= 4} if isinstance(sb_, dict) else {}
     g2 = raw.get("grips2")
     e["grips2"] = ((_pair(g2[0], (-1.0, 0.0)), _pair(g2[1], (1.0, 0.0)))
                    if isinstance(g2, list) and len(g2) == 2 else None)
@@ -220,6 +226,24 @@ def contact_geom():
 def hold_off():
     """{id: (x, y)}: the drawing's offset from the gripping hand, in hand radii (rig.HOLD_OFF)."""
     return {k: load()[k]["hold"] for k in ids(holdable=True)}
+
+
+def hold_of(item, params=None):
+    """The drawing's offset from the gripping hand for this use (the state's own `state_hold`, else `hold`), or
+    None for an item no hand holds."""
+    e = get(item)
+    if e is None or not e["holdable"]:
+        return None
+    return e["state_hold"].get(look(e, params, True) or "", e["hold"])
+
+
+def box_of(item, params=None):
+    """The item's box (hand radii, about its drawing origin) for this use: the state's own `state_box`, else
+    `box` (None: not declared)."""
+    e = get(item)
+    if e is None:
+        return None
+    return e["state_box"].get(look(e, params, True) or "", e["box"])
 
 
 def phys_ids():

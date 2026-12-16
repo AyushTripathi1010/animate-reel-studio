@@ -9,6 +9,9 @@ sort: 336
 hold: [0, -.8]
 box: [-1.5, -2.0, 1.5, 2.0]
 grips2: [[-1.55, .6], [1.55, .6]]
+# open: gripped at the lower edge, the thumb over the spine's foot (not on the pages); wider than the closed book
+state_hold: {open: [0, -2.05]}
+state_box: {open: [-2.85, -1.8, 2.85, 1.95]}
 states: [closed, open]
 params: {color: c0392b}
 physics: {shape: box, w: 4.0, h: 2.8, density: 1.0, bounce: .18, friction: .8, material: wood, order: 8}

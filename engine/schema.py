@@ -473,7 +473,27 @@ def _vocab(data):
     return moods, gestures
 
 
-def _check_cast(where, cast, data, root, errs, warns, char_ok):
+def _raise_fit_warns(e, cw, data, root, warns):
+    """Format 2, a close-up: a strike item raised with `gesture: fist` that has no room beside this character's
+    face (rig.raise_fits): the frame cuts it, a medium shows it."""
+    from . import rig
+    h = e.get("held")
+    sides = items_mod.held_sides(h)
+    names = list(sides.values()) if sides is not None else ([h] if isinstance(h, str) and h else [])
+    its = [i for i in (items_mod.resolve_use(n, items_mod.held_all())[0] for n in names) if i and items_mod.strikes(i)]
+    if not its or e.get("who") in (data.get("character_defs") or {}):
+        return
+    try:
+        C = rig.build(chars_mod.load_character(e["who"], root, search=_char_search(data)))
+    except Exception:
+        return
+    for it in its:
+        if not rig.raise_fits(C, it):
+            warns.append(f"{cw}: a close-up has no room for the raised '{it}' beside {e['who']}'s face (the frame "
+                         f"cuts it): use `size: medium` for this shot")
+
+
+def _check_cast(where, cast, data, root, errs, warns, char_ok, size=None):
     MOODS, GESTURES = _vocab(data)
     for j, e in enumerate(cast):
         cw = f"{where}, cast {j + 1}"
@@ -540,6 +560,8 @@ def _check_cast(where, cast, data, root, errs, warns, char_ok):
             held = None                       # an alias of a registry item (mobile -> phone)
         if _is_v2(data):
             _held_gesture_warns(e, cw, warns)
+            if size == "close-up" and e.get("gesture") == "fist":
+                _raise_fit_warns(e, cw, data, root, warns)
         if "wear" in e:
             if not _is_v2(data):
                 errs.append(f"{cw}: 'wear' needs format 2")
@@ -967,7 +989,7 @@ def check_episode(data, root=ROOT):
                 errs.append(f"{where}: {k} must be a number >= 0 (seconds)")
         if isinstance(s.get("min_seconds"), (int, float)) and s["min_seconds"] > 30:
             errs.append(f"{where}: min_seconds {s['min_seconds']} is too long (max 30)")
-        _check_cast(where, s["cast"], data, root, errs, warns, char_ok)
+        _check_cast(where, s["cast"], data, root, errs, warns, char_ok, s.get("size"))
         _check_framing(where, s, data, root, errs, warns, char_ok)
         sloc = s.get("background") or s.get("location")
         _check_props(where, s["props"], errs, warns, "props", v2=_is_v2(data), loc=sloc)

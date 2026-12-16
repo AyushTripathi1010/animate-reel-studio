@@ -970,7 +970,7 @@ def _pose_kw(st):
     elif item and (not given or gesture in (None, "none")):
         gesture = "hold"                     # holding something at the chest, fingers over it (an explicit
                                              # `gesture: none` must not drop the object: it would vanish)
-    if gesture == "hold" and st.get("hold_up") and rig.hold_up_ok(item):
+    if gesture == "hold" and st.get("hold_up") and rig.hold_up_ok(item, (st.get("item_params") or {}).get(item)):
         gesture = "hold-up"                  # G14: a medium shot shows a small held object at the upper chest (a
                                              # tall one, a report card, would cover the mouth: it stays at "hold")
     if st.get("act_gesture") is not None:
@@ -1092,7 +1092,7 @@ def anchors_for(st):
           "head": tp(r["head"]), "crown": ground + r["crown"] * k,
           "joints": {n: [tp(p) for p in v] for n, v in r["joints"].items()},
           "bones": {n: v * k for n, v in r["bones"].items()}}
-    for key in ("arm_fs", "arm_fs_u", "leg_fs", "scroll", "band_k"):   # G15: foreshortened limbs, the open scroll,
+    for key in ("arm_fs", "arm_fs_u", "leg_fs", "scroll", "band_k", "band_k_cu"):   # G15: foreshortened limbs, the open scroll,
         # face-band scale
         if r.get(key):
             rr[key] = r[key]

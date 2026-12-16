@@ -453,17 +453,27 @@ def test_open_umbrella_is_lifted_and_its_shaft_clears_the_head(cid):
 def test_close_up_brings_a_held_item_to_the_chin(cid):
     """A close-up (`tight`) has no room under the chin inside the safe box: the held item comes up beside the
     chin on its own side (the elbow down, never across the face), the face and item together at most ~1.3 face
-    heights (the close-up band's floor fits that in the safe box); the other hand lets go."""
+    heights (the close-up band's floor fits that in the safe box; a realistic figure's close-up is looser:
+    rig_record band_k_cu); the other hand lets go. A realistic figure's big item stays under its mouth and out
+    past the mouth corner (never over the eye), its elbow out at its own side (not across the chest)."""
     for f in (0.0, .55, -.55):
         for it in ("mic", "cup", "phone"):
             C, pose, J = _fig(cid, item=it, gesture="hold", tight=True, f=f, ht=f)
             a = rig.anchors(C, J, pose)
             fc, hb = a["face"], dict(a["held"])[it]
             hgt = (max(fc[3], hb[3]) - min(fc[1], hb[1])) / (fc[3] - fc[1])
-            assert hgt <= 1.3, (cid, f, it, hgt)
+            k = rig.rig_record(C, J, pose).get("band_k_cu", 1.0)
+            assert hgt <= 1.3 / k, (cid, f, it, hgt)
             s_ = next(k for k, v in pose["held"].items() if v == it)
             assert s_ in pose.get("shown", ()), (cid, it)
             assert J["elbow"][s_][1] > J["hand"][s_][1], (cid, f, it)           # the elbow under the hand
+            hx, hy = J["head"]
+            if k < 1.0:
+                assert hb[1] >= hy + C["head_ry"] * .4, (cid, f, it)              # under the mouth line
+                inner = hb[0] - hx if J["hand"][s_][0] > hx else hx - hb[2]
+                assert inner >= C["head_rx"] * .55, (cid, f, it, inner / C["head_rx"])
+                ns = 1 if J["sh"][s_][0] >= J["C"][0] else -1
+                assert ns * (J["elbow"][s_][0] - J["sh"][s_][0]) > 0, (cid, f, it)  # out at its own side
     C, pose, J = _fig(cid, item="mic", gesture="hold")
     assert not pose.get("shown")                                               # not outside a close-up
 
@@ -475,7 +485,11 @@ def test_strike_raise_fits_the_frame(cid):
     C, pose, J = _fig(cid, item="slipper", gesture="fist", tight=True)
     s_ = next(k for k, v in pose["held"].items() if v == "slipper")
     assert pose.get("raised_tight")
-    assert abs(J["hand"][s_][0] - J["head"][0]) < C["head_rx"] * 1.05, cid
+    # at the ear, the item clear of the face (RAISE_CLEAR: a realistic figure's big chappal is pushed out)
+    assert abs(J["hand"][s_][0] - J["head"][0]) < C["head_rx"] * (1.05 if C.get("detail") != "high" else 1.6), cid
+    rb = rig.raised_box("slipper", J["hand"][s_], C["hand_r"], pose["raised"][s_], True, pose.get("raised_lean"))
+    inner = rb[0] - J["head"][0] if J["hand"][s_][0] > J["head"][0] else J["head"][0] - rb[2]
+    assert inner >= C["head_rx"] * rig.RAISE_CLEAR - 1e-6, (cid, inner / C["head_rx"])
     for it in ("ruler", "lathi", "belan"):
         C, pose, J = _fig(cid, item=it, gesture="fist")
         s_ = next(k for k, v in pose["held"].items() if v == it)
@@ -497,3 +511,93 @@ def test_hotel_reception_has_a_counter_the_bell_stands_on():
                                     "hotel_reception"), ROOT)
     assert not e and not any("surface" in x or "off the frame" in x or "instead" in x for x in w), w
     assert items.get("reception-bell")["place"]["r"] > items.PLACE_R            # reads at phone size
+
+
+@pytest.mark.parametrize("cid", BODIES)
+def test_close_up_raise_uses_the_near_hand_and_fits(cid):
+    """A close-up raise (`gesture: fist`) of a turned body uses the NEAR hand (the far one at the ear is behind
+    the head, the item hidden), with the item drawn in front of the head on the back-of-head side. A long item
+    (a ruler, a belan) is held lower so the face and the raised item fit the close-up's safe box
+    (rig.raise_fits: the same span the framing needs); one that cannot fit is reported (schema warns)."""
+    for f in (.55, -.55):
+        C, pose, J = _fig(cid, item="belan", gesture="fist", tight=True, f=f, ht=f)
+        s_ = next(k for k, v in pose["held"].items() if v == "belan")
+        o_ = "L" if s_ == "R" else "R"
+        assert J["depth"][s_] < J["depth"][o_], (cid, f)                       # the near hand
+        assert (pose.get("hand_kind") or {}).get(o_, "relax") in ("relax", None) or o_ not in pose["held"]
+    for it in ("ruler", "belan", "slipper"):
+        C, pose, J = _fig(cid, item=it, gesture="fist", tight=True)
+        if not rig.raise_fits(C, it):
+            assert it != "slipper" and cid in ("chanakya", "principal"), (cid, it)  # a realistic or short-faced
+            continue                                                              # head's long item (schema warns)
+        a = rig.anchors(C, J, pose)
+        fc, hb = a["face"], dict(a["held"])[it]
+        pad = .03 * (fc[2] - fc[0])
+        span = (max(fc[3], hb[3] + pad) - min(fc[1], hb[1] - pad)) / (fc[3] - fc[1])
+        k = rig.rig_record(C, J, pose).get("band_k_cu", 1.0)
+        assert span <= rig.RAISE_ROOM / k + 1e-6, (cid, it, span)
+
+
+def test_close_up_ruler_raise_fits_the_teacher():
+    """The gate's probe: sir's (and the other cartoon bodies') raised ruler in a close-up fits the safe box."""
+    for cid in ("sir", "pappu", "mummy", "chintu", "dadi", "bunty", "riya"):
+        C = rig.build(characters.load_character(cid, ROOT))
+        assert rig.raise_fits(C, "ruler") and rig.raise_fits(C, "belan"), cid
+
+
+def test_close_up_raise_that_cannot_fit_is_warned():
+    data = {"format": 2, "id": "t", "title": "t", "shots": [
+        {"id": "a", "speaker": "sir", "dialogue": "Ruk!", "location": "classroom", "size": "close-up",
+         "cast": [{"who": "sir", "held": "ruler", "gesture": "fist"}]},
+        {"id": "b", "speaker": "pappu", "dialogue": "Ruk!", "location": "classroom", "size": "close-up",
+         "cast": [{"who": "pappu", "held": "lathi", "gesture": "fist"}]},
+        {"id": "c", "speaker": "pappu", "dialogue": "Ruk!", "location": "classroom", "size": "medium",
+         "cast": [{"who": "pappu", "held": "lathi", "gesture": "fist"}]}]}
+    e, w = schema.check_episode(data, ROOT)
+    room = [x for x in w if "has no room for the raised" in x]
+    assert len(room) == 1 and "'lathi'" in room[0] and "(b)" in room[0], room
+
+
+@pytest.mark.parametrize("cid", BODIES)
+def test_medium_hold_up_keeps_the_item_under_the_chin(cid):
+    """An open book is gripped at its lower edge (`state_hold`), not with the fist on its pages: the hands move to
+    that edge and the book stays where the closed one is held. A realistic figure's medium "hold-up" keeps the
+    item's top under its chin and shoulders (its open book covered its chin, neck and shoulders); a cartoon body's
+    hold-up is unchanged (G14)."""
+    prm = {"book": {"state": "open"}}
+    off, bx = items.hold_of("book", prm["book"]), items.box_of("book", prm["book"])
+    assert -off[1] >= bx[3] - .1                                                # the fist under the pages
+    assert items.hold_of("book") == items.get("book")["hold"]                   # closed: as before
+    # a medium raises the closed book to the upper chest, not the open one (it would cover the mouth: G14)
+    assert rig.hold_up_ok("book") and not rig.hold_up_ok("book", prm["book"])
+    for g in ("hold", "hold-up"):
+        Cc, pc, Jc = _fig(cid, item="book", gesture=g)
+        C, pose, J = _fig(cid, item="book", gesture=g, item_params=prm)
+        nk = "R" if J["depth"]["R"] <= J["depth"]["L"] else "L"
+        r = C["hand_r"]
+        cen = J["hand"][nk][1] + off[1] * r
+        cen_c = Jc["hand"][nk][1] + items.get("book")["hold"][1] * r
+        top = cen + bx[1] * r
+        if C.get("detail") == "high" and g == "hold-up":
+            chin = J["head"][1] + C["head_ry"]
+            assert top >= chin + C["head_ry"] * rig.HOLD_UP_CHIN - 1e-6, (cid, top, chin)
+            assert top >= min(J["sh"]["R"][1], J["sh"]["L"][1]) - 1e-6, cid
+        else:
+            assert abs(cen - cen_c) < 1.5, (cid, g, cen, cen_c)                 # the book where it was
+
+
+def test_realistic_held_close_up_keeps_the_cartoon_body_framing():
+    """A realistic figure (chanakya: a small head, big hands) showing or raising an item in a close-up: its close-up
+    band scales like the medium's (rig.face_band_k), so the item has room beside the face (framing.face_band cu_k,
+    the telemetry band_k_cu the checklist reads). Cartoon bodies and an empty-handed close-up are unchanged."""
+    from engine import framing
+    C, pose, J = _fig("chanakya", item="mic", gesture="hold", tight=True)
+    k = rig.rig_record(C, J, pose).get("band_k_cu")
+    assert k == rig.face_band_k(C) < 1.0
+    lo, hi = framing.face_band("close-up", C, k)
+    assert abs(lo - framing.BANDS["close-up"]["face"][0] * k) < 1e-9 and abs(hi - framing.BANDS["close-up"]["face"][1] * k) < 1e-9
+    assert framing.face_band("close-up", C) == framing.BANDS["close-up"]["face"]
+    C, pose, J = _fig("chanakya", gesture="none", tight=True)
+    assert "band_k_cu" not in rig.rig_record(C, J, pose)
+    C, pose, J = _fig("pappu", item="mic", gesture="hold", tight=True)
+    assert "band_k_cu" not in rig.rig_record(C, J, pose)
