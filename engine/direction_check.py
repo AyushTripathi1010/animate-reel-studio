@@ -245,23 +245,28 @@ def check_contact(tel, ds):
     n = len(rep["handshake"]) + len(rep["give"]) + len(rep["hug"]) + len(rep["sit_stand"])
     sm = rep["summary"]
     lm = rep["limbs"]
-    lmd = f"limbs: {lm['checks']} elbow / hand checks, {len(lm['hits'])} intrusion run(s) into a face or torso"
+    mo = rep["mouth"]
+    lmd = (f"limbs: {lm['checks']} elbow / hand checks, {len(lm['hits'])} intrusion run(s) into a face or torso; "
+           f"mouths: {mo['checks']} talking-mouth / held-item checks, {len(mo['fail'])} run(s) of an item over the "
+           f"mouth")
     if not n and not rep["held"]["grips"]:
-        if not lm["pass"]:
-            return _item("contact", title, "fail", {"actions": 0, "limb_hits": len(lm["hits"])}, lmd,
-                         lm["fail"][:10])
+        if not lm["pass"] or not mo["pass"]:
+            return _item("contact", title, "fail", {"actions": 0, "limb_hits": len(lm["hits"]),
+                                                    "mouth_hits": len(mo["fail"])}, lmd,
+                         lm["fail"][:10] + mo["fail"][:5])
         return _item("contact", title, "info", {"actions": 0, "limb_checks": lm["checks"]},
                      "no contact actions; " + lmd)
     items = [x for k in ("handshake", "give", "hug", "sit_stand") for x in rep[k] if not x["pass"]][:10]
     items += rep["held"]["fail"][:5]
     items += lm["fail"][:10]
+    items += mo["fail"][:5]
     det = (f"{n} action(s): handshake max {sm['handshake_max_dist']} px over {sm['handshake_contact_frames']} "
            f"contact frames; grips max {sm['grip_max_d']} px over {sm['grip_checks']}; both-hold frames "
            f"{sm['both_frames']}; " + lmd)
     return _item("contact", title, "pass" if rep["pass"] else "fail",
                  value={"actions": n, "handshake_max_px": sm["handshake_max_dist"], "grip_max_px": sm["grip_max_d"],
                         "both_frames": sm["both_frames"], "limb_checks": lm["checks"],
-                        "limb_hits": len(lm["hits"])}, detail=det, items=items)
+                        "limb_hits": len(lm["hits"]), "mouth_hits": len(mo["fail"])}, detail=det, items=items)
 
 
 def check_eyelines(tel, ds):

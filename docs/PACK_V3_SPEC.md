@@ -925,7 +925,7 @@ The first line is `Catalog <catalog_version> (Reel Studio reel pack v3)`.
 | locations (reserved ids: packs reference them, never define them) | G9: `metro_platform` → `street`, `hospital` → `office`, `building_entrance` → `street`, `chai_tapri` → `street`, `park` → `mountains`, `kids_room` → `home`, `temple_courtyard` → `temple`; G15: `ashram` → `temple`, `jungle_clearing` → `forest`, `riverside_ghat` → `temple` | as listed |
 | pieces, life | all of section 6.4/6.5 (G9) | the location's `fallback` |
 | image layers | all (G9) | the location's `fallback` |
-| props | pack props (G9), `scroll` (G15), `cards` (G9 office kit) | the prop's `fallback`; `scroll` → held `paper`; `cards` → held `note` |
+| props | pack props (G9), `cards` (G9 office kit) | the prop's `fallback`; `cards` → held `note` (`held: scroll` is drawn since G15: no fallback) |
 | chairs | `seat` (G9: sit on a location seat piece) | `stool` |
 | gestures | `hold-rail` (G9: one hand up gripping the rail/strap above) | `none` |
 | poses | `padmasana`, `seated-stone`, `reading` (G15) | `padmasana` → `seated: true, chair: stool, gesture: pray`; `seated-stone` → `seated: true, chair: stool`; `reading` → `held: paper` |
@@ -991,6 +991,7 @@ The importer never lets an engine error through: any error left by `check_episod
 | S09 | F | id not in the id pattern | slugified, references rewritten |
 | S10 | E | hard limit exceeded (11.7) | names the limit |
 | S11 | W | soft limit (cast > 4 on screen, details not 2-4, > 5 hue families, > 15 hashtags) | — |
+| S12 | W | the engine says the shot size cannot show a held item: a raised strike item with no room in a close-up, an item standing on the floor (a trolley suitcase) in a medium or close-up | the engine's message: "use `size: medium`" / "use `size: full` or `size: wide`" |
 | S99 | E | the engine validator still fails after fixes | engine message (importer bug) |
 | R01 | F/E | unknown character id: fuzzy ≥ 0.85 and unique among catalog + pack ids → F; else E | "unknown character 'pappuu': did you mean pappu? Or define it under characters/" |
 | R02 | F/W | unknown location id: a close spelling of a pack or catalog location first (`hotel_recepton` → `hotel_reception`, difflib ≥ 0.85), then keywords (`hotel`, `lobby`, `reception`, `front-desk` → `hotel_reception`) → F; else the pack's default location → W | — |
@@ -1048,7 +1049,7 @@ Synonym tables (contract minimum; the build may add, never remove):
 | shoes | chappal, slippers, kolhapuri → `sandals`; shoes, boots, loafers → `formal`; sports shoes, trainers → `sneakers` |
 | hair | plait → `braid`; afro → `curly`; crew cut → `buzz`; pagdi, pagri, turban → `turban`; bald head, shaved → `bald`; shikha, choti, tuft → planned `shikha` |
 | accessories | specs, spectacles → `glasses`; chain, mangalsutra → `necklace`; scarf, chunni, stole → `dupatta`; id card, badge → `lanyard`; mustache → `moustache`; tika, tilak → `tilak`; sindoor/bindi → `bindi` |
-| held item | mobile, cellphone → `phone`; letter, chit, card → `note`; book, notebook, file, document → `paper`; marksheet, result → `report-card`; lunchbox, dabba → `tiffin`; chai, glass, kulhad, mug → `cup`; keys → `key`; scroll → planned `scroll` |
+| held item | mobile, cellphone → `phone`; letter, chit, card → `note`; book, notebook, file, document → `paper`; marksheet, result → `report-card`; lunchbox, dabba → `tiffin`; chai, glass, kulhad, mug → `cup`; keys → `key`; scroll, palm-leaf, manuscript → `scroll` (drawn since G15: a held name is read the engine's way, `engine/items.resolve_use`) |
 | location (keywords in the id or name) | school, college, class → `classroom`; house, living room, ghar → `home`; cubicle, workplace → `office`; road, market, bazaar, tapri, gali → `street`; bedroom (night) → `night-room`; jungle, woods → `forest`; mandir → `temple`; haveli, ruins → `abandoned-house`; hallway, corridor → `dark-corridor`; terrace, roof → `rooftop-sunrise`; stadium, ground, race → `track`; hills, himalaya → `mountains` |
 
 ### 11.5 Defaults and fallbacks by field

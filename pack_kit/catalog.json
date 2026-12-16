@@ -1,6 +1,6 @@
 {
  "catalog": 1,
- "version": "2bd213",
+ "version": "436d94",
  "reelpack": 3,
  "limits": {
   "reels": 12,
@@ -2427,13 +2427,6 @@
    "stage": "G15",
    "fallback": "seated on a stool, gesture pray",
    "note": "lotus pose with mudras"
-  },
-  {
-   "section": "held",
-   "value": "scroll",
-   "stage": "G15",
-   "fallback": "paper",
-   "note": "a scroll; may carry per-reel text and open"
   },
   {
    "section": "held",

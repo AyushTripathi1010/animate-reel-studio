@@ -341,6 +341,36 @@ def lifted(item, params=None):
     return bool(e and e.get("carry") == "side" and e.get("lift") and look(e, params, True) in e["lift"])
 
 
+def reaches_floor(item, params=None):
+    """True: in this use the held item stands on the floor (a shape of its state is placed by the hand frame's
+    `hf`, the hand-to-floor distance: a trolley suitcase on its wheels). A medium or a close-up cuts the frame
+    between the hips and the knees, so only the hand's end of it shows: it needs `size: full` or `wide`."""
+    e = get(item)
+    if e is None or not e["holdable"] or "shapes" not in e["draw"]:
+        return False
+    st = look(e, params, True) or "default"
+
+    def uses_hf(v):
+        if isinstance(v, dict):
+            return "hf" in v or any(uses_hf(x) for x in v.values())
+        if isinstance(v, (list, tuple)):
+            return any(uses_hf(x) for x in v)
+        return False
+
+    for sh in e["draw"]["shapes"]:
+        w = sh.get("when") if isinstance(sh, dict) else None
+        if isinstance(w, dict) and "state" in w:
+            want = w["state"] if isinstance(w["state"], (list, tuple)) else [w["state"]]
+            if st not in want:
+                continue
+        if uses_hf({k: v for k, v in sh.items() if k != "when"}):
+            return True
+    return False
+
+
+FLOOR_SIZES = ("wide", "full")      # the shot sizes that show a held item standing on the floor
+
+
 def is_two_hand(item):
     e = get(item)
     return bool(e and e["two_hand"])

@@ -207,7 +207,7 @@ def test_prop_text_per_language_and_chanakya_stand_in(real_root):
     cap_en = next(s["caption"] for s in en["shots"] if s.get("caption"))
     assert "मनसा" in cap_hi and "manasa" in cap_en and "मनसा" not in cap_en
     held = [c.get("held") for s in hi["shots"] for c in s.get("cast") or [] if c.get("held")]
-    assert held == ["paper"]
+    assert held == ["scroll"]           # G15 draws the scroll: the importer keeps it (it swapped in paper before)
     ups = plan_of(rep).reels[0].upgrades["hindi"]
     secs = {u["section"] for u in ups}
     assert {"character", "emotions", "poses", "held", "location", "prop_text"} <= secs

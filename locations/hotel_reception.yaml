@@ -14,7 +14,7 @@ layers:
   bg:
     haze: 0.16
     pieces:
-      - {piece: wall, name: wall, x: 360, y: 820, w: 720, h: 760, color: wall, color2: "d8c6a6", params: {pattern: panels, dado: 620, skirting: true}}
+      - {piece: wall, name: wall, x: 360, y: 820, w: 720, h: 760, color: wall, color2: "d8c6a6", params: {pattern: panels, dado: 780, skirting: true}}
       - {piece: ceiling, name: ceiling, x: 360, y: 60, w: 720, h: 1160, color: ceiling, color2: wall, params: {lights: panel, cornice: true}}
       - {piece: sign, name: reception_board, x: 520, y: 395, w: 260, h: 60, color: main, color2: light, detail: true, params: {text: "RECEPTION"}}
       - {piece: clock, name: clocks, x: 410, y: 482, w: 56, h: 56, repeat: {n: 3, dx: 110}, detail: true}

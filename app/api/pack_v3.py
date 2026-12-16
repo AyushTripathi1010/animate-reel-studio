@@ -641,9 +641,14 @@ def engine_check(reels: list, ctx: Ctx) -> None:
             try:
                 errs, _w = check(data, settings.root)
             except Exception as e:  # noqa: BLE001
-                errs = [f"engine check failed: {type(e).__name__}: {e}"]
+                errs, _w = [f"engine check failed: {type(e).__name__}: {e}"], []
             for e in errs[:10]:
                 ctx.add("E", "S99", f"[{lang}] engine: {e}", r.src)
+            for w in _w:
+                # the engine's framing advice: a shot size that cannot show a held item (a raised strike item in
+                # a close-up, an item standing on the floor in a medium) -> "use `size: ...`"
+                if "use `size:" in w:
+                    ctx.add("W", "S12", f"[{lang}] {w}", r.src)
             if errs:
                 r.error = True
 

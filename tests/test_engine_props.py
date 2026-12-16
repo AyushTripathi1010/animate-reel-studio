@@ -563,7 +563,7 @@ def test_medium_hold_up_keeps_the_item_under_the_chin(cid):
     """An open book is gripped at its lower edge (`state_hold`), not with the fist on its pages: the hands move to
     that edge and the book stays where the closed one is held. A realistic figure's medium "hold-up" keeps the
     item's top under its chin and shoulders (its open book covered its chin, neck and shoulders); a cartoon body's
-    hold-up is unchanged (G14)."""
+    hold-up keeps it under the mouth (a closed notebook covered the lower lip while the character talked)."""
     prm = {"book": {"state": "open"}}
     off, bx = items.hold_of("book", prm["book"]), items.box_of("book", prm["book"])
     assert -off[1] >= bx[3] - .1                                                # the fist under the pages
@@ -582,6 +582,9 @@ def test_medium_hold_up_keeps_the_item_under_the_chin(cid):
             chin = J["head"][1] + C["head_ry"]
             assert top >= chin + C["head_ry"] * rig.HOLD_UP_CHIN - 1e-6, (cid, top, chin)
             assert top >= min(J["sh"]["R"][1], J["sh"]["L"][1]) - 1e-6, cid
+        elif g == "hold-up":
+            my = items.mouth_anchor(C, J, pose)[0][1]
+            assert top >= my + C["head_ry"] * rig.HOLD_UP_MOUTH - 1.5, (cid, top, my)
         else:
             assert abs(cen - cen_c) < 1.5, (cid, g, cen, cen_c)                 # the book where it was
 
@@ -601,3 +604,139 @@ def test_realistic_held_close_up_keeps_the_cartoon_body_framing():
     assert "band_k_cu" not in rig.rig_record(C, J, pose)
     C, pose, J = _fig("pappu", item="mic", gesture="hold", tight=True)
     assert "band_k_cu" not in rig.rig_record(C, J, pose)
+
+
+# ------------------------------------------------------------------ props gate 6
+CARTOON = ["pappu", "mummy", "chintu", "dadi", "principal", "sir", "riya"]
+
+
+def _blend(C, m0, m1, w, **kw):
+    p = rig.make_pose(C, mood=m1, act=dict(mood=m0, gesture=kw.get("gesture"), emo=None, w=w), **kw)
+    return p, rig.solve(C, p)
+
+
+@pytest.mark.parametrize("cid", ["pappu", "chintu", "sir"])
+def test_close_up_hold_mood_change_keeps_the_item_at_the_chin(cid):
+    """A close-up `held: mic, gesture: hold` through a mood change (scared -> happy): the forearm of the nearly
+    folded arm turns the short way (through folded, not a whole turn through straight) and the solved elbow is the
+    blend's elbow even when one end's upper arm is foreshortened: the hand moves straight between its two places
+    (it swung the mic across the chest and out past the frame edge), no bone drawn longer than it is."""
+    C = rig.build(characters.load_character(cid, ROOT))
+    kw = dict(gesture="hold", item="mic", tight=True)
+    ends = []
+    for m in ("scared", "happy"):
+        p = rig.make_pose(C, mood=m, **kw)
+        ends.append(rig.solve(C, p))
+    for s_ in "RL":
+        a, b = ends[0]["hand"][s_], ends[1]["hand"][s_]
+        span = max(math.dist(a, b), 1e-6)
+        prev = None
+        for i in range(-3, 15):
+            w = i / 12
+            p, J = _blend(C, "scared", "happy", w, **kw)
+            h = J["hand"][s_]
+            # distance from the segment between the two ends' hands
+            t = max(0.0, min(1.0, ((h[0] - a[0]) * (b[0] - a[0]) + (h[1] - a[1]) * (b[1] - a[1])) / span ** 2))
+            q = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+            assert math.dist(h, q) < .35 * C["fore"], (cid, s_, w, h, a, b)
+            if prev is not None:
+                assert math.dist(J["elbow"][s_], prev) < .25 * C["upper"], (cid, s_, w)
+            prev = J["elbow"][s_]
+            if p.get("elbow_at") and s_ in p["elbow_at"] and 0.0 <= w <= 1.0:
+                assert math.dist(J["elbow"][s_], p["elbow_at"][s_]) < 1.0, (cid, s_, w)
+            fs = float((p.get("arm_fs") or {}).get(s_, 1.0))
+            fu = float((p.get("arm_fs_u") or {}).get(s_, 1.0))
+            assert fs <= 1.0 + 1e-9 and fs * fu <= 1.0 + 1e-9, (cid, s_, w, fs, fu)
+
+
+@pytest.mark.parametrize("cid", CARTOON)
+def test_close_up_raise_elbow_is_out_and_under_the_fist_in_every_mood(cid):
+    """A close-up `gesture: fist` with a strike item: the fist at the ear is about straight over the shoulder, so the
+    elbow is placed out at its side and under the fist (the upper arm folded towards the camera), the same place in
+    every mood. It swung from inside to outside through the camera when a mood's small lean moved the fist across
+    the shoulder line (sir's elbow stepped 50 px in a frame)."""
+    C = rig.build(characters.load_character(cid, ROOT))
+    els = []
+    for m in ("idle", "suspicious", "angry", "shocked", "happy"):
+        C_, p, J = C, *(lambda p_: (p_, rig.solve(C, p_)))(rig.make_pose(C, mood=m, gesture="fist", item="ruler",
+                                                                           tight=True))
+        fk = next(iter(p["raised"]))
+        gs = p["raised"][fk]
+        sh, el, h = J["sh"][fk], J["elbow"][fk], J["hand"][fk]
+        assert gs * (el[0] - sh[0]) > .2 * C["upper"], (cid, m, sh, el)      # out at its side
+        assert el[1] > h[1], (cid, m)                                         # under the fist
+        els.append((el[0] - sh[0], el[1] - sh[1]))
+    for a in els:
+        for b in els:
+            assert math.dist(a, b) < .25 * C["upper"], (cid, els)
+    for w in (-.2, .2, .5, .8, 1.16):
+        p, J = _blend(C, "suspicious", "angry", w, gesture="fist", item="ruler", tight=True)
+        for s_ in "RL":
+            assert math.dist(J["sh"][s_], J["elbow"][s_]) <= C["upper"] + 1e-6
+
+
+def test_trolley_suitcase_stands_on_the_floor_and_needs_a_full_or_wide():
+    """A held item placed by the hand frame's `hf` (the trolley on its wheels) stands on the floor: a medium or
+    close-up cuts it above the knees (only its handle shows). The episode check and the pack importer say: use
+    `size: full` or `size: wide`."""
+    assert items.reaches_floor("suitcase", {"state": "trolley"})
+    assert not items.reaches_floor("suitcase") and not items.reaches_floor("suitcase", {"state": "carry"})
+    assert [i for i in items.held_all() if items.reaches_floor(i)] == []
+    cast = [{"who": "pappu", "held": {"item": "suitcase", "state": "trolley"}}]
+    for size, warned in (("medium", True), ("close-up", True), ("wide", False), ("full", False)):
+        ep = _ep(cast)
+        ep["shots"][0]["size"] = size
+        e, w = schema.check_episode(ep, ROOT)
+        hit = [x for x in w if "stands on the floor" in x]
+        assert not e and bool(hit) == warned, (size, w)
+        if warned:
+            assert "use `size: full` or `size: wide`" in hit[0]
+    ep = _ep([{"who": "pappu", "held": {"right": {"item": "suitcase", "state": "trolly"}}}])
+    ep["shots"][0]["size"] = "medium"
+    assert any("stands on the floor" in x for x in schema.check_episode(ep, ROOT)[1])
+
+
+def test_pack_import_warns_a_trolley_in_a_medium(real_root):
+    from test_pack_v3 import mini
+    from app.api import pack_v3
+    reel = ("locations: [office]\nlines:\n"
+            "  - {speaker: pappu, text: \"Room chahiye!\", emotion: happy, size: medium,"
+            " held: {item: suitcase, state: trolley}}\n"
+            "  - {speaker: pappu, text: \"Jaldi!\", emotion: happy, size: wide,"
+            " held: {item: suitcase, state: trolley}}\n")
+    rep = pack_v3.submit_text(mini(reel))
+    s12 = [i for i in rep["items"] if i["code"] == "S12"]
+    assert len(s12) == 1 and "use `size: full` or `size: wide`" in s12[0]["msg"], rep["items"]
+    assert s12[0]["level"] == "W" and "01_pappu" in s12[0]["msg"]
+
+
+def test_mouth_cover_gate_finds_an_item_over_a_talking_mouth():
+    """contact_gate.mouth_cover: a held item whose box holds its talking holder's mouth centre or lower lip (the
+    rig record's `mouth` joint) on 3+ frames in a row fails the Contact item; a listener's mouth or a short pass
+    does not."""
+    from engine import contact_gate as cg
+
+    def fr(f, talk, top):
+        return {"f": f, "s": 0, "chars": [{"id": "pappu", "talk": talk, "rig": {"j": {"mouth": [[100, 200], [100, 210]]}}}],
+                "objs": [{"id": "notebook", "kind": "held", "holder": "pappu", "box": [60, top, 140, 320]}]}
+    ok = cg.mouth_cover([fr(f, True, 230) for f in range(10)])
+    assert ok["pass"] and ok["checks"] == 10
+    assert cg.mouth_cover([fr(f, False, 205) for f in range(10)])["pass"]
+    assert cg.mouth_cover([fr(f, True, 205 if f in (3, 4) else 230) for f in range(10)])["pass"]
+    bad = cg.mouth_cover([fr(f, True, 205 if 2 <= f <= 6 else 230) for f in range(10)])
+    assert not bad["pass"] and bad["fail"][0]["frames"] == 5 and bad["fail"][0]["item"] == "notebook"
+    C, pose, J = _fig("principal", item="notebook", gesture="hold-up")
+    mo = rig.rig_record(C, J, pose)["joints"]["mouth"]
+    assert len(mo) == 2 and mo[1][1] > mo[0][1]
+
+
+def test_importer_reads_scroll_like_the_engine(real_root):
+    """`held: scroll` (and its aliases palm-leaf, manuscript) is the v2 scroll the engine draws: the importer keeps
+    it (it swapped in 'paper' as if the scroll were still planned for G15, and called it a placed item)."""
+    from app.api import pack_vocab
+    v = pack_vocab.live()
+    for word in ("scroll", "palm-leaf", "manuscript", "scrol"):
+        m, hint = v.item_match("held", word)
+        assert m.value == "scroll" == items.resolve_use(word, items.held_all())[0], (word, m, hint)
+    assert "placed item" not in v.item_match("worn", "scroll")[1]
+    assert not any(p["section"] == "held" and p["value"] == "scroll" for p in v.planned)

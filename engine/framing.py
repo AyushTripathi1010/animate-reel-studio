@@ -2038,6 +2038,14 @@ def _pane_cam(R, si, d, shot, view, vp, j, maskinfo, bgname, bgp, style):
         return cam
     rest = {}
     samples = {round(min(.35, d * .5), 4), round(d * .5, 4), round(max(0.0, d - .15), 4)}
+    # a mood change overshoots its new pose (the body leans, a raised item swings out further) and dips back before
+    # it (anticipation): the framing measures both extremes too (a medium's raised belan left the safe box at the
+    # overshoot peak between the sampled times)
+    from . import acting
+    try:
+        samples.update(acting.extreme_times(shot, d, R))
+    except Exception:
+        pass
     # a sit / stand leans the body forward and down mid-action: the framing measures that lean too
     from . import contact
     for a in contact.actions(shot, d):

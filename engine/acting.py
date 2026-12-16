@@ -88,6 +88,7 @@ POOLS = {
     "embarrassed": ("nod", "smile", "tilt"), "secretive": ("nod", "squint"),
 }
 SIZE_LEAN = {"close-up": .3, "ecu": .2, "medium": .6, "ots": .6}   # forward lean per shot size (play it small)
+HELD_CU_TILT = .5             # the head roll in a close-up that shows a held / raised item beside the face
 # S11 lip sync: a stressed syllable raises the speaker's brows by this much (brow units; happy is .55, shocked 1.25)
 # times the stress pulse (engine/lipsync.stress_pulse, 0..1). Brows only: the eyes keep their size, so eyelines and
 # lids are the same with or without audio
@@ -290,6 +291,20 @@ def peak_times(shot, d, R):
     return sorted(out)
 
 
+def extreme_times(shot, d, R):
+    """Shot times of the anticipation dips and the overshoot peaks of every mood change (engine/framing.py measures
+    the poses there as well as at its fixed sample times)."""
+    fps = float(R["out"].fps) if R.get("out") is not None else REF_FPS
+    out = set(peak_times(shot, d, R))
+    for ks in schedule(shot, d, fps).values():
+        for k in ks[1:]:
+            p = profile(k[1])
+            ta = k[0] + p["antic"] / REF_FPS
+            if 0.0 <= ta < d and not p.get("freeze"):
+                out.add(round(ta, 4))
+    return sorted(out)
+
+
 # ------------------------------------------------------------------ per-frame layer
 def body(mood, tau, t, side=1):
     """Emotion body adds at shot time t, tau s after the mood began: dict(lean, lean_x, hp, tilt, crouch, bob).
@@ -427,6 +442,10 @@ def apply(out, shot, t, d, R):
             # S11: the speaker's brows lift on a stressed syllable (engine/lipsync.py)
             face["brow"] = face.get("brow", 0.0) + STRESS_BROW * float(st["stress"])
         emo["lean"] *= lean_k
+        # a close-up with a held or raised item beside the face: the head's roll plays smaller too (it swung the
+        # face across a frame the face and the item already fill: out of the safe box)
+        tilt_k = HELD_CU_TILT if size == "close-up" and human and (e.get("held") or e.get("_held_sides")) else 1.0
+        emo["tilt"] *= tilt_k
         st["emo"] = emo
         st["face_add"] = face
         st["beat"] = beat_kind
@@ -435,7 +454,7 @@ def apply(out, shot, t, d, R):
             pg = prev[2] or next((kk[2] for kk in reversed(ks[:ks.index(prev)]) if kk[2]), None)
             pe = body(pm, 1e9, ti, side) if human else dict(zero)
             bn = body(mood, tau, ti, side) if human else dict(zero)
-            sk = {"lean": lean_k}
+            sk = {"lean": lean_k, "tilt": tilt_k}
             pe = {k_: (pe[k_] - bn[k_]) * sk.get(k_, 1.0) + emo[k_] for k_ in pe}
             pe["weight"] = emo["weight"]
             st["act_from"] = dict(mood=pm, gesture=pg if pg else (e.get("gesture") if "gesture" in e else None),

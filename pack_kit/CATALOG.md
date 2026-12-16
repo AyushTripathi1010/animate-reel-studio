@@ -1,4 +1,4 @@
-# Reel Studio catalog (version 2bd213)
+# Reel Studio catalog (version 436d94)
 
 Use only these values. Anything else is replaced by the nearest value or dropped. Values marked *planned* are accepted and drawn with a fallback until that engine stage.
 
@@ -266,7 +266,6 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - poses `reading-scroll` (G15) -> held: paper
 - poses `seated-stone` (G15) -> seated on a stool
 - poses `padmasana` (G15) -> seated on a stool, gesture pray
-- held `scroll` (G15) -> paper
 - held `cards` (G9) -> note
 - shoes `khadau` (G15) -> sandals
 - species_animal `cat` (later) -> dog

@@ -482,6 +482,9 @@ class Vocab:
             try:
                 v["worn"] = list(items_mod.worn_ids())
                 v["items"] = list(items_mod.ids())
+                # every item a cast `held:` draws (the scroll too; `held` stays the contact actions' items: a give
+                # or throw cannot pass a scroll)
+                v["held_all"] = list(items_mod.held_all())
                 for fam, pool in (("held", set(items_mod.held_all())), ("worn", set(v["worn"])),
                                   ("items", set(v["items"]))):
                     self.extra_syn[fam] = {a: i for a, i in items_mod.library.alias_map("items").items()
@@ -673,7 +676,8 @@ class Vocab:
     # ---- planned values
     def _planned_table(self) -> list[dict]:
         ready_sets = {"emotions": set(self.v["emotions"]) | set(self.v["emotion_alias"]),
-                      "gestures": set(self.v["gestures"]), "held": set(self.v["held"]),
+                      "gestures": set(self.v["gestures"]),
+                      "held": set(self.v["held"]) | set(self.v.get("held_all") or ()),
                       "chairs": set(self.v["chairs"]), "cameras": set(self.v["cameras"]),
                       "transitions": set(self.v["transitions"]), "hair": set(self.v["hair"]),
                       "tops": set(self.v["tops"]), "bottoms": set(self.v["bottoms"]), "shoes": set(self.v["shoes"]),
@@ -815,6 +819,8 @@ class Vocab:
         for the report: the item under another use ("'lolipop' is a worn item: wear: [lollipop]") or the nearest
         catalog names ("did you mean 'bottle'?")."""
         allowed = list(self.allowed(field))
+        if field == "held" and self.v.get("held_all"):
+            allowed = list(self.v["held_all"])        # the engine's held pool (items.held_all: the scroll too)
         word = str(value).strip() if value is not None else ""
         if not word:
             return Match(None, "none"), ""
@@ -829,7 +835,8 @@ class Vocab:
                 if i:
                     return Match(i, "exact" if how == "exact" else "synonym" if how == "alias" else "fuzzy"), ""
                 j = items_mod.other_use(word, allowed)
-                if j and other and j in self.allowed(other):
+                if j and other and j in (self.v.get("held_all") or self.allowed(other) if other == "held"
+                                         else self.allowed(other)):
                     use = f"wear: [{j}]" if other == "worn" else f"held: {j}"
                     return Match(None, "none"), f"'{j}' is a {other} item, not a {field} one: use {use}"
                 if j:

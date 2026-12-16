@@ -273,7 +273,9 @@ nearest item (`jhaadu` -> `broom`, `specs` -> `glasses`; the check names what it
   one end, they hang below the grip, so at the chest they never cross the face. Items listed under "Items carried
   at the side" (`suitcase`, `umbrella`) keep the arm down with no gesture and with `hold`, `hold-up` or `texting`
   (those gestures are not used for them; the check says so): a suitcase hangs by its handle, `state: trolley`
-  stands its wheels on the floor whatever the body's height, and `state: open` (the umbrella's `lift:` state) holds
+  stands its wheels on the floor whatever the body's height (only a `size: full` or `wide` shows it: a medium or
+  close-up ends above the knees and shows the handle alone, so the episode check and the pack importer say "use
+  `size: full` or `size: wide`"), and `state: open` (the umbrella's `lift:` state) holds
   the hand at the chest, the elbow down, at least a head's half-width out from the head: the shaft rises upright
   beside the head (in the front view and in both 3/4 turns, never across the side of the head; a kid's wide head
   too) and the canopy is over the head, tilted with the shaft. With one item per hand (`held: {right: {item:
@@ -282,8 +284,10 @@ nearest item (`jhaadu` -> `broom`, `specs` -> `glasses`; the check names what it
 - **Held in a close-up:** a close-up has no room under the chin inside the safe box, so with `gesture: hold` /
   `hold-up` (and a mic, cup, phone, tiffin ...) the item comes up beside the chin in the near hand, the elbow down
   under it (never across the face), and the other hand lets go; the framing keeps the face and the item's shown
-  part in the frame. `gesture: fist` with a strike item raises it at the ear, upright, in the NEAR hand (a turned
-  body's far hand would be behind the head): the item stands clear of the face, and a long one (ruler, belan) is
+  part in the frame; a mood change keeps it there (the arm turns the short way between the two moods' holds).
+  `gesture: fist` with a strike item raises it at the ear, upright, in the NEAR hand (a turned body's far hand
+  would be behind the head), the elbow out at its side and under the fist in every mood (a mood change never
+  swings it through the camera): the item stands clear of the face, and a long one (ruler, belan) is
   held lower, the fist down to the jaw, so the face and the raised item fit the close-up's safe box. An item too
   long for a close-up of that character (a lathi; a ruler for principal) stays upright at the ear and the frame
   cuts it: the episode check warns "a close-up has no room for the raised ...: use `size: medium`". In a medium a
@@ -292,8 +296,10 @@ nearest item (`jhaadu` -> `broom`, `specs` -> `glasses`; the check names what it
   holds the item under the mouth and out past the mouth corner, never over the eyes, its elbow out at its side
   (the upper arm drawn foreshortened); its close-up with a held or raised item is framed looser, like a cartoon
   close-up (the face band scales like the medium's, `band_k_cu` in the telemetry), so the item has room beside
-  the face. In a medium, an item held up at the chest (`hold-up`) stays under the chin and the shoulders (an open
-  book is held at its lower edge, the thumb on the spine, not the fist on the pages).
+  the face. In a medium, an item held up at the chest (`hold-up`) stays under the mouth (a cartoon body: a closed
+  notebook or a remote never covers the lips while the character talks) or under the chin and the shoulders (a
+  detail-tier figure; an open book is held at its lower edge, the thumb on the spine, not the fist on the pages).
+  The direction check's Contact item fails an item over its holder's talking mouth (3+ frames in a row).
 - **Raised to hit:** `gesture: fist` with an item listed under "Items raised to hit" (`slipper`, `ruler`, `belan`,
   `lathi`, `frying-pan`, `spatula`) raises the hand holding it beside the head, the item pointing up and out (the
   chappal's sole faces out): mummy's chappal, the teacher's ruler. With one item per hand the hand holding the

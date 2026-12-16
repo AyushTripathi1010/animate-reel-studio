@@ -493,7 +493,10 @@ def _blend_elbows(C, pA, pB, p, w):
             if out * math.cos(a1 + alt / 2) > out * math.cos(a1 + d1 / 2):
                 d1 = alt
         sh = J["sh"][s_]
-        d2 = b2 - a2
+        # the forearm's bend takes the shorter way: through straight between two bend sides (the usual case), but
+        # through folded between two nearly folded arms (a close-up's mic at the chin, the elbow down: its bend
+        # reads +178 in one mood and -165 in the next, and the long way swings the forearm out past the frame edge)
+        d2 = _wrap(b2 - a2)
         # successive breaking of joints: of three timings (together, the upper arm leading, the forearm leading)
         # the arm takes the one with the shortest hand path (an unfolding point lifts the elbow first instead of
         # dropping the hand to the waist on the way); fixed per move, so the path is continuous
@@ -518,6 +521,17 @@ def _blend_elbows(C, pA, pB, p, w):
         E = (sh[0] + lu * math.cos(u1), sh[1] + lu * math.sin(u1))
         hands[s_] = (E[0] + lf * math.cos(u1 + u2), E[1] + lf * math.sin(u1 + u2))
         hint[s_] = E
+        # an arm foreshortened at one end only (a close-up's hold folds the upper arm towards the camera in one mood
+        # and not the next): the bone lengths solve() uses go from one end's to the other's with the same weights,
+        # so the solved elbow lands on the hint (solve() with one end's lengths cannot reach it and swings it out)
+        fsA, fsB = (float((pX.get("arm_fs") or {}).get(s_, 1.0)) for pX in (pA, pB))
+        fuA, fuB = (float((pX.get("arm_fs_u") or {}).get(s_, 1.0)) for pX in (pA, pB))
+        if abs(fsA - fsB) > 1e-6 or abs(fuA - fuB) > 1e-6:
+            # (an overshoot past either end never draws a bone longer than it is)
+            fs_ = min(max(fsA, fsB), max(.05, fsA + (fsB - fsA) * v2))
+            nu = min(max(fsA * fuA, fsB * fuB), max(.05, fsA * fuA + (fsB * fuB - fsA * fuA) * v1))
+            p["arm_fs"] = dict(p.get("arm_fs") or {}, **{s_: fs_})
+            p["arm_fs_u"] = dict(p.get("arm_fs_u") or {}, **{s_: nu / fs_})
     p["hands"] = hands
     p["elbow_at"] = hint
     p["bend"] = {}              # the blended elbows are placed exactly (forward kinematics): no bend-side rule
@@ -748,7 +762,7 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
     hands, kinds, held2 = gesture_targets(C, J0, pose, gesture, side, gt)
     if gesture in PHONE_SLOT and C["kind"] == "human" and reach is None and not ext_grip:
         _state_grip(C, pose, hands, held2, item, item_params)
-        if gesture == "hold-up" and C.get("detail") == "high":
+        if gesture == "hold-up":
             _hold_up_cap(C, J0, pose, hands, held2, item, item_params)
     pose["bend"] = _bend_sides(C, J0, pose, gesture, side)
     if gesture == STRIKE_GESTURE and C["kind"] == "human" and reach is None and not ext_grip:
@@ -766,7 +780,10 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
     hto = {s_: v for s_, v in (hand_to or {}).items() if s_ in ("R", "L") and v is not None}
     if item and reach is None and not ext_grip and _items.is_two_hand(item):
         # a two-hand item (a broom, a bat, a thali): carried in front of the body, each hand exactly on its grip
-        g2 = _items.two_hand_geom(C, J0, item)
+        # the carry breathes: both hands and the item bob slowly together (a laptop, a newspaper or a tray ties both
+        # hands, so no gesture moves the arms; a wide's small figures stood still for over a second)
+        dy_ = C["torso"] * CARRY_BOB[0] * math.sin(TAU * gt / CARRY_BOB[1])
+        g2 = _items.two_hand_geom(C, dict(J0, C=(J0["C"][0], J0["C"][1] + dy_)) if dy_ else J0, item)
         pose["two_hand"] = {"item": item, "origin": g2["origin"], "angle": g2["angle"], "dir": g2["dir"],
                             "r": g2["r"], "grips": g2["grips"]}
         if (item_params or {}).get(item):
@@ -961,7 +978,8 @@ def _hold_up_cap(C, J, pose, hands, held2, item, item_params):
     """A realistic figure's medium "hold-up" (the item at the upper chest): its big hand and item (an open book)
     covered the chin, the neck and the shoulders. The item's top stays HOLD_UP_CHIN head ry under the chin and
     under the shoulders; both hands come down together, at most to HOLD_UP_LOW torso lengths under the chest
-    point. (A cartoon body's head overlaps its shoulders: its hold-up stays as G14 placed it.)"""
+    point. A cartoon body's head overlaps its shoulders: its item's top stays HOLD_UP_MOUTH head ry under the
+    mouth instead (a closed notebook covered the lower lip while the character talked)."""
     nk = next((s_ for s_, v in held2.items() if v == "phone"), None)
     it = (pose.get("held") or {}).get(nk) or item if nk else None
     if not isinstance(it, str) or J.get("head") is None:
@@ -973,8 +991,17 @@ def _hold_up_cap(C, J, pose, hands, held2, item, item_params):
         return
     r, ry = C["hand_r"], C["head_ry"]
     top = hands[nk][1] + (off[1] + bx[1]) * r
-    lim = max(J["head"][1] + ry * ((1.12 if C.get("beard") else 1.0) + HOLD_UP_CHIN),
-              min(J["sh"]["R"][1], J["sh"]["L"][1]))
+    if C.get("detail") == "high":
+        lim = max(J["head"][1] + ry * ((1.12 if C.get("beard") else 1.0) + HOLD_UP_CHIN),
+                  min(J["sh"]["R"][1], J["sh"]["L"][1]))
+    else:
+        # a cartoon body's big head overlaps its shoulders: the item's top stays under the lower lip (a closed
+        # notebook, a remote at the chin covered the mouth while the character talked)
+        try:
+            my = _items.mouth_anchor(C, J, pose)[0][1]
+        except Exception:
+            my = J["head"][1] + ry * .58
+        lim = my + ry * HOLD_UP_MOUTH
     low = J["C"][1] + C["torso"] * HOLD_UP_LOW - hands[nk][1]
     d = min(lim - top, low)
     if d > 0:
@@ -1121,9 +1148,15 @@ def _raise_strike(C, J, pose, hands, kinds, item, t, tight=False):
         hands[fk] = (hand[0], hand[1] - 3 * abs(math.sin(t * 8)))
         pose["raised_tight"] = True
         pose["raised_lean"] = lean
-        pose["elbow_down"] = sorted(set(pose.get("elbow_down") or ()) | {fk})
-        if C.get("detail") == "high":
-            _fold_arm(C, J, pose, fk, hand, gs * C["upper"] * RAISE_FOLD)
+        # the elbow out at its side (the fist at the ear is about straight over the shoulder: "elbow down" has no
+        # side there, and a mood's small lean swung the elbow from inside to outside through the camera)
+        pose["bend"] = {k: v for k, v in (pose.get("bend") or {}).items() if k != fk}
+        pose["elbow_at"] = dict(pose.get("elbow_at") or {},
+                                **{fk: (sh[0] + gs * C["upper"], sh[1] + C["upper"] * .25)})
+        pose["elbow_down"] = sorted(set(pose.get("elbow_down") or ()) - {fk})
+        # ... and under the fist: the upper arm folds towards the camera (every body; a realistic figure's long arm
+        # cannot fold flat there at all), the same place in every mood
+        _fold_arm(C, J, pose, fk, hand, gs * C["upper"] * RAISE_FOLD)
     else:
         hands[fk] = (sh[0] + gs * U * RAISE_OUT, sh[1] - U * .5 - 5 * abs(math.sin(t * 8)))
         if J.get("head") is not None and HOLD_OFF.get(it) is not None:
@@ -1292,6 +1325,9 @@ LIFT_HAND = (.14, .3, 1.2)     # a lifted side carry (items `lift:`, the open um
                               # and down from it (arm lengths): at the chest, the elbow bent; and at least this
                               # many head half-widths (+ .7 hand radius) out from the head's centre
 HOLD_UP_CHIN = .15            # a realistic figure's "hold-up" item's top at least this many head ry under the chin
+CARRY_BOB = (.035, 1.6)       # a two-hand item's carry bob: torso lengths, period (s; the gesture clock)
+MOUTH_LIP = .12               # the lower lip this many head ry under the mouth centre (rig_record, contact_gate)
+HOLD_UP_MOUTH = .22           # a cartoon body's "hold-up" item's top at least this many head ry under its mouth centre
 HOLD_UP_LOW = .6              # ... its grip lowered at most this many torso lengths under the chest point
 HOLD_UP_MAX = 1.2            # G14: only items reaching at most this far above the grip (HOLD_OFF, hand radii) rise
 SWING_RAD = .42               # walk: the largest arm swing about the shoulder (radians)
@@ -3895,6 +3931,14 @@ def rig_record(C, J, pose):
     for name, key in (("shoulder", "sh"), ("elbow", "elbow"), ("hand", "hand"), ("hip", "hip"), ("knee", "knee"),
                       ("ankle", "ankle")):
         jn[name] = [J[key]["R"], J[key]["L"]]
+    try:
+        # the mouth centre and the lower lip (contact_gate.mouth_cover: a held item over a talking mouth)
+        mc = _items.mouth_anchor(C, J, pose)[0]
+        a_ = J.get("head_rot", 0.0)
+        lo = C["head_ry"] * MOUTH_LIP
+        jn["mouth"] = [mc, (mc[0] - lo * math.sin(a_), mc[1] + lo * math.cos(a_))]
+    except Exception:
+        pass
     out_fs = {}
     fs_ = [float((pose.get("arm_fs") or {}).get(s_, 1.0)) for s_ in "RL"]
     fu_ = [float((pose.get("arm_fs_u") or {}).get(s_, 1.0)) for s_ in "RL"]

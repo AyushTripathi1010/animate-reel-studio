@@ -493,6 +493,27 @@ def _raise_fit_warns(e, cw, data, root, warns):
                          f"cuts it): use `size: medium` for this shot")
 
 
+def _floor_item_warns(e, cw, size, warns):
+    """Format 2: a held item that stands on the floor in this use (a trolley suitcase, items.reaches_floor) in a
+    shot whose frame ends above the knees: only its handle shows by the hand (the direction check's safe box
+    fails on it for the whole shot). A full or a wide shows it."""
+    h = e.get("held")
+    sides = items_mod.held_sides(h)
+    names = list(sides.values()) if sides is not None else (
+        [h] if isinstance(h, str) and h else ([h.get("item") or h.get("id")] if isinstance(h, dict) else []))
+    prm = items_mod.held_params(h)
+    for n in names:
+        if not isinstance(n, str) or not n:
+            continue
+        it = items_mod.resolve_use(n, items_mod.held_all())[0]
+        p_ = items_mod.fix_state(it, prm.get(n)) if it else None
+        if it and items_mod.reaches_floor(it, p_):
+            st = (p_ or {}).get("state")
+            warns.append(f"{cw}: the {it}{f' ({st})' if st else ''} stands on the floor, and a `size: {size}` "
+                         f"frame ends above the knees (only its handle shows): use `size: full` or `size: wide` "
+                         f"for this shot")
+
+
 def _check_cast(where, cast, data, root, errs, warns, char_ok, size=None):
     MOODS, GESTURES = _vocab(data)
     for j, e in enumerate(cast):
@@ -562,6 +583,8 @@ def _check_cast(where, cast, data, root, errs, warns, char_ok, size=None):
             _held_gesture_warns(e, cw, warns)
             if size == "close-up" and e.get("gesture") == "fist":
                 _raise_fit_warns(e, cw, data, root, warns)
+            if size and size not in items_mod.FLOOR_SIZES:
+                _floor_item_warns(e, cw, size, warns)
         if "wear" in e:
             if not _is_v2(data):
                 errs.append(f"{cw}: 'wear' needs format 2")
