@@ -17,7 +17,8 @@ def summary(P: dict) -> str:
     if e.get("domain_label"):
         bits.append(str(e["domain_label"]))
     elif e.get("genre"):
-        bits.append(str(e["genre"]))
+        g = str(e["genre"])
+        bits.append(g[:1].upper() + g[1:])
     return " · ".join(b for b in bits if b)
 
 
@@ -111,15 +112,24 @@ def direction(ep: str, e: dict):
                 flow.muted("No brief for this type")
 
 
+DELETED_SOUND_HINT = ("Your lines, takes and voices are all kept. Once the deleted sound is restored (or removed from "
+                      "this reel) the next steps carry on where they were.")
+
+
 def render(P: dict, ep, state: str, nxt, prev):
     e = flow.sec(P, "episode")
     errors = [str(x) for x in e.get("errors") or []]
     if not flow.is_open("episode", state, nxt):
         flow.done_row("episode", summary(P), nxt)
         return
+    gone = [g for g in e.get("missing_sounds") or [] if isinstance(g, dict) and g.get("id")]
     with flow.card("episode", state, nxt):
         if not ep:
             sub = ""
+        elif gone:
+            sub = " · ".join(x for x in (e.get("title"), f"{e.get('lines') or 0} lines",
+                                         "uses a deleted sound" if len(gone) == 1 else
+                                         f"uses {len(gone)} deleted sounds") if x)
         elif errors:
             sub = f"{len(errors)} problem{'s' if len(errors) != 1 else ''}"
         elif not e.get("lines"):
@@ -129,9 +139,13 @@ def render(P: dict, ep, state: str, nxt, prev):
         row = flow.head("episode", state, sub, nxt)
         with row:
             flow.close_button("episode")
-        if errors:
+        if gone and ep:   # a deleted sound: one plain sentence and the way back, right here (not the raw error)
+            with flow.guard("Sounds"):
+                from .dialogs_sound import deleted_in_reel
+                deleted_in_reel(ep, " ".join(errors), "ep", rows=gone)
+        elif errors:
             flow.err(errors[0], errors[1:])
-            if ep and any("not in My sounds" in x for x in errors):   # a deleted sound: the way back, right here
+            if ep and any("not in My sounds" in x for x in errors):
                 with flow.guard("Sounds"):
                     from .dialogs_sound import deleted_in_reel
                     deleted_in_reel(ep, " ".join(errors), "ep")
@@ -141,12 +155,12 @@ def render(P: dict, ep, state: str, nxt, prev):
                 dialogs.open_dialog("new_reel")
             flow.flash_errors()
             return
-        flow.hint("episode", flow.step_hint("episode", state, False))
+        flow.hint("episode", DELETED_SOUND_HINT if gone else flow.step_hint("episode", state, False))
         empty = not e.get("lines")
         with st.container(key="ep_lines_row", horizontal=True, gap="small", vertical_alignment="center"):
             row_label("Lines")
             if st.button("Edit lines", icon=":material/edit_note:", key="ep_edit",
-                         type="primary" if errors or not empty else "secondary",
+                         type="primary" if (errors or not empty) and not gone else "secondary",
                          help="Change who says what, the direction and the style of every line"):
                 dialogs.open_dialog("lines", ep=ep)
             if st.button("Paste a script", icon=":material/content_paste:", key="ep_paste",

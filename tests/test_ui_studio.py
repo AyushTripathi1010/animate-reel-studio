@@ -654,15 +654,15 @@ def test_reel_switcher_labels_are_unique():
            {"id": "part1", "title": "Class Group Disaster", "domain_label": "School comedy"},
            {"id": "x", "title": None}]
     labels = page.reel_labels(eps)
-    assert labels == {"homework": "Homework · homework · School comedy",
-                      "homework_2": "Homework · homework_2 · School comedy",
+    assert labels == {"homework": "Homework · School comedy",
+                      "homework_2": "Homework (2) · School comedy",
                       "part1": "Class Group Disaster · School comedy", "x": "x"}
     tricky = [{"id": "a", "title": "T · b"}, {"id": "b", "title": "T"}, {"id": "c", "title": "T"}]
     assert len(set(page.reel_labels(tricky).values())) == 3
     from studio_ui import dialogs as dlg
     assert dlg.unique_titles([{"id": "homework", "title": "Homework"}, {"id": "homework_2", "title": "Homework"},
                               {"id": "part1", "title": "Class"}]) == [
-        "Homework · homework", "Homework · homework_2", "Class"]
+        "Homework", "Homework (2)", "Class"]
 
 
 def test_reel_switcher_keeps_a_reel_whose_title_is_shared(studio):

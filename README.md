@@ -176,11 +176,14 @@ ask for a pack), then use **Import pack file** on the Story card to upload the z
 nothing in them is ever executed. Put `style: whisper` / `style: loud` on whispered and shouted lines.
 
 A reel made from a pack has a **From the pack** row on the Story card. **Add pack pictures · N missing** opens
-**Pack pictures**: each row names the picture in plain words ("Abandoned railway waiting room, night · Front
-picture"), has **Copy image prompt** for an image AI and takes the upload; until a picture is added the app draws a
-simple version. **Review pack changes · N** appears when the app can now draw parts of the pack it could not draw
-before: it lists each change ("Shots 1-5: the place changes from Abandoned house to ...") and **Apply N pack changes**
-makes them (lines, recordings and voices stay; the video is made again). Both are optional.
+**Pack pictures**: one box per place of the pack ("Abandoned railway waiting room, night"), each picture named in
+plain words (Back picture, Front picture), with **Copy image prompt** for an image AI and the upload on the same row.
+Until a place has all its pictures its shots use a stand-in place (the box says which shots and which stand-in);
+when its last picture is added the shots switch to it by themselves and the next video shows it (**Update video** in
+step 6 if a video is already made). **Review pack changes · N** appears only when the app can now draw parts of the
+pack it could not draw before: it lists each change ("Shots 1-5: the place changes from Abandoned house to ...") and
+**Apply N pack changes** makes them (lines, recordings and voices stay; the video is made again). Both are optional;
+a reel fresh from a pack has nothing to review.
 
 ### My sounds
 

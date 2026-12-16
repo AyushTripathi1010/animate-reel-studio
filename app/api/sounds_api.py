@@ -329,6 +329,13 @@ def episode_sfx_delete(ep: str, shot_id: str, i: int, expect_sound: str | None =
     return sounds.remove_sfx(ep, shot_id, i, {"sound": expect_sound, "name": expect_name, "file": expect_file})
 
 
+@router.post("/api/episodes/{ep}/sounds/{sid}/remove")
+def episode_drop_missing_sound(ep: str, sid: str):
+    """Remove a deleted sound from every shot of a reel (the reel cannot be opened while it names it)."""
+    _render_busy(ep)
+    return sounds.drop_missing_sound(ep, sid)
+
+
 @router.get("/api/episodes/{ep}/cues")
 def episode_cues(ep: str, variant: str = "uncensored"):
     return sounds.cues(ep, variant)

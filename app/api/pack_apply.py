@@ -127,6 +127,11 @@ def apply(pending_id: str, *, mode: str = "new", reels_only: list[str] | None = 
     with cast._lock, reels._lock:
         out = _apply(plan, pid, keys, voices or {}, st)
     shutil.rmtree(pack_v3.pending_dir(pending_id), ignore_errors=True)
+    for eid in out.get("episodes") or []:
+        try:
+            settle_upgrades(eid)
+        except Exception as e:  # noqa: BLE001 (the reel is imported either way; Review pack changes stays)
+            out.setdefault("warnings", []).append(f"{eid}: pack parts left for later ({e})")
     return out
 
 
@@ -553,8 +558,16 @@ def upgrades_status(eid: str) -> dict:
     return {"episode": eid, "pending": len(ups), "ready": ready, "waiting": waiting, "temporary_look": temp}
 
 
-def apply_upgrades(eid: str) -> dict:
-    """Apply every upgrade the engine can now render (each checked on its own; guards keep user edits)."""
+def _wanted_id(up: dict) -> str | None:
+    w = up.get("wanted")
+    if isinstance(w, dict):
+        w = w.get("item") or w.get("value")
+    return w if isinstance(w, str) else None
+
+
+def apply_upgrades(eid: str, which=None) -> dict:
+    """Apply every upgrade the engine can now render (each checked on its own; guards keep user edits).
+    which: optional filter (upgrade dict -> bool); the others are left for later."""
     meta = pack_v3.load_reel_pack_meta(eid) or {}
     ups = meta.get("upgrades") or []
     p = store.episode_file(eid)
@@ -565,6 +578,9 @@ def apply_upgrades(eid: str) -> dict:
     left, done = [], []
     voc = pack_vocab.live()
     for up in ups:
+        if which is not None and not which(up):
+            left.append(up)
+            continue
         trial = copy.deepcopy(data)
         if upgrade_ready(voc, up) and apply_ops(trial, up) and _trial_ok(schema, data, trial):
             data = trial
@@ -578,7 +594,25 @@ def apply_upgrades(eid: str) -> dict:
                                   if not store.character_file(c).exists()]
         _atomic(reel_meta_path(eid), "# Reel pack data for this reel (docs/PACK_V3_SPEC.md 12.3).\n" + _dump(meta))
         reels.clear_index()
-    return {"episode": eid, "applied": len(done), "left": len(left)}
+    return {"episode": eid, "applied": len(done), "left": len(left),
+            "changes": [{"section": u.get("section"), "wanted": u.get("wanted"), "used": u.get("used"),
+                         "shot_no": _shot_no(u)} for u in done]}
+
+
+def settle_upgrades(eid: str, only_ids: set[str] | None = None) -> dict:
+    """Apply the upgrades the app can draw now, except those for a place or object of the pack that still waits
+    for a picture (its stand-in looks better than an empty place). Called right after an import: the pack's own
+    new places and objects exist only once it is written, so the plan had to use stand-ins and the reel would
+    otherwise open with 'pack changes' to review. And after a picture upload (only_ids: the place / object of
+    that picture): a place switches to the pack's own pictures when the last one is added."""
+    waits = {s["id"] for s in reel_slots(eid) if s.get("status") == "empty"}
+
+    def which(up: dict) -> bool:
+        w = _wanted_id(up)
+        if w in waits:
+            return False
+        return only_ids is None or w in only_ids
+    return apply_upgrades(eid, which)
 
 
 # ------------------------------------------------------------------ image slots (6.6, R29)

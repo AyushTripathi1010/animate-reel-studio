@@ -32,9 +32,9 @@ def _dur(v) -> str:
 
 
 def summary(rd: dict) -> str:
+    """'Up to date · 0:42', and the versions only when there are two ('uncensored + beeped'). Always built here
+    from the videos that exist (the API's own summary named the version even when there was only one)."""
     vids = rd.get("videos") or {}
-    if rd.get("summary") and not _dur(rd.get("duration")):
-        return str(rd["summary"])
     have = [k for k in ("uncensored", "clean") if exists(vids.get(k))]
     bits = []
     if rd.get("state") == "done":

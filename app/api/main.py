@@ -1043,10 +1043,23 @@ async def reel_slots_drop(ep: str, files: list[UploadFile] = File(...), slot: st
             if len(saved) != 1:
                 raise UnsafeError("One image per slot")
             out = await run_in_threadpool(pack_apply.fill_slot, ep, slot, saved[0][1])
-            return {"filled": [{"file": saved[0][0], **out}], "refused": []}
-        return await run_in_threadpool(pack_apply.drop_images, ep, saved)
+            res = {"filled": [{"file": saved[0][0], **out}], "refused": []}
+        else:
+            res = await run_in_threadpool(pack_apply.drop_images, ep, saved)
     finally:
         shutil.rmtree(work, ignore_errors=True)
+    # a place / object of the pack whose last picture just came in: its shots switch to it now (they used a
+    # stand-in), so "the next video uses it" is true
+    owner = {s["slot"]: s["id"] for s in pack_apply.reel_slots(ep)}
+    ids = {owner[f["slot"]] for f in res.get("filled") or [] if f.get("slot") in owner}
+    try:
+        sw = await run_in_threadpool(pack_apply.settle_upgrades, ep, ids)
+    except Exception:  # noqa: BLE001
+        sw = {"applied": 0, "changes": []}
+    if sw.get("applied"):
+        director.kick(ep)
+    res["switched"] = sw.get("changes") or []
+    return res
 
 
 @app.post("/api/reels/{ep}/upgrades/apply")

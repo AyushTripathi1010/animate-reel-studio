@@ -160,8 +160,10 @@ def render(P: dict, ep, state: str, nxt, prev):
                         st.session_state.pop("proc_redo_sure", None)
                         _run(ep, None, True)
                         st.rerun(scope="app")
+            vids = flow.sec(P1, "render").get("videos") or {}
+            made = any(isinstance(v, dict) and v.get("exists") for v in vids.values())
             flow.hint("process", flow.step_hint("process", s, bool(ap.get("on") and ap.get("process", True)),
-                                                bool(ap.get("on") and ap.get("render", True))))
+                                                bool(ap.get("on") and ap.get("render", True)), has_video=made))
             if s in ("running", "waiting", "ready", "stale", "paused", "error") and total:
                 prog = pr.get("progress")
                 frac = prog if isinstance(prog, (int, float)) else fresh / max(total, 1)

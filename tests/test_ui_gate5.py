@@ -66,7 +66,7 @@ def test_upgrade_lines_say_what_changes_in_plain_words():
     assert len(lines) == 1
     t = lines[0]
     assert t.startswith("Shots 1-5: the place changes from Abandoned house to Abandoned railway waiting room, night.")
-    assert "2 pictures are not added yet" in t and "simple shapes" in t
+    assert "2 pictures are not added yet" in t and "simple shapes" in t and "by themselves" in t
     assert "railway_waiting_room" not in t and "abandoned-house" not in t
     assert dialogs_pack.shots_text([1, 2, 3, 5]) == "shots 1-3 and 5"
     assert dialogs_pack.shots_text([4]) == "shot 4"
@@ -115,9 +115,13 @@ def test_pack_pictures_dialog_explains_itself(studio, monkeypatch):
     button(at, "ep_images").click().run()
     no_errors(at)
     h = html(at)
-    assert "Your pack asked for its own pictures" in h and "After an upload" in h
+    assert "Your pack asked for its own pictures" in h
+    # the pictures are for a place the shots do not use yet: the dialog says when they switch to it
+    assert "Shots 1-5 use a stand-in place (Abandoned house) for now" in h
+    assert "switch to this place by themselves when its last picture is added" in h
     assert "2 of 2 pictures still missing" in h
-    assert "Abandoned railway waiting room, night · Front picture" in h
+    # one box per place: its name once, then each of its pictures by layer
+    assert "<b>Abandoned railway waiting room, night</b>" in h and ">Front picture &nbsp;" in h
     assert "railway_waiting_room/fg" not in h and "key #" not in h
     drop = next(u for u in at.get("file_uploader") if u.proto.id.endswith("im_drop"))
     assert drop.proto.label.startswith("Several pictures at once?")

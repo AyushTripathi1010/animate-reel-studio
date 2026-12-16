@@ -37,7 +37,9 @@ HINTS = {
 }
 # the hint of steps 4 and 6 follows the step's state, so it never tells you to press a button that is not there
 STATE_HINTS = {
-    "episode": {"done": "The story is ready. Edit lines or Paste a script to change it; a changed line is recorded "
+    "episode": {"error": "The script has a problem: the red line above says where. Press Edit lines to fix it; "
+                         "the next steps wait until then.",
+                "done": "The story is ready. Edit lines or Paste a script to change it; a changed line is recorded "
                         "and voiced again."},
     "cast": {"done": "Every speaking character has a locked voice, the same in every reel. To change one, press "
                      "Unlock voice on its row."},
@@ -68,16 +70,17 @@ STATE_HINTS = {
 
 # step 4 while it works, when the video will NOT start by itself (Autopilot off, or its Video part off)
 PROCESS_RUNNING_MANUAL = ("Working now: removing room noise from your takes and turning them into each character's "
-                          "voice. You can keep recording. When it finishes, press Make video in step 6 Video "
+                          "voice. You can keep recording. When it finishes, press {button} in step 6 Video "
                           "(Autopilot is off, so the video does not start by itself).")
 
 
-def step_hint(name: str, state: str, auto: bool, auto_video: bool | None = None) -> str:
+def step_hint(name: str, state: str, auto: bool, auto_video: bool | None = None, has_video: bool = False) -> str:
     """The hint under an open card for this state (STATE_HINTS), else the general one (HINTS). auto: this step
-    starts by itself; auto_video: the video is made by itself after it (step 4 only; None = same as auto)."""
+    starts by itself; auto_video: the video is made by itself after it (step 4 only; None = same as auto);
+    has_video: a video was made before, so step 6's button says Update video (not Make video)."""
     t = (STATE_HINTS.get(name) or {}).get(state)
     if name == "process" and state == "running" and not (auto if auto_video is None else auto_video):
-        return PROCESS_RUNNING_MANUAL
+        return PROCESS_RUNNING_MANUAL.format(button="Update video" if has_video else "Make video")
     if t and state == "ready" and auto:
         return "Starts by itself (Autopilot is on), or press the button below to start now."
     return t or HINTS.get(name, "")
@@ -270,6 +273,27 @@ def err(msg: str, details: list[str] | None = None):
 
 def warn_line(msg: str):
     st.html(f'<div class="rs-warnl">&#9888;&nbsp;{esc(msg)}</div>')
+
+
+def same_title_note(title: str, rows: list[dict] | None = None) -> str | None:
+    """'You already have a reel called "Uno Night": this one shows as "Uno Night (2)" in the reel list ...' when
+    another reel has this title (case and spaces ignored), else None. rows: GET /api/episodes (fetched if None)."""
+    t = " ".join(str(title or "").split())
+    if not t:
+        return None
+    if rows is None:
+        try:
+            rows = api.cached("episodes", 5.0, lambda: [e for e in api.get("/api/episodes") if isinstance(e, dict)])
+        except api.ApiDown:
+            raise
+        except api.ApiError:
+            return None
+    n = sum(1 for e in rows or [] if " ".join(str(e.get("title") or "").split()).lower() == t.lower())
+    if not n:
+        return None
+    have = "a reel" if n == 1 else f"{n} reels"
+    return (f'You already have {have} called "{t}". This one shows as "{t} ({n + 1})" in the reel list. To tell '
+            "them apart, give it another title (now, or later in Edit lines).")
 
 
 def muted(msg: str):

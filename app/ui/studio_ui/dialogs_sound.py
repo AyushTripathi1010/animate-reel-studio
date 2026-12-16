@@ -173,7 +173,9 @@ def sounds_dialog(ep: str | None, d: dict):
     opts = [v for k, v in VIEWS.items() if k != "reel" or ep]
     if st.session_state.get("snd_view") not in opts:
         st.session_state["snd_view"] = "Library"
-    view = st.segmented_control("View", opts, key="snd_view", label_visibility="collapsed") or "Library"
+    # required: pressing the view that is already open keeps it open (it used to unselect it and show the Library)
+    view = st.segmented_control("View", opts, key="snd_view", label_visibility="collapsed",
+                                required=True) or "Library"
     flow.flash_errors()
     for m in s.pop("toast", []) or []:
         st.toast(m)
@@ -246,14 +248,16 @@ def trash_rows() -> list[dict]:
         return []
 
 
-def restore_button(sid: str, name: str, key: str, disabled: bool = False):
+def restore_button(sid: str, name: str, key: str, disabled: bool = False, primary: bool = False):
     if st.button("Restore sound", key=key, icon=":material/restore_from_trash:", disabled=disabled,
+                 type="primary" if primary and not disabled else "secondary",
                  help="A sound with this id exists again: rename or delete that one first" if disabled else
                  f"Puts {name} back in My sounds, with its name, tags and edits; reels that use it work again"):
         if flow.act("POST", f"/api/sounds/{quote(sid)}/restore", ok=f"Restored {name}") is not None:
             _invalidate()
             api.invalidate("sounds:trash")
             api.invalidate("sounds:sfx:")
+            api.invalidate("pipe:")
             st.rerun()
 
 
@@ -704,7 +708,7 @@ def edit_view(ep: str | None, s: dict):
                          placeholder="auto")
     vol = st.slider("Volume (dB)", -24.0, 12.0, float(edit0.get("gain_db") or 0.0), 0.5, key=f"snd_vol_{k}",
                     help="On top of the automatic level for the category")
-    dn = st.segmented_control("Noise reduction", ["off", "light", "strong"], key=f"snd_dn_{k}",
+    dn = st.segmented_control("Noise reduction", ["off", "light", "strong"], key=f"snd_dn_{k}", required=True,
                               default=edit0.get("denoise") or "off", format_func=str.title,
                               help="For sounds recorded from a phone speaker") or "off"
     use_cleaned = False
@@ -810,25 +814,67 @@ def edit_view(ep: str | None, s: dict):
 
 
 # ------------------------------------------------------------------ This reel
-def deleted_in_reel(ep: str, err: str, where: str = "snd") -> bool:
-    """The reel names a sound that was deleted, so it cannot be read: show each such sound with Restore sound
-    (the way back). -> True when it showed something."""
-    rows = [r for r in trash_rows() if any(u.get("ep") == ep for u in r.get("used_in") or [])
-            or f"'{r['id']}'" in err]
+def missing_rows(ep: str, err: str) -> list[dict]:
+    """The deleted sounds a reel still uses, as the pipeline gives them ({id, name, shots, can_restore, in_trash,
+    days_left}): from the trash, plus ids the error names that are past their 30 days."""
+    import re
+    named = []
+    for sid in re.findall(r"sfx sound '([^']+)' is not in My sounds", err or ""):
+        if sid not in named:
+            named.append(sid)
+    out = []
+    for r in trash_rows():
+        if any(u.get("ep") == ep for u in r.get("used_in") or []) or r["id"] in named:
+            out.append({"id": r["id"], "name": r.get("name") or r["id"], "in_trash": True,
+                        "can_restore": bool(r.get("can_restore")), "days_left": r.get("days_left"),
+                        "shots": [n for u in r.get("used_in") or [] if u.get("ep") == ep
+                                  for n in u.get("shot_n") or []]})
+    have = {r["id"] for r in out}
+    out += [{"id": sid, "name": sid, "in_trash": False, "can_restore": False, "shots": []}
+            for sid in named if sid not in have]
+    return out
+
+
+def remove_missing_button(ep: str, r: dict, key: str, primary: bool = False):
+    name = r.get("name") or r["id"]
+    if st.button("Remove it from this reel", key=key, icon=":material/playlist_remove:",
+                 type="primary" if primary else "secondary",
+                 help=f"Takes {name} out of every shot of this reel; everything else in the reel stays"):
+        if flow.act("POST", f"/api/episodes/{ep}/sounds/{quote(r['id'])}/remove",
+                    ok=f"Removed {name} from this reel") is not None:
+            _invalidate()
+            api.invalidate("sounds:sfx:")
+            api.invalidate("pipe:")
+            st.rerun()
+
+
+def deleted_in_reel(ep: str, err: str, where: str = "snd", rows: list[dict] | None = None) -> bool:
+    """The reel names a sound that was deleted, so it cannot be read: one plain sentence, then each such sound
+    with the two ways back: Restore sound (main) or Remove it from this reel. -> True when it showed something."""
+    rows = rows if rows is not None else missing_rows(ep, err)
     if not rows:
         return False
-    st.html('<div class="rs-warnl">&#9888;&nbsp;This reel uses a sound you deleted, so its shots cannot be shown '
-            'and the video cannot be made. Restore the sound to fix it.</div>')
+    one = len(rows) == 1
+    st.html('<div class="rs-warnl">&#9888;&nbsp;This reel uses ' + ("a sound" if one else f"{len(rows)} sounds") +
+            ' you deleted, so the next steps wait and no video can be made. Restore the sound (it comes back '
+            'with its name and edits), or remove it from this reel.</div>')
     for r in rows:
-        nums = [n for u in r.get("used_in") or [] if u.get("ep") == ep for n in u.get("shot_n") or []]
+        nums = r.get("shots") or []
         shots_ = f" (shot{'s' if len(nums) != 1 else ''} {', '.join(str(n) for n in nums)})" if nums else ""
+        if r.get("can_restore"):
+            sub = f"deleted · {r.get('days_left', 0)} days left to restore it"
+        elif r.get("in_trash"):
+            sub = "deleted · a new sound has its id, so it cannot be restored: remove it from this reel"
+        else:
+            sub = "deleted more than 30 days ago, so it cannot be restored: remove it from this reel"
         with st.container(horizontal=True, vertical_alignment="center", gap="small",
                           key=f"{where}_miss_{_k(r['id'])}"):
             st.html(f'<div class="vl"><div class="nm">{flow.esc(r.get("name") or r["id"])}{flow.esc(shots_)}</div>'
-                    f'<div class="rs-muted">deleted · {r.get("days_left", 0)} days left to restore it</div></div>')
+                    f'<div class="rs-muted">{flow.esc(sub)}</div></div>')
             st.space("stretch")
-            restore_button(r["id"], r.get("name") or r["id"], f"{where}_miss_rs_{_k(r['id'])}",
-                           disabled=not r.get("can_restore"))
+            if r.get("can_restore"):
+                restore_button(r["id"], r.get("name") or r["id"], f"{where}_miss_rs_{_k(r['id'])}", primary=True)
+            remove_missing_button(ep, r, f"{where}_miss_rm_{_k(r['id'])}", primary=not r.get("can_restore"))
     return True
 
 
@@ -965,9 +1011,12 @@ def human_cues(ep: str, text: str, variant: str = "") -> str:
     vids = (flow.sec(P, "render").get("videos") or {}) if flow.sec(P, "episode").get("id") == ep else {}
     one_version = bool(vids) and not exists(vids.get("clean"))   # no beeped version: no need to name the version
     spk_ids = {str(sh.get("speaker")) for sh in shots if sh.get("speaker")}
-    names = {i.replace("_", " ").title(): (next((sh.get("speaker_name") for sh in shots
-                                                 if sh.get("speaker") == i and sh.get("speaker_name")), None)
-                                           or char_name(i)) for i in spk_ids}
+
+    def k_(x) -> str:   # the engine writes str(id).title() ('Vikram_Boss'): compare ids without case or '_'
+        return re.sub(r"[\s_]+", " ", str(x or "")).strip().lower()
+    names = {k_(i): (next((sh.get("speaker_name") for sh in shots
+                           if sh.get("speaker") == i and sh.get("speaker_name")), None)
+                     or char_name(i)) for i in spk_ids}
     word = {"uncensored": "uncensored video", "clean": "beeped video"}
     out = []
     for i, ln in enumerate(text.splitlines()):
@@ -983,9 +1032,9 @@ def human_cues(ep: str, text: str, variant: str = "") -> str:
         # shot nobody speaks in, the line of an earlier shot (the sound comes AFTER it)
         ln = re.sub(r"\bshot (\S+) \(after ([^:()]+): ",
                     lambda m: f"shot {m.group(1)} (" + (
-                        "during " if spk_of.get(m.group(1)) and
-                        spk_of[m.group(1)].replace("_", " ").title() == m.group(2) else "after ") +
-                    f"{names.get(m.group(2), m.group(2))}'s line: ", ln)
+                        "during " if spk_of.get(m.group(1)) and k_(spk_of[m.group(1)]) == k_(m.group(2))
+                        else "after ") +
+                    f"{names.get(k_(m.group(2))) or char_name(m.group(2).lower())}'s line: ", ln)
         ln = re.sub(r"\bshot (\S+)", lambda m: f"Shot {num[m.group(1)]}" if m.group(1) in num else
                     f"Shot {int(m.group(1).split('_', 1)[0])}" if m.group(1).split("_", 1)[0].isdigit()
                     else m.group(0), ln)

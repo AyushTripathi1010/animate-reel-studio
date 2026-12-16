@@ -108,6 +108,41 @@ def load_episode(ep_id: str) -> dict:
         raise UnsafeError(f"Episode file {p.name} is invalid: {e}")
 
 
+MISSING_SOUND_RE = re.compile(r"sfx sound '([^']+)' is not in My sounds")
+
+
+def missing_sound_ids(msg: str) -> list[str]:
+    """Ids of My sounds an episode error names as missing (usually: deleted), in order, no repeats."""
+    out: list[str] = []
+    for sid in MISSING_SOUND_RE.findall(str(msg or "")):
+        if sid not in out and not sid.startswith("builtin."):
+            out.append(sid)
+    return out
+
+
+def load_episode_without_sounds(ep_id: str, sids: list[str]) -> dict:
+    """The episode as it loads with the sfx of these (deleted) sounds left out, or EpisodeError / UnsafeError when
+    something else is wrong too. Only for SHOWING a reel that waits for Restore sound (its title, its lines):
+    never saved, never rendered."""
+    p = episode_file(ep_id)
+    if not p:
+        raise NotFound(f"Episode '{ep_id}' not found")
+    raw = read_raw_file(p)
+    gone = set(sids)
+    for s in raw.get("shots") or []:
+        if isinstance(s, dict) and isinstance(s.get("sfx"), list):
+            s["sfx"] = [x for x in s["sfx"] if not (isinstance(x, dict) and x.get("sound") in gone)]
+            if not s["sfx"]:
+                s.pop("sfx")
+    raw["_dir"] = str(p.parent.resolve())
+    errs, warns = eng.rooted("schema", "check_episode")(raw)
+    if errs:
+        raise UnsafeError(f"Episode file {p.name} is invalid: {errs[0]}")
+    out = eng.rooted("schema", "normalize_episode")(raw)
+    out["_warnings"] = warns
+    return out
+
+
 def episode_summary(ep_id: str) -> dict:
     p = episode_file(ep_id)
     out = {"id": ep_id, "file": p.name if p else None}
@@ -123,6 +158,12 @@ def episode_summary(ep_id: str) -> dict:
                    converted=_fresh_count(ep_id, data), ok=True)
     except Exception as e:  # noqa: BLE001
         out.update(ok=False, error=str(e).splitlines()[0])
+        try:   # the reel list still shows its title (e.g. a reel that waits for a deleted sound), never the id
+            raw = read_raw_file(p) if p else {}
+            if isinstance(raw.get("title"), str) and raw["title"].strip():
+                out.update(title=raw["title"].strip(), genre=raw.get("genre"))
+        except Exception:  # noqa: BLE001
+            pass
     return out
 
 

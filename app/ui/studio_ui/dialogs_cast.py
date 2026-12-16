@@ -95,6 +95,9 @@ def _blank_reel():
     flow.muted("Only the title is needed. You can change everything else later.")
     title = st.text_input("Title (needed)", key="nr_title", placeholder="e.g. Uno Night", max_chars=80,
                           help="The reel's name in the reel list. It also makes the file names.")
+    clash = flow.same_title_note(title)
+    if clash:
+        flow.warn_line(clash)
     dom = st.segmented_control("Reel type (optional)", list(doms), key="nr_domain",
                                format_func=lambda i: doms.get(i, {}).get("label") or i,
                                on_change=_on_domain, args=(doms,),

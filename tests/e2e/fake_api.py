@@ -118,6 +118,7 @@ class Fake:
         self.episodes = {} if name == "empty" else {ep["id"]: ep}
         self.ep = None if name == "empty" else ep["id"]
         self.ep_errors: list[str] = []
+        self.missing_sounds: list[dict] = []   # deleted sounds the reel still uses (pipeline sections.episode)
         self.setup_ok = name != "setup"
         self.setup_jobs: list[dict] = []
         self.chars = {c: {"name": NAMES.get(c, c.title()), "has_voice": True, "locked": True,
@@ -262,6 +263,7 @@ class Fake:
         dom = (self.reels.get(ep) or {}).get("domain")
         S["episode"] = {"state": ep_state, "id": ep, "title": data.get("title"), "lines": len(ids),
                         "genre": data.get("genre"), "errors": self.ep_errors, "domain": dom,
+                        "missing_sounds": self.missing_sounds,
                         "domain_label": DOMAIN_LABEL.get(dom), "brief": dom, "has_notes": False}
         rows = {r["id"]: r for r in self.reel_cast(ep)}
         chars = []

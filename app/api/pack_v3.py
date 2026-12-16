@@ -805,7 +805,8 @@ def summary_line(rep: dict) -> str:
     bits = [f"{n} reel{'s' if n != 1 else ''}" + (f" ({eps} videos)" if eps != n else ""),
             f"{len(rep['characters_new'])} new character{'s' if len(rep['characters_new']) != 1 else ''}",
             f"{len(rep['locations_new'])} new location{'s' if len(rep['locations_new']) != 1 else ''}",
-            f"{c['F']} fixes", f"{c['W']} warnings", f"{c['E']} errors"]
+            f"{c['F']} fix{'es' if c['F'] != 1 else ''}", f"{c['W']} warning{'s' if c['W'] != 1 else ''}",
+            f"{c['E']} error{'s' if c['E'] != 1 else ''}"]
     return " · ".join(bits)
 
 

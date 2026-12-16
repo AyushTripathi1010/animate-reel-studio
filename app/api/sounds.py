@@ -1316,6 +1316,36 @@ def remove_sfx(ep: str, shot_id: str, i: int, expect: dict) -> dict:
     return {"shot": shot_id, "sfx": [_sfx_row(j, x, genre) for j, x in enumerate(sfx)], **out}
 
 
+def drop_missing_sound(ep: str, sid: str) -> dict:
+    """Take a sound that is NOT in My sounds any more (deleted, maybe past its 30 days) out of every shot of a
+    reel: the other way back besides Restore sound. Works on the raw file, because the reel cannot be loaded while
+    it names a missing sound. A sound that exists is refused (remove it per shot in Sounds > This reel)."""
+    store.check_slug(ep, "episode id")
+    check_sid(sid, builtin_ok=False)
+    if sid in (sl().load_index(root()).get("sounds") or {}):
+        raise SoundError(409, "This sound is in My sounds: remove it from its shots in Sounds > This reel")
+    p = store.episode_file(ep)
+    if not p:
+        raise store.NotFound(f"Episode '{ep}' not found")
+    raw = store.read_raw_file(p)
+    n = 0
+    for s in raw.get("shots") or []:
+        if isinstance(s, dict) and isinstance(s.get("sfx"), list):
+            keep = [x for x in s["sfx"] if not (isinstance(x, dict) and x.get("sound") == sid)]
+            n += len(s["sfx"]) - len(keep)
+            if keep:
+                s["sfx"] = keep
+            else:
+                s.pop("sfx")
+    if not n:
+        raise SoundError(404, f"This reel does not use the sound '{sid}'")
+    from . import director
+    warnings = store.save_episode(raw, ep)
+    director.kick(ep)
+    _usage_cache.clear()
+    return {"episode": ep, "sound": sid, "removed": n, "warnings": warnings}
+
+
 def cues(ep: str, variant: str = "uncensored") -> dict:
     store.check_slug(ep, "episode id")
     v = store.video_path(ep, variant)

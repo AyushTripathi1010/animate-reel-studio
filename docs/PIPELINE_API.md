@@ -24,6 +24,8 @@ One call per full page run. `lite=1` (for the 1.5 s fragments) drops only the bu
     "setup":   {"state": "done", "missing": [{"key": "ffmpeg", "label": "ffmpeg", "fix": "brew"}], "job": null},
     "episode": {"state": "done", "id": "ep1", "title": "Test", "genre": "comedy", "lines": 2,
                 "errors": [], "summary": "Test · 2 lines · comedy",
+                "missing_sounds": [],   // deleted sounds the reel still uses: [{id, name, shots, can_restore,
+                                        // in_trash, days_left}]; title and lines still filled in (state error)
                 "domain": "school_comedy", "domain_label": "School comedy",   // sidecar, or guessed from the genre
                 "domain_guessed": true, "has_notes": false, "brief": "school_comedy"},  // brief: id or null
     "cast": {"state": "done", "summary": "2 voices locked · Bunty, Pappu",
@@ -71,7 +73,7 @@ One call per full page run. `lite=1` (for the 1.5 s fragments) drops only the bu
                "stale": ["uncensored"],           // wanted variants that are missing or out of date
                "changed": [],                     // line ids whose audio differs from the last uncensored render
                "has_beeps": false, "paused": false, "error": null,
-               "summary": null},                  // "Up to date · uncensored + beeped"
+               "summary": null},                  // "Up to date" ("Up to date · uncensored + beeped" with two)
     "publish": {"state": "locked", "caption": "...", "hashtags": "#comedy ...", "saved": false}
   }
 }

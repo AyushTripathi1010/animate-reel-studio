@@ -166,18 +166,28 @@ def result_panel(prefix: str, rep: dict, into: str | None = None, blocked_why: s
             f'<div class="rs-muted">{flow.esc(rep.get("summary") or "")}</div>')
     if rep.get("already_imported"):
         flow.muted("This exact pack was imported before: nothing new. The button below opens the reel it made.")
+    elif not into and not rep.get("pack_id_clash"):   # a new reel: say so when the reel list has that title
+        for r in rep.get("reels") or []:
+            if r.get("status") == "ok":
+                clash = flow.same_title_note(r.get("title") or rep.get("title") or "")
+                if clash:
+                    flow.warn_line(clash)
     chips = []
     for c in rep.get("characters_new") or []:
         chips.append(f"{c['name']} · {c.get('voice_name') or 'no voice'}")
     for loc in rep.get("locations_new") or []:
-        chips.append(f"{loc['name']} -> {loc['fallback']}")
+        chips.append(f"New place · {loc.get('name') or nice(loc.get('id'))}")
     empty = [s["slot"] for s in rep.get("slots") or [] if s.get("status") == "empty"]
     if empty:
-        chips.append(f"Images · {len(empty)} empty")
-    if rep.get("upgrades"):
-        chips.append(f"Upgrades · {rep['upgrades']}")
+        chips.append(f"Pictures to add · {len(empty)}")
+    # (the pack's "upgrades" count is not shown: the parts the app can draw are used when the reel is made, and a
+    # new place switches on by itself once its pictures are added, see pack_apply.settle_upgrades)
     if chips:
         st.html("".join(f'<span class="chip">{flow.esc(x)}</span>' for x in chips))
+    if empty:
+        flow.muted(f"The pack asks for {len(empty)} picture{'s' if len(empty) != 1 else ''} made with an image AI. "
+                   "After you create the reel, add them from its Story card (Add pack pictures). Until then a "
+                   "stand-in is drawn, so the reel works either way.")
     items = [i for i in rep.get("items") or [] if i.get("level") in ("E", "W", "F")]
     if items:
         with st.expander(f"Details · {len(items)}"):
@@ -320,8 +330,9 @@ def upgrade_lines(ready: list[dict], slots: list[dict], names: dict | None = Non
         line = f"{where}the {what} changes from {nice(used) or 'the stand-in'} to {w_name}."
         if sec_ == "location" and empty_of.get(wanted):
             k = empty_of[wanted]
-            line += (f" Its {k} picture{'s are' if k != 1 else ' is'} not added yet: until you add "
-                     f"{'them' if k != 1 else 'it'} (Add pack pictures), the app draws this place from simple shapes.")
+            line += (f" Its {k} picture{'s are' if k != 1 else ' is'} not added yet. The shots switch to it by "
+                     f"themselves once you add {'them' if k != 1 else 'it'} (Add pack pictures); apply now and the "
+                     "app draws this place from simple shapes until then.")
         out.append(line)
     return out
 
@@ -399,45 +410,96 @@ def slot_help(s: dict) -> str:
             "the app cuts that part out by itself.")
 
 
+def waiting_places(info: dict) -> dict[str, dict]:
+    """{place / object id: {"shots": [1, 2], "used": "abandoned-house"}} for the pack's places and objects the
+    reel's shots do not use yet (they use a stand-in until the pictures are added)."""
+    ups = info.get("upgrades") or {}
+    out: dict[str, dict] = {}
+    ready = [dict(u, _ready=True) for u in ups.get("ready") or []]
+    for u in ready + (ups.get("waiting") or []):
+        w = u.get("wanted")
+        w = (w.get("item") or w.get("value")) if isinstance(w, dict) else w
+        if not isinstance(w, str):
+            continue
+        row = out.setdefault(w, {"shots": [], "used": u.get("used"), "ready": bool(u.get("_ready"))})
+        if u.get("shot_no"):
+            row["shots"].append(u["shot_no"])
+    return out
+
+
+def place_note(s: dict, n_empty: int, wait: dict | None) -> str:
+    """What happens after the pictures of one place / object are added, in one sentence."""
+    what = "place" if s.get("kind") == "location" else "object"
+    if wait:
+        where = shots_text(wait.get("shots") or []) or "Its shots"
+        where = where[:1].upper() + where[1:]
+        if n_empty:
+            return (f"{where} use a stand-in {what} ({nice(wait.get('used')) or 'a simple one'}) for now. They switch "
+                    f"to this {what} by themselves when its last picture is added "
+                    f"({n_empty} still missing); the next video then shows it.")
+        if wait.get("ready"):
+            return (f"{where} still use a stand-in {what}: open Review pack changes on the Story card and apply "
+                    "it to use these pictures.")
+        return (f"{where} use a stand-in {what} until the app can draw this one; nothing to do, it is kept for "
+                "later.")
+    if n_empty:
+        return (f"Until its pictures are added the app draws this {what} from simple shapes. Each picture is "
+                "used in the next video you make (press Update video in step 6 if a video is already made).")
+    return (f"The reel uses this {what}: the next video you make shows these pictures (press Update video in "
+            "step 6 if a video is already made).")
+
+
 @st.dialog("Pack pictures", width="large", on_dismiss=lambda: _close_img())
 def images_dialog(ep: str):
     with flow.guard("Images"):
-        slots = (reel_pack(ep) or {}).get("slots") or []
+        info = reel_pack(ep) or {}
+        slots = info.get("slots") or []
         empty = [s for s in slots if s.get("status") == "empty"]
+        waits = waiting_places(info)
         flow.muted("Your pack asked for its own pictures for this reel. For each one: press Copy image prompt, "
                    "give that text to an image AI (any free one), save the picture it makes, and upload it on the "
-                   "same row. Until a picture is added, the app draws a simple version, so the reel works either way.")
+                   "same row. Each picture is checked, resized to fit and saved.")
         if empty:
             st.html(f'<div class="rs-warnl">{len(empty)} of {len(slots)} picture{"s" if len(slots) != 1 else ""} '
                     'still missing</div>')
         else:
             st.html('<div class="rs-okl">&#10003;&nbsp;Every picture is added. Upload again on a row to replace '
                     'it (the old one is kept as a backup).</div>')
-        flow.muted("After an upload: the picture is checked, resized to fit and saved, and the next video you make "
-                    "uses it (press Update video in step 6 if a video is already made).")
-        drop = st.file_uploader("Several pictures at once? Drop them here: they fill the missing rows in order",
-                                type=["png", "jpg", "jpeg", "webp"], accept_multiple_files=True, key="im_drop")
-        if drop:
-            sig = tuple((f.name, f.size) for f in drop)
-            if st.session_state.get("im_seen") != sig:
-                st.session_state["im_seen"] = sig
-                _upload(ep, [(f.name, f.getvalue()) for f in drop], None)
+        if len(empty) > 1:
+            drop = st.file_uploader("Several pictures at once? Drop them here: they fill the missing rows in order",
+                                    type=["png", "jpg", "jpeg", "webp"], accept_multiple_files=True, key="im_drop")
+            if drop:
+                sig = tuple((f.name, f.size) for f in drop)
+                if st.session_state.get("im_seen") != sig:
+                    st.session_state["im_seen"] = sig
+                    _upload(ep, [(f.name, f.getvalue()) for f in drop], None)
+        groups: dict[str, list[dict]] = {}
         for s in slots:
-            done = s.get("status") == "filled"
-            mark = '<span class="ok">&#10003; Added</span>' if done else '<span class="warnt">&#9675; Missing</span>'
-            st.html(f'<div class="rs-slot"><b>{flow.esc(slot_title(s))}</b> &nbsp;{mark}</div>'
-                    f'<div class="rs-muted">{flow.esc(slot_help(s))}</div>')
-            with st.container(horizontal=True, gap="small", vertical_alignment="center"):
-                if s.get("prompt"):
-                    with st.popover("Copy image prompt", icon=":material/content_copy:",
-                                    help="The text to give an image AI for this picture (copy icon on the right)"):
-                        st.code(s["prompt"], language=None, wrap_lines=True)
-                f = st.file_uploader(f"Upload the {slot_title(s)}" + (" (replaces it)" if done else ""),
-                                     type=["png", "jpg", "jpeg", "webp"], key=f"im_{s['slot']}",
-                                     label_visibility="collapsed")
-                if f is not None and st.session_state.get(f"im_seen_{s['slot']}") != (f.name, f.size):
-                    st.session_state[f"im_seen_{s['slot']}"] = (f.name, f.size)
-                    _upload(ep, [(f.name, f.getvalue())], s["slot"])
+            groups.setdefault(str(s.get("id")), []).append(s)
+        for gid, rows in groups.items():
+            with st.container(border=True, key=f"im_place_{gid}"):
+                n_empty = sum(1 for s in rows if s.get("status") == "empty")
+                st.html(f'<div class="rs-slot"><b>{flow.esc(rows[0].get("name") or nice(gid))}</b></div>')
+                flow.muted(place_note(rows[0], n_empty, waits.get(gid)))
+                for s in rows:
+                    done = s.get("status") == "filled"
+                    mark = ('<span class="ok">&#10003; Added</span>' if done else
+                            '<span class="warnt">&#9675; Missing</span>')
+                    lay = LAYER_NAME.get(str(s.get("layer")), ("Picture", ""))[0]
+                    st.html(f'<div class="rs-slot">{flow.esc(lay)} &nbsp;{mark}</div>'
+                            f'<div class="rs-muted">{flow.esc(slot_help(s))}</div>')
+                    with st.container(horizontal=True, gap="small", vertical_alignment="center"):
+                        if s.get("prompt"):
+                            with st.popover("Copy image prompt", icon=":material/content_copy:",
+                                            help="The text to give an image AI for this picture (copy icon on the "
+                                                 "right)"):
+                                st.code(s["prompt"], language=None, wrap_lines=True)
+                        f = st.file_uploader(f"Upload the {slot_title(s)}" + (" (replaces it)" if done else ""),
+                                             type=["png", "jpg", "jpeg", "webp"], key=f"im_{s['slot']}",
+                                             label_visibility="collapsed")
+                        if f is not None and st.session_state.get(f"im_seen_{s['slot']}") != (f.name, f.size):
+                            st.session_state[f"im_seen_{s['slot']}"] = (f.name, f.size)
+                            _upload(ep, [(f.name, f.getvalue())], s["slot"])
         for m in st.session_state.pop("im_ok", []) or []:
             st.html(f'<div class="rs-okl">&#10003;&nbsp;{flow.esc(m)}</div>')
         for m in st.session_state.pop("im_err", []) or []:
@@ -467,12 +529,41 @@ def _upload(ep: str, files: list[tuple[str, bytes]], slot: str | None):
         st.rerun(scope="fragment")
     for r in (out or {}).get("refused") or []:
         st.session_state.setdefault("im_err", []).append(f"{r['file']}: {plain_image_error(r['error'])}")
-    by_slot = {s.get("slot"): s for s in (reel_pack(ep) or {}).get("slots") or []}
-    for r in (out or {}).get("filled") or []:
-        s = by_slot.get(r.get("slot")) or {"id": r.get("slot")}
-        st.session_state.setdefault("im_ok", []).append(f"Added the {slot_title(s)}. The next video uses it.")
+    st.session_state.setdefault("im_ok", []).extend(upload_messages(reel_pack(ep) or {}, out or {}))
     api.invalidate(f"reelpack:{ep}")
+    api.invalidate("pipe:")
     st.rerun(scope="fragment")
+
+
+def upload_messages(before: dict, out: dict) -> list[str]:
+    """What an upload did, in one line per picture: 'Added the ... Front picture.' and what happens next
+    (the place switched on, it waits for its other picture, or the next video shows it)."""
+    slots = before.get("slots") or []
+    by_slot = {s.get("slot"): s for s in slots}
+    waits = waiting_places(before)
+    switched = {}
+    for c in out.get("switched") or []:
+        w = c.get("wanted")
+        w = (w.get("item") or w.get("value")) if isinstance(w, dict) else w
+        switched.setdefault(w, []).append(c.get("shot_no"))
+    filled_now = {r.get("slot") for r in out.get("filled") or []}
+    msgs = []
+    for r in out.get("filled") or []:
+        s = by_slot.get(r.get("slot")) or {"id": r.get("slot")}
+        gid = s.get("id")
+        left = [x for x in slots if x.get("id") == gid and x.get("status") == "empty"
+                and x.get("slot") not in filled_now]
+        m = f"Added the {slot_title(s)}."
+        if gid in switched:
+            where = shots_text([n for n in switched[gid] if n]) or "its shots"
+            m += f" {where[:1].upper() + where[1:]} now use {s.get('name') or nice(gid)}: the next video shows it."
+        elif gid in waits and left:
+            m += (f" Add the {', '.join(LAYER_NAME.get(str(x.get('layer')), ('picture',))[0].lower() for x in left)}"
+                  f" too: then the shots switch to this {'place' if s.get('kind') == 'location' else 'object'}.")
+        else:
+            m += " The next video uses it."
+        msgs.append(m)
+    return msgs
 
 
 def _close_img():

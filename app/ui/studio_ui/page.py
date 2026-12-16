@@ -50,19 +50,22 @@ def reel_label(e: dict) -> str:
 
 
 def reel_labels(eps: list[dict]) -> dict[str, str]:
-    """{id: label}, every label unique: two reels with the same title get their id appended. The selectbox
-    maps a label back to the first option that has it, so a shared label switched the page to the other reel."""
+    """{id: label}, every label unique: two reels with the same title are told apart by a number, in the order
+    of their ids ('Uno Night', 'Uno Night (2)'), never by their id. The selectbox maps a label back to the
+    first option that has it, so a shared label switched the page to the other reel."""
     base = {e["id"]: reel_label(e) for e in eps}
-    seen: dict[str, int] = {}
-    for lab in base.values():
-        seen[lab] = seen.get(lab, 0) + 1
-
-    def with_id(e: dict) -> str:   # the id right after the title, so a narrow switcher still tells them apart
-        t = e.get("title") or e["id"]
-        return f"{t} · {e['id']}" + (f" · {e['domain_label']}" if e.get("domain_label") else "")
-    out = {e["id"]: (with_id(e) if seen[base[e["id"]]] > 1 else base[e["id"]]) for e in eps}
-    if len(set(out.values())) < len(out):   # a title that already contains another reel's id: ids are unique
-        out = {e["id"]: f"{e['id']} · {base[e['id']]}" for e in eps}
+    groups: dict[str, list[dict]] = {}
+    for e in eps:
+        groups.setdefault(base[e["id"]], []).append(e)
+    out = {}
+    for lab, grp in groups.items():
+        grp = sorted(grp, key=lambda e: (len(e["id"]), e["id"]))   # uno_night, then uno_night_2
+        for k, e in enumerate(grp, 1):
+            t = e.get("title") or e["id"]
+            out[e["id"]] = lab if k == 1 else (f"{t} ({k})" + (f" · {e['domain_label']}" if e.get("domain_label")
+                                                                else ""))
+    if len(set(out.values())) < len(out):   # a title that already looks like 'X (2)': ids are unique
+        out = {e["id"]: f"{base[e['id']]} · {e['id']}" for e in eps}
     return out
 
 
@@ -150,8 +153,9 @@ def header(P: dict, ep: str | None, eps: list[dict]):
     n = epsec.get("lines", info.get("lines"))
     if ep and n is not None:
         bits.append(f"{n} lines")
-    if epsec.get("genre") or info.get("genre"):
-        bits.append(str(epsec.get("genre") or info.get("genre")))
+    genre = str(epsec.get("genre") or info.get("genre") or "").strip()
+    if genre and genre.lower() not in str(dom or "").lower():   # 'Horror · 4 lines', not '... · horror' again
+        bits.append(genre[:1].upper() + genre[1:])
     with st.container(key="rs_title", horizontal=True, vertical_alignment="bottom"):
         st.html(f'<div><div class="rs-title">{flow.esc(title)}</div>'
                 f'<div class="rs-sub">{flow.esc(" · ".join(bits))}</div></div>')

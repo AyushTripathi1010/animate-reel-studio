@@ -188,7 +188,16 @@ def rows_to_ids(rows: list[dict], label_to_id: dict[str, str]) -> list[dict]:
 @st.dialog("Edit lines", width="large", on_dismiss=_dismiss)
 def lines_dialog(ep: str):
     with flow.guard("Episode"):
-        data = episode_snapshot(ep)
+        try:
+            data = episode_snapshot(ep)
+        except api.ApiDown:
+            raise
+        except api.ApiError as e:   # a reel that names a deleted sound cannot be opened: the same way back
+            from .dialogs_sound import deleted_in_reel
+            if deleted_in_reel(ep, str(e), "dl"):
+                flow.muted("The lines can be edited again once the sound is restored or removed.")
+                return
+            raise
         shots = data.get("shots") or []
         flow.muted("One row per shot. Click a cell to change it; the last row adds a shot. A shot with speaker "
                    f"{SILENT} has no line. Style: whisper or loud uses that voice of the character.")
@@ -405,9 +414,16 @@ def line_dialog(ep: str, lid: str):
         data = episode_snapshot(ep)
         shot = next((s for s in data.get("shots") or [] if s.get("id") == lid), None)
         if shot is None:
-            flow.err(f"{lid} not found")
+            flow.err("This line is not in the reel any more (it was changed or deleted)")
             return
-        st.html(f'<div class="rs-label">{flow.esc(lid)}</div>')
+        # 'Line 1 · Pappu', never the file id 01_pappu
+        lab = flow.line_label(st.session_state.get("_P_run") or {}, lid)
+        if lab == lid:
+            spoken = [s.get("id") for s in data.get("shots") or [] if s.get("speaker") and s.get("dialogue")]
+            from .dialogs_sound import char_name
+            lab = " · ".join(x for x in (f"Line {spoken.index(lid) + 1}" if lid in spoken else "",
+                                         char_name(shot.get("speaker"))) if x) or "This line"
+        st.html(f'<div class="rs-label">{flow.esc(lab)}</div>')
         text = st.text_area("Line", shot.get("dialogue") or "", key=f"fl_text_{lid}", height=90)
         direction = st.text_input("Direction", shot.get("direction") or "", key=f"fl_dir_{lid}")
         cur_style = shot.get("style") if shot.get("style") in STYLES else "normal"
@@ -810,9 +826,14 @@ def also_in(cid: str, ep: str | None) -> list[str]:
 
 
 def unique_titles(rows: list[dict]) -> list[str]:
-    """Reel titles, with the id added to a title two reels share ("Homework · homework_2")."""
+    """Reel titles; a title two reels share gets a number, as in the reel list ("Homework", "Homework (2)")."""
     titles = [str(r.get("title") or r.get("id")) for r in rows]
-    return [f"{t} · {r.get('id')}" if titles.count(t) > 1 else t for t, r in zip(titles, rows)]
+    out = []
+    for t, r in zip(titles, rows):
+        same = sorted((str(x.get("id") or "") for x, tx in zip(rows, titles) if tx == t), key=lambda i: (len(i), i))
+        k = same.index(str(r.get("id") or "")) + 1 if len(same) > 1 else 1
+        out.append(t if k == 1 else f"{t} ({k})")
+    return out
 
 
 @st.dialog("Voice options", width="large", on_dismiss=_dismiss)
