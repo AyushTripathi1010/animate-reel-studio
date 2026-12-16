@@ -179,11 +179,13 @@ A reel made from a pack has a **From the pack** row on the Story card. **Add pac
 **Pack pictures**: one box per place of the pack ("Abandoned railway waiting room, night"), each picture named in
 plain words (Back picture, Front picture), with **Copy image prompt** for an image AI and the upload on the same row.
 Until a place has all its pictures its shots use a stand-in place (the box says which shots and which stand-in);
-when its last picture is added the shots switch to it by themselves and the next video shows it (**Update video** in
-step 6 if a video is already made). **Review pack changes · N** appears only when the app can now draw parts of the
-pack it could not draw before: it lists each change ("Shots 1-5: the place changes from Abandoned house to ...") and
-**Apply N pack changes** makes them (lines, recordings and voices stay; the video is made again). Both are optional;
-a reel fresh from a pack has nothing to review.
+when its last picture is added the shots switch to it by themselves and the video is made again (by itself with
+Autopilot, otherwise press **Update video** in step 6). No image AI? **No image AI? Use this place now** in the same
+box switches the shots at once and draws the place from simple shapes. **Review pack changes · N** appears only when
+the app can now draw parts of the pack it could not draw before (a place waiting for its pictures is never listed
+there, so a reel fresh from a pack has nothing to review): it lists each change ("Shots 1-5: the place changes from
+Abandoned house to ...") and **Apply these changes** makes them (lines, recordings and voices stay; the video is
+made again). Both are optional.
 
 ### My sounds
 

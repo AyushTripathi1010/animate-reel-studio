@@ -540,22 +540,32 @@ def upgrades_status(eid: str) -> dict:
     meta = pack_v3.load_reel_pack_meta(eid) or {}
     ups = meta.get("upgrades") or []
     if not ups:
-        return {"episode": eid, "pending": 0, "ready": [], "waiting": [], "temporary_look": []}
+        return {"episode": eid, "pending": 0, "ready": [], "for_pictures": [], "waiting": [], "temporary_look": []}
     p = store.episode_file(eid)
     if not p:
         raise store.NotFound(f"Episode '{eid}' not found")
     data = store.read_raw_file(p)
-    ready, waiting = [], []
+    ready, for_pictures, waiting = [], [], []
     schema = eng.get("schema")
     voc = pack_vocab.live()
+    pics = _waiting_for_pictures(eid)
     for i, up in enumerate(ups):
         trial = copy.deepcopy(data)
         ok = upgrade_ready(voc, up) and apply_ops(trial, up) and _trial_ok(schema, data, trial)
         row = {"index": i + 1, "stage": up.get("stage"), "section": up.get("section"), "wanted": up.get("wanted"),
                "used": up.get("used"), "shot": up.get("shot"), "shot_no": _shot_no(up)}
-        (ready if ok else waiting).append(row)
+        if ok and _wanted_id(up) in pics:
+            for_pictures.append(row)     # not a change to review: it switches on by itself with its last picture
+        else:
+            (ready if ok else waiting).append(row)
     temp = [c for c in meta.get("temporary_look") or [] if not store.character_file(c).exists()]
-    return {"episode": eid, "pending": len(ups), "ready": ready, "waiting": waiting, "temporary_look": temp}
+    return {"episode": eid, "pending": len(ups), "ready": ready, "for_pictures": for_pictures, "waiting": waiting,
+            "temporary_look": temp}
+
+
+def _waiting_for_pictures(eid: str) -> set[str]:
+    """Ids of the pack's places / objects that still miss a picture (their shots keep a stand-in until then)."""
+    return {s["id"] for s in reel_slots(eid) if s.get("status") == "empty"}
 
 
 def _wanted_id(up: dict) -> str | None:
@@ -605,7 +615,7 @@ def settle_upgrades(eid: str, only_ids: set[str] | None = None) -> dict:
     new places and objects exist only once it is written, so the plan had to use stand-ins and the reel would
     otherwise open with 'pack changes' to review. And after a picture upload (only_ids: the place / object of
     that picture): a place switches to the pack's own pictures when the last one is added."""
-    waits = {s["id"] for s in reel_slots(eid) if s.get("status") == "empty"}
+    waits = _waiting_for_pictures(eid)
 
     def which(up: dict) -> bool:
         w = _wanted_id(up)

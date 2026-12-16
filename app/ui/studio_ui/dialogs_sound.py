@@ -686,7 +686,8 @@ def edit_view(ep: str | None, s: dict):
     edit0 = dv.get("edit") or {}
     tr = sug.get("trim") or [0.0, dur]
     s0 = float(edit0.get("start", tr[0]) or 0.0)
-    e0 = float(edit0.get("end") if edit0.get("end") is not None else tr[1])
+    # editing a saved sound: its end None means the whole original (never the trim suggested for a new upload)
+    e0 = float(edit0.get("end") if edit0.get("end") is not None else (dur if replace and edit0 else tr[1]))
     s0, e0 = max(0.0, min(s0, dur)), max(0.0, min(e0, dur))
     for msg in dv.get("messages") or []:
         flow.warn_line(msg)
@@ -1019,9 +1020,21 @@ def human_cues(ep: str, text: str, variant: str = "") -> str:
                      or char_name(i)) for i in spk_ids}
     word = {"uncensored": "uncensored video", "clean": "beeped video"}
     out = []
+    total = None        # the video's length (from the first line): no cue may end after the video does
+
+    def clamp(m) -> str:
+        def sec(mm, ss):
+            return int(mm) * 60 + float(ss)
+        a, b = sec(m.group(2), m.group(3)), sec(m.group(4), m.group(5))
+        if total is None or b <= total + 0.05:
+            return m.group(0)
+        b = max(a, total)
+        return f"{m.group(1)}{m.group(2)}:{m.group(3)} - {int(b // 60):02d}:{b % 60:04.1f}"
     for i, ln in enumerate(text.splitlines()):
         if i == 0 and ln.startswith("Sounds to add in the app:"):
             m = re.match(r"Sounds to add in the app: (.*?)(?: \((\w+)(, [\d.]+ s)?\))?$", ln)
+            if m and m.group(3):
+                total = float(m.group(3).strip(", s"))
             if m:
                 vw = word.get(m.group(2), m.group(2)) if m.group(2) else ""
                 if one_version and m.group(2) == "uncensored":
@@ -1038,6 +1051,7 @@ def human_cues(ep: str, text: str, variant: str = "") -> str:
         ln = re.sub(r"\bshot (\S+)", lambda m: f"Shot {num[m.group(1)]}" if m.group(1) in num else
                     f"Shot {int(m.group(1).split('_', 1)[0])}" if m.group(1).split("_", 1)[0].isdigit()
                     else m.group(0), ln)
+        ln = re.sub(r"^(\s*)(\d+):(\d\d(?:\.\d+)?) - (\d+):(\d\d(?:\.\d+)?)", clamp, ln)
         out.append(ln)
     return "\n".join(out) + ("\n" if text.endswith("\n") else "")
 

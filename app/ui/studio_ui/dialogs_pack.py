@@ -361,21 +361,25 @@ def pack_strip(ep: str, names: dict | None = None):
                 from .dialogs import open_dialog
                 open_dialog("pack_images", ep=ep)
         if ready:
-            n = len(ready)
+            # (a place or object still waiting for its pictures is not listed here: it switches on by itself with
+            # its last picture, see the Pack pictures dialog; the API keeps those apart as "for_pictures")
+            lines = upgrade_lines(ready, slots, names)
+            n = len(lines)
+            many = "s" if n != 1 else ""
             with st.popover(f"Review pack changes · {n}", icon=":material/upgrade:", key="ep_upgrades_pop",
-                            help="Parts of your pack the app could not draw when this reel was made, and can now. "
-                                 "See what changes before you apply them."):
+                            help="Parts of your pack the app drew with something close, because it could not "
+                                 "draw them before. It can now. See what changes before you apply."):
                 st.html('<div class="rs-label">What changes</div>')
-                flow.muted("When you made this reel, the app could not draw some parts of the pack and used "
-                           "something close instead. It can draw these now:")
-                for line in upgrade_lines(ready, slots, names):
+                flow.muted("Some parts of your pack were drawn with something close, because the app could not "
+                           "draw them yet. It can draw these now:")
+                for line in lines:
                     st.html(f'<div class="rs-muted">&bull;&nbsp;{flow.esc(line)}</div>')
                 flow.muted("Lines, recordings and voices stay as they are. Only the picture changes, so the video "
-                           "is made again (by itself with Autopilot, otherwise press Update video in step 6).")
-                if st.button(f"Apply {n} pack change{'s' if n != 1 else ''}", icon=":material/check:",
+                           f"is made again ({again_text(ep)}). Not now? Close this: nothing changes.")
+                if st.button(f"Apply {'these changes' if n != 1 else 'this change'}", icon=":material/check:",
                              key="ep_upgrades", type="primary"):
                     out = flow.act("POST", f"/api/reels/{ep}/upgrades/apply",
-                                   ok=f"Applied {n} pack change{'s' if n != 1 else ''}")
+                                   ok=f"Applied {n} pack change{many}")
                     if out is not None:
                         api.invalidate(f"reelpack:{ep}")
                         api.invalidate(f"reel:{ep}")
@@ -416,37 +420,68 @@ def waiting_places(info: dict) -> dict[str, dict]:
     ups = info.get("upgrades") or {}
     out: dict[str, dict] = {}
     ready = [dict(u, _ready=True) for u in ups.get("ready") or []]
-    for u in ready + (ups.get("waiting") or []):
+    pics = [dict(u, _pictures=True) for u in ups.get("for_pictures") or []]
+    for u in ready + pics + (ups.get("waiting") or []):
         w = u.get("wanted")
         w = (w.get("item") or w.get("value")) if isinstance(w, dict) else w
         if not isinstance(w, str):
             continue
-        row = out.setdefault(w, {"shots": [], "used": u.get("used"), "ready": bool(u.get("_ready"))})
+        row = out.setdefault(w, {"shots": [], "used": u.get("used"), "ready": bool(u.get("_ready")),
+                                 "for_pictures": bool(u.get("_pictures"))})
         if u.get("shot_no"):
             row["shots"].append(u["shot_no"])
     return out
 
 
-def place_note(s: dict, n_empty: int, wait: dict | None) -> str:
-    """What happens after the pictures of one place / object are added, in one sentence."""
+def video_mode(ep: str | None) -> str:
+    """How a changed picture reaches the video: 'auto' (Autopilot makes it again by itself), 'update' (a video
+    exists: press Update video) or 'make' (no video yet: the first one shows it)."""
+    if not ep:
+        return "make"
+    try:
+        P = api.pipeline(ep, lite=True, max_age=5.0) or {}
+    except api.ApiDown:
+        raise
+    except api.ApiError:
+        return "make"
+    ap = P.get("autopilot") or {}
+    if ap.get("on") and ap.get("render", True):
+        return "auto"
+    vids = flow.sec(P, "render").get("videos") or {}
+    return "update" if any(isinstance(v, dict) and v.get("exists") for v in vids.values()) else "make"
+
+
+VIDEO_AFTER = {"auto": "the video is made again by itself (Autopilot is on)",
+               "update": "press Update video in step 6 to see it in the video",
+               "make": "the video you make in step 6 shows it"}
+
+
+def again_text(ep: str | None) -> str:
+    """'by itself with Autopilot' or 'press Update video in step 6': the words for 'the video is made again'."""
+    return {"auto": "by itself: Autopilot is on", "update": "press Update video in step 6",
+            "make": "the video you make in step 6 has it"}[video_mode(ep)]
+
+
+def place_note(s: dict, n_empty: int, wait: dict | None, mode: str = "make") -> str:
+    """What happens after the pictures of one place / object are added, in one sentence. mode: video_mode()."""
     what = "place" if s.get("kind") == "location" else "object"
+    after = VIDEO_AFTER.get(mode, VIDEO_AFTER["make"])
     if wait:
         where = shots_text(wait.get("shots") or []) or "Its shots"
         where = where[:1].upper() + where[1:]
         if n_empty:
             return (f"{where} use a stand-in {what} ({nice(wait.get('used')) or 'a simple one'}) for now. They switch "
                     f"to this {what} by themselves when its last picture is added "
-                    f"({n_empty} still missing); the next video then shows it.")
+                    f"({n_empty} still missing); then {after}.")
         if wait.get("ready"):
             return (f"{where} still use a stand-in {what}: open Review pack changes on the Story card and apply "
                     "it to use these pictures.")
         return (f"{where} use a stand-in {what} until the app can draw this one; nothing to do, it is kept for "
                 "later.")
     if n_empty:
-        return (f"Until its pictures are added the app draws this {what} from simple shapes. Each picture is "
-                "used in the next video you make (press Update video in step 6 if a video is already made).")
-    return (f"The reel uses this {what}: the next video you make shows these pictures (press Update video in "
-            "step 6 if a video is already made).")
+        return (f"Until its pictures are added the app draws this {what} from simple shapes. When you add a "
+                f"picture, {after}.")
+    return f"The reel uses this {what} and its pictures: when you replace one, {after}."
 
 
 @st.dialog("Pack pictures", width="large", on_dismiss=lambda: _close_img())
@@ -456,6 +491,7 @@ def images_dialog(ep: str):
         slots = info.get("slots") or []
         empty = [s for s in slots if s.get("status") == "empty"]
         waits = waiting_places(info)
+        mode = video_mode(ep)
         flow.muted("Your pack asked for its own pictures for this reel. For each one: press Copy image prompt, "
                    "give that text to an image AI (any free one), save the picture it makes, and upload it on the "
                    "same row. Each picture is checked, resized to fit and saved.")
@@ -480,7 +516,24 @@ def images_dialog(ep: str):
             with st.container(border=True, key=f"im_place_{gid}"):
                 n_empty = sum(1 for s in rows if s.get("status") == "empty")
                 st.html(f'<div class="rs-slot"><b>{flow.esc(rows[0].get("name") or nice(gid))}</b></div>')
-                flow.muted(place_note(rows[0], n_empty, waits.get(gid)))
+                wait = waits.get(gid)
+                flow.muted(place_note(rows[0], n_empty, wait, mode))
+                if wait and n_empty and wait.get("for_pictures"):
+                    # the other way, for an owner without an image AI: switch now, drawn from simple shapes
+                    what = "place" if rows[0].get("kind") == "location" else "object"
+                    with st.popover(f"No image AI? Use this {what} now", icon=":material/help:",
+                                    key=f"im_now_{gid}"):
+                        flow.muted("Better: add the pictures below, the shots then switch by themselves. If you "
+                                   f"cannot make them, switch now: the app draws this {what} from simple shapes, "
+                                   "and any picture you add later is used from then on.")
+                        if st.button("Switch the shots now", key=f"im_now_go_{gid}", icon=":material/check:"):
+                            out = flow.act("POST", f"/api/reels/{ep}/upgrades/apply", json={"only": [gid]},
+                                           ok=f"Switched: the shots now use this {what}")
+                            if out is not None:
+                                api.invalidate(f"reelpack:{ep}")
+                                api.invalidate(f"reel:{ep}")
+                                api.invalidate("pipe:")
+                                st.rerun(scope="fragment")
                 for s in rows:
                     done = s.get("status") == "filled"
                     mark = ('<span class="ok">&#10003; Added</span>' if done else
@@ -529,13 +582,14 @@ def _upload(ep: str, files: list[tuple[str, bytes]], slot: str | None):
         st.rerun(scope="fragment")
     for r in (out or {}).get("refused") or []:
         st.session_state.setdefault("im_err", []).append(f"{r['file']}: {plain_image_error(r['error'])}")
-    st.session_state.setdefault("im_ok", []).extend(upload_messages(reel_pack(ep) or {}, out or {}))
+    st.session_state.setdefault("im_ok", []).extend(upload_messages(reel_pack(ep) or {}, out or {},
+                                                                    video_mode(ep)))
     api.invalidate(f"reelpack:{ep}")
     api.invalidate("pipe:")
     st.rerun(scope="fragment")
 
 
-def upload_messages(before: dict, out: dict) -> list[str]:
+def upload_messages(before: dict, out: dict, mode: str = "make") -> list[str]:
     """What an upload did, in one line per picture: 'Added the ... Front picture.' and what happens next
     (the place switched on, it waits for its other picture, or the next video shows it)."""
     slots = before.get("slots") or []
@@ -556,12 +610,13 @@ def upload_messages(before: dict, out: dict) -> list[str]:
         m = f"Added the {slot_title(s)}."
         if gid in switched:
             where = shots_text([n for n in switched[gid] if n]) or "its shots"
-            m += f" {where[:1].upper() + where[1:]} now use {s.get('name') or nice(gid)}: the next video shows it."
+            m += (f" {where[:1].upper() + where[1:]} now use {s.get('name') or nice(gid)}: "
+                  f"{VIDEO_AFTER.get(mode, VIDEO_AFTER['make'])}.")
         elif gid in waits and left:
             m += (f" Add the {', '.join(LAYER_NAME.get(str(x.get('layer')), ('picture',))[0].lower() for x in left)}"
                   f" too: then the shots switch to this {'place' if s.get('kind') == 'location' else 'object'}.")
         else:
-            m += " The next video uses it."
+            m += f" {VIDEO_AFTER.get(mode, VIDEO_AFTER['make'])[:1].upper()}{VIDEO_AFTER.get(mode, VIDEO_AFTER['make'])[1:]}."
         msgs.append(m)
     return msgs
 

@@ -89,8 +89,9 @@ def test_pack_place_switches_on_when_its_last_picture_is_added(real_client):
     assert "1 warnings" not in rep["summary"] and "1 errors" not in rep["summary"]
     ep = c.post("/api/packs/apply", json={"pending_id": rep["pending_id"]}).json()["episodes"][0]
     info = c.get(f"/api/reels/{ep}/pack").json()
-    # the place waits for its pictures: the shots keep the stand-in until then
-    assert [u["shot_no"] for u in info["upgrades"]["ready"]] == [1, 2, 3, 4, 5]
+    # the place waits for its pictures: the shots keep the stand-in until then (not a change to review)
+    assert info["upgrades"]["ready"] == []
+    assert [u["shot_no"] for u in info["upgrades"]["for_pictures"]] == [1, 2, 3, 4, 5]
     before = c.get(f"/api/episodes/{ep}/pipeline").json()["sections"]["render"]
     r = c.post(f"/api/reels/{ep}/slots/drop", files=[("files", ("bg.jpg", _img("JPEG")))],
                data={"slot": "railway_waiting_room/bg"}).json()
@@ -103,7 +104,9 @@ def test_pack_place_switches_on_when_its_last_picture_is_added(real_client):
                data={"slot": "railway_waiting_room/fg"}).json()
     assert [x["shot_no"] for x in r["switched"]] == [1, 2, 3, 4, 5]
     assert dialogs_pack.upload_messages(info2, r)[0].endswith(
-        "Shots 1-5 now use Abandoned railway waiting room, night: the next video shows it.")
+        "Shots 1-5 now use Abandoned railway waiting room, night: the video you make in step 6 shows it.")
+    assert dialogs_pack.upload_messages(info2, r, "auto")[0].endswith(
+        "the video is made again by itself (Autopilot is on).")
     assert c.get(f"/api/reels/{ep}/pack").json()["upgrades"]["ready"] == []
     data = c.get(f"/api/episodes/{ep}").json()["episode"]
     assert "railway_waiting_room" in yaml.safe_dump(data["shots"][:5])

@@ -1062,10 +1062,23 @@ async def reel_slots_drop(ep: str, files: list[UploadFile] = File(...), slot: st
     return res
 
 
+class UpgradesApply(BaseModel):
+    # the pack's places / objects to switch on now, even though their pictures are not all added (drawn from
+    # simple shapes until then). Left out: every ready pack change, except places / objects waiting for pictures
+    # (those switch on by themselves with their last picture).
+    only: list[str] | None = Field(None, max_length=50)
+
+
 @app.post("/api/reels/{ep}/upgrades/apply")
-def reel_upgrades_apply(ep: str):
+def reel_upgrades_apply(ep: str, body: UpgradesApply | None = None):
     check_slug(ep, "episode id")
-    out = pack_apply.apply_upgrades(ep)
+    only = set((body.only if body else None) or [])
+    if only:
+        for x in only:
+            check_slug(x, "place id")
+        out = pack_apply.apply_upgrades(ep, lambda up: pack_apply._wanted_id(up) in only)
+    else:
+        out = pack_apply.settle_upgrades(ep)
     if out["applied"]:
         director.kick(ep)
     return out

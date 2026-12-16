@@ -94,7 +94,7 @@ def test_story_card_keeps_one_primary_and_explains_pack_changes(studio, monkeypa
     at, _ = _story_open(studio, monkeypatch)
     ks = keys(at.main)
     assert "ep_packx_row" in ks
-    pop = next(p for p in at.get("popover") if p.proto.popover.label == "Review pack changes · 5")
+    pop = next(p for p in at.get("popover") if p.proto.popover.label == "Review pack changes · 1")
     assert pop.proto.popover.type in ("", "secondary")               # the popover button itself is not pink
     inside = {b.key for b in pop.button}
     assert inside == {"ep_upgrades"}                                  # Apply lives inside, after the explanation
@@ -107,7 +107,7 @@ def test_story_card_keeps_one_primary_and_explains_pack_changes(studio, monkeypa
     assert "Lines, recordings and voices stay as they are" in h
     assert "Chanakya has a temporary look" in h and "chanakya: temporary look" not in h
     assert [b.label for b in at.button if b.key == "ep_images"] == ["Add pack pictures · 2 missing"]
-    assert [b.label for b in at.button if b.key == "ep_upgrades"] == ["Apply 5 pack changes"]
+    assert [b.label for b in at.button if b.key == "ep_upgrades"] == ["Apply this change"]   # one listed change
 
 
 def test_pack_pictures_dialog_explains_itself(studio, monkeypatch):

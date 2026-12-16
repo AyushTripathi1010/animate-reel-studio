@@ -144,8 +144,12 @@ the days left and **Restore sound**; Sounds > This reel shows **Restore sound** 
 sounds/index.json        the library (a copy is kept as index.json.bak)
 sounds/files/<id>.wav    the edited sound (48 kHz mono, 24-bit) the render uses
 sounds/source/<id>.wav   the original, for re-editing
-sounds/trash/            deleted sounds (30 days)
+sounds/trash/<id>-<time>/ deleted sounds (30 days): entry.json, files/<id>.wav and source/<id>.wav
 ```
+
+Restore puts back both the edited sound and its original, so **Edit sound** still works after a restore. (Before
+this fix both files went to the same name in the trash and the original was lost; such a restored sound says "The
+original of this sound is missing" on Edit sound. Upload it again to edit it.)
 
 `sounds/` is your data: it is never committed to git. Back it up with the rest of your projects (for example copy the
 folder to an external drive or a cloud folder).

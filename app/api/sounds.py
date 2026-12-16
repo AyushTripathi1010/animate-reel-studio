@@ -924,9 +924,11 @@ def reedit(sid: str) -> dict:
     m["sound"] = {k: e.get(k) for k in ("name", "category", "tags", "genres", "description", "has_voice", "gain_db",
                                         "ai_catalog", "origin")}
     if e.get("edit"):
+        # the saved sound's own range: end None means "to the end of the original" (not the trim the app would
+        # suggest for a new upload), so Save without touching anything keeps the sound as it is
         m["suggest"]["trim"] = [float(e["edit"].get("start") or 0.0),
                                 float(e["edit"]["end"]) if e["edit"].get("end") is not None
-                                else m["suggest"]["trim"][1]]
+                                else float(res["duration"])]
     _write_meta(v["draft_id"], m)
     return {**draft_view(m), "sound": m["sound"]}
 
@@ -955,7 +957,11 @@ def delete(sid: str, force: bool = False) -> dict:
                 continue
             p = ldir / rel
             if p.exists():
-                shutil.move(str(p), str(t / Path(rel).name))
+                # keep the folder: files/<id>.wav and source/<id>.wav share a name, and one must not overwrite
+                # the other (that lost the original, so a restored sound could not be edited again)
+                dest = t / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(p), str(dest))
         S.write_index(rt, doc)
     _usage_cache.clear()
     return {"deleted": sid, "used_in": used}
@@ -1015,9 +1021,12 @@ def restore(sid: str) -> dict:
         e = json.loads((t / "entry.json").read_text())
         ldir = S.lib_dir(rt)
         for rel in (e.get("file"), e.get("source"), f"source/{sid}.cleaned.wav"):
-            if rel and (t / Path(rel).name).exists():
+            if not rel:
+                continue
+            got = t / rel if (t / rel).exists() else t / Path(rel).name     # (older trash: flat names)
+            if got.exists():
                 (ldir / rel).parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(t / Path(rel).name), str(ldir / rel))
+                shutil.move(str(got), str(ldir / rel))
         doc["sounds"][sid] = e
         S.write_index(rt, doc)
         shutil.rmtree(t, ignore_errors=True)
@@ -1136,6 +1145,12 @@ def _norm_sfx_list(v) -> list[dict]:
     return out
 
 
+def _builtin_label(bid: str) -> str | None:
+    """The Library's name of a built-in sound ('Heartbeat (horror)'), so This reel and Library use one name."""
+    S = sl()
+    return next((str(b.get("name")) for b in S.builtins(root()) if b.get("id") == bid and b.get("name")), None)
+
+
 def _sfx_row(i: int, x: dict, genre: str) -> dict:
     S = sl()
     sid = x.get("sound")
@@ -1144,7 +1159,7 @@ def _sfx_row(i: int, x: dict, genre: str) -> dict:
         kind, label, bake, url = "file", str(x["file"]), "yes", None
     elif sid is not None:
         if S.is_builtin(sid):
-            kind, label, bake = "sound", str(sid), "yes"
+            kind, label, bake = "sound", _builtin_label(sid) or str(sid), "yes"
             url = f"/api/sounds/{sid}/audio" if S.builtin_exists(sid, root()) else None
         else:
             e = lib.get(sid)
@@ -1164,6 +1179,8 @@ def _sfx_row(i: int, x: dict, genre: str) -> dict:
         bid = f"builtin.{genre}.{n}"
         url = f"/api/sounds/{bid}/audio" if S.builtin_exists(bid, root()) else (
             f"/api/sounds/builtin.synth.{n}/audio" if S.builtin_exists(f"builtin.synth.{n}", root()) else None)
+        if kind == "name":
+            label = _builtin_label(bid) or _builtin_label(f"builtin.synth.{n}") or label
     return {"i": i, "kind": kind, "sound": sid, "name": x.get("name"), "file": x.get("file"), "label": label,
             "at": x.get("at", 0), "gain_db": x.get("gain_db"), "gain": x.get("gain"), "repeat": x.get("repeat"),
             "bake": bake, "playable_url": url}
