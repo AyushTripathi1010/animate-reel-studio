@@ -641,7 +641,7 @@ def _clearance_lines(hum):
     two neighbours' reaches overlap, the gap between their bodies is split in proportion to the reaches (continuous
     with the no-overlap case, where the line is the neighbour's arm)."""
     res = {}
-    body, reach = {}, {}
+    body, reach, reach_v = {}, {}, {}
     for o in hum:
         af = o.get("act_from")
         if af and not 0.0 <= af["w"] <= 1.0:
@@ -661,6 +661,16 @@ def _clearance_lines(hum):
         ax = [p_[0] for s_ in "RL" for p_ in (J["elbow"][s_], J["hand"][s_])]
         body[id(o)] = (x + b0 * ko, x + b1 * ko)
         reach[id(o)] = (max(0.0, b0 - (min(ax) - w)) * ko, max(0.0, (max(ax) + w) - b1) * ko)
+        ck = o.get("clip_kw") or {}
+        if o.get("_verb_with") and ck.get("arms"):
+            # G15: towards a two-person clip's partner the reach is the arms' own (the clip's arms left out,
+            # continuous at the clip's ends): a slap's fast wind-up does not sweep the partner's clearance line
+            # over its elbow in one frame (the elbow tucked in and out while the hand stood still)
+            o2 = dict(o, clip_kw={k_: v_ for k_, v_ in ck.items() if k_ not in ("arms", "own", "item_w", "item_lift")})
+            o2.pop("_posed", None)
+            pose2, J2 = posed(o2)
+            ax2 = [p_[0] for s_ in "RL" for p_ in (J2["elbow"][s_], J2["hand"][s_])]
+            reach_v[id(o)] = (max(0.0, b0 - (min(ax2) - w)) * ko, max(0.0, (max(ax2) + w) - b1) * ko)
     for st in hum:
         k = st["k"]
         x0, g0 = st["root"]
@@ -683,8 +693,9 @@ def _clearance_lines(hum):
             sg = 1 if dx > 0 else -1
             mine = body[id(st)][1 if sg > 0 else 0]                 # my body edge towards them
             theirs = body[id(o)][0 if sg > 0 else 1]                # their body edge towards me
-            ex_m = reach[id(st)][1 if sg > 0 else 0]
-            ex_t = reach[id(o)][0 if sg > 0 else 1]
+            pair = o["who"] in (st.get("_verb_with") or ())
+            ex_m = (reach_v if pair and id(st) in reach_v else reach)[id(st)][1 if sg > 0 else 0]
+            ex_t = (reach_v if pair and id(o) in reach_v else reach)[id(o)][0 if sg > 0 else 1]
             gap = sg * (theirs - mine)
             if ex_m + ex_t <= gap or ex_m + ex_t < 1e-6:
                 near = theirs - sg * ex_t                           # their arm (or body) edge

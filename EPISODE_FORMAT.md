@@ -519,15 +519,23 @@ drawn from the same clip files (`cast[].gesture` is unchanged and looks exactly 
 How clips play:
 
 * **Contact.** A verb with `space: reach` (slap, ruler-hit, push) stands its two characters so the hitting hand
-  just reaches the partner's anchor (the partner's cheek, palm or chest), and never closer than the two bodies
-  touching. The character whose hand lands on the partner is drawn in front of the partner for the whole shot, so
+  just reaches the partner's anchor (the partner's cheek, palm or chest; a palm the partner holds out at the hit
+  is measured there, not hanging), at least half its reach out in front of the shoulder, and never closer than the
+  two bodies touching. The character whose hand lands on the partner is drawn in front of the partner for the whole shot, so
   the contact is seen (the hand never goes behind the head). The hit key (`hit:`) lies on an exact frame: the
   contact pose, its sound and its fx (an impact star, a slap mark) are all there on that one frame.
 * **Elbows.** The elbow follows the hand continuously (a small 3D arm: a hand close to the body is held out in
   front, the elbow swivels through the camera instead of flipping sides). A key's `elbow:` (`down`, `out`, `in`,
-  `up`, `back`) is the side the elbow prefers on the way into that key; between two keys with different rules it
-  blends from one to the other. At the start and end of a clip the arm blends from and back to the character's
-  own pose, so nothing jumps.
+  `up`, `back`) is the side the elbow prefers at that key. Between two keys the arm moves by rotation (the upper
+  arm turns about the shoulder, the forearm about the elbow; a swing of more than ~140 degrees goes round the
+  outside, never across the chest), so a hand dropping from the forehead swings down instead of the elbow sweeping
+  across the body. At the start and end of a clip the arm turns from and back to exactly the arm the character
+  draws without the clip (its own bend, an elbow tucked clear of a neighbour), so nothing jumps on any body.
+  Contact verbs (`hug`, `handshake`) hand over the same way, and the two characters of a two-person clip do not
+  push each other's elbows aside with the clip's own arms.
+* **Item turn.** A key's `rot:` (radians) turns the held item; it is interpolated as written, so the sign picks
+  the way round (ruler-hit raises the ruler with its tip turning up on the inside, `rot` negative, never across
+  the student). A `home` key may carry `rot` too (`-6.283` = a full turn: hanging again, turned on round).
 * **Played gestures.** A gesture played with `do:` (`wave`, `scratch-head`, any rig gesture) comes in on the acting
   curve (anticipation, act, overshoot, settle) and goes back to exactly the pose it came from at its end.
 * **Face anchors on every body.** Offsets at the face (`mouth`, `nose`, `ear`) are best written in `hand_r` (the

@@ -420,6 +420,16 @@ def make_pose(C, act=None, **kw):
     1 (settle): hands, body lean, head pitch / roll, knees and the numeric face parameters follow w; mouth shape,
     hand shapes, held items and comic marks switch at w = 0.5. Both poses stand on one stance (the deeper crouch of
     the two), so planted feet never move."""
+    ck_ = kw.get("clip")
+    if ck_ and C["kind"] == "human" and kw.get("reach") is None and "_own" not in ck_ and _clip_hands_off(ck_):
+        kw = dict(kw, clip=dict(ck_, _own=_own_arms(C, act, kw)))
+    hto_ = kw.get("hand_to") or {}
+    exact_ = [s_ for s_, v in hto_.items() if s_ in ("R", "L") and v is not None
+              and not (len(v) > 4 and v[4]) and not (len(v) > 5 and v[5] is not None)]
+    if exact_ and C["kind"] == "human" and kw.get("own_to") is None:
+        # G15: the arms this character draws without its contact hands (the contact's hand-off reference)
+        kw0 = dict(kw, hand_to={s_: v for s_, v in hto_.items() if s_ not in exact_} or None)
+        kw = dict(kw, own_to=_own_arms(C, act, kw0, clip_arms=False))
     if not act or act.get("w") is None:
         return _make_pose(C, **kw)
     w = float(act["w"])
@@ -462,6 +472,120 @@ def make_pose(C, act=None, **kw):
             p["hands"] = q["hands"]
             p["elbow_at"] = dict(fk, **{s_: v for s_, v in (q.get("elbow_at") or {}).items()})
     return p
+
+
+def _clip_hands_off(ck):
+    """Stage 0b: True when a clip arm (or a two-hand item a clip hands over) is part-way between the character's
+    own arm and the clip's target on this frame (a hand-off: rig_targets' weight below 1)."""
+    if float(ck.get("item_w", 1.0)) < 1.0:
+        return True
+    for v in (ck.get("arms") or {}).values():
+        if v[0] is None or v[1] is None or "pt" in v[0] and v[0]["pt"] is None \
+                or "pt" in v[1] and v[1]["pt"] is None or "mix" in v[1]:
+            return True
+    return False
+
+
+def _own_arms(C, act, kw, clip_arms=True):
+    """G15 clip hand-off: the arms this character draws on this frame without the clip's arms (its own gesture,
+    rest arm, acting blend and clearing, all of it): {side: (hand - shoulder, elbow - shoulder, fs, fu)}. A clip arm
+    leaving or coming back to the character's own arm starts from exactly this arm (rig._make_pose), so the elbow
+    never flips at either end of a clip (an old body's straight hanging arm bent out by its own rules, while a
+    plain IK of the same hand bends it in)."""
+    kw0 = dict(kw, own_to=False)
+    if clip_arms:
+        ck = {k_: v_ for k_, v_ in kw["clip"].items() if k_ not in ("arms", "own", "item_w", "item_lift")}
+        kw0["clip"] = ck or None
+        if "item_w" in kw["clip"]:
+            kw0["item"] = None           # the two-hand item the clip hands over is not in the hands yet
+    p0 = make_pose(C, act, **kw0)
+    J = solve(C, p0)
+    out = {}
+    for s_ in "RL":
+        S, H, E = J["sh"][s_], J["hand"][s_], J["elbow"][s_]
+        out[s_] = ((H[0] - S[0], H[1] - S[1]), (E[0] - S[0], E[1] - S[1]),
+                   float((p0.get("arm_fs") or {}).get(s_, 1.0)), float((p0.get("arm_fs_u") or {}).get(s_, 1.0)))
+    return out
+
+
+def _own_handoff(C, J, pose, own, s_, hb, k, el, fu, fs):
+    """A clip arm at hand-off weight k (smoothstep of the clip weight): the hand at hb, the elbow blended from the
+    character's own arm (own: _own_arms, the elbow carried along with the hand on the own arm's swivel, so it stays
+    on its own side) to the clip's elbow el; the drawn bone lengths blend from the own arm's to the clip's.
+    -> (elbow, fu, fs)."""
+    rh, re, fs0, fu0 = own[s_]
+    S = J["sh"][s_]
+    q = dict(pose, elbow_at={s_: (S[0] + re[0], S[1] + re[1])}, hint_band=1.0,
+             bend={b_: v_ for b_, v_ in (pose.get("bend") or {}).items() if b_ != s_},
+             to_c={b_: v_ for b_, v_ in (pose.get("to_c") or {}).items() if b_ != s_},
+             arm_fs=dict(pose.get("arm_fs") or {}, **{s_: fs0}), arm_fs_u=dict(pose.get("arm_fs_u") or {}, **{s_: fu0}))
+    en = arm_ik(C, J, q, s_, hb)[0]
+    el = (en[0] + (el[0] - en[0]) * k, en[1] + (el[1] - en[1]) * k)
+    fsu = fs0 * fu0 + (fs * fu - fs0 * fu0) * k          # the drawn bone lengths blend (upper: fs x fu)
+    fs_ = fs0 + (fs - fs0) * k
+    return el, fsu / fs_, fs_
+
+
+def _clip_arm(C, J, s_, key, arm0):
+    """(elbow, hand) of a clip arm on skeleton J between two keys (clips.arm_keys): each key a whole arm
+    (clips.elbow_for at its target and rule; None: arm0, the character's own (elbow, hand)), blended by rotation."""
+    pA, rA, pB, rB, s = key
+
+    def whole(p, rule):
+        if p is None:
+            return arm0() if callable(arm0) else arm0
+        if isinstance(p, tuple) and len(p) == 5:
+            return _clip_arm(C, J, s_, p, arm0)
+        h, e = _clips.elbow_for(C, J, s_, p, rule)[:2]
+        return e, h
+    if s <= 0.0:
+        return whole(pA, rA)
+    if s >= 1.0:
+        return whole(pB, rB)
+    a, b = whole(pA, rA), whole(pB, rB)
+    S = J["sh"][s_]
+    JA = {"sh": {s_: S}, "elbow": {s_: a[0]}, "hand": {s_: a[1]}, "P": J["P"]}
+    JB = {"sh": {s_: S}, "elbow": {s_: b[0]}, "hand": {s_: b[1]}, "P": J["P"]}
+    h, e = arm_arc(JA, JB, s_, max(0.0, min(1.0, s)))
+    return e, h
+
+
+def arm_arc(JA, JB, side, w):
+    """G15: (hand, elbow) in rig units of an arm turning from its place in solve JA to its place in solve JB by
+    weight w (forward kinematics, as rig._blend_elbows): the upper arm turns about the shoulder and the forearm
+    about the elbow, so a hand changing place travels on an arc round the shoulder and its elbow moves
+    continuously (a straight hand path from the head to the chest passes through the shoulder, where every IK bend
+    rule jumps from one side to the other). A swing of more than ~140 degrees turns outward, never across the chest.
+    (contact._arc: a supporting hand changing place; clip arms between their keys: _clip_arm.)"""
+    sA, eA, hA = JA["sh"][side], JA["elbow"][side], JA["hand"][side]
+    sB, eB, hB = JB["sh"][side], JB["elbow"][side], JB["hand"][side]
+    a1 = math.atan2(eA[1] - sA[1], eA[0] - sA[0])
+    b1 = math.atan2(eB[1] - sB[1], eB[0] - sB[0])
+    a2 = _wrap(math.atan2(hA[1] - eA[1], hA[0] - eA[0]) - a1)
+    b2 = _wrap(math.atan2(hB[1] - eB[1], hB[0] - eB[0]) - b1)
+    d1 = _wrap(b1 - a1)
+    if abs(d1) > 2.4:
+        out = -1.0 if sA[0] <= JA["P"][0] else 1.0
+        alt = d1 - math.copysign(2 * math.pi, d1)
+        if out * math.cos(a1 + alt / 2) > out * math.cos(a1 + d1 / 2):
+            d1 = alt
+    lu = dist(sA, eA) + (dist(sB, eB) - dist(sA, eA)) * w
+    lf = dist(eA, hA) + (dist(eB, hB) - dist(eA, hA)) * w
+    sh = (sA[0] + (sB[0] - sA[0]) * w, sA[1] + (sB[1] - sA[1]) * w)
+    u1 = a1 + d1 * w
+    E = (sh[0] + lu * math.cos(u1), sh[1] + lu * math.sin(u1))
+    if a2 * b2 < 0 and abs(a2) > .05 and abs(b2) > .05:
+        # G15 retry 2: the elbow bends to the other side at the end (the bend sides of the two poses differ): the
+        # forearm swivels about the upper arm through the camera (its part along the upper arm and its part across
+        # it blend straight; the forearm is drawn shorter on the way, rig.arm_ik's swivel), never sweeping through
+        # straight in the picture plane (a fist punched out at arm's length mid-move, into a neighbour's face)
+        fA, fB = dist(eA, hA), dist(eB, hB)
+        al = fA * math.cos(a2) + (fB * math.cos(b2) - fA * math.cos(a2)) * w
+        pe = fA * math.sin(a2) + (fB * math.sin(b2) - fA * math.sin(a2)) * w
+        ca, sa = math.cos(u1), math.sin(u1)
+        return (E[0] + al * ca - pe * sa, E[1] + al * sa + pe * ca), E
+    u2 = a2 + (b2 - a2) * w
+    return (E[0] + lf * math.cos(u1 + u2), E[1] + lf * math.sin(u1 + u2)), E
 
 
 def _clip_arms_over(pB, p):
@@ -599,7 +723,8 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
                item=None, crouch=None, lift=None, feet=None, weight=0.0, swing=0.0, stance_crouch=None,
                walk_hip=None, feet_f=None, clear=None, hp=0.0, turn=None, hand_to=None, ext_grip=None, sit=None,
                emo=None, face_add=None, listen=False, gt=None, vis=None, grips=None, fine=None, scroll=None,
-               lotus=False, jaw=None, worn=None, item_params=None, carry_up=False, tight=False, clip=None):
+               lotus=False, jaw=None, worn=None, item_params=None, carry_up=False, tight=False, clip=None,
+               own_to=None):
     """High-level pose -> pose dict (feet, hands and face parameters filled in; solve() + draw() use it).
 
     Ground contact (S4): both feet are planted on the ground line (the sole's outer ink edge is exactly at
@@ -903,9 +1028,15 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
                 # a lifted bar: the elbows stay under the bar, front rack (never crossed in front of the chest); an
                 # item a clip hands over: the hands reach it from their own places by the clip's weight
                 h0 = hands[s_] if gw_ >= 1.0 else rest_hand(C, J0, s_, gt)    # (a held item's own gesture aside)
+                own_ = (clip or {}).get("_own") if gw_ < 1.0 else None
+                if own_:
+                    h0 = (J0["sh"][s_][0] + own_[s_][0][0], J0["sh"][s_][1] + own_[s_][0][1])
                 hb_ = (h0[0] + (p_[0] - h0[0]) * gw_, h0[1] + (p_[1] - h0[1]) * gw_)
                 hp_, el_, fu_, fs_ = _clips.elbow_for(C, J0, s_, hb_, "down")
-                if gw_ < 1.0:
+                if own_:
+                    el_, fu_, fs_ = _own_handoff(C, J0, pose, own_, s_, hp_, gw_ * gw_ * (3 - 2 * gw_), el_,
+                                                 fu_, fs_)
+                elif gw_ < 1.0:
                     en_ = arm_ik(C, _still(C, pose), dict(pose, elbow_at={}), s_, hb_)[0]
                     k2_ = gw_ * gw_ * (3 - 2 * gw_)
                     el_ = (en_[0] + (el_[0] - en_[0]) * k2_, en_[1] + (el_[1] - en_[1]) * k2_)
@@ -924,31 +1055,33 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
         # Stage 0b clip arms (engine/clips.py): exact hand targets on this frame's own skeleton (a contact verb's
         # hands win: they are in hand_to already)
         ct_, rots_ = _clips.rig_targets(C, J0, clip, gt)
-        Jr_ = None
+        keys_ = _clips.arm_keys(C, J0, clip, gt)
         for s_, v in ct_.items():
             if s_ in hto or v[2] <= 1e-4:
                 continue
-            h0 = hands[s_]
             w_ = v[2]
-            hb_ = (h0[0] + (v[0] - h0[0]) * w_, h0[1] + (v[1] - h0[1]) * w_)
-            hp_, el_, fu_, fs_ = _clips.elbow_for(C, J0, s_, hb_, *v[4])
-            if w_ < 1.0:
-                # G15: a clip arm leaving its own pose (or going back to it) takes its elbow from the one the rig
-                # gives that hand there, by the same weight, so the hand-over at either end is continuous
-                if Jr_ is None:
-                    Jr_ = _still(C, pose)
-                q_ = dict(pose, elbow_at={k_: e_ for k_, e_ in (pose.get("elbow_at") or {}).items() if k_ != s_})
-                en_ = arm_ik(C, Jr_, q_, s_, hb_)[0]
-                k_ = w_ * w_ * (3 - 2 * w_)
-                el_ = (en_[0] + (el_[0] - en_[0]) * k_, en_[1] + (el_[1] - en_[1]) * k_)
-                fsu_ = 1.0 + (fs_ * fu_ - 1.0) * k_          # the drawn bone lengths blend (upper: fs x fu)
-                fs_ = 1.0 + (fs_ - 1.0) * k_
-                fu_ = fsu_ / fs_
+            # G15: the arm moves by rotation between its keys (each key a whole arm: the hand on its target, the
+            # elbow from the key's rule, clips.elbow_for), and between the character's own arm and its first or
+            # last key (own: the arm drawn without the clip): the elbow never sweeps across a straight hand path
+            own_ = clip.get("_own")
+            if own_:
+                S_ = J0["sh"][s_]
+                o_ = own_[s_]
+                arm0 = ((S_[0] + o_[1][0], S_[1] + o_[1][1]), (S_[0] + o_[0][0], S_[1] + o_[0][1]))
+            else:
+                def arm0(s_=s_):
+                    # (no own arm given: the elbow the rig gives the gesture's hand on the still body)
+                    q_ = dict(pose, elbow_at={k_: e_ for k_, e_ in (pose.get("elbow_at") or {}).items() if k_ != s_})
+                    return arm_ik(C, _still(C, pose), q_, s_, hands[s_])[0], hands[s_]
+            el_, hp_ = _clip_arm(C, J0, s_, keys_[s_], arm0)
+            S_ = J0["sh"][s_]
+            fs_ = max(.05, min(1.0, dist(el_, hp_) / C["fore"]))
+            fu_ = max(.05, dist(S_, el_) / (C["upper"] * fs_))
             hto[s_] = (hp_[0], hp_[1], 1.0, v[3] if w_ > .05 else None, False, el_)
             pose["_clip_w"] = dict(pose.get("_clip_w") or {}, **{s_: max(0.0, min(1.0, w_))})
-            if fu_ != 1.0:
+            if abs(fu_ - 1.0) > 1e-9:
                 pose["arm_fs_u"] = dict(pose.get("arm_fs_u") or {}, **{s_: fu_})
-            if fs_ < 1.0:
+            if fs_ < 1.0 - 1e-9:
                 pose["arm_fs"] = dict(pose.get("arm_fs") or {}, **{s_: fs_})
         if rots_:
             pose["item_rot"] = rots_
@@ -981,7 +1114,23 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
             Jr = _still(C, pose)
             q = dict(pose, bend={}, elbow_at={}, to_c={}, elbow_down=() if free_ else (s_,))
             c_t = arm_ik(C, Jr, q, s_, hands[s_], want_c=True)[3]
-            pose["to_c"] = dict(pose.get("to_c") or {}, **{s_: (u_ * u_ * (3 - 2 * u_), c_t)})
+            k_ = u_ * u_ * (3 - 2 * u_)
+            pose["to_c"] = dict(pose.get("to_c") or {}, **{s_: (k_, c_t)})
+            if own_to and s_ in own_to and k_ < 1.0:
+                # G15: a contact hand near its own place (a hug's first frame, a handshake letting go) keeps the
+                # elbow of the arm the character draws without the contact (its own bend, an elbow tucked clear
+                # of a neighbour), carried along with the hand, blended to the contact's elbow by the same
+                # travel weight: the elbow never flips at either end of a contact
+                pose["elbow_down"] = sorted(set(pose.get("elbow_down") or ()) | {s_})
+                ec = arm_ik(C, J0, pose, s_, hands[s_])[0]
+                el, fu_, fs_ = _own_handoff(C, J0, pose, own_to, s_, hands[s_], k_, ec, 1.0, 1.0)
+                pose["elbow_at"] = dict(pose.get("elbow_at") or {}, **{s_: el})
+                pose["_own_el"] = sorted(set(pose.get("_own_el") or ()) | {s_})
+                pose["bend"] = {k2: b_ for k2, b_ in (pose.get("bend") or {}).items() if k2 != s_}
+                pose["to_c"] = {k2: b_ for k2, b_ in pose["to_c"].items() if k2 != s_}
+                for key, val in (("arm_fs_u", fu_), ("arm_fs", fs_)):
+                    if abs(val - 1.0) > 1e-9:
+                        pose[key] = dict(pose.get(key) or {}, **{s_: val})
         pose["elbow_down"] = sorted(set(pose.get("elbow_down") or ()) | {s_})
     for s_, v in hto.items():
         if s_ not in exact:
@@ -1079,10 +1228,12 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
             kinds[gk] = "grip"
     if clear and gesture not in NO_CLEAR:
         # no free arm's elbow pokes a neighbour: the contact hands (exact points, a reach) are left alone
-        keep_ = {s_: e_ for s_, e_ in (pose.get("elbow_at") or {}).items() if s_ in (pose.get("_clip_w") or {})}
+        keep_ = {s_: e_ for s_, e_ in (pose.get("elbow_at") or {}).items()
+                 if s_ in (pose.get("_clip_w") or {}) or s_ in (pose.get("_own_el") or ())}
         _clear_elbows(C, J0, pose, set(exact) | gripped | ({gk} if reach is not None else set()), clear)
         if keep_:
-            # Stage 0b: a clip arm's elbow (clips.elbow_for) is exact like its hand: clearing never drops it
+            # Stage 0b: a clip arm's elbow (clips.elbow_for) is exact like its hand, and so is a contact hand's
+            # hand-off elbow (_hand_to): clearing never drops it
             pose["elbow_at"] = dict(pose.get("elbow_at") or {}, **keep_)
             pose["bend"] = {k_: b_ for k_, b_ in (pose.get("bend") or {}).items() if k_ not in keep_}
     return pose

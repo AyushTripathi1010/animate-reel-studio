@@ -44,6 +44,7 @@ from .anim import tsec
 
 KINDS = ("give", "handshake", "hug", "sit", "stand")
 CHAIRS = ("plastic", "stool", "wooden", "seat", "stone")   # seat: the location's own seat piece (G9), no chair drawn; stone (G15): a flat rock
+REACH_OUT = .5              # a one-way reach's aimed point: at least this share of REACH out from the shoulder
 REACH = .86                 # the contact point stays inside this share of each arm's length from the rest shoulder
 GIVE_DUR = 1.2              # default give length (s); the phases scale with it
 HUG_DUR = 2.2
@@ -303,6 +304,8 @@ def space(out, shot, d):
             key = a["key"]
             armB = "R" if (JB["sh"]["R"][0] - JB["sh"]["L"][0]) * -sgA > 0 else "L"
             pB = clips.anchor(Bc["C"], JB, key["partner"], armB, -sgA)
+            if a.get("pkey"):
+                pB = clips.resolve_pt(Bc["C"], JB, a["pkey"], armB, -sgA)     # the partner's hand held out
             UB = clips._unit(Bc["C"], key["units"])
             bx, by = pB[0] - sgA * key["dx"] * UB, pB[1] + key["dy"] * UB
             kA, kB = Ac["k"], Bc["k"]
@@ -312,6 +315,10 @@ def space(out, shot, d):
             # horizontal shoulder -> point distance = gap - sgA x shA x kA + sgA x bx x kB (gap along sgA)
             gmax = dxr + sgA * shA * kA - sgA * bx * kB
             gmin = fL + fR + 6 * (kL + kR)
+            # G15: the aimed point lies out in front of the actor's shoulder (REACH_OUT of the reach), not on it
+            # or behind it: a hit aimed at the shoulder folds the arm across the chest, and a target sliding past
+            # the shoulder (a palm snatched back) swings the elbow round (within the reach: gmax still wins)
+            gmin = max(gmin, min(gmax, REACH_OUT * r + sgA * shA * kA - sgA * bx * kB))
         elif a["kind"] == "hug":
             # they stand a short step apart facing each other; leaning in closes the rest (contact.apply)
             gmin = fL + fR + 4 * (kL + kR)
@@ -399,39 +406,8 @@ FREE_IN = .25          # s: a busy free hand (open arms, akimbo...) drops to the
 
 def _arc(JA, JB, side, w):
     """G15: (hand, elbow) in rig units of an arm turning from its place in solve JA to its place in solve JB by
-    weight w (forward kinematics, as rig._blend_elbows): the upper arm turns about the shoulder and the forearm
-    about the elbow, so a supporting hand changing place travels on an arc round the shoulder and its elbow moves
-    continuously (a straight hand path from the head to the chest passes through the shoulder, where every IK bend
-    rule jumps from one side to the other). A swing of more than ~140 degrees turns outward, never across the chest."""
-    sA, eA, hA = JA["sh"][side], JA["elbow"][side], JA["hand"][side]
-    sB, eB, hB = JB["sh"][side], JB["elbow"][side], JB["hand"][side]
-    a1 = math.atan2(eA[1] - sA[1], eA[0] - sA[0])
-    b1 = math.atan2(eB[1] - sB[1], eB[0] - sB[0])
-    a2 = rig._wrap(math.atan2(hA[1] - eA[1], hA[0] - eA[0]) - a1)
-    b2 = rig._wrap(math.atan2(hB[1] - eB[1], hB[0] - eB[0]) - b1)
-    d1 = rig._wrap(b1 - a1)
-    if abs(d1) > 2.4:
-        out = -1.0 if sA[0] <= JA["P"][0] else 1.0
-        alt = d1 - math.copysign(2 * math.pi, d1)
-        if out * math.cos(a1 + alt / 2) > out * math.cos(a1 + d1 / 2):
-            d1 = alt
-    lu = _dist(sA, eA) + (_dist(sB, eB) - _dist(sA, eA)) * w
-    lf = _dist(eA, hA) + (_dist(eB, hB) - _dist(eA, hA)) * w
-    sh = _lerp(sA, sB, w)
-    u1 = a1 + d1 * w
-    E = (sh[0] + lu * math.cos(u1), sh[1] + lu * math.sin(u1))
-    if a2 * b2 < 0 and abs(a2) > .05 and abs(b2) > .05:
-        # G15 retry 2: the elbow bends to the other side at the end (the bend sides of the two poses differ): the
-        # forearm swivels about the upper arm through the camera (its part along the upper arm and its part across
-        # it blend straight; the forearm is drawn shorter on the way, rig.arm_ik's swivel), never sweeping through
-        # straight in the picture plane (a fist punched out at arm's length mid-move, into a neighbour's face)
-        fA, fB = _dist(eA, hA), _dist(eB, hB)
-        al = fA * math.cos(a2) + (fB * math.cos(b2) - fA * math.cos(a2)) * w
-        pe = fA * math.sin(a2) + (fB * math.sin(b2) - fA * math.sin(a2)) * w
-        ca, sa = math.cos(u1), math.sin(u1)
-        return (E[0] + al * ca - pe * sa, E[1] + al * sa + pe * ca), E
-    u2 = a2 + (b2 - a2) * w
-    return (E[0] + lf * math.cos(u1 + u2), E[1] + lf * math.sin(u1 + u2)), E
+    weight w (rig.arm_arc: forward kinematics, a swing of more than ~140 degrees turns outward)."""
+    return rig.arm_arc(JA, JB, side, w)
 
 
 def _free_hand(st, side, pose, J, M, u, dur):

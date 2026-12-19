@@ -259,3 +259,87 @@ def test_a_played_gesture_blends_back_to_zero_at_its_end():
         assert ws[0] == pytest.approx(0, abs=1e-6) and ws[-1] == pytest.approx(0, abs=1e-6)
         assert max(abs(a - b) for a, b in zip(ws, ws[1:])) < .35, dur
         assert max(ws) > (.3 if dur < 1 else .9), dur
+
+
+# ------------------------------------------------------------------ G15 on every body (gate 2)
+def _strict_pops(frames, limit=40.0):
+    """Design-space steps where an elbow or knee moves more than `limit` px further than its limb's end in one
+    frame (relative to the root joint), with no ratio allowance: a sweep across the body on a fast move counts."""
+    out = []
+    fs = sorted(frames)
+    for f0, f1 in zip(fs, fs[1:]):
+        for c1 in frames[f1]["chars"]:
+            c0 = next((c for c in frames[f0]["chars"] if c["id"] == c1["id"]), None)
+            if c0 is None:
+                continue
+            j0, j1 = c0["rig"]["j"], c1["rig"]["j"]
+            for mid, root, end in rig_gate.LIMB_CHAINS:
+                for i in range(2):
+                    dm = math.dist((j1[mid][i][0] - j1[root][i][0], j1[mid][i][1] - j1[root][i][1]),
+                                   (j0[mid][i][0] - j0[root][i][0], j0[mid][i][1] - j0[root][i][1]))
+                    de = math.dist((j1[end][i][0] - j1[root][i][0], j1[end][i][1] - j1[root][i][1]),
+                                   (j0[end][i][0] - j0[root][i][0], j0[end][i][1] - j0[root][i][1]))
+                    if dm - de > limit:
+                        out.append((f1, c1["id"], mid, "RL"[i], round(dm, 1), round(de, 1)))
+    return out
+
+
+@pytest.mark.parametrize("who,clip", [("dadi", "drink"), ("dadi", "namaste"), ("dadi", "barbell-press"),
+                                      ("dadi", "throw-chappal"), ("riya", "sneeze"), ("principal", "facepalm-slap"),
+                                      ("chanakya", "facepalm-slap"), ("chanakya", "dance-disco")])
+def test_clip_hand_off_and_return_have_no_pops_on_any_body(tmp_path, who, clip):
+    """A clip arm leaves the character's own arm (an old body's straight hanging arm bent out by its own rules) and
+    comes back to it without the elbow flipping, and moves between its keys by rotation, so no elbow sweeps across
+    the body on a fast return (the facepalm's hand dropping from the forehead)."""
+    e = clips.get(clip)
+    dur = e["cycle"] * 2 if e["kind"] in ("loop", "gesture") else e["dur"]
+    R = _episode(tmp_path, [who], {"min_seconds": dur + 1.0, "size": "full",
+                                   "cast": [{"who": who, "do": [{"clip": clip, "at": "0.4s", "dur": f"{dur}s"}]}]})
+    frames, d, fps = _render(R)
+    worst, bad = _pops(frames)
+    assert not bad, (who, clip, bad[:3])
+    assert not _strict_pops(frames), (who, clip, _strict_pops(frames)[:3])
+
+
+@pytest.mark.parametrize("clip,a,b", [("ruler-hit", "chanakya", "riya"), ("ruler-hit", "principal", "chanakya"),
+                                      ("ruler-hit", "dadi", "principal"), ("hug", "chanakya", "riya"),
+                                      ("handshake", "sir", "chintu"), ("push", "sir", "chintu"),
+                                      ("slap", "bunty", "narrator"), ("push", "bunty", "narrator")])
+def test_two_person_clips_have_no_pops_on_other_pairs(tmp_path, clip, a, b):
+    """Contact hands start and end on the arm the character draws without the contact (its elbow tucked clear of
+    the partner included), and a partner's clip arm does not sweep the other's clearance line over its elbow."""
+    e = clips.get(clip)
+    R = _episode(tmp_path, [a, b], {"min_seconds": e["dur"] + 1.2, "size": "two-shot",
+                                    "cast": [{"who": a}, {"who": b}],
+                                    "action": [{"clip": clip, "who": [a, b], "at": "0.4s"}]})
+    frames, d, fps = _render(R)
+    worst, bad = _pops(frames)
+    assert not bad, (clip, a, b, bad[:3])
+    assert not _strict_pops(frames), (clip, a, b, _strict_pops(frames)[:3])
+
+
+def test_ruler_stays_clear_of_the_students_face(tmp_path):
+    """The ruler comes down beside the teacher still upright and only whips out onto the palm on the hit frame: the
+    frame before the hit has the teacher's hand above the held-out palm and back on the teacher's side of it (not
+    level with the student's face, the ruler swung across it), the teacher's hand is never in the student's face
+    box, and the follow-through goes down below the palm (never up past a small student's face)."""
+    R = _episode(tmp_path, ["chanakya", "riya"],
+                 {"min_seconds": 3.2, "size": "two-shot", "cast": [{"who": "chanakya"}, {"who": "riya"}],
+                  "action": [{"clip": "ruler-hit", "who": ["chanakya", "riya"], "at": "0.4s"}]})
+    frames, d, fps = _render(R)
+    inst = clips.instances(R["shots"][0], d, fps)[0]
+    fh = round((inst["at"] + inst["e"]["hit"] * inst["dur"]) * fps)
+    for fi, tel in frames.items():
+        t_, s_ = _ch(tel, "chanakya"), _ch(tel, "riya")
+        for h in t_["rig"]["j"]["hand"]:
+            assert not _in(h, s_["face"]), fi
+    t0 = _ch(frames[fh], "chanakya")["rig"]["j"]["hand"]
+    palm = min(_ch(frames[fh], "riya")["rig"]["j"]["hand"], key=lambda p: min(math.dist(p, q) for q in t0))
+    hand = min(_ch(frames[fh - 1], "chanakya")["rig"]["j"]["hand"], key=lambda p: math.dist(p, palm))
+    assert hand[1] < palm[1] and hand[0] < palm[0]            # above the palm, on the teacher's (left) side
+    hit = min(t0, key=lambda p: math.dist(p, palm))
+    prev = hit
+    for k in (3, 6, 9):
+        hk = min(_ch(frames[fh + k], "chanakya")["rig"]["j"]["hand"], key=lambda p: math.dist(p, hit))
+        assert hk[1] > prev[1], k                             # the follow-through goes down, never back up
+        prev = hk

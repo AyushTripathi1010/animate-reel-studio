@@ -12,14 +12,21 @@ tracks:
     mood: angry
     item: {accept: [ruler, lathi, belan], default: ruler}
     arms:
+      # the ruler comes up at the teacher's side, its tip turning up on the inside (rot negative: never across the
+      # student), is raised overhead, comes down beside the teacher's shoulder and above the palm still
+      # upright (clear of the student's face) and only then whips down onto the palm (fastest at the contact); the
+      # follow-through drops it on down, below the palm (never up past a small student's face; rot -6.28 = 0:
+      # hanging again) as the hand goes home. The arm moves by rotation between keys (rig._clip_arm)
       main:
         - {u: 0.0, at: home}
-        - {u: 0.2, to: shoulder, dx: 0.6, dy: 0.25, fwd: 0.1, units: U, hand: grip, elbow: out, rot: 1.2}     # out to the side first (the hand never passes the shoulder)
-        - {u: 0.4, to: shoulder, dx: -0.05, dy: -0.85, fwd: -0.1, units: U, hand: grip, elbow: out, rot: 3.5}
-        - {u: 0.45, to: shoulder, dx: -0.05, dy: -0.88, fwd: -0.15, units: U, hand: grip, elbow: out, rot: 3.7}
-        - {u: 0.58, to: partner:palm, dx: 4.2, dy: -1.6, units: hand_r, hand: grip, elbow: out, rot: 1.35, ease: in}     # fastest at the contact
-        - {u: 0.68, to: partner:palm, dx: 4.0, dy: -2.8, units: hand_r, hand: grip, elbow: out, rot: 1.0}
-        - {u: 1.0, at: home}
+        - {u: 0.2, to: shoulder, dx: 0.3, dy: 0.45, units: U, hand: grip, elbow: down, rot: -2.6}
+        - {u: 0.4, to: shoulder, dx: -0.05, dy: -0.85, fwd: -0.1, units: U, hand: grip, elbow: out, rot: -2.78}
+        - {u: 0.45, to: shoulder, dx: -0.05, dy: -0.88, fwd: -0.15, units: U, hand: grip, elbow: out, rot: -2.58}
+        - {u: 0.53, to: shoulder, dx: 0.25, dy: -0.05, units: U, hand: grip, elbow: out, rot: -3.2, ease: in}
+        - {u: 0.565, to: partner:palm, dx: 6.5, dy: -3.5, units: hand_r, hand: grip, elbow: out, rot: -3.45, ease: in}
+        - {u: 0.58, to: partner:palm, dx: 4.2, dy: -1.6, units: hand_r, hand: grip, elbow: out, rot: -4.93, ease: linear}     # fastest at the contact
+        - {u: 0.68, to: shoulder, dx: 0.3, dy: 0.6, units: U, hand: grip, elbow: out, rot: -5.6}
+        - {u: 1.0, at: home, rot: -6.283}
     body:
       - {u: 0.45, lean: -0.03}
       - {u: 0.6, lean: 0.08, ease: snap}

@@ -877,6 +877,11 @@ def apply(out, shot, t, d, R=None, framed=False):
             continue
         for role, who in inst["roles"].items():
             st = by.get(who)
+            if st is not None:
+                # the partners of a two-person clip: their clip arms reach into each other's space on purpose, so
+                # they do not push each other's clearance lines (stage2._clearance_lines)
+                st["_verb_with"] = sorted(set(st.get("_verb_with") or ()) |
+                                          {w for r, w in inst["roles"].items() if r != role})
             arms = ((inst["e"] or {}).get("tracks", {}).get(role) or {}).get("arms") or {}
             if st is not None and any(k.get("partner") for ks in arms.values() for k in ks):
                 st["_reach_over"] = sorted(set(st.get("_reach_over") or ()) |
@@ -1182,6 +1187,26 @@ def rig_targets(C, J, ck, t=0.0):
         if rot:
             rots[side] = -sg * rot
     return out, rots
+
+
+def arm_keys(C, J, ck, t=0.0):
+    """-> {side: (pA, rule A, pB, rule B, s)} the two keys a clip arm is between on skeleton J: rig points (None: the
+    character's own arm, a home key or a partner point not placed), each key's elbow rule and the eased segment
+    weight s. A loop blending in or out: pB is itself (pA, rule A, pB, rule B, s) of the loop's own keys, reached
+    from the own arm by s (the loop's weight). rig._make_pose turns each key into a whole arm (elbow_for) and moves
+    between the two by rotation (rig.arm_arc), never along a straight hand path."""
+    out = {}
+    for side, (A_, B_, s, kind, rot, elb) in (ck.get("arms") or {}).items():
+        other = "L" if side == "R" else "R"
+        sg = 1 if J["sh"][side][0] >= J["sh"][other][0] else -1
+        ea, eb = elb[0], elb[1]
+        if B_ is not None and "mix" in B_:
+            a2, b2, s2 = B_["mix"]
+            out[side] = (None, ea, (resolve_pt(C, J, a2, side, sg, t), ea, resolve_pt(C, J, b2, side, sg, t), eb, s2),
+                         eb, s)
+            continue
+        out[side] = (resolve_pt(C, J, A_, side, sg, t), ea, resolve_pt(C, J, B_, side, sg, t), eb, s)
+    return out
 
 
 def elbow_for(C, J, side, h, rule="out", rule2=None, s=0.0):
@@ -1515,7 +1540,16 @@ def space_acts(shot, d):
                 if keys:
                     k = min(keys, key=lambda k_: abs(k_["u"] - hit))
                     other = [r for r in e["roles"] if r != role][0]
-                    out.append({"kind": "reach", "a": roles[role], "b": roles[other], "key": k})
+                    rec = {"kind": "reach", "a": roles[role], "b": roles[other], "key": k}
+                    # the partner's own arm at the hit (a palm held out for the ruler): the aimed hand is there,
+                    # not hanging at rest (contact.space)
+                    pk = ((e["tracks"].get(other) or {}).get("arms") or {}).get("main") or []
+                    if k["partner"] in ("hand", "palm") and pk:
+                        pa, pb, ps = _arm_state(pk, hit)
+                        pkey = pb if ps >= .5 else pa
+                        if not pkey.get("home") and not pkey.get("partner"):
+                            rec["pkey"] = _key_spec(pkey)
+                    out.append(rec)
                     break
             else:
                 out.append({"kind": "handshake", "a": roles[e["roles"][0]], "b": roles[e["roles"][1]]})
