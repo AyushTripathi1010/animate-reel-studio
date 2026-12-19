@@ -1034,7 +1034,7 @@ def action_events(R, starts, durs, fps, S):
         if ss.get("events") is False:
             continue
         # contact actions (engine/contact.py): tap, pats, plop, creak
-        for t, name, rec, g in contact.sfx_events(s, d, preset):
+        for t, name, rec, g in contact.sfx_events(s, d, preset, fps):
             from . import audio
             out.append({"kind": "contact", "name": name, "shot": i, "t": t, "at": starts[i] + t,
                         "clip": audio.synth(rec, R.get("bases")) * g})

@@ -1,0 +1,22 @@
+id: dance-disco
+kind: loop
+summary: disco dance, one finger points up to the sky then down across the body, the other hand on the hip, hips swaying
+aliases: [disco, retro-dance, point-dance, groove]
+tags: [dance, party]
+cycle: 1.2
+arms:
+  main:
+    - {u: 0.0, to: shoulder, dx: 0.45, dy: -0.78, units: U, hand: point, elbow: out}
+    - {u: 0.35, to: shoulder, dx: 0.45, dy: -0.78, units: U, hand: point, elbow: out}
+    - {u: 0.55, to: hip-other, dx: -0.6, dy: 0.25, units: sw, hand: point, elbow: out, ease: linear}
+    - {u: 0.8, to: hip-other, dx: -0.6, dy: 0.25, units: sw, hand: point, elbow: out}
+    - {u: 1.0, to: shoulder, dx: 0.45, dy: -0.78, units: U, hand: point, elbow: out, ease: linear}
+  other:
+    - {u: 0.0, to: hip, dx: 0.6, dy: -0.1, units: sw, hand: hip, elbow: out}
+    - {u: 1.0, to: hip, dx: 0.6, dy: -0.1, units: sw, hand: hip, elbow: out}
+body:
+  - {u: 0.0, lean_x: 0.05, weight: 0.6, hp: 0.15}
+  - {u: 0.5, lean_x: -0.05, weight: -0.6, hp: -0.05, bob: 4.0}
+  - {u: 1.0, lean_x: 0.05, weight: 0.6, hp: 0.15}
+face:
+  - {from: 0.0, to: 1.0, mouth: grin}

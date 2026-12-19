@@ -1,0 +1,8 @@
+id: raise-hand
+kind: gesture
+summary: one hand raised straight up, palm forward (asking to speak, "present sir", volunteering)
+aliases: [hand-up, raise, haath-uthao, present-sir, ask]
+tags: [school, office]
+cycle: 1.0
+hands:
+  main: {to: shoulder, dx: 0.1, dy: -0.93, units: U, hand: open-up}

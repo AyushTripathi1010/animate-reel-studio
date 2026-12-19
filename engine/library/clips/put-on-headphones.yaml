@@ -1,0 +1,31 @@
+id: put-on-headphones
+kind: move
+summary: both hands lift headphones over the head and settle them on the ears, then a happy nod (they stay on)
+aliases: [headphones-on, wear-headphones, headphone-lagana, music-on]
+tags: [music, college, office]
+dur: 1.6
+wear: {u: 0.42, item: headphones, keep: true, from: 0.14}     # in both hands from 0.14, on the ears at 0.42
+arms:
+  main:
+    - {u: 0.0, at: home}
+    - {u: 0.14, to: chest, dx: 4.3, dy: -2.5, fwd: 2.5, units: hand_r, hand: grip, elbow: out}
+    - {u: 0.28, to: over-head, dx: 4.1, dy: 0.6, units: hand_r, hand: grip, elbow: out}
+    - {u: 0.42, to: ear, dx: 1.0, dy: 0.2, units: hand_r, hand: grip, elbow: out}
+    - {u: 0.62, to: ear, dx: 1.05, dy: 0.25, units: hand_r, hand: open-flat, elbow: out}
+    - {u: 0.85, at: home}
+  other:
+    - {u: 0.0, at: home}
+    - {u: 0.14, to: chest, dx: 4.3, dy: -2.5, fwd: 2.5, units: hand_r, hand: grip, elbow: out}
+    - {u: 0.28, to: over-head, dx: 4.1, dy: 0.6, units: hand_r, hand: grip, elbow: out}
+    - {u: 0.42, to: ear, dx: 1.0, dy: 0.2, units: hand_r, hand: grip, elbow: out}
+    - {u: 0.62, to: ear, dx: 1.05, dy: 0.25, units: hand_r, hand: open-flat, elbow: out}
+    - {u: 0.85, at: home}
+body:
+  - {u: 0.25, hp: 0.05}
+  - {u: 0.7, hp: 0.0}
+  - {u: 0.8, hp: 0.15}
+  - {u: 0.9, hp: -0.05}
+face:
+  - {from: 0.62, to: 1.0, eyes: smile, smile: 0.5}
+sound:
+  - {u: 0.42, name: clip-click, synth: {type: tone, freq: 1400, dur: 0.04, decay: 30, vol: 0.12}}

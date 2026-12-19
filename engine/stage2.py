@@ -885,6 +885,15 @@ def draw_order(cast):
         return s["root"][1] - (s.get("eoff") or (0.0, 0.0))[1]
     order = sorted(cast, key=lambda s: (s["z"], feet(s)))
     for st in [s for s in order if s.get("C") is not None and s["C"]["kind"] == "human"]:
+        over = st.get("_reach_over")
+        if over:
+            # Stage 0b: a two-person clip whose hand lands on the partner (a slap, a ruler on the palm, a push) is
+            # drawn in front of that partner for the whole shot, so the contact is seen (no order swap mid-shot)
+            i = order.index(st)
+            js = [j for j in range(i + 1, len(order)) if order[j]["who"] in over and order[j]["z"] == st["z"]]
+            if js:
+                order.insert(max(js), order.pop(i))
+            continue
         g = _pose_kw(st)["gesture"]
         if g not in REACH_GESTURES:
             continue
@@ -1027,11 +1036,20 @@ def _pose_kw(st):
         kw["lotus"] = True                   # G15: seated cross-legged on the ground
     if st.get("gt") is not None:
         kw["gt"] = st["gt"]
+    if st.get("clip_kw") and st["C"]["kind"] == "human":
+        kw["clip"] = st["clip_kw"]           # Stage 0b action clips (engine/clips.py)
     af = st.get("act_from")
     if af:
         ka = _pose_kw(dict(st, mood=af["mood"], gesture=af["gesture"] or "none", gesture_given=af["given"],
                            act_from=None, emo=None))
         kw["act"] = dict(mood=ka["mood"], gesture=ka["gesture"], emo=af["emo"], w=af["w"])
+    gp = (st.get("clip_kw") or {}).get("gesture") if st["C"]["kind"] == "human" else None
+    if gp and not kw.get("act") and gp[0] != kw.get("gesture"):
+        # Stage 0b: a gesture played with `do:` rides the acting blend (the arms swing round their joints from the
+        # current gesture to it and back: anticipation, overshoot, settle), as a mood key's gesture change does
+        kw["act"] = dict(mood=kw["mood"], gesture=kw["gesture"], emo=kw.get("emo"), w=gp[1])
+        kw["gesture"] = gp[0]
+        kw["clip"] = {k_: v_ for k_, v_ in kw["clip"].items() if k_ != "gesture"}
     for k in ("crouch", "weight", "stance_crouch"):
         if st.get(k) is not None:
             kw[k] = st[k]
@@ -1060,7 +1078,7 @@ def posed(st):
            repr((st.get("hand_to"), st.get("ext_grip"), st.get("act_gesture"),
                  sorted((st.get("act_sit") or {}).items()), st.get("lean_add"), st.get("grips"),
                  st.get("held_sides"), st.get("worn"))),
-           st.get("_acting_key"))
+           st.get("_acting_key"), repr(st.get("clip_kw")) if st.get("clip_kw") else None)
     hit = st.get("_posed")
     if hit is not None and hit[0] == key:
         return hit[1], hit[2]

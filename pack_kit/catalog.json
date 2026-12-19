@@ -1,6 +1,6 @@
 {
  "catalog": 1,
- "version": "bd85a0",
+ "version": "4ad8de",
  "reelpack": 3,
  "limits": {
   "reels": 12,
@@ -874,7 +874,9 @@
    "gyan",
    "dhyana",
    "scroll-read",
-   "explain"
+   "explain",
+   "hold-ears",
+   "raise-hand"
   ],
   "sizes": [
    "wide",
@@ -1193,6 +1195,7 @@
    "gyan",
    "hands-low",
    "hands-up",
+   "hold-ears",
    "namaste",
    "open-arms",
    "pray",
@@ -2851,7 +2854,9 @@
     "gyan",
     "dhyana",
     "scroll-read",
-    "explain"
+    "explain",
+    "hold-ears",
+    "raise-hand"
    ],
    "two_handed": [
     "akimbo",
@@ -2863,6 +2868,7 @@
     "gyan",
     "hands-low",
     "hands-up",
+    "hold-ears",
     "namaste",
     "open-arms",
     "pray",
@@ -3013,7 +3019,9 @@
     "fog",
     "fireflies",
     "sparkles",
-    "hearts"
+    "hearts",
+    "stink-cloud",
+    "spray"
    ],
    "parts": [
     "face",
@@ -3937,6 +3945,519 @@
    },
    "registry": 57
   },
+  "clips": {
+   "rows": [
+    {
+     "id": "barbell-press",
+     "kind": "loop",
+     "summary": "pressing a barbell from the chest up over the head and down again (standing press), straining at the top",
+     "status": "ready",
+     "aliases": [
+      "bench-press",
+      "press",
+      "weightlifting",
+      "barbell-lift",
+      "overhead-press",
+      "weights"
+     ],
+     "cycle": 2.2,
+     "item": "barbell"
+    },
+    {
+     "id": "bicep-curl",
+     "kind": "loop",
+     "summary": "biceps curls with a dumbbell, the elbow pinned at the side, a strained face at the top of each curl",
+     "status": "ready",
+     "aliases": [
+      "curl",
+      "dumbbell-curl",
+      "biceps",
+      "gym-curl",
+      "dumbbell"
+     ],
+     "cycle": 1.4,
+     "item": "dumbbell"
+    },
+    {
+     "id": "burp",
+     "kind": "move",
+     "summary": "a loud burp after a meal, the chest puffs out, the mouth pops open, then an embarrassed or smug face",
+     "status": "ready",
+     "aliases": [
+      "dakaar",
+      "belch",
+      "dakar"
+     ],
+     "dur": 1.4
+    },
+    {
+     "id": "chew",
+     "kind": "loop",
+     "summary": "chewing with the mouth opening and closing, the head bobbing a little (loops until its end)",
+     "status": "ready",
+     "aliases": [
+      "chewing",
+      "chabana",
+      "munch"
+     ],
+     "cycle": 0.5
+    },
+    {
+     "id": "clap",
+     "kind": "gesture",
+     "summary": "both hands clap in front of the chest, again and again",
+     "status": "ready",
+     "aliases": [
+      "clapping",
+      "applause",
+      "taali"
+     ],
+     "cycle": 0.349
+    },
+    {
+     "id": "cry-hard",
+     "kind": "loop",
+     "summary": "crying hard, streams of tears, shoulders heaving with sobs, a hand wiping the eyes",
+     "status": "ready",
+     "aliases": [
+      "rona",
+      "sob",
+      "crying",
+      "bawl",
+      "ro-ro-ke"
+     ],
+     "cycle": 1.1
+    },
+    {
+     "id": "dance-bhangra",
+     "kind": "loop",
+     "summary": "bhangra-style dance, both arms up with hands open, shoulders bouncing, knees lifting in turn",
+     "status": "ready",
+     "aliases": [
+      "bhangra",
+      "punjabi-dance",
+      "balle-balle",
+      "dance"
+     ],
+     "cycle": 1.0
+    },
+    {
+     "id": "dance-disco",
+     "kind": "loop",
+     "summary": "disco dance, one finger points up to the sky then down across the body, the other hand on the hip, hips swaying",
+     "status": "ready",
+     "aliases": [
+      "disco",
+      "retro-dance",
+      "point-dance",
+      "groove"
+     ],
+     "cycle": 1.2
+    },
+    {
+     "id": "drink",
+     "kind": "move",
+     "summary": "raise a held cup, glass or bottle to the lips, tip the head back and gulp, then lower it with a satisfied face",
+     "status": "ready",
+     "aliases": [
+      "sip",
+      "peena",
+      "chai-peena",
+      "pee-lo",
+      "drinking"
+     ],
+     "dur": 1.9,
+     "item": "cup"
+    },
+    {
+     "id": "ear-squats",
+     "kind": "loop",
+     "summary": "punishment sit-ups (uthak-baithak) holding both ears with crossed arms, squatting down and up",
+     "status": "ready",
+     "aliases": [
+      "uthak-baithak",
+      "sit-ups-ears",
+      "punishment-squats"
+     ],
+     "cycle": 1.5
+    },
+    {
+     "id": "eat",
+     "kind": "move",
+     "summary": "pinch a bite, put it in the mouth and chew it with a happy face (food from a plate, tiffin or hand)",
+     "status": "ready",
+     "aliases": [
+      "khana",
+      "khao",
+      "bite",
+      "eating",
+      "eat-hand"
+     ],
+     "dur": 2.2
+    },
+    {
+     "id": "facepalm-slap",
+     "kind": "move",
+     "summary": "the hand swings up and slaps the own forehead (what did I do), the head knocked back, eyes shut",
+     "status": "ready",
+     "aliases": [
+      "self-slap",
+      "forehead-slap",
+      "facepalm-hit",
+      "matha-pitna",
+      "khud-ko-thappad"
+     ],
+     "dur": 1.3
+    },
+    {
+     "id": "fart",
+     "kind": "move",
+     "summary": "a sneaky fart, one knee lifts a little, a strained face then sweet relief, a green stink cloud behind (comic, nothing shown)",
+     "status": "ready",
+     "aliases": [
+      "paad",
+      "gas",
+      "toot",
+      "fart-cloud"
+     ],
+     "dur": 1.6
+    },
+    {
+     "id": "fist",
+     "kind": "gesture",
+     "summary": "a fist pumped beside the shoulder (victory, anger); with a strike item it raises the item to hit",
+     "status": "ready",
+     "aliases": [
+      "fist-pump",
+      "punch-air",
+      "mukka"
+     ],
+     "cycle": 0.39
+    },
+    {
+     "id": "gulp",
+     "kind": "move",
+     "summary": "a nervous swallow when caught out, eyes wide, a sweat drop, the head bobs down with an audible gulp",
+     "status": "ready",
+     "aliases": [
+      "nervous-gulp",
+      "thook-nigalna",
+      "swallow"
+     ],
+     "dur": 1.1
+    },
+    {
+     "id": "handshake",
+     "kind": "verb",
+     "summary": "the contact verb handshake as a clip name (offer, hesitate, clasp, two or three bounces, release)",
+     "status": "ready",
+     "aliases": [
+      "hath-milana",
+      "shake-hands",
+      "haath-milao"
+     ],
+     "roles": [
+      "offerer",
+      "taker"
+     ],
+     "dur": 2.0,
+     "builtin": "handshake"
+    },
+    {
+     "id": "hold-ears",
+     "kind": "gesture",
+     "summary": "punishment pose, the arms crossed in front of the chin, each hand holding the opposite ear (kaan pakadna)",
+     "status": "ready",
+     "aliases": [
+      "kaan-pakdo",
+      "ear-hold",
+      "hold-ear",
+      "sorry-ears",
+      "punishment"
+     ],
+     "cycle": 1.0
+    },
+    {
+     "id": "hug",
+     "kind": "verb",
+     "summary": "the contact verb hug as a clip name (lean in, arms wrap, a squeeze with two back pats, release)",
+     "status": "ready",
+     "aliases": [
+      "gale-milna",
+      "jhappi",
+      "embrace",
+      "jaadu-ki-jhappi"
+     ],
+     "roles": [
+      "a",
+      "b"
+     ],
+     "dur": 2.2,
+     "builtin": "hug"
+    },
+    {
+     "id": "laugh-hard",
+     "kind": "loop",
+     "summary": "laughing hard, doubled over with a hand on the belly, the other slapping the knee, rocking back and forth",
+     "status": "ready",
+     "aliases": [
+      "hasna",
+      "lol",
+      "rofl",
+      "haha",
+      "crack-up",
+      "laugh-out-loud"
+     ],
+     "cycle": 0.9
+    },
+    {
+     "id": "namaste",
+     "kind": "move",
+     "summary": "palms pressed together at the chest with a small respectful bow, eyes softly closed, then back",
+     "status": "ready",
+     "aliases": [
+      "pranam",
+      "namaskar",
+      "greet",
+      "bow"
+     ],
+     "dur": 1.8
+    },
+    {
+     "id": "push",
+     "kind": "verb",
+     "summary": "both hands shove the partner's chest, the partner staggers back off balance",
+     "status": "ready",
+     "aliases": [
+      "dhakka",
+      "shove",
+      "dhakka-dena",
+      "push-away"
+     ],
+     "roles": [
+      "pusher",
+      "pushed"
+     ],
+     "dur": 1.3
+    },
+    {
+     "id": "put-on-headphones",
+     "kind": "move",
+     "summary": "both hands lift headphones over the head and settle them on the ears, then a happy nod (they stay on)",
+     "status": "ready",
+     "aliases": [
+      "headphones-on",
+      "wear-headphones",
+      "headphone-lagana",
+      "music-on"
+     ],
+     "dur": 1.6
+    },
+    {
+     "id": "raise-hand",
+     "kind": "gesture",
+     "summary": "one hand raised straight up, palm forward (asking to speak, \"present sir\", volunteering)",
+     "status": "ready",
+     "aliases": [
+      "hand-up",
+      "raise",
+      "haath-uthao",
+      "present-sir",
+      "ask"
+     ],
+     "cycle": 1.0
+    },
+    {
+     "id": "read",
+     "kind": "loop",
+     "summary": "reading an open book (or notebook, paper) held in front of the chest, head down, eyes moving, a page turned",
+     "status": "ready",
+     "aliases": [
+      "reading",
+      "padhna",
+      "study",
+      "read-book"
+     ],
+     "cycle": 3.0,
+     "item": "book"
+    },
+    {
+     "id": "ruler-hit",
+     "kind": "verb",
+     "summary": "the teacher raises a ruler and smacks the student's held-out palm, the student snatches the hand back and winces",
+     "status": "ready",
+     "aliases": [
+      "ruler",
+      "ruler-maar",
+      "scale-se-maar",
+      "palm-hit",
+      "teacher-hit",
+      "cane"
+     ],
+     "roles": [
+      "teacher",
+      "student"
+     ],
+     "dur": 2.0,
+     "item": "ruler"
+    },
+    {
+     "id": "scratch-head",
+     "kind": "gesture",
+     "summary": "one hand scratches the top of the head (confused, thinking)",
+     "status": "ready",
+     "aliases": [
+      "head-scratch",
+      "sir-khujana",
+      "scratch"
+     ],
+     "cycle": 0.35
+    },
+    {
+     "id": "sing",
+     "kind": "loop",
+     "summary": "singing into a hand-held mic, the free arm out with feeling, swaying to the music (karaoke, stage)",
+     "status": "ready",
+     "aliases": [
+      "singing",
+      "gaana",
+      "karaoke",
+      "sing-mic",
+      "mic-gaana"
+     ],
+     "cycle": 1.6,
+     "item": "mic"
+    },
+    {
+     "id": "slap",
+     "kind": "verb",
+     "summary": "an open-hand slap across the partner's cheek, the head snaps away with a red hand mark (slapstick)",
+     "status": "ready",
+     "aliases": [
+      "thappad",
+      "chanta",
+      "jhapad",
+      "slap-face"
+     ],
+     "roles": [
+      "slapper",
+      "victim"
+     ],
+     "dur": 1.4
+    },
+    {
+     "id": "sneeze",
+     "kind": "move",
+     "summary": "the build-up of a sneeze (head back, aah, aah) then a big choo forward with a spray, hand at the nose",
+     "status": "ready",
+     "aliases": [
+      "chheenk",
+      "chhink",
+      "achoo",
+      "sneezing"
+     ],
+     "dur": 1.6
+    },
+    {
+     "id": "squat",
+     "kind": "loop",
+     "summary": "bodyweight squats, the hips drop deep with the arms out in front for balance, then stand up again",
+     "status": "ready",
+     "aliases": [
+      "squats",
+      "baithak",
+      "sit-up-down",
+      "exercise"
+     ],
+     "cycle": 1.6
+    },
+    {
+     "id": "talk-on-phone",
+     "kind": "loop",
+     "summary": "on a phone call, the phone at the ear, the free hand explaining, nodding and shifting weight while talking",
+     "status": "ready",
+     "aliases": [
+      "phone-call",
+      "phone-pe-baat",
+      "call",
+      "phone-talk",
+      "calling"
+     ],
+     "cycle": 2.4,
+     "item": "phone"
+    },
+    {
+     "id": "throw-chappal",
+     "kind": "move",
+     "summary": "wind up behind the head and hurl a chappal (or any held thing) forward, it flies off (mummy's weapon)",
+     "status": "ready",
+     "aliases": [
+      "chappal-fenkna",
+      "throw-slipper",
+      "throw",
+      "fenko",
+      "chappal-throw"
+     ],
+     "dur": 1.3,
+     "item": "slipper"
+    },
+    {
+     "id": "typing",
+     "kind": "loop",
+     "summary": "both hands tap a keyboard in front of the body, fingers busy, head down at the screen (office, laptop)",
+     "status": "ready",
+     "aliases": [
+      "type",
+      "typing-keyboard",
+      "keyboard",
+      "likhna-computer",
+      "work-laptop"
+     ],
+     "cycle": 0.5
+    },
+    {
+     "id": "wave",
+     "kind": "gesture",
+     "summary": "one hand raised beside the head, waving side to side (hello / bye)",
+     "status": "ready",
+     "aliases": [
+      "hello",
+      "bye",
+      "hi",
+      "wave-hand"
+     ],
+     "cycle": 0.7
+    }
+   ],
+   "kinds": [
+    "gesture",
+    "move",
+    "loop",
+    "verb"
+   ],
+   "do_keys": [
+    "clip",
+    "at",
+    "dur",
+    "times",
+    "speed",
+    "sfx"
+   ],
+   "verb_keys": [
+    "clip",
+    "who",
+    "roles",
+    "at",
+    "dur",
+    "speed",
+    "sfx"
+   ],
+   "syntax": {
+    "do": "cast `do: [drink, {clip: chew, at: 1.2s, dur: 2s}, {clip: wave, at: 3s}]` (one person; any gesture name plays once with anticipation and settle)",
+    "verb": "shot `action: [{clip: slap, who: [pappu, bunty], at: 0.6s}]` (who: [first role, second role]) or `roles: {slapper: pappu, victim: bunty}`"
+   },
+   "registry": 34
+  },
   "screens": {
    "ids": [
     "call-ended",
@@ -4343,6 +4864,7 @@
     "wind",
     "sub-drop",
     "hit",
+    "buzz",
     "file"
    ],
    "sfx_forms": [
@@ -4995,6 +5517,7 @@
    "cast": [
     "chair",
     "crouch",
+    "do",
     "enter",
     "exit",
     "facing",

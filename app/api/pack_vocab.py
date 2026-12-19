@@ -491,6 +491,18 @@ class Vocab:
                                            if i in pool and a != i}
             except Exception:  # noqa: BLE001
                 pass
+        clips_mod = _engine("clips")
+        if clips_mod is not None:
+            # Stage 0b action clips (engine/library/clips): one-person clips for a cast `do:` list, two-person verbs
+            # for a shot `action: {clip: ..}`; each clip's aliases are synonyms (paani-peena -> drink)
+            try:
+                v["clips"] = [i for i in clips_mod.ids() if clips_mod.get(i)["kind"] != "verb"]
+                v["clip_verbs"] = list(clips_mod.ids("verb"))
+                amap = clips_mod.library.alias_map("clips")
+                for fam, pool in (("clips", set(v["clips"])), ("clip_verbs", set(v["clip_verbs"]))):
+                    self.extra_syn[fam] = {a: i for a, i in amap.items() if i in pool and a != i}
+            except Exception:  # noqa: BLE001
+                pass
         if contact is not None:
             take(contact, "ITEM_NAMES", "held")
             take(contact, "CHAIRS", "chairs")
@@ -723,6 +735,7 @@ class Vocab:
             "gestures": v["gestures"], "sizes": v["sizes"], "angles": v["angles"], "cameras": v["cameras"],
             "transitions": v["transitions"], "held": v["held"], "chairs": v["chairs"], "actions": v["actions"],
             "worn": v.get("worn", []), "items": v.get("items", []),
+            "clips": v.get("clips", []), "clip_verbs": v.get("clip_verbs", []),
             "positions": list(v["positions"]), "hair": v["hair"], "tops": v["tops"], "bottoms": v["bottoms"],
             "shoes": v["shoes"], "builds": list(v["builds"]), "face_shapes": list(v["face_shapes"]),
             "moustaches": v["moustaches"], "accessories": list(v["accessories"]), "props": v["props"],

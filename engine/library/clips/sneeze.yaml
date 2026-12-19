@@ -1,0 +1,30 @@
+id: sneeze
+kind: move
+summary: the build-up of a sneeze (head back, aah, aah) then a big choo forward with a spray, hand at the nose
+aliases: [chheenk, chhink, achoo, sneezing]
+tags: [comedy, health]
+dur: 1.6
+hit: 0.62
+arms:
+  main:
+    - {u: 0.0, at: home}
+    - {u: 0.5, to: nose, dx: 2.2, dy: 2.0, units: hand_r, hand: open-flat}
+    - {u: 0.62, to: nose, dx: 1.0, dy: 1.3, units: hand_r, hand: open-flat, ease: snap}
+    - {u: 0.8, to: nose, dx: 1.4, dy: 1.5, units: hand_r, hand: open-flat}
+    - {u: 1.0, at: home}
+body:
+  - {u: 0.1, hp: 0.0, lean: 0.0}
+  - {u: 0.3, hp: 0.25, lean: -0.05}
+  - {u: 0.55, hp: 0.4, lean: -0.08}
+  - {u: 0.62, hp: -0.35, lean: 0.16, ease: snap}
+  - {u: 0.8, hp: -0.1, lean: 0.05}
+  - {u: 1.0, hp: 0.0, lean: 0.0}
+face:
+  - {from: 0.15, to: 0.6, mouth: round, open: -0.35}
+  - {from: 0.6, to: 0.8, eyes: closed, mouth: closed}
+sound:
+  - {u: 0.2, name: clip-aah, synth: {type: slide, f0: 300, f1: 420, dur: 0.25, vol: 0.06}}
+  - {u: 0.42, name: clip-aah, synth: {type: slide, f0: 340, f1: 520, dur: 0.3, vol: 0.07}}
+  - {u: 0.62, name: clip-sneeze, synth: {type: hit, dur: 0.28, decay: 9, vol: 0.55, smooth: 3, seed: 41}}
+fx:
+  - {u: 0.62, id: spray, part: face, scale: 0.8, dur: 0.45}

@@ -25,6 +25,7 @@ import cairo
 
 from . import flat
 from . import items as _items
+from . import clips as _clips
 from .flat import (INK, TAU, src, ell_path, rrect_path, poly_path, smooth_path, capsule_path, fill_ink, cel, rim,
                    line, curve, limb, mix, shade)
 
@@ -107,6 +108,8 @@ GESTURES = ["none", "point", "point-up", "hands-up", "wave", "facepalm", "fist",
             "texting", "namaste", "pray", "clap", "snatch", "chin", "akimbo", "salute", "cower", "belly",
             "arms-crossed", "scratch-head", "hand-on-neck", "open-arms", "hold", "hands-low", "hold-rail",
             "hand-on-hip", "abhaya", "gyan", "dhyana", "scroll-read", "explain"]
+# Stage 0b: gestures drawn from data (engine/library/clips, kind gesture) that are not in the list above
+GESTURES += [g for g in sorted(_clips.data_gestures()) if g not in GESTURES]
 
 
 def expr(mood):
@@ -339,6 +342,7 @@ def build(d):
 
 
 HIPK = .985                  # standing hip height as a share of the leg length (knees very slightly soft)
+SQUAT_K = .38                # Stage 0b: a full clip squat drops the hips this share of the leg below the stance
 
 
 def _body_unit(kid):
@@ -429,10 +433,12 @@ def make_pose(C, act=None, **kw):
     p = blend_pose(pA, pB, w)
     if C["kind"] == "human":
         _blend_elbows(C, pA, pB, p, w)
+        _clip_arms_over(pB, p)
         clear = kw.get("clear")
         if clear and p.get("gesture") not in NO_CLEAR:
             # the arcing arms keep clear of the neighbours on the way too (each end pose was already cleared)
             skip = set((kw.get("hand_to") or {}).keys()) | set((p.get("ext_grip") or {}).keys())
+            skip |= set((kw.get("clip") or {}).get("own") or ())        # Stage 0b clip arms: exact targets
             if pB.get("grip_at") and abs(w - 1.0) < 1e-6:
                 skip |= set(pB["grip_at"])          # settled on the strap: the fist stays on it
             if kw.get("reach") is not None:
@@ -456,6 +462,31 @@ def make_pose(C, act=None, **kw):
             p["hands"] = q["hands"]
             p["elbow_at"] = dict(fk, **{s_: v for s_, v in (q.get("elbow_at") or {}).items()})
     return p
+
+
+def _clip_arms_over(pB, p):
+    """Stage 0b: an arm a clip moves (exact hand target, elbow from clips.elbow_for) is the clip's in an acting blend
+    too (a mood change during the clip): it is taken from the current pose by the clip's own weight, never swung
+    round its joints between two moods' versions of it (their elbows can lie on opposite sides)."""
+    cw = pB.get("_clip_w") or {}
+    for s_, w_ in cw.items():
+        k = w_ * w_ * (3 - 2 * w_)
+        if k <= 0:
+            continue
+        hA, hB = p["hands"][s_], pB["hands"][s_]
+        p["hands"] = dict(p["hands"], **{s_: (hA[0] + (hB[0] - hA[0]) * k, hA[1] + (hB[1] - hA[1]) * k)})
+        eB = (pB.get("elbow_at") or {}).get(s_)
+        eA = (p.get("elbow_at") or {}).get(s_)
+        if eB is not None:
+            e = eB if eA is None else (eA[0] + (eB[0] - eA[0]) * k, eA[1] + (eB[1] - eA[1]) * k)
+            p["elbow_at"] = dict(p.get("elbow_at") or {}, **{s_: e})
+        for key in ("arm_fs", "arm_fs_u"):
+            a_ = float((p.get(key) or {}).get(s_, 1.0))
+            b_ = float((pB.get(key) or {}).get(s_, 1.0))
+            if abs(a_ - b_) > 1e-9:
+                p[key] = dict(p.get(key) or {}, **{s_: a_ + (b_ - a_) * k})
+        if k >= .5:
+            p["hand_kind"] = dict(p.get("hand_kind") or {}, **{s_: (pB.get("hand_kind") or {}).get(s_, "relax")})
 
 
 def _wrap(a):
@@ -568,7 +599,7 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
                item=None, crouch=None, lift=None, feet=None, weight=0.0, swing=0.0, stance_crouch=None,
                walk_hip=None, feet_f=None, clear=None, hp=0.0, turn=None, hand_to=None, ext_grip=None, sit=None,
                emo=None, face_add=None, listen=False, gt=None, vis=None, grips=None, fine=None, scroll=None,
-               lotus=False, jaw=None, worn=None, item_params=None, carry_up=False, tight=False):
+               lotus=False, jaw=None, worn=None, item_params=None, carry_up=False, tight=False, clip=None):
     """High-level pose -> pose dict (feet, hands and face parameters filled in; solve() + draw() use it).
 
     Ground contact (S4): both feet are planted on the ground line (the sole's outer ink edge is exactly at
@@ -634,6 +665,24 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
         e["mouth"] = LISTEN_MOUTH.get(e["mouth"], e["mouth"])
         talk = 0.0
         vis = None
+    cf = (clip or {}).get("face") if C["kind"] == "human" else None
+    if cf:
+        # Stage 0b clip face (engine/clips.py): a mouth shape, the eyes, comic marks and small numeric adds
+        e = dict(e)
+        for k_, v_ in (cf.get("add") or {}).items():
+            e[k_] = float(e.get(k_, 0.0)) + float(v_)
+        if cf.get("mouth"):
+            e["mouth"] = cf["mouth"]
+            talk = 0.0 if cf["mouth"] in ("closed", "round", "pursed") else talk
+            vis = None
+        if cf.get("eyes"):
+            if cf["eyes"] == "open":
+                e.pop("eyes", None)
+            else:
+                e["eyes"] = cf["eyes"]
+        if cf.get("marks"):
+            e["marks"] = tuple(sorted(set(e.get("marks", ())) | set(cf["marks"])))
+            # (the side a slap mark goes on: towards the slapper)
     if ht is None:
         ht = f
     if blink is None:
@@ -681,6 +730,8 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
                 breathe=math.sin(t * 2.2 + C["seed"] % 7), held=dict(held or {}), hand_kind={"R": "relax", "L": "relax"},
                 hipk=HIPK - .16 * crouch, crouch=crouch, weight=float(weight),
                 hp=max(-1.0, min(1.0, float(hp or 0.0))), listen=bool(listen), vis=vis)
+    if cf and cf.get("side") is not None:
+        pose["mark_side"] = float(cf["side"])
     if fine is not None and not listen:
         pose["fine"] = fine                  # G15: fine viseme (engine/hd.py mouth set)
     if jaw is not None and not listen:
@@ -697,6 +748,13 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
         top, amp, dip = walk_hip
         h_hi = min(C["leg"] * pose["hipk"], float(top))
         pose["hipk"] = (h_hi - float(amp) * max(0.0, min(1.0, float(dip)))) / C["leg"]
+    if clip and C["kind"] == "human":
+        if clip.get("squat"):
+            # Stage 0b deep knee bend (a squat): the hips drop below the shallow crouch, the feet stay planted
+            pose["hipk"] = pose["hipk"] - SQUAT_K * max(0.0, min(1.0, float(clip["squat"])))
+            pose["squat"] = float(clip["squat"])
+        if clip.get("lift"):
+            lift = dict(lift or {}, **clip["lift"])
     if C["kind"] != "human":
         pose["gesture"] = gesture or "none"
         return pose
@@ -760,11 +818,50 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
         pose["held"] = dict(hs_)
         pose["side"] = side
     hands, kinds, held2 = gesture_targets(C, J0, pose, gesture, side, gt)
+    gm = (clip or {}).get("gesture")
+    if gm and gm[1] > 1e-6 and gm[0] != gesture:
+        # Stage 0b: a gesture played for a while (cast `do:`) blends over the current one by its weight (the acting
+        # curve: anticipation, overshoot, settle); hand shapes and items switch half-way
+        q_ = dict(pose)
+        h2, k2, held2b = gesture_targets(C, J0, q_, gm[0], gm[2], gm[3])
+        w_ = float(gm[1])
+        for s_ in "RL":
+            if k2.get(s_, "relax") == "relax" and kinds.get(s_, "relax") == "relax":
+                continue
+            if k2.get(s_, "relax") == "relax":
+                continue
+            v_ = (q_.get("_via") or {}).get(s_)
+            if v_ is not None:
+                # a via point (clips: hold-ears under the chin): the hand travels a curve through it, not across
+                # the face; at w 0 and 1 the ends are exact (no anticipation or overshoot off the curve: either
+                # would leave it towards the face)
+                wq_ = max(0.0, min(1.0, w_))
+                a_, b_ = (1 - wq_) * (1 - wq_), 2 * wq_ * (1 - wq_)
+                c_ = wq_ * wq_
+                hands[s_] = (a_ * hands[s_][0] + b_ * v_[0] + c_ * h2[s_][0], a_ * hands[s_][1] + b_ * v_[1] + c_ * h2[s_][1])
+            else:
+                hands[s_] = (hands[s_][0] + (h2[s_][0] - hands[s_][0]) * w_,
+                             hands[s_][1] + (h2[s_][1] - hands[s_][1]) * w_)
+            if w_ >= .5:
+                kinds[s_] = k2[s_]
+                held2.pop(s_, None)
+                if s_ in held2b:
+                    held2[s_] = held2b[s_]
+        if w_ >= .5:
+            for k_ in ("elbow_at", "arm_fs_u", "grip_at", "strap", "grip_strap"):
+                if q_.get(k_) is not None and q_.get(k_) is not pose.get(k_):
+                    pose[k_] = q_[k_]
     if gesture in PHONE_SLOT and C["kind"] == "human" and reach is None and not ext_grip:
         _state_grip(C, pose, hands, held2, item, item_params)
         if gesture == "hold-up":
             _hold_up_cap(C, J0, pose, hands, held2, item, item_params)
     pose["bend"] = _bend_sides(C, J0, pose, gesture, side)
+    if gm and gm[1] > 1e-6 and gm[0] != gesture:
+        # the played gesture's arms keep that gesture's elbow sides all through the blend (no flip half-way)
+        b2 = _bend_sides(C, J0, dict(pose, bend={}), gm[0], gm[2])
+        g2_sides = [s_ for s_ in "RL" if gesture_targets(C, J0, dict(pose), gm[0], gm[2], 0.0)[1].get(s_, "relax")
+                    != "relax"]
+        pose["bend"] = dict(pose["bend"], **{s_: b2[s_] for s_ in g2_sides if s_ in b2})
     if gesture == STRIKE_GESTURE and C["kind"] == "human" and reach is None and not ext_grip:
         _raise_strike(C, J0, pose, hands, kinds, item, gt, tight)
     if tight and gesture in ("hold", "hold-up") and C["kind"] == "human" and reach is None and not ext_grip:
@@ -783,15 +880,78 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
         # the carry breathes: both hands and the item bob slowly together (a laptop, a newspaper or a tray ties both
         # hands, so no gesture moves the arms; a wide's small figures stood still for over a second)
         dy_ = C["torso"] * CARRY_BOB[0] * math.sin(TAU * gt / CARRY_BOB[1])
+        lift_ = float((clip or {}).get("item_lift") or 0.0) if C["kind"] == "human" else 0.0
+        if lift_:
+            # Stage 0b: a clip lifts the item on the body's own marks (a barbell press): 0 the carry, 1 the front
+            # rack (the grips at the collarbone, the bar under the chin), 2 overhead at the arms' full reach
+            gy0 = sum(q_[1] for q_ in _items.two_hand_geom(C, J0, item)["grips"].values()) / 2
+            shy_ = (J0["sh"]["R"][1] + J0["sh"]["L"][1]) / 2
+            # (the rack stays under the chin on a short-necked body too: the bar never rests across the mouth)
+            rack_ = max(shy_ + C["torso"] * ITEM_RACK, J0["head"][1] + C["head_ry"] + C["hand_r"] * 1.4)
+            over_ = shy_ - (C["upper"] + C["fore"]) * ITEM_OVER
+            k_ = max(0.0, lift_)
+            ty_ = gy0 + (rack_ - gy0) * min(1.0, k_) + (over_ - rack_) * max(0.0, k_ - 1.0)
+            dy_ = dy_ * max(0.0, 1.0 - k_) + (ty_ - gy0)
         g2 = _items.two_hand_geom(C, dict(J0, C=(J0["C"][0], J0["C"][1] + dy_)) if dy_ else J0, item)
         pose["two_hand"] = {"item": item, "origin": g2["origin"], "angle": g2["angle"], "dir": g2["dir"],
                             "r": g2["r"], "grips": g2["grips"]}
         if (item_params or {}).get(item):
             pose["two_hand"]["params"] = dict(item_params[item])
+        gw_ = float((clip or {}).get("item_w", 1.0)) if C["kind"] == "human" else 1.0
         for s_, p_ in g2["grips"].items():
+            if (lift_ or gw_ < 1.0) and s_ not in hto:
+                # a lifted bar: the elbows stay under the bar, front rack (never crossed in front of the chest); an
+                # item a clip hands over: the hands reach it from their own places by the clip's weight
+                h0 = hands[s_] if gw_ >= 1.0 else rest_hand(C, J0, s_, gt)    # (a held item's own gesture aside)
+                hb_ = (h0[0] + (p_[0] - h0[0]) * gw_, h0[1] + (p_[1] - h0[1]) * gw_)
+                hp_, el_, fu_, fs_ = _clips.elbow_for(C, J0, s_, hb_, "down")
+                if gw_ < 1.0:
+                    en_ = arm_ik(C, _still(C, pose), dict(pose, elbow_at={}), s_, hb_)[0]
+                    k2_ = gw_ * gw_ * (3 - 2 * gw_)
+                    el_ = (en_[0] + (el_[0] - en_[0]) * k2_, en_[1] + (el_[1] - en_[1]) * k2_)
+                    fsu_ = 1.0 + (fs_ * fu_ - 1.0) * k2_
+                    fs_ = 1.0 + (fs_ - 1.0) * k2_
+                    fu_ = fsu_ / fs_
+                hto[s_] = (hp_[0], hp_[1], 1.0, "grip" if gw_ > .05 else None, False, el_)
+                if fu_ != 1.0:
+                    pose["arm_fs_u"] = dict(pose.get("arm_fs_u") or {}, **{s_: fu_})
+                if fs_ != 1.0:
+                    pose["arm_fs"] = dict(pose.get("arm_fs") or {}, **{s_: fs_})
             hto.setdefault(s_, (p_[0], p_[1], 1.0, "grip"))
         held2.clear()
         item = None
+    if clip and clip.get("arms") and C["kind"] == "human" and reach is None:
+        # Stage 0b clip arms (engine/clips.py): exact hand targets on this frame's own skeleton (a contact verb's
+        # hands win: they are in hand_to already)
+        ct_, rots_ = _clips.rig_targets(C, J0, clip, gt)
+        Jr_ = None
+        for s_, v in ct_.items():
+            if s_ in hto or v[2] <= 1e-4:
+                continue
+            h0 = hands[s_]
+            w_ = v[2]
+            hb_ = (h0[0] + (v[0] - h0[0]) * w_, h0[1] + (v[1] - h0[1]) * w_)
+            hp_, el_, fu_, fs_ = _clips.elbow_for(C, J0, s_, hb_, *v[4])
+            if w_ < 1.0:
+                # G15: a clip arm leaving its own pose (or going back to it) takes its elbow from the one the rig
+                # gives that hand there, by the same weight, so the hand-over at either end is continuous
+                if Jr_ is None:
+                    Jr_ = _still(C, pose)
+                q_ = dict(pose, elbow_at={k_: e_ for k_, e_ in (pose.get("elbow_at") or {}).items() if k_ != s_})
+                en_ = arm_ik(C, Jr_, q_, s_, hb_)[0]
+                k_ = w_ * w_ * (3 - 2 * w_)
+                el_ = (en_[0] + (el_[0] - en_[0]) * k_, en_[1] + (el_[1] - en_[1]) * k_)
+                fsu_ = 1.0 + (fs_ * fu_ - 1.0) * k_          # the drawn bone lengths blend (upper: fs x fu)
+                fs_ = 1.0 + (fs_ - 1.0) * k_
+                fu_ = fsu_ / fs_
+            hto[s_] = (hp_[0], hp_[1], 1.0, v[3] if w_ > .05 else None, False, el_)
+            pose["_clip_w"] = dict(pose.get("_clip_w") or {}, **{s_: max(0.0, min(1.0, w_))})
+            if fu_ != 1.0:
+                pose["arm_fs_u"] = dict(pose.get("arm_fs_u") or {}, **{s_: fu_})
+            if fs_ < 1.0:
+                pose["arm_fs"] = dict(pose.get("arm_fs") or {}, **{s_: fs_})
+        if rots_:
+            pose["item_rot"] = rots_
     # a contact point (a grip, a clasp, a hug) is kept exactly; a "free" move (5th item true: a supporting hand
     # changing place, a busy hand dropping for the action) is still cleared from the neighbours like a gesture
     exact = {s_: v for s_, v in hto.items() if not (len(v) > 4 and v[4])}
@@ -882,6 +1042,21 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
                 hands[s_] = (x_, sh[1] + U * LIFT_HAND[1])
                 kinds[s_] = "grip"
                 pose["elbow_down"] = sorted(set(pose.get("elbow_down") or ()) | {s_})   # the elbow low at its side
+    if clip and "item" in clip and C["kind"] == "human" and reach is None:
+        # Stage 0b: the clip's item in its main hand (a cup to drink from, a dumbbell); None: let go (thrown)
+        ci, mk = clip["item"], clip.get("main")
+        if mk in ("R", "L"):
+            for s_ in list(pose["held"]):
+                if s_ != mk and ci is not None and pose["held"][s_] == ci:
+                    del pose["held"][s_]                 # the item moves to the clip's hand
+                    if kinds.get(s_) == "grip" and s_ not in hto:
+                        kinds[s_] = "relax"
+            if ci is None:
+                pose["held"].pop(mk, None)
+            else:
+                pose["held"][mk] = ci
+                if kinds.get(mk, "relax") in ("relax", "open", "palm", "open-up"):
+                    kinds[mk] = "grip"
     if reach is not None:
         rx_, ry_, w, kind, item = reach
         gk = "R" if J0["depth"]["R"] <= J0["depth"]["L"] else "L"        # the near arm reaches (drawn on top)
@@ -904,7 +1079,12 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
             kinds[gk] = "grip"
     if clear and gesture not in NO_CLEAR:
         # no free arm's elbow pokes a neighbour: the contact hands (exact points, a reach) are left alone
+        keep_ = {s_: e_ for s_, e_ in (pose.get("elbow_at") or {}).items() if s_ in (pose.get("_clip_w") or {})}
         _clear_elbows(C, J0, pose, set(exact) | gripped | ({gk} if reach is not None else set()), clear)
+        if keep_:
+            # Stage 0b: a clip arm's elbow (clips.elbow_for) is exact like its hand: clearing never drops it
+            pose["elbow_at"] = dict(pose.get("elbow_at") or {}, **keep_)
+            pose["bend"] = {k_: b_ for k_, b_ in (pose.get("bend") or {}).items() if k_ not in keep_}
     return pose
 
 
@@ -1183,6 +1363,8 @@ GESTURE_HANDS = {"none": 0, "point": 1, "point-up": 1, "wave": 1, "facepalm": 1,
                  "hands-up": 2, "shrug": 2, "texting": 2, "namaste": 2, "pray": 2, "clap": 2, "snatch": 2,
                  "akimbo": 2, "cower": 2, "belly": 2, "arms-crossed": 2, "open-arms": 2, "hold": 2, "hands-low": 2,
                  "gyan": 2, "dhyana": 2, "scroll-read": 2}
+for _g in sorted(_clips.data_gestures()):          # Stage 0b data gestures: hands from their data
+    GESTURE_HANDS.setdefault(_g, len(_clips.get(_g)["hands"]))
 # two-hand gestures that leave no hand for a held item: it is not drawn while they play (texting / hold show it)
 HIDE_HELD = sorted(g for g, n in GESTURE_HANDS.items() if n == 2 and g not in PHONE_SLOT)
 
@@ -1667,6 +1849,9 @@ def gesture_targets(C, J, pose, gesture, side, t):
     chest = J["C"]
     if gesture in (None, "none", ""):
         pass
+    elif gesture in _clips.data_gestures():
+        # Stage 0b: a gesture from data (engine/library/clips: clap, wave, scratch-head, fist and the new ones)
+        _clips.gesture_into(C, J, pose, gesture, gk, ok, gs, t, hands, kinds, held)
     elif gesture == "point":
         hands[gk] = (sh[0] + gs * U * .93, sh[1] + U * .12 + 4 * s(t * 9))
         kinds[gk] = "point"
@@ -1703,15 +1888,9 @@ def gesture_targets(C, J, pose, gesture, side, t):
         for k, sgn in ((gk, gs), (ok, -gs)):
             hands[k] = (J["sh"][k][0] + sgn * U * .42, J["sh"][k][1] - U * .7 + 5 * s(t * 13 + (k == gk)))
             kinds[k] = "open-up"
-    elif gesture == "wave":
-        hands[gk] = (sh[0] + gs * U * .5 + 14 * s(t * 9), sh[1] - U * .62)
-        kinds[gk] = "open-up"
     elif gesture == "facepalm":
         hands[gk] = (head[0] + gs * rx * .05, head[1] + ry * .05)
         kinds[gk] = "palm-face"
-    elif gesture == "fist":
-        hands[gk] = (sh[0] + gs * U * .42, sh[1] + U * .3 + 10 * abs(s(t * 8)))
-        kinds[gk] = "fist"
     elif gesture == "shrug":
         for k, sgn in ((gk, gs), (ok, -gs)):
             hands[k] = (J["sh"][k][0] + sgn * U * .7, J["sh"][k][1] + U * .3)
@@ -1739,12 +1918,6 @@ def gesture_targets(C, J, pose, gesture, side, t):
         cy = chest[1] + C["torso"] * .22
         hands[gk] = (chest[0] + gs * 4 + dirx * 20 * abs(J["st"]), cy)
         hands[ok] = (chest[0] - gs * 4 + dirx * 20 * abs(J["st"]), cy)
-        kinds[gk], kinds[ok] = "palm", "palm"
-    elif gesture == "clap":
-        x = 10 + 26 * abs(s(t * 9))
-        cy = chest[1] + C["torso"] * .25
-        hands[gk] = (chest[0] + gs * x, cy)
-        hands[ok] = (chest[0] - gs * x, cy)
         kinds[gk], kinds[ok] = "palm", "palm"
     elif gesture == "snatch":
         for k, sgn in ((gk, gs), (ok, -gs)):
@@ -1775,9 +1948,6 @@ def gesture_targets(C, J, pose, gesture, side, t):
         hands[gk] = (chest[0] - gs * C["sw"] * .62, cy)
         hands[ok] = (chest[0] + gs * C["sw"] * .62, cy + 8)
         kinds[gk], kinds[ok] = "fist", "fist"
-    elif gesture == "scratch-head":
-        hands[gk] = (head[0] + gs * rx * .75, head[1] - ry * .75 + 4 * s(t * 18))
-        kinds[gk] = "fist"
     elif gesture == "hand-on-neck":
         hands[gk] = (head[0] + gs * rx * .25 - dirx * rx * .3, head[1] + ry * 1.15)
         kinds[gk] = "open-flat"
@@ -1998,6 +2168,8 @@ def solve(C, pose):
 
 TO_C_TRAVEL = 2.0              # G15: upper-arm lengths of hand travel over which a contact arm turns to its contact bend
 SWIVEL_HINT = .2               # G15 arm swivel bands (share of the elbow's swing between its two solutions): a hint
+ITEM_RACK = .12                # Stage 0b item_lift 1: the grips this many torsos under the shoulder line (front rack)
+ITEM_OVER = .93                # item_lift 2: the grips this share of the arm's reach over the shoulders
 SWIVEL_DOWN = .35              # this close to the shoulder -> hand line, a bend-down arm this close to vertical and a
 SWIVEL_REF = .3                # the same band for a gesture's reference bend (crisp: a static gesture keeps a clean
                                # elbow side; a turn is smoothed over the facing instead, BEND_TURN)
@@ -2272,6 +2444,14 @@ def draw_held(c, C, J, pose, s_, item, lw):
         c.restore()
         return
     off = _items.hold_of(item, (pose.get("item_params") or {}).get(item)) or off    # the state's own grip point
+    rot = (pose.get("item_rot") or {}).get(s_)
+    if rot:
+        # Stage 0b: a clip tips the item about the grip (a cup to the lips)
+        c.save(); c.translate(h[0], h[1]); c.rotate(rot)
+        c.translate(off[0] * r, off[1] * r)
+        draw_item(c, item, r, lw, (pose.get("item_params") or {}).get(item), None)
+        c.restore()
+        return
     ox, oy = h[0] + off[0] * r, h[1] + off[1] * r
     c.save(); c.translate(ox, oy)
     head = None
@@ -3752,6 +3932,39 @@ def _face(c, C, J, pose, lw):
             ex = rx * .98 * math.sin(a)
             yy = 12 * s + ((t * 60 + side * 9) % 40) * s
             ell_path(c, ex + side * 4, yy, 4 * s, 6 * s); fill_ink(c, "9be0ff", lw * .6)
+    if "tear-stream" in marks:
+        # Stage 0b crying hard: a wavy stream of tears from each visible eye down the cheek to the jaw
+        for side in (-1, 1):
+            a = ht + side * .42
+            if math.cos(a) < .1:
+                continue
+            ex = rx * .98 * math.sin(a) + side * 3 * s
+            y0, y1 = 10 * s, ry * .98
+            n_ = 7
+            pts_l, pts_r = [], []
+            for k in range(n_ + 1):
+                q = k / n_
+                yy = y0 + (y1 - y0) * q
+                wv = 3.2 * s * math.sin(q * 7.0 - t * 14 + side)
+                hw = (3.2 + 3.6 * q) * s
+                pts_l.append((ex + wv - hw, yy))
+                pts_r.append((ex + wv + hw, yy))
+            poly_path(c, pts_l + pts_r[::-1]); fill_ink(c, "8fd8ff", lw * .6)
+            yy = y1 + ((t * 70 + side * 13) % 26) * s
+            ell_path(c, ex, yy, 4.5 * s, 6.5 * s); fill_ink(c, "8fd8ff", lw * .6)
+    if "slap-mark" in marks:
+        # Stage 0b: a red hand print on the slapped cheek (the side towards the slapper: pose mark_side)
+        sd_ = 1 if pose.get("mark_side", 1) >= 0 else -1
+        a = ht + sd_ * .55
+        if math.cos(a) > -.2:
+            cx_, cy_ = rx * .9 * math.sin(a), ry * .34
+            col_ = mix(C["skin"], "e0303c", .55)
+            ell_path(c, cx_, cy_, 13 * s, 11 * s); src(c, col_); c.fill()
+            for k in range(4):
+                ang_ = -1.15 + k * .3
+                fx_, fy_ = cx_ + math.cos(ang_) * 13 * s * sd_ * -1, cy_ + math.sin(ang_) * 15 * s
+                c.save(); c.translate(fx_, fy_); c.rotate(ang_ * -sd_ * .4)
+                ell_path(c, 0, -7 * s, 3.6 * s, 9 * s); src(c, col_); c.fill(); c.restore()
     if "question" in marks:
         c.save(); c.translate(rx * 1.25 * (1 if sn >= 0 else -1), -ry * 1.05); c.scale(s, s)
         c.move_to(-9, -8); c.curve_to(-9, -22, 11, -22, 11, -8); c.curve_to(11, 2, 1, 2, 1, 12)

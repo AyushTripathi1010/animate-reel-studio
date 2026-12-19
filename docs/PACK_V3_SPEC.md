@@ -1879,6 +1879,31 @@ fist is on the spine, not on the pages; its box is the object the framing keeps 
 (the shaft's lean, radians; `rotate: {ha: .55}` tilts a canopy with it). The stethoscope's tubes are a light
 stroke over an ink outline, so they read on a dark suit and on a white coat.
 
+## Stage 0b: action clips
+
+One registry, `engine/library/clips/<id>.yaml`, holds every action clip: one-off moves (drink, sneeze, throw a
+chappal), loops (typing, dancing, bicep curls), played gestures (raise-hand, hold-ears) and two-person verbs (slap,
+ruler-hit, push; handshake and hug are the contact actions). `tools/export_catalog.py` lists them in `catalog.json`
+`engine.clips` (rows: id, kind, summary, aliases, item, roles; the `do` and verb keys; the syntax) and in CATALOG.md
+and PASTE_SHORT.md. A reel writes them the engine's way (EPISODE_FORMAT.md, Action clips):
+
+| Field | Accepted | Importer |
+|---|---|---|
+| line / cast `do` (also `clip`, `clips`) | a clip name, `{clip, at, dur, times, speed, sfx}`, `{<clip>: <at>}`, `{<clip>: {at, dur}}` or a list of these | the name by id, alias or nearest match (`drnik` -> `drink`, `chai-peena` -> `drink`, F `S04`; the engine's own `library.nearest`); any gesture name is also accepted (played once); a two-person clip named here is W `R03`, dropped, with "put it in the shot's action list"; unknown: W `R03`, dropped, with the list of clips; `at` / `dur` are v3 times (bare numbers are seconds, W `S07`) |
+| line / shot `action` `{clip: <verb>, who: [a, b]}` | `who: [a, b]` in role order, `roles: {<role>: <who>}`, or `with: <b>` (the speaker is `a`); `at`, `dur`, `speed`, `sfx` | the verb by id, alias or nearest match (`slpa` -> `slap`, `ruler` -> `ruler-hit`, F `S04`); names read as character ids; two different characters are required (W `R03`, dropped) |
+| line / shot `action` `{<clip>: ...}` | a clip name as the action key: `{slap: [a, b], at}`, `{drink: pappu}` | the same reading; a one-person clip becomes that character's cast `do:` (F `S04`; in lines mode the character must be on screen in the line, else W `R03`) |
+
+Clips are generic for every human character (the hand targets are measured on each body); a non-human character
+ignores them (the engine warns). Sound cues of a clip are synthesised on exact frames; `sfx: false` silences them.
+A two-person verb stands its characters at reach (the hitting hand just reaches the partner's cheek or palm) and
+draws the hitter in front of the partner for the whole shot; its hit pose, sound and fx share one frame. Played
+gestures blend in on the acting curve and back to the pose they came from. A clip file's keys (`via`, `overshoot`,
+`item_lift`, `wear.from`, fx `toward` / `back`, elbow rules) are described in EPISODE_FORMAT.md (Action clips); a
+file with a key in the wrong place (`tracks` in a one-person clip, `arms` at the top of a verb, a clip that moves
+nothing) loads with a warning. Pack clip names are read as above, so a new clip is accepted by name, alias or a
+near typo as soon as it is in the registry (`put-on-hedphones` -> `put-on-headphones`, `barbel-press` ->
+`barbell-press`).
+
 ## Stage 0d: screens and portraits
 
 One registry, `engine/library/screens/<id>.yaml`, holds every screen (`incoming-call`, `on-call`, `call-ended`,

@@ -475,6 +475,116 @@ of hands after a two-shot, `size: insert` with `focus: {who: bunty, part: hand}`
 plop or creak; a preset can redefine `contact-tap`, `contact-pat`, `contact-plop`, `contact-creak` under `sfx:`).
 Skill §8: show a handshake in a two-shot, then an insert of the hands, then faces.
 
+## Action clips (format 2)
+
+An action clip is a timed piece of acting stored as data (`engine/library/clips/<id>.yaml`): a one-off move with
+anticipation, action and settle (drink, sneeze, throw a chappal), a loop (typing, dancing, bicep curls) or a
+two-person verb (slap, hit with a ruler, push). Every clip works on every human character (kid, old, heavy, saree):
+its hand targets are measured on the character's own body (shoulder, mouth, ear, chest, the partner's cheek) in
+the character's own units, so nothing is drawn per character. Sound cues land on exact frames (the clip starts on
+a frame and a verb's hit is moved to a frame), and the `sfx:` names they use can be redefined in a preset.
+
+One-person clips go in a cast entry's `do:` list; two-person clips go in the shot's `action:` list:
+
+```yaml
+cast:
+  - who: pappu
+    do: [drink]                                     # starts at the shot start
+  - who: bunty
+    do:
+      - {clip: chew, at: "0.4s", dur: "2s"}         # a loop: dur, times: <n>, or until the shot ends
+      - {clip: sneeze, at: "2.6s"}                  # one-off clips run their own length (speed: 0.5-2 slows/speeds)
+      - {clip: wave, at: "3.4s"}                    # any gesture name plays once (anticipation, then settle)
+action:
+  - {clip: slap, who: [principal, pappu], at: "1.0s"}            # who: [first role, second role]
+  - {clip: ruler-hit, roles: {teacher: sir, student: chintu}, at: "2.2s"}
+```
+
+| key | meaning |
+|---|---|
+| `clip` | the clip id or an alias (`paani-peena`, `thappad`); a near typo is read as the nearest clip (reported) |
+| `at` | start (time spec; default 0: the shot start) |
+| `dur` | length: a loop repeats until it ends, a one-off clip is stretched to it |
+| `times` | loops only: this many cycles |
+| `speed` | 0.25-4, faster or slower |
+| `sfx` | `false`: the clip's sound cues are not played |
+| `who` / `roles` | verbs: the two characters (`who: [a, b]` in role order, or `roles: {role: id}`) |
+
+A clip that holds an item brings its own default (drink: a cup, read: a book, bicep-curl: a dumbbell, sing: a mic)
+unless the character already holds one it accepts (`held: glass` + `do: [drink]` drinks from the glass). Thrown
+items (`throw-chappal`) fly with physics; worn items (`put-on-headphones`) stay on after the clip. `handshake` and
+`hug` as clips are the contact actions above. The legacy gestures `wave`, `clap`, `fist` and `scratch-head` are
+drawn from the same clip files (`cast[].gesture` is unchanged and looks exactly as before).
+
+How clips play:
+
+* **Contact.** A verb with `space: reach` (slap, ruler-hit, push) stands its two characters so the hitting hand
+  just reaches the partner's anchor (the partner's cheek, palm or chest), and never closer than the two bodies
+  touching. The character whose hand lands on the partner is drawn in front of the partner for the whole shot, so
+  the contact is seen (the hand never goes behind the head). The hit key (`hit:`) lies on an exact frame: the
+  contact pose, its sound and its fx (an impact star, a slap mark) are all there on that one frame.
+* **Elbows.** The elbow follows the hand continuously (a small 3D arm: a hand close to the body is held out in
+  front, the elbow swivels through the camera instead of flipping sides). A key's `elbow:` (`down`, `out`, `in`,
+  `up`, `back`) is the side the elbow prefers on the way into that key; between two keys with different rules it
+  blends from one to the other. At the start and end of a clip the arm blends from and back to the character's
+  own pose, so nothing jumps.
+* **Played gestures.** A gesture played with `do:` (`wave`, `scratch-head`, any rig gesture) comes in on the acting
+  curve (anticipation, act, overshoot, settle) and goes back to exactly the pose it came from at its end.
+* **Face anchors on every body.** Offsets at the face (`mouth`, `nose`, `ear`) are best written in `hand_r` (the
+  character's hand size): the detail tier (Chanakya: a small head, large hands) then puts a cup rim on the lips, a mic
+  under the chin and fists beside the ears instead of over the eyes.
+
+Clip files (`engine/library/clips/<id>.yaml`) use these keys beyond the arm / body / face / sound / fx keyframes:
+
+| key | meaning |
+|---|---|
+| hand target `via: {to, dx, dy, units}` | a gesture's hand travels through this point on the way in (hold-ears: up beside the face, never across the eyes) |
+| `overshoot` | a gesture played with `do:`: how far it swings past its pose (0-0.3, default 0.08; 0: it lands exactly, e.g. hands on the ears) |
+| body channel `item_lift` | a two-hand item (barbell): 0 carried at the hips, 1 racked under the chin, 2 pressed overhead (the grips follow it) |
+| `wear: {u, item, keep, from}` | the clip puts a worn item on at `u`; with `from` the item is in the hands from that point and is carried onto the body (put-on-headphones) |
+| fx `toward: <px>` / `back: <px>` | a two-person clip's fx moved this far towards the partner / away (a slap's star on the slapped cheek) |
+| fx `part: hand` (verb) | on the hand held out towards the partner (a ruler's star on the palm) |
+| `tracks`, `roles` | two-person clips only (`kind: verb`); a one-person clip with them is warned about and puts its arms / body / face / sound / fx at the top level |
+
+<!-- CLIPS:BEGIN (generated by tools/gen_format_doc.py) -->
+| clip | kind | what it shows | item / roles | aliases |
+|---|---|---|---|---|
+| `burp` | one-off (1.4 s) | a loud burp after a meal, the chest puffs out, the mouth pops open, then an embarrassed or smug face |  | dakaar, belch, dakar |
+| `drink` | one-off (1.9 s) | raise a held cup, glass or bottle to the lips, tip the head back and gulp, then lower it with a satisfied face | cup | sip, peena, chai-peena, pee-lo, drinking |
+| `eat` | one-off (2.2 s) | pinch a bite, put it in the mouth and chew it with a happy face (food from a plate, tiffin or hand) |  | khana, khao, bite, eating, eat-hand |
+| `facepalm-slap` | one-off (1.3 s) | the hand swings up and slaps the own forehead (what did I do), the head knocked back, eyes shut |  | self-slap, forehead-slap, facepalm-hit, matha-pitna, khud-ko-thappad |
+| `fart` | one-off (1.6 s) | a sneaky fart, one knee lifts a little, a strained face then sweet relief, a green stink cloud behind (comic, nothing shown) |  | paad, gas, toot, fart-cloud |
+| `gulp` | one-off (1.1 s) | a nervous swallow when caught out, eyes wide, a sweat drop, the head bobs down with an audible gulp |  | nervous-gulp, thook-nigalna, swallow |
+| `namaste` | one-off (1.8 s) | palms pressed together at the chest with a small respectful bow, eyes softly closed, then back |  | pranam, namaskar, greet, bow |
+| `put-on-headphones` | one-off (1.6 s) | both hands lift headphones over the head and settle them on the ears, then a happy nod (they stay on) |  | headphones-on, wear-headphones, headphone-lagana, music-on |
+| `sneeze` | one-off (1.6 s) | the build-up of a sneeze (head back, aah, aah) then a big choo forward with a spray, hand at the nose |  | chheenk, chhink, achoo, sneezing |
+| `throw-chappal` | one-off (1.3 s) | wind up behind the head and hurl a chappal (or any held thing) forward, it flies off (mummy's weapon) | slipper | chappal-fenkna, throw-slipper, throw, fenko, chappal-throw |
+| `clap` | played gesture (cycle 0.349 s) | both hands clap in front of the chest, again and again |  | clapping, applause, taali |
+| `fist` | played gesture (cycle 0.39 s) | a fist pumped beside the shoulder (victory, anger); with a strike item it raises the item to hit |  | fist-pump, punch-air, mukka |
+| `hold-ears` | played gesture (cycle 1 s) | punishment pose, the arms crossed in front of the chin, each hand holding the opposite ear (kaan pakadna) |  | kaan-pakdo, ear-hold, hold-ear, sorry-ears, punishment |
+| `raise-hand` | played gesture (cycle 1 s) | one hand raised straight up, palm forward (asking to speak, "present sir", volunteering) |  | hand-up, raise, haath-uthao, present-sir, ask |
+| `scratch-head` | played gesture (cycle 0.35 s) | one hand scratches the top of the head (confused, thinking) |  | head-scratch, sir-khujana, scratch |
+| `wave` | played gesture (cycle 0.7 s) | one hand raised beside the head, waving side to side (hello / bye) |  | hello, bye, hi, wave-hand |
+| `barbell-press` | loop (cycle 2.2 s) | pressing a barbell from the chest up over the head and down again (standing press), straining at the top | barbell | bench-press, press, weightlifting, barbell-lift, overhead-press, weights |
+| `bicep-curl` | loop (cycle 1.4 s) | biceps curls with a dumbbell, the elbow pinned at the side, a strained face at the top of each curl | dumbbell | curl, dumbbell-curl, biceps, gym-curl, dumbbell |
+| `chew` | loop (cycle 0.5 s) | chewing with the mouth opening and closing, the head bobbing a little (loops until its end) |  | chewing, chabana, munch |
+| `cry-hard` | loop (cycle 1.1 s) | crying hard, streams of tears, shoulders heaving with sobs, a hand wiping the eyes |  | rona, sob, crying, bawl, ro-ro-ke |
+| `dance-bhangra` | loop (cycle 1 s) | bhangra-style dance, both arms up with hands open, shoulders bouncing, knees lifting in turn |  | bhangra, punjabi-dance, balle-balle, dance |
+| `dance-disco` | loop (cycle 1.2 s) | disco dance, one finger points up to the sky then down across the body, the other hand on the hip, hips swaying |  | disco, retro-dance, point-dance, groove |
+| `ear-squats` | loop (cycle 1.5 s) | punishment sit-ups (uthak-baithak) holding both ears with crossed arms, squatting down and up |  | uthak-baithak, sit-ups-ears, punishment-squats |
+| `laugh-hard` | loop (cycle 0.9 s) | laughing hard, doubled over with a hand on the belly, the other slapping the knee, rocking back and forth |  | hasna, lol, rofl, haha, crack-up, laugh-out-loud |
+| `read` | loop (cycle 3 s) | reading an open book (or notebook, paper) held in front of the chest, head down, eyes moving, a page turned | book | reading, padhna, study, read-book |
+| `sing` | loop (cycle 1.6 s) | singing into a hand-held mic, the free arm out with feeling, swaying to the music (karaoke, stage) | mic | singing, gaana, karaoke, sing-mic, mic-gaana |
+| `squat` | loop (cycle 1.6 s) | bodyweight squats, the hips drop deep with the arms out in front for balance, then stand up again |  | squats, baithak, sit-up-down, exercise |
+| `talk-on-phone` | loop (cycle 2.4 s) | on a phone call, the phone at the ear, the free hand explaining, nodding and shifting weight while talking | phone | phone-call, phone-pe-baat, call, phone-talk, calling |
+| `typing` | loop (cycle 0.5 s) | both hands tap a keyboard in front of the body, fingers busy, head down at the screen (office, laptop) |  | type, typing-keyboard, keyboard, likhna-computer, work-laptop |
+| `handshake` | two-person (2 s) | the contact verb handshake as a clip name (offer, hesitate, clasp, two or three bounces, release) | offerer > taker | hath-milana, shake-hands, haath-milao |
+| `hug` | two-person (2.2 s) | the contact verb hug as a clip name (lean in, arms wrap, a squeeze with two back pats, release) | a > b | gale-milna, jhappi, embrace, jaadu-ki-jhappi |
+| `push` | two-person (1.3 s) | both hands shove the partner's chest, the partner staggers back off balance | pusher > pushed | dhakka, shove, dhakka-dena, push-away |
+| `ruler-hit` | two-person (2 s) | the teacher raises a ruler and smacks the student's held-out palm, the student snatches the hand back and winces | teacher > student | ruler, ruler-maar, scale-se-maar, palm-hit, teacher-hit, cane |
+| `slap` | two-person (1.4 s) | an open-hand slap across the partner's cheek, the head snaps away with a red hand mark (slapstick) | slapper > victim | thappad, chanta, jhapad, slap-face |
+<!-- CLIPS:END -->
+
 ## Acting (format 2)
 
 Every character acts on its own; the episode only names the moods (video-direction skill §9).
@@ -891,7 +1001,7 @@ Every key the engine reads, set by set (any other key is reported as unknown):
 
 - **Episode (top level):** `background_people`, `captions`, `character_defs`, `characters`, `cliffhanger`, `contacts`, `created`, `description`, `end`, `format`, `fps`, `genre`, `id`, `language`, `loop`, `music`, `next`, `notes`, `part`, `publish`, `renderer`, `resolution`, `series`, `shots`, `sound`, `tags`, `target_seconds`, `title`, `updated`
 - **Shot (`shots[]`):** `action`, `angle`, `background`, `background_people`, `beat`, `beep`, `bg`, `camera`, `caption`, `captions`, `cast`, `cross`, `cut`, `dialogue`, `direction`, `effects`, `focus`, `fx`, `grade`, `id`, `insert`, `lead_in`, `light`, `location`, `min_seconds`, `music`, `notes`, `over`, `pass`, `phases`, `physics`, `pov`, `props`, `react`, `rim`, `sfx`, `shotlist`, `size`, `sound`, `speaker`, `split`, `style`, `tail`, `time`, `transition`, `type`, `zoom_punch`
-- **Cast entry (`shots[].cast[]`):** `chair`, `crouch`, `enter`, `exit`, `facing`, `flip`, `floor`, `gesture`, `gesture_side`, `ground`, `held`, `hide`, `listen`, `look`, `lotus`, `mood`, `move`, `opacity`, `pose`, `position`, `safe`, `scale`, `scroll`, `seated`, `shadow`, `show`, `still`, `talking`, `tilt`, `time_offset`, `walk`, `wear`, `weight`, `who`, `x`, `y`, `z`
+- **Cast entry (`shots[].cast[]`):** `chair`, `crouch`, `do`, `enter`, `exit`, `facing`, `flip`, `floor`, `gesture`, `gesture_side`, `ground`, `held`, `hide`, `listen`, `look`, `lotus`, `mood`, `move`, `opacity`, `pose`, `position`, `safe`, `scale`, `scroll`, `seated`, `shadow`, `show`, `still`, `talking`, `tilt`, `time_offset`, `walk`, `wear`, `weight`, `who`, `x`, `y`, `z`
 - **Group reaction (`react:`):** `at`, `except`, `gap`, `gesture`, `leader`, `mood`, `who`
 - **Walk (`cast[].walk`):** `at`, `dir`, `end`, `facing`, `from`, `lead`, `pace`, `phase`, `start`, `steps`, `to`
 - **Phase (`phases[]`):** `background`, `bg`, `camera`, `cast`, `effects`, `location`, `props`, `start`, `type`
@@ -941,7 +1051,7 @@ Every key the engine reads, set by set (any other key is reported as unknown):
 
 **Voice effects (`effects[].name`, change the line's audio):** `speaker-echo`, `phone-voice`, `reverb`, `robot-voice`
 
-**Synth sfx types (usable directly as `sfx[].name` with params):** `tone`, `slide`, `thud`, `whoosh`, `noise`, `riser`, `chord`, `heartbeat`, `beep`, `bell`, `glitch`, `wind`, `sub-drop`, `hit`, `file`
+**Synth sfx types (usable directly as `sfx[].name` with params):** `tone`, `slide`, `thud`, `whoosh`, `noise`, `riser`, `chord`, `heartbeat`, `beep`, `bell`, `glitch`, `wind`, `sub-drop`, `hit`, `buzz`, `file`
 
 **Music instruments (`music.instrument`):** `pluck`, `piano`, `pad`, `drone`, `pulse`, `none`
 
@@ -971,7 +1081,7 @@ Every key the engine reads, set by set (any other key is reported as unknown):
 
 **Caption positions (preset `captions.position`):** `top`, `middle`, `bottom`
 
-**FX accents (`fx[].id`, format 2):** `pow`, `impact-star`, `dust-cloud`, `sweat`, `rain`, `fog`, `fireflies`, `sparkles`, `hearts`
+**FX accents (`fx[].id`, format 2):** `pow`, `impact-star`, `dust-cloud`, `sweat`, `rain`, `fog`, `fireflies`, `sparkles`, `hearts`, `stink-cloud`, `spray`
 
 **Data insert kinds (`insert.kind`, format 2):** `bar_chart`, `count_up`, `scale_compare`, `timeline`
 
@@ -981,9 +1091,9 @@ Every key the engine reads, set by set (any other key is reported as unknown):
 
 **Moods (`cast[].mood`, format 2; `grin`, `shock`, `thinking`, `shy` are aliases):** `idle`, `happy`, `angry`, `scared`, `shocked`, `smug`, `sad`, `cry`, `love`, `determined`, `confused`, `suspicious`, `evil`, `laugh`, `embarrassed`, `secretive`, `dead`, `calm`, `gentle`, `smile`, `knowing`, `stern`, `meditative`, `grin`, `shock`, `thinking`, `shy`
 
-**Gestures (`cast[].gesture`, format 2):** `none`, `point`, `point-up`, `hands-up`, `wave`, `facepalm`, `fist`, `shrug`, `thumbs-up`, `phone`, `texting`, `namaste`, `pray`, `clap`, `snatch`, `chin`, `akimbo`, `salute`, `cower`, `belly`, `arms-crossed`, `scratch-head`, `hand-on-neck`, `open-arms`, `hold`, `hands-low`, `hold-rail`, `hand-on-hip`, `abhaya`, `gyan`, `dhyana`, `scroll-read`, `explain`
+**Gestures (`cast[].gesture`, format 2):** `none`, `point`, `point-up`, `hands-up`, `wave`, `facepalm`, `fist`, `shrug`, `thumbs-up`, `phone`, `texting`, `namaste`, `pray`, `clap`, `snatch`, `chin`, `akimbo`, `salute`, `cower`, `belly`, `arms-crossed`, `scratch-head`, `hand-on-neck`, `open-arms`, `hold`, `hands-low`, `hold-rail`, `hand-on-hip`, `abhaya`, `gyan`, `dhyana`, `scroll-read`, `explain`, `hold-ears`, `raise-hand`
 
-**Two-hand gestures (no `held` item is drawn while they play; `texting` and `hold` show one item):** `akimbo`, `arms-crossed`, `belly`, `clap`, `cower`, `dhyana`, `gyan`, `hands-low`, `hands-up`, `namaste`, `open-arms`, `pray`, `scroll-read`, `shrug`, `snatch`
+**Two-hand gestures (no `held` item is drawn while they play; `texting` and `hold` show one item):** `akimbo`, `arms-crossed`, `belly`, `clap`, `cower`, `dhyana`, `gyan`, `hands-low`, `hands-up`, `hold-ears`, `namaste`, `open-arms`, `pray`, `scroll-read`, `shrug`, `snatch`
 
 **Shot sizes (`size:`, format 2):** `wide`, `full`, `medium`, `close-up`, `ecu`, `insert`, `two-shot`, `ots`, `pov`, `split`
 

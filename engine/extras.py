@@ -288,7 +288,12 @@ def scene_layers(R, si, t, d, base, dyn, cast, tel=None):
             if a is None:
                 continue          # the character is not on screen on this frame
             part = p.get("part") or DEFAULT_PART.get(p["id"], "face")
-            pt, box = anchor_point(a, part, p.get("hand"))
+            hand = p.get("hand")
+            if part == "hand" and hand is None and A.get(p.get("_toward")) is not None and len(a["hands"]) > 1:
+                # a two-person clip's fx on a hand: the hand held out towards the partner (a ruler on the palm)
+                ox_ = _centre(A[p["_toward"]]["body"])[0]
+                hand = min(range(len(a["hands"])), key=lambda k_: abs(_centre(a["hands"][k_])[0] - ox_))
+            pt, box = anchor_point(a, part, hand)
             anc = {"pt": pt, "box": box, "scale": a["scale"]}
         sp = fx_mod.space_of(p)
 

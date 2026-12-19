@@ -1,0 +1,20 @@
+id: bicep-curl
+kind: loop
+summary: biceps curls with a dumbbell, the elbow pinned at the side, a strained face at the top of each curl
+aliases: [curl, dumbbell-curl, biceps, gym-curl, dumbbell]
+tags: [gym, fitness]
+cycle: 1.4
+item: {accept: [dumbbell], default: dumbbell}
+arms:
+  main:
+    - {u: 0.0, to: hip, dx: 0.35, dy: 0.15, units: sw, hand: grip}
+    - {u: 0.5, to: shoulder, dx: 0.2, dy: 0.12, units: U, hand: grip}
+    - {u: 1.0, to: hip, dx: 0.35, dy: 0.15, units: sw, hand: grip}
+body:
+  - {u: 0.0, lean: 0.0}
+  - {u: 0.5, lean: -0.03, hp: 0.06}
+  - {u: 1.0, lean: 0.0}
+face:
+  - {from: 0.35, to: 0.65, mouth: teeth, eyes: closed}
+sound:
+  - {u: 0.5, name: clip-grunt, synth: {type: thud, f0: 160, f1: 110, dur: 0.1, decay: 10, vol: 0.2}}

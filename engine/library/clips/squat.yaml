@@ -1,0 +1,21 @@
+id: squat
+kind: loop
+summary: bodyweight squats, the hips drop deep with the arms out in front for balance, then stand up again
+aliases: [squats, baithak, sit-up-down, exercise]
+tags: [gym, fitness, school]
+cycle: 1.6
+arms:
+  main:
+    - {u: 0.0, to: hip, dx: 0.5, dy: 0.2, units: sw, hand: fist}
+    - {u: 0.5, to: shoulder, dx: 0.1, dy: 0.05, fwd: 0.85, units: U, hand: fist, elbow: out}
+    - {u: 1.0, to: hip, dx: 0.5, dy: 0.2, units: sw, hand: fist}
+  other:
+    - {u: 0.0, to: hip, dx: 0.5, dy: 0.2, units: sw, hand: fist}
+    - {u: 0.5, to: shoulder, dx: 0.1, dy: 0.05, fwd: 0.85, units: U, hand: fist, elbow: out}
+    - {u: 1.0, to: hip, dx: 0.5, dy: 0.2, units: sw, hand: fist}
+body:
+  - {u: 0.0, squat: 0.0, lean: 0.0}
+  - {u: 0.5, squat: 1.0, lean: 0.1, hp: -0.05}
+  - {u: 1.0, squat: 0.0, lean: 0.0}
+face:
+  - {from: 0.4, to: 0.6, mouth: teeth}

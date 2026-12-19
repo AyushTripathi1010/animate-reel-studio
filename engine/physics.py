@@ -65,7 +65,11 @@ def _f(v, default):
 
 def spawn_time(b, d):
     try:
-        return max(0.0, min(d, tsec(b.get("at", 0), d) or 0.0))
+        # _plus: seconds after `at` (a thrown item from an action clip, engine/clips.py)
+        t0 = tsec(b.get("at", 0), d) or 0.0
+        if b.get("_fps"):                    # on the frame grid, as the clip's own start (clips._start)
+            t0 = math.ceil(t0 * float(b["_fps"]) - 1e-6) / float(b["_fps"])
+        return max(0.0, min(d, t0 + float(b.get("_plus", 0.0) or 0.0)))
     except (TypeError, ValueError):
         return 0.0
 
@@ -487,7 +491,7 @@ def check(where, ph, v2, errs, warns, cast_ids=()):
             errs.append(f"{bw}: must be a mapping")
             continue
         for k in b:
-            if k not in BODY_KEYS:
+            if k not in BODY_KEYS and not str(k).startswith("_"):
                 warns.append(f"{bw}: unknown key '{k}' (ignored)")
         bi = body_item(b.get("item", "box"))
         if bi is None:

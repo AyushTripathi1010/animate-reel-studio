@@ -1,0 +1,19 @@
+id: fart
+kind: move
+summary: a sneaky fart, one knee lifts a little, a strained face then sweet relief, a green stink cloud behind (comic, nothing shown)
+aliases: [paad, gas, toot, fart-cloud]
+tags: [comedy]
+dur: 1.6
+hit: 0.46
+body:
+  - {u: 0.2, lean: 0.04, crouch: 0.0}
+  - {u: 0.4, lean: 0.08, crouch: 0.1, lift_other: 0.25}
+  - {u: 0.55, lean: 0.03, crouch: 0.02, lift_other: 0.0}
+  - {u: 1.0, lean: 0.0}
+face:
+  - {from: 0.2, to: 0.46, eyes: closed, mouth: flat}
+  - {from: 0.48, to: 1.0, mood: smug}
+sound:
+  - {u: 0.46, name: clip-fart, synth: {type: buzz, f0: 95, f1: 62, dur: 0.55, vol: 0.5, flutter: 31}}
+fx:
+  - {u: 0.5, id: stink-cloud, part: body, dy: 70, back: 60, scale: 0.9, dur: 1.4}

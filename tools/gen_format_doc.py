@@ -11,6 +11,7 @@ Generated blocks (between `<!-- NAME:BEGIN ... -->` and `<!-- NAME:END -->`):
     SCHEMA    every key the engine reads, set by set
     OPTIONS   every allowed value (format 1 and format 2)
     SHOTLIST  the example episode as shot-list text (skill §14)
+    CLIPS     the action clips (engine/library/clips: one-person moves and loops, two-person verbs)
     EXAMPLE   the complete example episode (samples/v2_college_comedy.yaml)
 """
 import sys
@@ -26,6 +27,7 @@ from engine import (camera, contact, direction_check, framing, fx, inserts, phys
 from engine import locations as locations_mod  # noqa: E402
 from engine import items as items_mod  # noqa: E402
 from engine import screens as screens_mod  # noqa: E402
+from engine import clips as clips_mod  # noqa: E402
 
 DOC = ROOT / "EPISODE_FORMAT.md"
 EXAMPLE = ROOT / "samples" / "v2_college_comedy.yaml"
@@ -280,9 +282,21 @@ def example_block():
     return "```yaml\n" + text + "\n```"
 
 
+def clips_block():
+    rows = clips_mod.catalog()
+    kind_txt = {"move": "one-off", "gesture": "played gesture", "loop": "loop", "verb": "two-person"}
+    out = ["| clip | kind | what it shows | item / roles | aliases |", "|---|---|---|---|---|"]
+    for r in sorted(rows, key=lambda r_: (["move", "gesture", "loop", "verb"].index(r_["kind"]), r_["id"])):
+        extra = " > ".join(r["roles"]) if r.get("roles") else (r.get("item") or "")
+        t = f"{r['dur']:g} s" if "dur" in r else f"cycle {r['cycle']:g} s"
+        out.append(f"| `{r['id']}` | {kind_txt[r['kind']]} ({t}) | {r['summary']} | {extra} | "
+                   f"{', '.join(r.get('aliases') or [])} |")
+    return "\n".join(out)
+
+
 BLOCKS = (("RULES", rules_block), ("SAFEBOX", safebox_block), ("CHECKLIST", checklist_block),
           ("SCHEMA", schema_block), ("OPTIONS", options_block), ("SHOTLIST", shotlist_block),
-          ("EXAMPLE", example_block))
+          ("EXAMPLE", example_block), ("CLIPS", clips_block))
 
 
 def render(doc):

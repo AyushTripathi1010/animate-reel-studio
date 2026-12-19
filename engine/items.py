@@ -573,6 +573,28 @@ def _head_frame(c, C, J):
     return v, "rx", ears
 
 
+def _carried_head_frame(c, C, J, k):
+    """Stage 0b (a clip putting headphones on): the head frame carried towards the two hands by k (1: the ear cups
+    in the hands, spread to them; 0: on the head), so the item is seen in the hands before it settles on the ears."""
+    rx, ry = C["head_rx"], C["head_ry"]
+    ht = J["ht"]
+    hR, hL = J["hand"]["R"], J["hand"]["L"]
+    mx, my = (hR[0] + hL[0]) / 2, (hR[1] + hL[1]) / 2
+    ex = max(rx * abs(math.cos(ht)), rx * .3)
+    sx = max(.75, min(2.0, abs(hR[0] - hL[0]) / 2 / ex))
+    ox, oy = mx, my - CARRY_CUP_Y * rx
+    hx, hy = J["head"]
+    c.translate(hx + (ox - hx) * k, hy + (oy - hy) * k)
+    c.rotate(J["head_rot"] * (1 - k))
+    c.scale(1 + (sx - 1) * k, 1.0)
+    v = {"rx": rx, "ry": ry, "ex": rx * math.cos(ht), "fx": rx * math.sin(ht), "s": C.get("hs", 1.0)}
+    ears = [(s_, s_ * v["ex"], -s_ * math.sin(ht), 1.0) for s_ in (-1, 1)]
+    return v, "rx", ears
+
+
+CARRY_CUP_Y = .25          # an ear cup's centre under the head centre (rx): where a carrying hand holds it
+
+
 def _face_frame(c, C, J, pose):
     from . import rig
     try:
@@ -724,7 +746,10 @@ def draw_worn(c, C, J, pose, lw, layer, s_=None):
         else:
             pass_ = "near"
         c.save()
-        if fr == "head":
+        k_ = float((prm or {}).get("_carry", 0.0) or 0.0) if fr == "head" else 0.0
+        if k_ > 0 and J.get("hand"):
+            got = _carried_head_frame(c, C, J, k_)
+        elif fr == "head":
             got = _head_frame(c, C, J)
         elif fr == "face":
             got = _face_frame(c, C, J, pose)

@@ -264,6 +264,8 @@ def space(out, shot, d):
     mark): too far apart to reach -> both step in symmetrically; too close (bodies overlapping) -> apart. The
     character's own resting x is kept for everyone else."""
     acts = [a for a in _acts(shot, d) if a["kind"] in ("give", "handshake", "hug") and a.get("b")]
+    from . import clips
+    acts += clips.space_acts(shot, d)        # Stage 0b two-person clips (slap, push...): within reach too
     if not acts:
         return
     by = {}
@@ -286,7 +288,31 @@ def space(out, shot, d):
         kL, kR = L["k"], Rt["k"]
         fL = _front(CL, fl, 1) * kL                     # design units from the root to the chest front
         fR = -_front(CR, -fl, -1) * kR
-        if a["kind"] == "hug":
+        if a["kind"] == "reach":
+            # Stage 0b one-way reach (clips.space_acts): the actor's hand reaches the partner's aimed point (a
+            # cheek, a palm, the chest) inside REACH of its arm, the two bodies never overlapping; where both cannot
+            # hold (a tall actor and a small partner), the bodies stay apart and the arm stretches what it can
+            from . import clips
+            Ac, Bc = (A, B)
+            fa = fl if Ac is L else -fl
+            _, JA = rest_J(Ac["C"], fa)
+            _, JB = rest_J(Bc["C"], -fa)
+            sgA = 1.0 if Ac is L else -1.0                       # the partner's side, seen from the actor
+            shA = (max if Ac is L else min)(JA["sh"]["R"][0], JA["sh"]["L"][0])
+            shAy = JA["sh"]["R"][1]
+            key = a["key"]
+            armB = "R" if (JB["sh"]["R"][0] - JB["sh"]["L"][0]) * -sgA > 0 else "L"
+            pB = clips.anchor(Bc["C"], JB, key["partner"], armB, -sgA)
+            UB = clips._unit(Bc["C"], key["units"])
+            bx, by = pB[0] - sgA * key["dx"] * UB, pB[1] + key["dy"] * UB
+            kA, kB = Ac["k"], Bc["k"]
+            r = (Ac["C"]["upper"] + Ac["C"]["fore"]) * kA * REACH
+            dy = (Bc["root"][1] + by * kB) - (Ac["root"][1] + shAy * kA)
+            dxr = math.sqrt(max(r * r - dy * dy, 0.0))
+            # horizontal shoulder -> point distance = gap - sgA x shA x kA + sgA x bx x kB (gap along sgA)
+            gmax = dxr + sgA * shA * kA - sgA * bx * kB
+            gmin = fL + fR + 6 * (kL + kR)
+        elif a["kind"] == "hug":
             # they stand a short step apart facing each other; leaning in closes the rest (contact.apply)
             gmin = fL + fR + 4 * (kL + kR)
             gmax = fL + fR + 34 * (kL + kR)
@@ -318,7 +344,10 @@ def space(out, shot, d):
             gmax = min(gmax, dxc + span + shL_far - shR_far)
             gmin = min(gmin, gmax * .95)
         gap = Rt["root"][0] - L["root"][0]
-        want = min(max(gap, gmin), gmax) if gmin <= gmax else (gmin + gmax) / 2
+        if a["kind"] == "reach":
+            want = min(max(gap, gmin), gmax) if gmin <= gmax else gmin
+        else:
+            want = min(max(gap, gmin), gmax) if gmin <= gmax else (gmin + gmax) / 2
         if abs(want - gap) < 1e-6:
             continue
         mv = (want - gap) / 2
@@ -489,6 +518,8 @@ def apply(out, shot, t, d, R=None, framed=False):
         st["_contact"] = states
         if st.get("act_sit") and not st.get("chair"):
             seated_chair(st)
+    from . import clips
+    clips.apply(out, shot, t, d, R, framed)      # Stage 0b action clips (after the contact verbs: they own arms)
     return states
 
 
@@ -508,6 +539,8 @@ def look_windows(shot, who, d):
             t1 = min(d, a["at"] + a["dur"] + LOOK_OUT)
             if t1 > t0:
                 out.append((t0, t1, other))
+    from . import clips
+    out += clips.look_windows(shot, who, d)      # Stage 0b two-person clips
     return out
 
 
@@ -1430,7 +1463,7 @@ def _r(p):
 
 
 # ------------------------------------------------------------------ audio
-def sfx_events(shot, d, preset=None):
+def sfx_events(shot, d, preset=None, fps=None):
     """[(t seconds into the shot, sfx name, recipe, gain)] for the shot's contact actions: a tap when the receiver
     takes the object, a pat on every handshake bounce (the first loudest), two back pats in a hug's squeeze, a plop
     when the chair takes a sitter, a creak as it lets go."""
@@ -1461,6 +1494,8 @@ def sfx_events(shot, d, preset=None):
         elif a["kind"] == "stand":
             add(a["at"] + .38 * a["dur"], "contact-creak")
         out[n0:] = [e for e in out[n0:] if 0.0 <= e[0] < d]
+    from . import clips
+    out += clips.sfx_events(shot, d, preset, fps)     # Stage 0b clip sound cues, each on its key's frame
     return out
 
 
@@ -1477,6 +1512,10 @@ def check_shot(s, cast_ids, where):
         w = f"{where} action {i + 1}"
         if not isinstance(a, dict):
             errs.append(f"{w}: must be a mapping like {{give: {{from, to, item}}, at, dur}}")
+            continue
+        if a.get("clip") is not None and not any(k in a for k in KINDS):
+            from . import clips
+            clips.check_action(w, a, cast_ids, errs, [])       # Stage 0b: a two-person clip (slap, push...)
             continue
         kinds = [k for k in KINDS if k in a]
         if len(kinds) != 1:

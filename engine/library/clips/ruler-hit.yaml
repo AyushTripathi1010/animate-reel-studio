@@ -1,0 +1,53 @@
+id: ruler-hit
+kind: verb
+summary: the teacher raises a ruler and smacks the student's held-out palm, the student snatches the hand back and winces
+aliases: [ruler, ruler-maar, scale-se-maar, palm-hit, teacher-hit, cane]
+tags: [school, punishment, comedy]
+roles: [teacher, student]
+dur: 2.0
+hit: 0.58
+space: reach
+tracks:
+  teacher:
+    mood: angry
+    item: {accept: [ruler, lathi, belan], default: ruler}
+    arms:
+      main:
+        - {u: 0.0, at: home}
+        - {u: 0.2, to: shoulder, dx: 0.6, dy: 0.25, fwd: 0.1, units: U, hand: grip, elbow: out, rot: 1.2}     # out to the side first (the hand never passes the shoulder)
+        - {u: 0.4, to: shoulder, dx: -0.05, dy: -0.85, fwd: -0.1, units: U, hand: grip, elbow: out, rot: 3.5}
+        - {u: 0.45, to: shoulder, dx: -0.05, dy: -0.88, fwd: -0.15, units: U, hand: grip, elbow: out, rot: 3.7}
+        - {u: 0.58, to: partner:palm, dx: 4.2, dy: -1.6, units: hand_r, hand: grip, elbow: out, rot: 1.35, ease: in}     # fastest at the contact
+        - {u: 0.68, to: partner:palm, dx: 4.0, dy: -2.8, units: hand_r, hand: grip, elbow: out, rot: 1.0}
+        - {u: 1.0, at: home}
+    body:
+      - {u: 0.45, lean: -0.03}
+      - {u: 0.6, lean: 0.08, ease: snap}
+      - {u: 0.85, lean: 0.0}
+  student:
+    mood: scared
+    arms:
+      main:
+        - {u: 0.0, at: home}
+        - {u: 0.3, to: shoulder, dx: 0.42, dy: 0.52, fwd: 0.15, units: U, hand: open-up, elbow: down}
+        - {u: 0.58, to: shoulder, dx: 0.42, dy: 0.52, fwd: 0.15, units: U, hand: open-up, elbow: down, jitter: 0.08}
+        - {u: 0.62, to: shoulder, dx: 0.4, dy: 0.56, fwd: 0.15, units: U, hand: open-up, elbow: down, ease: out}
+        - {u: 0.74, to: chest-other, dx: 0.0, dy: 0.2, units: torso, hand: fist, ease: out}
+        - {u: 0.82, to: chest-other, dx: 0.0, dy: 0.25, units: torso, hand: fist}
+        - {u: 1.0, at: home}
+      other:
+        - {u: 0.6, at: home}
+        - {u: 0.68, to: chest-other, dx: 0.1, dy: 0.15, units: torso, hand: open, ease: snap}
+        - {u: 0.85, to: chest-other, dx: 0.1, dy: 0.2, units: torso, hand: open}
+        - {u: 1.0, at: home}
+    body:
+      - {u: 0.5, crouch: 0.0, hp: 0.0}
+      - {u: 0.62, crouch: 0.18, hp: -0.12, lean_x: -0.04, ease: snap}
+      - {u: 0.9, crouch: 0.05, hp: 0.0, lean_x: 0.0}
+    face:
+      - {from: 0.0, to: 0.58, eyes: closed}
+      - {from: 0.58, to: 1.0, mood: cry}
+    sound:
+      - {u: 0.58, name: clip-whack, synth: {type: hit, dur: 0.1, decay: 24, vol: 0.7, smooth: 2, seed: 17}}
+    fx:
+      - {u: 0.58, id: impact-star, part: hand, scale: 0.6, sound: false}

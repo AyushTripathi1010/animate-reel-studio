@@ -1,0 +1,28 @@
+id: drink
+kind: move
+summary: raise a held cup, glass or bottle to the lips, tip the head back and gulp, then lower it with a satisfied face
+aliases: [sip, peena, chai-peena, pee-lo, drinking]
+tags: [eat-drink, home, office]
+dur: 1.9
+item: {accept: [cup, glass, bottle, steel-bottle, baby-bottle], default: cup}
+# offsets in hand_r: the cup scales with the hand, so its rim lands on the lips on every body (a detail-tier
+# head is small next to its hand: offsets in head units put the cup over the eyes)
+arms:
+  main:
+    - {u: 0.0, at: home}
+    - {u: 0.3, to: mouth, dx: 2.0, dy: 1.3, units: hand_r, hand: grip, rot: 0.25}
+    - {u: 0.42, to: mouth, dx: 1.75, dy: 0.85, units: hand_r, hand: grip, rot: 1.05}
+    - {u: 0.74, to: mouth, dx: 1.75, dy: 0.85, units: hand_r, hand: grip, rot: 1.15, ease: linear}
+    - {u: 0.86, to: mouth, dx: 2.2, dy: 1.6, units: hand_r, hand: grip, rot: 0.2}
+    - {u: 1.0, at: home}
+body:
+  - {u: 0.3, hp: 0.05}
+  - {u: 0.45, hp: 0.38, lean: -0.03}
+  - {u: 0.74, hp: 0.4, lean: -0.03}
+  - {u: 0.9, hp: 0.0, lean: 0.0}
+face:
+  - {from: 0.4, to: 0.78, eyes: closed, mouth: closed}
+  - {from: 0.84, to: 1.0, mouth: grin, smile: 0.4}
+sound:
+  - {u: 0.47, every: 0.26, until: 0.74, name: clip-gulp, synth: {type: thud, f0: 210, f1: 95, dur: 0.08, decay: 11, vol: 0.32}}
+  - {u: 0.88, name: clip-aah, synth: {type: slide, f0: 330, f1: 250, dur: 0.22, vol: 0.06}}

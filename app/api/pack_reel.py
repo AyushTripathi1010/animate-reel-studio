@@ -29,7 +29,7 @@ LINE_KEYS = {"speaker", "text", "dialogue", "style", "emotion", "mood", "directi
              "background", "beep", "caption", "lang", "say", "shot", "size", "angle", "gesture", "held", "action",
              "sfx", "reaction", "punch", "pause_before", "min_seconds", "silent", "voiceover", "walk", "enter",
              "exit", "seated", "chair", "pose", "camera", "focus", "transition", "background_people", "texts",
-             "position", "look", "who", "id", "props", "effects", "wear", "photo", "tv"}
+             "position", "look", "who", "id", "props", "effects", "wear", "photo", "tv", "do"}
 
 
 @dataclass
@@ -778,6 +778,92 @@ def voc_pos(voc, name):
                 "back": 360, "back-left": 150, "back-right": 580}.get(name)
 
 
+DO_KEYS = ("at", "dur", "times", "speed", "sfx")
+
+
+def clip_lookup(voc, name, fam: str = "clips"):
+    """(clip id, how) of a name in one clip family (clips: one-person, clip_verbs: two-person): the vocabulary match,
+    then the engine's own nearest match (engine/library.py: ids and aliases, typos like 'drnik' or 'slpa')."""
+    m = voc.match(fam, name)
+    if m.value and m.how != "none" and m.value in voc.allowed(fam):
+        return m.value, m.how
+    cm = V._engine("clips")
+    pool = voc.allowed(fam)
+    if cm is not None and pool:
+        try:
+            cid, how = cm.library.nearest("clips", str(name), pool=pool)
+        except Exception:  # noqa: BLE001
+            cid, how = None, None
+        if cid in pool:
+            return cid, how
+    return None, None
+
+
+def clip_match(name, ctx: Ctx, where: str, fam: str = "clips"):
+    """A clip name (Stage 0b, engine/library/clips) -> its id by id, alias or nearest match (typos), else None;
+    a one-person `do:` also takes any gesture name (played once with anticipation and settle)."""
+    voc = ctx.voc
+    if name is None or isinstance(name, bool):
+        return None
+    cid, how = clip_lookup(voc, name, fam)
+    if cid is not None:
+        if how not in ("exact", "normalised"):
+            ctx.add("F", "S04", f"clip '{name}' -> '{cid}'", where, frm=str(name), to=cid)
+        return cid
+    if fam == "clips":
+        g = voc.match("gestures", name)
+        if g.value and g.how in ("exact", "normalised", "synonym", "fuzzy") and g.value != "none":
+            if g.how not in ("exact", "normalised"):
+                ctx.add("F", "S04", f"clip '{name}' -> gesture '{g.value}'", where, frm=str(name), to=g.value)
+            return g.value
+    return None
+
+
+def norm_do(v, ctx: Ctx, where: str) -> list:
+    """Cast `do:` (Stage 0b action clips): a clip name, {clip, at, dur, times, speed, sfx} or a list of them."""
+    out = []
+    for j, x in enumerate(as_list(v) if not isinstance(v, dict) else [v]):
+        dw = f"{where} > do {j + 1}"
+        if isinstance(x, str):
+            x = {"clip": x}
+        if not isinstance(x, dict):
+            ctx.add("W", "S04", "a do entry must be a clip name or {clip, at, dur} (dropped)", dw)
+            continue
+        nm = x.get("clip") or x.get("id") or x.get("name")
+        if nm is None and len(x) >= 1:
+            nm = next((k for k in x if k not in DO_KEYS), None)          # {drink: {at: 1s}} / {drink: 1s}
+            if nm is not None and isinstance(x[nm], dict):
+                x = {**x[nm], **{k: x[k] for k in x if k != nm}}
+            elif nm is not None and x[nm] is not None:
+                x = {"at": x[nm], **{k: x[k] for k in x if k != nm}}
+        cid = clip_match(nm, ctx, dw)
+        if cid is None:
+            vb = clip_match(nm, ctx, dw, "clip_verbs") if nm is not None else None
+            if vb:
+                ctx.add("W", "R03", f"'{vb}' is a two-person clip: put it in the shot's action list "
+                                    f"(action: [{{clip: {vb}, who: [a, b]}}]) (dropped)", dw)
+            else:
+                ctx.add("W", "R03", f"clip '{nm}' is not available (dropped): use one of "
+                                    f"{', '.join(ctx.voc.allowed('clips'))} or a gesture", dw, frm=str(nm))
+            continue
+        e = {"clip": cid}
+        for tk in ("at", "dur"):
+            if tk in x:
+                t = time_spec(x[tk], ctx, dw, f"do.{tk}")
+                if t is not None:
+                    e[tk] = t
+        if "times" in x and not isinstance(x["times"], bool):
+            n = as_int(x["times"], 1, 50, None, ctx, dw, "do.times")
+            if n is not None:
+                e["times"] = n
+        if isinstance(x.get("speed"), (int, float)) and not isinstance(x["speed"], bool):
+            e["speed"] = max(.25, min(4.0, float(x["speed"])))
+        if "sfx" in x:
+            e["sfx"] = as_bool(x["sfx"])
+        out.append(e)
+    return out
+
+
 def norm_cast_entry(e, ctx: Ctx, where: str, shot: dict, domain):
     voc = ctx.voc
     if isinstance(e, str):
@@ -811,6 +897,10 @@ def norm_cast_entry(e, ctx: Ctx, where: str, shot: dict, domain):
             h = norm_held(x, ctx, cw, ups, out, shot)
             if h:
                 out["held"] = h
+        elif k in ("do", "clip", "clips", "actions", "doing"):
+            d = norm_do(x, ctx, cw)
+            if d:
+                out.setdefault("do", []).extend(d)
         elif k == "wear":
             w = norm_wear(x, ctx, cw)
             if w:
@@ -910,6 +1000,68 @@ def norm_look(x, ctx: Ctx, where: str, domain):
 
 
 # ------------------------------------------------------------------ actions, sfx, beeps, props
+ACT_TIME_KEYS = ("at", "dur", "since", "hesitate", "hold", "bounces", "offer", "with", "chair", "sfx", "who", "roles",
+                 "times", "speed")
+
+
+def is_clip_name(voc, name) -> bool:
+    """Is a shot action key a Stage 0b clip name (id, alias or a near typo)? Quiet: nothing is reported."""
+    if not isinstance(name, str) or len(name.strip()) < 3:
+        return False
+    return any(clip_lookup(voc, name, fam)[0] for fam in ("clip_verbs", "clips"))
+
+
+def clip_action(a: dict, name, ctx: Ctx, where: str, speaker, shot: dict, domain):
+    """A shot action naming a Stage 0b clip: a two-person verb -> {clip, who: [a, b], at, dur}; a one-person clip
+    -> the cast entry's `do:` (returns None, the clip is queued on the shot for the cast merge)."""
+    verb = clip_match(name, ctx, where, "clip_verbs")
+    if verb is None:
+        cid = clip_match(name, ctx, where)
+        if cid is None:
+            ctx.add("W", "R03", f"clip '{name}' is not available (dropped): two-person clips are "
+                                f"{', '.join(ctx.voc.allowed('clip_verbs'))}", where, frm=str(name))
+            return None
+        w = a.get("who") if a.get("who") is not None else speaker
+        who = resolve_char(w[0] if isinstance(w, list) and w else w, ctx, where, domain)
+        if not isinstance(who, str):
+            ctx.add("W", "R03", f"clip '{cid}' needs who: <character> (dropped)", where)
+            return None
+        d = norm_do([{"clip": cid, **{k: a[k] for k in DO_KEYS if k in a}}], ctx, where)
+        if d:
+            shot.setdefault("_dos", []).append((who, d[0]))
+            ctx.add("F", "S04", f"action '{cid}' -> {who}'s cast do:", where)
+        return None
+    e = {"clip": verb}
+    roles = a.get("roles")
+    if isinstance(roles, dict):
+        rr = {str(r): resolve_char(x, ctx, where, domain) for r, x in roles.items()}
+        if not all(isinstance(x, str) for x in rr.values()):
+            return None
+        e["roles"] = rr
+    else:
+        w = a.get("who")
+        if w is None and a.get("with") is not None:
+            w = [speaker, a["with"]]
+        if isinstance(w, str):
+            w = [speaker, w] if speaker and w != speaker else [w]
+        who = [resolve_char(x, ctx, where, domain) for x in (w or [])][:2]
+        if len(who) != 2 or not all(isinstance(x, str) for x in who) or who[0] == who[1]:
+            ctx.add("W", "R03", f"{verb} needs two different characters: who: [a, b] (dropped)", where)
+            return None
+        e["who"] = who
+    for tk in ("at", "dur"):
+        if tk in a:
+            t = time_spec(a[tk], ctx, where, f"action.{tk}")
+            if t is not None:
+                e[tk] = t
+    if isinstance(a.get("speed"), (int, float)) and not isinstance(a["speed"], bool):
+        e["speed"] = max(.25, min(4.0, float(a["speed"])))
+    if "sfx" in a:
+        e["sfx"] = as_bool(a["sfx"])
+    e.setdefault("at", "0.35s")
+    return e
+
+
 def norm_actions(v, ctx: Ctx, where: str, speaker, shot: dict, domain):
     voc = ctx.voc
     out = []
@@ -920,6 +1072,11 @@ def norm_actions(v, ctx: Ctx, where: str, speaker, shot: dict, domain):
         if not isinstance(a, dict):
             continue
         a = dict(a)
+        if "clip" in a or "do" in a:
+            ce = clip_action(a, a.get("clip", a.get("do")), ctx, aw, speaker, shot, domain)
+            if ce:
+                out.append(ce)
+            continue
         verb = None
         for k in list(a):
             if k in ("at", "dur", "since", "hesitate", "hold", "bounces", "offer", "with", "chair", "sfx"):
@@ -935,6 +1092,17 @@ def norm_actions(v, ctx: Ctx, where: str, speaker, shot: dict, domain):
                 verb = (k, "look")
                 break
         if verb is None:
+            ck = next((k for k in a if k not in ACT_TIME_KEYS and is_clip_name(voc, k)), None)
+            if ck is not None:                        # Stage 0b: `slap: [a, b]`, `drink: pappu`
+                val = a.pop(ck)
+                if isinstance(val, dict):
+                    a = {**val, **a}
+                elif val is not None:
+                    a["who"] = val
+                ce = clip_action(a, ck, ctx, aw, speaker, shot, domain)
+                if ce:
+                    out.append(ce)
+                continue
             names = [k for k in a if k not in ("at", "dur", "since", "hesitate", "hold")]
             ctx.add("W", "R03", f"action '{names[0] if names else '?'}' is not available (dropped): use one of "
                                 f"{', '.join(voc.v['actions'])}, a gesture or a walk", aw,
@@ -1464,6 +1632,12 @@ def shots_mode(shots: list, ctx: Ctx, where: str, rc: dict) -> list:
                 ent = {"who": who}
                 cast.append(ent)
             ent["walk"] = w
+        for who, d in p.pop("_dos", []):
+            ent = next((c for c in cast if c["who"] == who), None)
+            if ent is None:
+                ent = {"who": who}
+                cast.append(ent)
+            ent.setdefault("do", []).append(d)
         if not cast and p.get("speaker") and not p.get("_vo"):
             cast = [{"who": p["speaker"]}]
         p["cast"] = cast
@@ -1810,7 +1984,7 @@ def lines_mode(lines: list, ctx: Ctx, where: str, rc: dict) -> list:
             p["_error"] = True
         apply_common(p, {k: x for k, x in L.items() if k not in ("speaker", "text", "with", "to", "reaction",
                                                                "punch", "location", "bg", "background", "silent",
-                                                               "emotion", "mood", "gesture", "held", "wear", "pose",
+                                                               "emotion", "mood", "gesture", "held", "wear", "pose", "do",
                                                                "seated", "chair", "walk", "enter", "exit",
                                                                "position", "look", "shot", "size", "voiceover")},
                      ctx, lw, rc, idx == 0)
@@ -1907,7 +2081,7 @@ def lines_mode(lines: list, ctx: Ctx, where: str, rc: dict) -> list:
         cast = []
         domain = rc["domain"]
         sp_entry_src = {k: L[k] for k in ("gesture", "held", "wear", "pose", "seated", "chair", "walk", "enter", "exit",
-                                          "position", "look") if k in L}
+                                          "position", "look", "do") if k in L}
         if emo_v is not None:
             sp_entry_src["mood"] = emo_v
         for c in members:
@@ -1926,6 +2100,12 @@ def lines_mode(lines: list, ctx: Ctx, where: str, rc: dict) -> list:
                     "right" if len(cast) % 2 == 0 else "left")
                 ce["walk"] = {"from": f"off-{side}", "to": "mark"}
             cast.append(ce)
+        for who, d in p.pop("_dos", []):
+            ent = next((c for c in cast if c["who"] == who), None)
+            if ent is None:
+                ctx.add("W", "R03", f"clip '{d['clip']}': {who} is not on screen in this line (dropped)", lw)
+                continue
+            ent.setdefault("do", []).append(d)
         if vo and not cast:
             cast = [{"who": spk, "opacity": 0.0}]
         p["cast"] = cast

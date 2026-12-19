@@ -98,6 +98,8 @@ def prepare(episode, root=ROOT, fps=None, resolution=None):
         from . import scroll as scroll_mod
         from . import items as items_mod
         items_mod.resolve_episode(ep)       # Stage 0a: per-hand held items, `wear:` (ids by alias / nearest match)
+        from . import clips as clips_mod
+        clips_mod.resolve_episode(ep, spec.fps)       # Stage 0b: `do:` clip names, verb clips, clip fx / thrown items
         scroll_mod.resolve_episode(ep)      # G15: scroll text for the episode language
         R["loc_warnings"] = resolve_locations(ep, preset)
         R["rigs"] = {cid: rig.build(d) for cid, d in chars.items()}
@@ -385,7 +387,7 @@ def build_audio(R, audio_dir, censor, tmp, levels=True):
     if R.get("v2"):                          # contact actions (engine/contact.py): tap, pats, plop, creak
         from . import contact
         for i, s in enumerate(shots):
-            for at, _name, rec, g in contact.sfx_events(s, durs[i], preset):
+            for at, _name, rec, g in contact.sfx_events(s, durs[i], preset, fps):
                 mix.put(audio.synth(rec, R["bases"]), starts[i] + at, g)
 
     def muted(t):

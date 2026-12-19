@@ -1,0 +1,25 @@
+id: eat
+kind: move
+summary: pinch a bite, put it in the mouth and chew it with a happy face (food from a plate, tiffin or hand)
+aliases: [khana, khao, bite, eating, eat-hand]
+tags: [eat-drink, home, school]
+dur: 2.2
+arms:
+  main:
+    - {u: 0.0, at: home}
+    - {u: 0.14, to: chest, dx: 0.5, dy: 0.45, fwd: 0.4, units: torso, hand: pinch}
+    - {u: 0.32, to: mouth, dx: 0.35, dy: 0.2, units: rx, hand: pinch}
+    - {u: 0.4, to: mouth, dx: 0.35, dy: 0.2, units: rx, hand: pinch}
+    - {u: 0.56, at: home, hand: relax}
+body:
+  - {u: 0.3, hp: 0.12}
+  - {u: 0.42, hp: 0.0}
+face:
+  - {from: 0.3, to: 0.38, mouth: wide}
+  - {from: 0.44, to: 0.52, mouth: small}
+  - {from: 0.6, to: 0.68, mouth: small}
+  - {from: 0.76, to: 0.84, mouth: small}
+  - {from: 0.44, to: 0.95, eyes: smile, smile: 0.5}
+  - {from: 0.88, to: 1.0, mouth: grin, smile: 0.3}
+sound:
+  - {u: 0.47, every: 0.33, until: 0.86, name: clip-munch, synth: {type: hit, dur: 0.07, decay: 22, vol: 0.18, smooth: 9, seed: 7}}

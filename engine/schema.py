@@ -51,7 +51,7 @@ PANE_KEYS = {"cast", "background", "bg", "props", "focus", "angle", "size", "ove
 CAST_KEYS = {"who", "mood", "gesture", "gesture_side", "look", "position", "x", "y", "scale", "tilt", "flip", "move",
              "enter", "exit", "talking", "time_offset", "still", "opacity", "show", "hide", "z", "safe", "facing",
              "held", "floor", "ground", "crouch", "weight", "shadow", "walk", "seated", "chair", "listen",
-             "scroll", "pose", "lotus", "wear"}
+             "scroll", "pose", "lotus", "wear", "do"}
 # G15 (format 2): held items drawn only by the v2 rig (not passable, no legacy art); a `held:` mapping
 # {item: scroll, text: ...} carries the scroll's text
 V2_HELD_ITEMS = items_mod.held_v2()      # the scroll and every newer registry item (engine/library/items)
@@ -629,6 +629,9 @@ def _check_cast(where, cast, data, root, errs, warns, char_ok, size=None):
         g = e.get("gesture", "none")
         if g not in GESTURES:
             errs.append(f"{cw}: unknown gesture {_allowed(g, GESTURES)}")
+        if "do" in e:
+            from . import clips as clips_mod     # Stage 0b action clips: `do: [{clip, at, dur}]`
+            clips_mod.check_cast(cw, e, None, errs, warns)
         for k in ("ground", "crouch", "weight"):
             if k in e and not is_anim(e[k]):
                 errs.append(f"{cw}: '{k}' must be a number or an animation mapping")

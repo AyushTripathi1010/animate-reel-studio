@@ -1,0 +1,14 @@
+# Legacy periodic gesture (was a code branch in rig.gesture_targets): the terms keep the old sums bit-identical.
+id: fist
+kind: gesture
+legacy: true
+summary: a fist pumped beside the shoulder (victory, anger); with a strike item it raises the item to hit
+aliases: [fist-pump, punch-air, mukka]
+tags: [victory, anger]
+cycle: 0.39
+hands:
+  main:
+    to: shoulder
+    x: [{k: 0.42, u: U}]
+    y: [{k: 0.3, u: U}, {amp: 10, f: 8, abs: true}]
+    hand: fist

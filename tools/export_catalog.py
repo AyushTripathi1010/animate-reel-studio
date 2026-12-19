@@ -256,6 +256,20 @@ def _items_caps() -> dict:
             "status": {i: ent[i]["status"] for i in items.ids()}, "registry": len(library.load("items"))}
 
 
+def _clips_caps() -> dict:
+    """Stage 0b action clips (engine/library/clips): timed one-person moves and loops, played gestures, two-person
+    verbs, each with its sound cues on exact frames."""
+    from engine import clips, library
+    rows = clips.catalog()
+    return {"rows": rows, "kinds": list(clips.KINDS), "do_keys": ["clip", "at", "dur", "times", "speed", "sfx"],
+            "verb_keys": ["clip", "who", "roles", "at", "dur", "speed", "sfx"],
+            "syntax": {"do": "cast `do: [drink, {clip: chew, at: 1.2s, dur: 2s}, {clip: wave, at: 3s}]` (one person; "
+                             "any gesture name plays once with anticipation and settle)",
+                       "verb": "shot `action: [{clip: slap, who: [pappu, bunty], at: 0.6s}]` (who: [first role, "
+                               "second role]) or `roles: {slapper: pappu, victim: bunty}`"},
+            "registry": len(library.load("clips"))}
+
+
 def engine_capabilities(root: Path, voc) -> dict:
     from engine import (camera, contact, direction_check as dc, framing, fx, inserts, physics, presets, rig, schema,
                         sound, transitions)
@@ -299,6 +313,7 @@ def engine_capabilities(root: Path, voc) -> dict:
         "physics": {"items": list(physics.ITEMS), "keys": sorted(physics.PHYS_KEYS),
                     "body_keys": sorted(physics.BODY_KEYS)},
         "items": _items_caps(),
+        "clips": _clips_caps(),
         "screens": _screens_caps(),
         "sound": {"events": [{"kind": k, "from": d} for k, d in SOUND_EVENTS], "ambience": list(sound.AMBIENCE),
                   "surfaces": list(sound.SURFACES), "impact_materials": list(sound.IMPACT_TONE),
@@ -525,6 +540,30 @@ def _items_md(it: dict, ls) -> list[str]:
             "- item aliases: " + "; ".join(f"`{i}`: {', '.join(a)}" for i, a in it["aliases"].items())]
 
 
+def _clips_md(cl: dict, ls) -> list[str]:
+    if not cl:
+        return []
+    rows = cl["rows"]
+
+    def row(r):
+        x = f"`{r['id']}`"
+        bits = []
+        if r.get("roles"):
+            bits.append(" > ".join(r["roles"]))
+        if r.get("item"):
+            bits.append(f"with {r['item']}")
+        if r.get("aliases"):
+            bits.append("aka " + ", ".join(r["aliases"][:3]))
+        return x + (f" ({'; '.join(bits)})" if bits else "")
+    one = [r for r in rows if r["kind"] in ("move", "gesture")]
+    loops = [r for r in rows if r["kind"] == "loop"]
+    verbs = [r for r in rows if r["kind"] == "verb"]
+    return ["- action clips, one person (cast `do:`; " + cl["syntax"]["do"] + "): one-off " + ", ".join(map(row, one))
+            + "; loops (repeat to `dur`, `times`, or the shot end): " + ", ".join(map(row, loops)),
+            "- two-person clips (" + cl["syntax"]["verb"] + "): " + ", ".join(map(row, verbs)),
+            "- what each clip is: " + "; ".join(f"`{r['id']}`: {r['summary']}" for r in rows)]
+
+
 def engine_md(e: dict) -> list[str]:
     if not e:
         return []
@@ -553,6 +592,7 @@ def engine_md(e: dict) -> list[str]:
          + "; insert boxes: " + ls(e["inserts"]["boxes"]),
          "- physics items: " + ls(e["physics"]["items"]),
          *_items_md(e.get("items") or {}, ls),
+         *_clips_md(e.get("clips") or {}, ls),
          *_screens_md(e.get("screens") or {}, ls),
          "- sound events (automatic): " + "; ".join(f"`{x['kind']}` ({x['from']})" for x in e["sound"]["events"]),
          "- ambience: " + ls(e["sound"]["ambience"]) + "; surfaces: " + ls(e["sound"]["surfaces"])
@@ -592,6 +632,12 @@ def paste_short(prompt: str, cat: dict) -> str:
     L.append("life: " + ", ".join(cat["life"]))
     L.append("pieces: " + ", ".join(k + ("(seat)" if p.get("seat") else "") for k, p in cat["pieces"].items()))
     L.append("zones: " + ", ".join(v["zones"]))
+    cl = (cat.get("engine") or {}).get("clips") or {}
+    if cl:
+        L.append("clips (cast do: [<clip>, {clip, at, dur}]): " + ", ".join(r["id"] for r in cl["rows"]
+                                                                          if r["kind"] != "verb")
+                 + "; two-person (action: [{clip, who: [a, b], at}]): "
+                 + ", ".join(r["id"] for r in cl["rows"] if r["kind"] == "verb"))
     scr = (cat.get("engine") or {}).get("screens") or {}
     if scr:
         L.append("screens (pov / held phone, tv, photo): " + ", ".join(scr["ids"]))

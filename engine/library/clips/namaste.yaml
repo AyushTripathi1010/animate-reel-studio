@@ -1,0 +1,24 @@
+id: namaste
+kind: move
+summary: palms pressed together at the chest with a small respectful bow, eyes softly closed, then back
+aliases: [pranam, namaskar, greet, bow]
+tags: [greeting, family, temple]
+dur: 1.8
+arms:
+  main:
+    - {u: 0.0, at: home}
+    - {u: 0.3, to: chest, dx: 0.03, dy: 0.24, fwd: 0.1, units: torso, hand: palm, elbow: down}
+    - {u: 0.78, to: chest, dx: 0.03, dy: 0.24, fwd: 0.1, units: torso, hand: palm, elbow: down}
+    - {u: 1.0, at: home}
+  other:
+    - {u: 0.0, at: home}
+    - {u: 0.3, to: chest, dx: 0.03, dy: 0.24, fwd: 0.1, units: torso, hand: palm, elbow: down}
+    - {u: 0.78, to: chest, dx: 0.03, dy: 0.24, fwd: 0.1, units: torso, hand: palm, elbow: down}
+    - {u: 1.0, at: home}
+body:
+  - {u: 0.3, lean: 0.0, hp: 0.0}
+  - {u: 0.5, lean: 0.12, hp: -0.22}
+  - {u: 0.68, lean: 0.1, hp: -0.2}
+  - {u: 0.85, lean: 0.0, hp: 0.0}
+face:
+  - {from: 0.42, to: 0.75, eyes: closed, smile: 0.4}

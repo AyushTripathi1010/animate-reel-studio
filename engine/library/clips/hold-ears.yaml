@@ -1,0 +1,12 @@
+id: hold-ears
+kind: gesture
+summary: punishment pose, the arms crossed in front of the chin, each hand holding the opposite ear (kaan pakadna)
+aliases: [kaan-pakdo, ear-hold, hold-ear, sorry-ears, punishment]
+tags: [school, punishment, sorry]
+cycle: 1.0
+overshoot: 0        # the fists land on the ears without swinging past them (towards the eyes)
+# each fist just outside the opposite ear, pinching the lobe (dx < 0: away from the face, so even the detail tier's
+# small head keeps its eyes clear); played with do:, each hand comes up from under its ear on the way (via), never across the eyes
+hands:
+  main: {to: ear-other, dx: -0.8, dy: 0.35, units: hand_r, hand: pinch, via: {to: ear-other, dx: -1.2, dy: 4.5, units: hand_r}}
+  other: {to: ear-other, dx: -0.8, dy: 0.35, units: hand_r, hand: pinch, via: {to: ear-other, dx: -1.2, dy: 4.5, units: hand_r}}

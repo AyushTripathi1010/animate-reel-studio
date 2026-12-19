@@ -1,0 +1,14 @@
+# Legacy periodic gesture (was a code branch in rig.gesture_targets): the terms keep the old sums bit-identical.
+id: wave
+kind: gesture
+legacy: true
+summary: one hand raised beside the head, waving side to side (hello / bye)
+aliases: [hello, bye, hi, wave-hand]
+tags: [greeting]
+cycle: 0.7
+hands:
+  main:
+    to: shoulder
+    x: [{k: 0.5, u: U}, {amp: 14, f: 9, sided: false}]
+    y: [{k: -0.62, u: U}]
+    hand: open-up

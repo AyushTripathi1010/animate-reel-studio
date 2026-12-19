@@ -1,0 +1,8 @@
+id: handshake
+kind: verb
+builtin: handshake
+summary: the contact verb handshake as a clip name (offer, hesitate, clasp, two or three bounces, release)
+aliases: [hath-milana, shake-hands, haath-milao]
+tags: [greeting, office]
+roles: [offerer, taker]
+dur: 2.0
