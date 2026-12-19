@@ -47,7 +47,7 @@ DEFAULT_DIRECTION = {
 }
 PUNCH_BEATS = ("punchline", "scare")
 PEAK_BEATS = ("climax", "cliffhanger", "punchline", "scare", "gag", "fact", "turn")
-READABLE_TEXT = ("caption", "insert", "fx", "prop")
+READABLE_TEXT = ("caption", "insert", "fx", "prop", "screen")
 
 # §17 items that later stages automate (id, question, stage); S17 automated the last two
 PENDING = []

@@ -1,0 +1,26 @@
+id: lock-screen
+aliases: [lock, lockscreen, locked, home-screen, wallpaper]
+summary: a lock screen - a big clock and date over a wallpaper (a colour or a photo of cast members) with notification cards stacking in
+sort: 60
+hosts: [pov, held]
+background: 1f2a44
+params:
+  clock: {type: text, default: "11:47"}
+  date: {type: text, default: {hinglish: "Sunday, 12 May", english: "Sunday, 12 May", hindi: "रविवार, 12 मई"}}
+  notes: {type: list, summary: "[{title: riya, text: 'Kal free ho?', app: chat, at: 0.4}, ...]"}
+  photo: {type: cast, summary: "a wallpaper photo of 1-4 cast members"}
+  mood: {type: choice, default: happy}
+  wallpaper: {type: color, default: 1f2a44}
+  wallpaper2: {type: color, default: 6a4c8c}
+  battery: {type: number, default: 80}
+draw:
+  - {rect: [0, 0, 360, H], fill: param:wallpaper, fill2: param:wallpaper2}
+  - {faces: param:photo, box: [0, 0, 360, H], mood: param:mood, bg: param:wallpaper, if: {photo: true}}
+  - {rect: [0, 0, 360, H], fill: 000000, alpha: .35, if: {photo: true}}
+  - {statusbar: light}
+  - {glyph: lock, at: [180, 52], size: 22, color: ffffff}
+  - {text: param:clock, box: [0, 66, 360, 92], size: 84, bold: true, color: ffffff}
+  - {text: param:date, box: [0, 160, 360, 36], size: 26, color: e6e9f5}
+  - {list: param:notes, kind: notes, box: [0, 210, 360, 234]}
+sound:
+  - {tag: ping, each: notes}

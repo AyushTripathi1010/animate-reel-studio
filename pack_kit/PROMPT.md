@@ -153,6 +153,14 @@ Prop text is part of each reel, never of the character. Give it on the held item
 in the English twin is fine). A plain list means the same text in both languages. Chanakya's scroll carries the
 episode's shloka.
 
+### Phone screens, TV and family photos
+Readable phone: `size: pov, pov: {mask: phone, of: pappu, screen: {screen: incoming-call, caller: mummy, answer:
+"2.2s"}}` (catalog "screens": `on-call`, `call-ended`, `missed-calls`, `notification`, `lock-screen`, `chat` with
+`messages: [{from: me | <id>, text}]`, `payment-done`). In a hand: `held: {item: phone, screen: {...}}` (`gesture:
+phone` = at the ear); its text reads only in `size: insert`. Names come from the reel: `contacts: {mummy: {hinglish:
+Maa, hindi: "माँ"}}` at reel level, else the character's name; a name that is not a character ("Boss") is fine. Wall
+photo: `photo: [dadi, pappu, mummy]` (1-4); TV: `tv: [mummy]`. Ring, message and payment sounds are automatic.
+
 <!-- long -->
 ### Shots mode (only when you need exact control)
 Instead of `lines`, give `shots:` with `id` (`NN_<speaker>` for spoken shots, `sNN` for silent), `speaker`,

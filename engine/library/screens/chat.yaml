@@ -1,0 +1,30 @@
+id: chat
+aliases: [messages, message, texting, chat-thread, group-chat, chat-group, sms, dm]
+summary: a chat thread - header (photo and name), bubbles that pop in at their times (mine right, theirs left), typing dots, a seen mark; group mode names each sender in a colour
+sort: 70
+hosts: [pov, held]
+background: ebe7f5
+params:
+  with: {type: name, required: true, summary: "a cast id, a name, or a group name (group: true)"}
+  photo: {type: portrait, from: with}
+  messages: {type: list, required: true, summary: "[{from: me | them | <cast id>, text: ..., at: 0.3}, ...]"}
+  group: {type: bool, default: false}
+  typing: {type: list, summary: "[from, until] times: the other side's typing dots"}
+  seen: {type: time}
+  header: {type: color, default: 4b3f8f}
+draw:
+  - {rect: [0, 0, 360, H], fill: ebe7f5}
+  - {rect: [0, 0, 360, 100], fill: param:header}
+  - {statusbar: light}
+  - {glyph: back, at: [20, 68], size: 22, color: ffffff}
+  - {portrait: param:photo, name: param:with, circle: [62, 68, 24], if: {group: false}}
+  - {circle: [62, 68, 24], fill: 7a6fd0, if: {group: true}}
+  - {glyph: group, at: [62, 66], size: 30, color: ffffff, if: {group: true}}
+  - {text: param:with, box: [96, 50, 220, 38], size: 30, min: 26, bold: true, align: l, color: ffffff}
+  - {glyph: video, at: [334, 68], size: 22, color: ffffff}
+  - {list: param:messages, kind: chat, box: [0, 104, 360, 340]}
+  - {rrect: [10, 458, 282, 50, 25], fill: ffffff}
+  - {circle: [322, 483, 25], fill: param:header}
+  - {glyph: mic, at: [322, 483], size: 24, color: ffffff}
+sound:
+  - {tag: msg, each: messages}

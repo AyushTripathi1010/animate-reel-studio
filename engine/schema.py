@@ -31,7 +31,7 @@ _LOUD_RE = re.compile(r"\b(shout(s|ed|ing)?|scream(s|ed|ing)?|yell(s|ed|ing)?|lo
 EPISODE_KEYS = {"format", "id", "title", "series", "part", "genre", "language", "target_seconds", "captions",
                 "characters", "character_defs", "shots", "music", "description", "notes", "publish", "created",
                 "updated", "tags", "cliffhanger", "next", "fps", "resolution", "renderer", "background_people",
-                "end", "sound", "loop"}
+                "end", "sound", "loop", "contacts"}
 SHOT_KEYS = {"id", "speaker", "dialogue", "direction", "type", "background", "bg", "cast", "camera", "transition",
              "min_seconds", "lead_in", "tail", "sfx", "beep", "props", "effects", "music", "phases", "captions",
              "zoom_punch", "notes", "caption", "style", "pass", "light", "rim",
@@ -44,6 +44,9 @@ BEATS = ["hook", "setup", "trouble", "escalation", "turn", "climax", "cliffhange
          "reaction", "fact", "clue", "gag"]
 # S5 (format 2): shot grammar keys framed by the camera (engine/framing.py)
 V2_SHOT_KEYS = {"size", "angle", "focus", "pov", "split", "over"}
+# Stage 0d: the POV mapping (screen: a phone screen spec, engine/screens.py; style: the phone's look)
+POV_KEYS = {"mask", "of", "screen", "style"}
+POV_STYLES = ["classic", "modern"]
 PANE_KEYS = {"cast", "background", "bg", "props", "focus", "angle", "size", "over", "location"}
 CAST_KEYS = {"who", "mood", "gesture", "gesture_side", "look", "position", "x", "y", "scale", "tilt", "flip", "move",
              "enter", "exit", "talking", "time_offset", "still", "opacity", "show", "hide", "z", "safe", "facing",
@@ -514,6 +517,87 @@ def _floor_item_warns(e, cw, size, warns):
                          f"for this shot")
 
 
+def _check_held_screen(cw, item, spec, data, errs, warns, size):
+    """Stage 0d: `held: {item: phone, screen: {...}}` (engine/screens.py)."""
+    from . import screens
+    if not _is_v2(data):
+        errs.append(f"{cw}: a phone screen needs format 2")
+        return
+    if item != "phone":
+        warns.append(f"{cw}: only a phone shows a screen (held '{item}': screen ignored)")
+        return
+    screens.check_spec(f"{cw}, held screen", spec, set(data.get("characters") or []), errs, warns, "held")
+    if size in ("wide", "full", "medium", "two-shot"):
+        warns.append(f"{cw}: the phone's text reads as bars at size {size} (symbols only); show it readable with "
+                     f"size: insert + focus: {{who, part: item}}, or a POV phone (size: pov, pov: {{mask: phone, "
+                     f"screen: ...}})")
+
+
+def _check_contacts(data, errs, warns):
+    """Stage 0d: `contacts:` how phones name people in this reel {id: name | {hinglish, hindi, english}, _by: {owner:
+    {id: name}}} (default: the character's yaml name)."""
+    con = data.get("contacts")
+    if con is None:
+        return
+    if not isinstance(con, dict):
+        errs.append("episode: contacts must be a mapping {id: name | {hinglish, hindi, english}}")
+        return
+    chars = set(data.get("characters") or [])
+
+    def one(where, v):
+        if isinstance(v, dict):
+            bad = [k for k in v if k not in ("hinglish", "hindi", "english", "en", "hi")]
+            if bad:
+                warns.append(f"{where}: language keys are hinglish, hindi, english ('{bad[0]}' ignored)")
+        elif not isinstance(v, (str, int, float)):
+            errs.append(f"{where}: a contact name is a text or {{hinglish, hindi, english}}")
+    for k, v in con.items():
+        if k == "_by":
+            if not isinstance(v, dict):
+                errs.append("episode: contacts _by must be {owner id: {id: name}}")
+                continue
+            for ow, m in v.items():
+                if ow not in chars:
+                    warns.append(f"episode: contacts _by '{ow}' is not in the episode's characters")
+                if not isinstance(m, dict):
+                    errs.append(f"episode: contacts _by {ow} must be {{id: name}}")
+                    continue
+                for kk, vv in m.items():
+                    one(f"episode: contacts _by {ow} {kk}", vv)
+            continue
+        one(f"episode: contacts {k}", v)
+
+
+def _check_bg_screens(where, bg, data, errs, warns):
+    """Stage 0d: `bg: {photo: [ids]}` (a family photo in the location's frame pieces) and `bg: {tv: <screen>}`."""
+    from . import screens
+    if not isinstance(bg, dict):
+        return
+    chars = set(data.get("characters") or [])
+    ph = bg.get("photo")
+    if ph is not None:
+        vals = [ph] if not isinstance(ph, dict) or "of" in ph else list(ph.values())
+        for v in vals:
+            ids_ = v.get("of") if isinstance(v, dict) else v
+            ids_ = [ids_] if isinstance(ids_, str) else ids_
+            if not isinstance(ids_, list) or not ids_:
+                errs.append(f"{where}: bg photo needs a cast id or a list of 1-4 ids")
+                continue
+            if len(ids_) > 4:
+                warns.append(f"{where}: bg photo shows at most 4 characters (the first 4 are drawn)")
+            for x in ids_:
+                if x not in chars:
+                    warns.append(f"{where}: bg photo '{x}' is not in the episode's characters (no face drawn)")
+    tv = bg.get("tv")
+    if tv is not None:
+        if isinstance(tv, (list, str)) and not (isinstance(tv, str) and screens.resolve_id(tv)[1] in ("exact",
+                                                                                                       "alias")):
+            tv = {"screen": "portrait", "of": tv if isinstance(tv, list) else [tv]}
+        specs = [tv] if screens.spec_id(tv) is not None else (list(tv.values()) if isinstance(tv, dict) else [])
+        for sp in specs:
+            screens.check_spec(f"{where}, bg tv", sp, chars, errs, warns, "tv")
+
+
 def _check_cast(where, cast, data, root, errs, warns, char_ok, size=None):
     MOODS, GESTURES = _vocab(data)
     for j, e in enumerate(cast):
@@ -557,6 +641,9 @@ def _check_cast(where, cast, data, root, errs, warns, char_ok, size=None):
             sp = items_mod.state_problem(hi, hprm) if hi else None
             if sp:
                 warns.append(f"{cw}: held {sp}")
+            if isinstance(hprm, dict) and hprm.get("screen") is not None:
+                _check_held_screen(cw, hi, hprm["screen"], data, errs, warns, None if e.get("gesture") == "phone"
+                                   else size)
         if sides is not None:
             # one item per hand: {right: cup, left: phone} or {item: bottle, hand: left} (format 2)
             if not _is_v2(data):
@@ -889,6 +976,7 @@ def check_episode(data, root=ROOT):
     lang = data.get("language", "hinglish")
     if lang not in LANGUAGES:
         errs.append(f"episode: unknown language {_allowed(lang, LANGUAGES)}")
+    _check_contacts(data, errs, warns)
     if "loop" in data and not isinstance(data["loop"], bool):
         warns.append("episode: loop must be true or false (ignored)")
     if "captions" in data and not isinstance(data["captions"], bool):
@@ -1019,6 +1107,9 @@ def check_episode(data, root=ROOT):
         _check_props(where, s["effects"], errs, warns, "effects")
         if _is_v2(data) and isinstance(s.get("bg"), dict) and isinstance(s["bg"].get("place"), list):
             _check_place_surface(where, sloc, s["bg"]["place"], warns)
+        if _is_v2(data) and isinstance(s.get("bg"), dict) and (s["bg"].get("photo") is not None
+                                                               or s["bg"].get("tv") is not None):
+            _check_bg_screens(where, s["bg"], data, errs, warns)
         for j, ph in enumerate(s["phases"]):
             pw = f"{where}, phase {j + 1}"
             for k in ph:
@@ -1162,6 +1253,19 @@ def _check_framing(where, s, data, root, errs, warns, char_ok):
         mk = pov.get("mask", "none") if isinstance(pov, dict) else pov
         if mk not in framing.POV_MASKS:
             errs.append(f"{where}: pov mask {_allowed(mk, framing.POV_MASKS)}")
+        if isinstance(pov, dict):
+            for k in pov:
+                if k not in POV_KEYS:
+                    warns.append(f"{where}: pov has no key '{k}' (keys: {', '.join(sorted(POV_KEYS))})")
+            if pov.get("style") is not None and str(pov["style"]) not in POV_STYLES:
+                warns.append(f"{where}: pov style {_allowed(pov['style'], POV_STYLES)} (classic used)")
+            if pov.get("screen") is not None:
+                from . import screens
+                if mk != "phone":
+                    warns.append(f"{where}: a pov screen needs mask: phone (screen ignored)")
+                else:
+                    screens.check_spec(f"{where}, pov screen", pov["screen"], set(data.get("characters") or []),
+                                       errs, warns, "pov")
         if isinstance(pov, dict) and pov.get("of") is not None and not char_ok(pov["of"]):
             errs.append(f"{where}: pov of '{pov['of']}' is not a character")
         if size not in (None, "pov"):

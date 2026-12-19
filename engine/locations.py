@@ -782,6 +782,10 @@ def _draw_pieces_(c, loc, pieces, K, pal, bgp, img_present, places=()):
             ov = {"text": tx}
         if pc["piece"] == "board" and pc.get("name") == "board" and isinstance((bgp or {}).get("board"), list):
             ov = {"text": " | ".join(str(x) for x in bgp["board"])}
+        if pc["piece"] in ("frame", "tv") and bgp:
+            sv = screen_override(pc, bgp)        # Stage 0d: bg photo: [ids] / tv: {screen: ...} for this shot
+            if sv:
+                ov = dict(ov or {}, **sv)
         q = _resolve(pc, pal, ov)
         if q["full"]:
             y0, y1 = q["y"] - q["h"], q["y"]
@@ -796,6 +800,38 @@ def _draw_pieces_(c, loc, pieces, K, pal, bgp, img_present, places=()):
         if places:
             _placed_on(c, pc, q, places, K)
         c.restore()
+
+
+def screen_override(pc, bgp):
+    """A shot's `bg: {photo: ...}` / `bg: {tv: ...}` for one frame / tv piece -> param overrides or None.
+    photo: [ids] | id (every photo frame) | {of: [ids], mood} | {<piece name>: [ids] | {of, mood}};
+    tv: <screen spec> (every tv) | {<piece name>: <screen spec>}."""
+    nm = pc.get("name") or pc.get("base")
+    if pc["piece"] == "frame":
+        v = bgp.get("photo")
+        if v is None or (pc["prm"].get("kind") or "photo") != "photo":
+            return None
+        if isinstance(v, dict) and "of" not in v:
+            v = v.get(nm) if nm in v else v.get(pc.get("base"))
+            if v is None:
+                return None
+        if isinstance(v, dict):
+            out = {"photo": v.get("of")}
+            if v.get("mood"):
+                out["mood"] = str(v["mood"])
+            return out
+        return {"photo": v}
+    v = bgp.get("tv")
+    if v is None:
+        return None
+    from . import screens
+    if isinstance(v, dict) and screens.spec_id(v) is None:
+        v = v.get(nm) if nm in v else v.get(pc.get("base"))
+        if v is None:
+            return None
+    if isinstance(v, list) or (isinstance(v, str) and screens.resolve_id(v)[1] not in ("exact", "alias")):
+        v = {"screen": "portrait", "of": v if isinstance(v, list) else [v]}     # tv: [ids] / tv: <cast id>
+    return {"screen": v, "on": True}
 
 
 def _skipped(pc, bgp, offs, hide, img_present):

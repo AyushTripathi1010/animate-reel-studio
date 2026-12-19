@@ -2093,7 +2093,15 @@ def build_scene(c, R, si, t, d, m, tel=None, info=None):
         from . import locations as _locs
         wall = _locs.wall_colour(bgn) or (bg2.CLASSROOM["wall"] if bgn == "classroom" else bg2.HOME["wall"]
                                           if bgn == "home" else "1c1a24")
-        if mask and mask != "none":
+        pv_ = view.get("pov") if isinstance(view.get("pov"), dict) else (shot.get("pov") if isinstance(
+            shot.get("pov"), dict) else {})
+        scr = pv_.get("screen")
+        if mask == "phone" and (scr is not None or str(pv_.get("style", "")).lower() == "modern"):
+            # Stage 0d: the generic modern smartphone (no home button, no logo) and its screen (engine/screens.py)
+            from . import screens
+            layers.append(("overlay", "pov-phone", lambda cc, sp=scr, ow=owner, oc=oC, wl=wall:
+                           screens.draw_pov_phone(cc, sp, ow, oc, wl, t)))
+        elif mask and mask != "none":
             layers.append(("overlay", f"pov-{mask}", lambda cc, mk=mask, oc=oC, wl=wall:
                            draw_pov_mask(cc, mk, t, oc, wl)))
     if layout:

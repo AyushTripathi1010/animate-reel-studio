@@ -1,0 +1,44 @@
+# Stage 0d screen (engine/screens.py). Canvas 360 units wide (664.6 tall in the POV phone); text >= 26 units is
+# 56 px there, and everything readable sits above y 444 (the platform safe box). Buttons are pictograms.
+id: incoming-call
+aliases: [call-in, incoming, call, ringing, calling, phone-ringing, phone-call]
+summary: an incoming call - the caller's name (big), their own face as the contact photo, pulsing rings, decline and accept buttons; answer or decline at a time
+sort: 10
+hosts: [pov, held]
+background: 1d2547
+params:
+  caller: {type: name, required: true, summary: "a cast id (named from the reel's contacts or the character's name) or any name"}
+  photo: {type: portrait, from: caller}
+  mood: {type: choice, default: happy}
+  label: {type: text, default: {hinglish: "Incoming call", english: "Incoming call", hindi: "इनकमिंग कॉल"}}
+  wallpaper: {type: color, default: 1d2547}
+  wallpaper2: {type: color, default: 4a3a7a}
+  answer: {type: time}
+  decline: {type: time}
+  ring: {type: choice, default: tone, choices: [tone, vibrate, both, silent]}
+states:
+  - {at: param:answer, to: on-call, carry: {caller: caller, photo: photo, mood: mood, since: answer}, sound: connect}
+  - {at: param:decline, to: call-ended, carry: {caller: caller, photo: photo, mood: mood}, set: {declined: true}}
+draw:
+  - {rect: [0, 0, 360, H], fill: param:wallpaper, fill2: param:wallpaper2}
+  # the POV phone (readable host)
+  - {statusbar: light, hosts: pov}
+  - {text: param:label, box: [20, 50, 320, 34], size: 26, color: c9d3f0, hosts: pov}
+  - {rings: [180, 190, 72], color: ffffff, period: 1.2, hosts: pov}
+  - {portrait: param:photo, name: param:caller, circle: [180, 190, 72], mood: param:mood, ring: ffffff, hosts: pov}
+  - {text: param:caller, box: [14, 278, 332, 90], size: 46, min: 30, lines: 2, bold: true, color: ffffff, hosts: pov}
+  - {circle: [84, 404, 34], fill: e8483a, press: param:decline, hosts: pov}
+  - {glyph: handset-down, at: [84, 404], size: 30, color: ffffff, press: param:decline, hosts: pov}
+  - {circle: [276, 404, 34], fill: 2fb36a, pulse: [.07, 1.0], press: param:answer, hosts: pov}
+  - {glyph: handset, at: [276, 404], size: 30, color: ffffff, wiggle: .25, press: param:answer, hosts: pov}
+  # the phone in a hand: fewer, bigger things (the name reads in an insert; the grip covers the lower screen)
+  - {text: param:caller, box: [10, 18, 340, 150], size: 80, min: 68, lines: 2, bold: true, color: ffffff, valign: t, hosts: held}
+  - {rings: [180, 236, 62], color: ffffff, period: 1.2, hosts: held}
+  - {portrait: param:photo, name: param:caller, circle: [180, 236, 62], mood: param:mood, ring: ffffff, hosts: held}
+  - {circle: [90, 470, 48], fill: e8483a, press: param:decline, hosts: held}
+  - {glyph: handset-down, at: [90, 470], size: 44, color: ffffff, hosts: held}
+  - {circle: [270, 470, 48], fill: 2fb36a, pulse: [.07, 1.0], press: param:answer, hosts: held}
+  - {glyph: handset, at: [270, 470], size: 44, color: ffffff, wiggle: .25, hosts: held}
+sound:
+  - {tag: ringtone, loop: true, if: {ring: [tone, both]}}
+  - {tag: vibrate, loop: true, if: {ring: [vibrate, both]}}

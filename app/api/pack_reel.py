@@ -29,7 +29,7 @@ LINE_KEYS = {"speaker", "text", "dialogue", "style", "emotion", "mood", "directi
              "background", "beep", "caption", "lang", "say", "shot", "size", "angle", "gesture", "held", "action",
              "sfx", "reaction", "punch", "pause_before", "min_seconds", "silent", "voiceover", "walk", "enter",
              "exit", "seated", "chair", "pose", "camera", "focus", "transition", "background_people", "texts",
-             "position", "look", "who", "id", "props", "effects", "wear"}
+             "position", "look", "who", "id", "props", "effects", "wear", "photo", "tv"}
 
 
 @dataclass
@@ -317,6 +317,175 @@ def item_use(item_id, prm: dict, ctx: Ctx, where: str, label: str):
     return fixed
 
 
+SCREEN_PEOPLE = ("caller", "with", "to", "title", "from", "of", "photo")
+
+
+def screen_person(v, ctx: Ctx):
+    """A person named on a screen: a character id when it is one (id, or exactly a character's name), else the text as
+    written (a contact with no character: 'Boss', 'Papa', 'Unknown'). Never adds a guest."""
+    if not isinstance(v, str):
+        return v
+    raw = v.strip()
+    if raw in ctx.char_alias and isinstance(ctx.char_alias[raw], str):
+        return ctx.char_alias[raw]
+    known = ctx.known_chars()
+    sid = slug_id(raw, re.compile(r".*"), 40)
+    if raw in known:
+        return raw
+    if sid in known and raw.lower() == raw:
+        return sid
+    hits = set()
+    for cid in known:                       # exactly a character's own name ("Mummy" -> mummy), any case
+        nm = ctx.voc.char_name(cid) if cid in ctx.voc.characters else (ctx.new_chars.get(cid) or {}).get("name")
+        if isinstance(nm, str) and nm.strip().lower() == raw.lower():
+            hits.add(cid)
+    return hits.pop() if len(hits) == 1 else raw
+
+
+def norm_screen(spec, ctx: Ctx, where: str, host: str = "pov"):
+    """A phone / TV screen spec (engine/screens.py) read the engine's way: the screen name by id, alias or nearest
+    match (F S04), param names by nearest match, people as character ids where they are characters. An unknown screen
+    is dropped (W R03)."""
+    scr = V._engine("screens")
+    if scr is None:
+        return spec
+    sid = scr.spec_id(spec)
+    if sid is None:
+        ctx.add("W", "R03", f"screen without a name (dropped; screens: {', '.join(scr.ids())})", where)
+        return None
+    i, how = scr.resolve_id(sid)
+    if i is None:
+        ctx.add("W", "R03", f"screen '{sid}' is not in the catalog (dropped; screens: {', '.join(scr.ids())})", where,
+                frm=sid)
+        return None
+    if how == "nearest":
+        ctx.add("F", "S04", f"screen '{sid}' -> '{i}'", where, frm=sid, to=i)
+    e = scr.get(i)
+    out = {"screen": i}
+    known = set(e["params"]) | {"notify", "battery", "elapsed", "group"}
+    for k, x in (spec.items() if isinstance(spec, dict) else []):
+        if k in ("screen", "app", "widget", "id"):
+            continue
+        k2 = k
+        if k not in known:
+            near = difflib.get_close_matches(str(k).lower(), sorted(known), 1, .7)
+            if near and near[0] not in spec:
+                ctx.add("F", "S04", f"screen '{i}' param '{k}' -> '{near[0]}'", where, frm=k, to=near[0])
+                k2 = near[0]
+            else:
+                ctx.add("W", "S03", f"screen '{i}' has no param '{k}' (dropped; params: "
+                                    f"{', '.join(sorted(e['params']))})", where, frm=k)
+                continue
+        p = e["params"].get(k2) or {}
+        if p.get("type") in ("name", "portrait") or k2 in SCREEN_PEOPLE:
+            x = [screen_person(y, ctx) for y in x] if isinstance(x, list) else screen_person(x, ctx)
+        elif p.get("type") == "cast":
+            x = [screen_person(y, ctx) for y in (x if isinstance(x, list) else [x])][:4]
+        elif p.get("type") == "list" and isinstance(x, list):
+            x = [({a: (screen_person(b, ctx) if a in SCREEN_PEOPLE else b) for a, b in r.items()}
+                  if isinstance(r, dict) else r) for r in x]
+        out[k2] = x
+    if isinstance(out.get("notify"), (list, dict)):
+        nt = out["notify"] if isinstance(out["notify"], list) else [out["notify"]]
+        out["notify"] = [({a: (screen_person(b, ctx) if a == "title" else b) for a, b in n.items()}
+                          if isinstance(n, dict) else n) for n in nt]
+    for k, p in e["params"].items():
+        if p.get("required") and out.get(k) in (None, ""):
+            ctx.add("W", "S03", f"screen '{i}' needs '{k}'", where)
+    return out
+
+
+def norm_bg_screens(bg: dict, ctx: Ctx, where: str) -> dict:
+    """bg: {photo: [names], tv: <screen>}: characters by id, the tv screen read like any screen."""
+    out = dict(bg)
+    if bg.get("photo") is not None:
+        ph = bg["photo"]
+        if isinstance(ph, (list, str)):
+            out["photo"] = [screen_person(x, ctx) for x in (ph if isinstance(ph, list) else [ph])][:4]
+        elif isinstance(ph, dict):
+            out["photo"] = {k: ([screen_person(x, ctx) for x in v][:4] if isinstance(v, list) else v)
+                            for k, v in ph.items()}
+    tv = bg.get("tv")
+    if tv is not None:
+        scr = V._engine("screens")
+        if isinstance(tv, (list, str)) and not (scr and isinstance(tv, str) and
+                                                 scr.resolve_id(tv)[1] in ("exact", "alias")):
+            tv = {"screen": "portrait", "of": tv if isinstance(tv, list) else [tv]}
+        t2 = norm_screen(tv, ctx, where, "tv")
+        if t2 is None:
+            out.pop("tv", None)
+        else:
+            out["tv"] = t2
+    return out
+
+
+def norm_contacts(v, ctx: Ctx, where: str):
+    """contacts: {who: name | {hinglish, hindi, english}, _by: {owner: {who: name}}} (how phones name people in this
+    reel): keys read as character ids (exact or a character's name), names kept as written."""
+    if v is None:
+        return None
+    if not isinstance(v, dict):
+        ctx.add("W", "S03", "contacts must be a mapping {character: name} (ignored)", where)
+        return None
+
+    def name(x, w):
+        if isinstance(x, dict):
+            m = {k: str(y) for k, y in x.items() if k in ("hinglish", "hindi", "english") and y not in (None, "")}
+            return m or None
+        if isinstance(x, (str, int, float)) and str(x).strip():
+            return as_text(str(x), ctx, w, 40, "contact name")
+        ctx.add("W", "S03", "a contact name is a text or {hinglish, hindi, english} (dropped)", w)
+        return None
+
+    def key(k):
+        r = screen_person(str(k), ctx)
+        if r == str(k) and r not in ctx.known_chars():
+            return slug_id(str(k), re.compile(r".*"), 40) or str(k)
+        return r
+    out = {}
+    for k, x in v.items():
+        if k == "_by" and isinstance(x, dict):
+            by = {}
+            for ow, m in x.items():
+                if isinstance(m, dict):
+                    by[key(ow)] = {key(a): n for a, b in m.items() if (n := name(b, f"{where} > contacts"))}
+            if by:
+                out["_by"] = by
+            continue
+        n = name(x, f"{where} > contacts")
+        if n is not None:
+            out[key(k)] = n
+    return out or None
+
+
+def screen_chars(shot: dict, known: set) -> list:
+    """Characters a shot's screens show (caller faces, photos): the episode must load their rigs."""
+    found = []
+
+    def walk(x):
+        if isinstance(x, str):
+            if x in known and x not in found:
+                found.append(x)
+        elif isinstance(x, list):
+            for y in x:
+                walk(y)
+        elif isinstance(x, dict):
+            for k, y in x.items():
+                if k in SCREEN_PEOPLE or isinstance(y, (list, dict)):
+                    walk(y)
+    pov = shot.get("pov")
+    if isinstance(pov, dict):
+        walk(pov.get("screen"))
+    for c in shot.get("cast") or []:
+        if isinstance(c, dict) and isinstance(c.get("held"), dict):
+            walk(c["held"].get("screen"))
+    bg = shot.get("bg")
+    if isinstance(bg, dict):
+        walk(bg.get("photo"))
+        walk(bg.get("tv"))
+    return found
+
+
 def norm_held(v, ctx: Ctx, where: str, ups: list, entry: dict, shot: dict):
     """held: name | {item, text, open} | {item, state, <param>} -> engine held name, or {item, state, ..} for a
     per-use state / colour (+ upgrade, + caption fallback for text)."""
@@ -328,6 +497,12 @@ def norm_held(v, ctx: Ctx, where: str, ups: list, entry: dict, shot: dict):
         text = v.get("text")
         open_ = v.get("open")
         use = {k: x for k, x in v.items() if k not in USE_SKIP}
+        if use.get("screen") is not None:               # Stage 0d: a phone with a live screen
+            sc = norm_screen(use["screen"], ctx, where, "held")
+            if sc is None:
+                use.pop("screen")
+            else:
+                use["screen"] = sc
         v = v.get("item") or v.get("name") or "paper"
     name = str(v).strip()
     sid = slug_id(name)
@@ -977,7 +1152,7 @@ def norm_reel(raw: dict, key: str, src: str, ctx: Ctx, man: dict, taken: dict, i
     # reel-level fields
     known = {"key", "id", "title", "part", "language", "languages", "domain", "genre", "target_seconds", "captions",
              "cast", "extras", "locations", "logline", "hook", "ending", "next", "direction", "music", "lines",
-             "shots", "publish", "background_people", "twin_of", "notes", "description", "audio"}
+             "shots", "publish", "background_people", "twin_of", "notes", "description", "audio", "contacts"}
     for k in raw:
         if k not in known:
             ctx.add("W", "S03", f"unknown key '{k}' (ignored)", where)
@@ -994,6 +1169,7 @@ def norm_reel(raw: dict, key: str, src: str, ctx: Ctx, man: dict, taken: dict, i
     direction = raw.get("direction") if isinstance(raw.get("direction"), str) else (
         raw.get("notes") if isinstance(raw.get("notes"), str) else None)
     music = norm_music(raw.get("music"), ctx, where)
+    contacts = norm_contacts(raw.get("contacts"), ctx, where)
     # default location
     default_loc = None
     for lv in as_list(raw.get("locations")):
@@ -1052,7 +1228,7 @@ def norm_reel(raw: dict, key: str, src: str, ctx: Ctx, man: dict, taken: dict, i
         plan.error = True
         return plan
     finish(plan, protos, ctx, rc, man, target=target, asked=asked, captions=captions, logline=logline, hook=hook,
-           ending=ending, direction=direction, music=music, publish=raw.get("publish"))
+           ending=ending, direction=direction, music=music, publish=raw.get("publish"), contacts=contacts)
     if raw.get("audio"):
         plan.audio = {}
     return plan
@@ -1370,10 +1546,23 @@ def apply_common(p: dict, s: dict, ctx: Ctx, sw: str, rc: dict, first: bool):
         if s.get(k) is not None:
             if k in voc.v["shot_keys"]:
                 p[k] = s[k]
+                if k == "pov" and isinstance(s[k], dict) and s[k].get("screen") is not None:
+                    sc = norm_screen(s[k]["screen"], ctx, sw, "pov")      # Stage 0d: the POV phone's screen
+                    p[k] = dict(s[k])
+                    if sc is None:
+                        p[k].pop("screen")
+                    else:
+                        p[k]["screen"] = sc
+                        p[k].setdefault("mask", "phone")
                 if k in ("split", "phases"):
                     ctx.add("I", "S03", f"'{k}' is copied as written (engine format 2)", sw)
             else:
                 ctx.add("W", "S03", f"shot key '{k}' is not used (dropped)", sw)
+    for k in ("photo", "tv"):
+        if s.get(k) is not None:                                  # Stage 0d: a family photo / a screen on the TV
+            bgx = norm_bg_screens({k: s[k]}, ctx, sw)
+            if bgx.get(k) is not None:
+                p.setdefault("bg", {})[k] = bgx[k]
     if s.get("react") is not None:
         if "react" in voc.v["shot_keys"]:
             p["react"] = s["react"]
@@ -1381,7 +1570,7 @@ def apply_common(p: dict, s: dict, ctx: Ctx, sw: str, rc: dict, first: bool):
             ctx.add("I", "R05", "react (group reaction) arrives with engine stage G7: dropped until then", sw)
     known = LINE_KEYS | {"cast", "dialogue", "type", "lead_in", "tail", "captions", "music", "over", "pov", "split",
                          "phases", "pass", "light", "rim", "zoom_punch", "cross", "notes", "react", "emotion", "mood",
-                         "speaker"}
+                         "speaker", "photo", "tv"}
     for k in s:
         if k not in known and not str(k).startswith("_"):
             ctx.add("W", "S03", f"key '{k}' is not used (dropped)", sw)
@@ -1840,6 +2029,8 @@ def finish(plan: ReelPlan, protos: list, ctx: Ctx, rc: dict, man: dict, **kw):
                        "phases", "pass", "light", "rim", "zoom_punch", "cross", "notes", "react"):
                 if kk in p and p[kk] not in (None, [], ""):
                     out[kk] = p[kk]
+            if isinstance(p.get("bg"), dict) and p["bg"]:
+                out["bg"] = dict(out.get("bg") or {}, **p["bg"])        # Stage 0d: photo / tv
             if out.get("style") and not spk:
                 out.pop("style")
             if spk and p.get("beep"):
@@ -1931,7 +2122,13 @@ def finish(plan: ReelPlan, protos: list, ctx: Ctx, rc: dict, man: dict, **kw):
             for w in [s.get("speaker")] + [c["who"] for c in s.get("cast") or []]:
                 if w and w not in chars:
                     chars.append(w)
+        for s in shots:
+            for w in screen_chars(s, ctx.known_chars()):       # Stage 0d: faces on screens need their rigs
+                if w not in chars:
+                    chars.append(w)
         ep["characters"] = chars
+        if kw.get("contacts"):
+            ep["contacts"] = kw["contacts"]
         if plan.stand_ins:
             ep["character_defs"] = {cid: copy.deepcopy(V.CHANAKYA_STANDIN) for cid in plan.stand_ins
                                     if cid == "chanakya"}

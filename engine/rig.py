@@ -2245,6 +2245,9 @@ def draw_held(c, C, J, pose, s_, item, lw):
         c.save(); c.translate(h[0], h[1]); c.rotate(a * .2)
         c.rotate(-a * .2 + (.25 if J["hand"][s_][0] > J["head"][0] else -.25))
         rrect_path(c, -r * .55, -r * 1.7, r * 1.1, r * 2.3, r * .25); fill_ink(c, "1e1f26", lw)
+        if ((pose.get("item_params") or {}).get("phone") or {}).get("screen") is not None:
+            from . import screens as _scr       # Stage 0d: a live call at the ear: the lit screen edge shows
+            _scr.screen_glow(c, r, lw)
         c.restore()
         return
     off = HOLD_OFF.get(item)
@@ -2286,6 +2289,9 @@ def draw_item(c, item, r, lw, params=None, head=None):
     if item == "scroll":
         from . import scroll as _sc
         _sc.draw_closed(c, r, lw)
+    elif item == "phone" and params and params.get("screen") is not None:
+        from . import screens as _scr           # Stage 0d: the modern phone with a live screen (engine/screens.py)
+        _scr.draw_held_phone(c, r, lw, params["screen"], params.get("_owner"))
     elif item == "phone":
         rrect_path(c, -r * .95, -r * 1.8, r * 1.9, r * 3.0, r * .3); fill_ink(c, "1e1f26", lw)
         rrect_path(c, -r * .75, -r * 1.58, r * 1.5, r * 2.5, r * .15); src(c, "79c6f0"); c.fill()

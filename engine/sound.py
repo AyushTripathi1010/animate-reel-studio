@@ -747,6 +747,98 @@ def phone_buzz(rng, dur):
     return _attack(x).astype(np.float32)
 
 
+# ------------------------------------------------------------------ Stage 0d phone UI sounds (original synths only:
+# never a brand's ringtone, message tone or payment chime)
+RING_TUNES = [(587.3, 880.0, 740.0, 987.8, 880.0, None, 740.0, 1174.7),       # an own pentatonic figure (D)
+              (523.3, 659.3, 784.0, 659.3, 1046.5, None, 784.0, 880.0),
+              (659.3, 987.8, 880.0, 740.0, None, 659.3, 987.8, 1318.5)]
+
+
+def _pluck(f, dur, decay=.18):
+    k = int(dur * SR)
+    t = np.arange(k) / SR
+    x = np.sin(2 * np.pi * f * t) + .35 * np.sin(2 * np.pi * 2 * f * t) + .12 * np.sin(2 * np.pi * 3 * f * t)
+    return x * np.exp(-t / decay) * np.minimum(1.0, t / .004)
+
+
+def ringtone(rng, dur, tune=0):
+    """A ringing phone for `dur` s: an original 8-step figure (soft electric-piano pluck) twice, then a rest, looped
+    (a 2.4 s cycle)."""
+    n = int(max(.2, dur) * SR)
+    out = np.zeros(n)
+    notes = RING_TUNES[int(tune) % len(RING_TUNES)]
+    step = .13
+    cyc = 2.4
+    t0 = 0.0
+    while t0 < dur:
+        for rep in range(2):
+            for j, f in enumerate(notes):
+                if f is None:
+                    continue
+                at = t0 + rep * (len(notes) * step + .05) + j * step
+                if at < dur:
+                    _put(out, _pluck(f, .4) * .16, at)
+        t0 += cyc
+    fade = min(n, int(.03 * SR))
+    if fade:
+        out[-fade:] *= np.linspace(1, 0, fade)
+    return out.astype(np.float32)
+
+
+def ui_sound(kind, rng):
+    """Short phone UI sounds: connect, call-end, msg-in, msg-out, ping, pay-ok, pay-fail, tap."""
+    def beep(f, d, a=.14):
+        k = int(d * SR)
+        x = np.sin(2 * np.pi * f * np.arange(k) / SR) * a
+        e = min(k // 2, int(.006 * SR))
+        if e:
+            x[:e] *= np.linspace(0, 1, e); x[-e:] *= np.linspace(1, 0, e)
+        return x
+    if kind == "connect":
+        out = np.zeros(int(.4 * SR)); _put(out, beep(880, .09), 0.0); _put(out, beep(1320, .12), .14)
+    elif kind == "call-end":
+        out = np.zeros(int(1.0 * SR))
+        for j in range(3):
+            _put(out, beep(480, .16, .12), j * .3)
+    elif kind == "msg-in":
+        out = np.zeros(int(.35 * SR)); _put(out, _pluck(1046.5, .25, .06) * .2, 0.0)
+        _put(out, _pluck(1568.0, .25, .07) * .16, .07)
+    elif kind == "msg-out":
+        k = int(.16 * SR)
+        f = np.linspace(500, 1100, k)
+        out = np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-np.arange(k) / SR / .05) * .14
+    elif kind == "ping":
+        out = np.zeros(int(.6 * SR)); _put(out, _pluck(1318.5, .5, .12) * .18, 0.0)
+        _put(out, _pluck(1975.5, .5, .14) * .14, .1)
+    elif kind == "pay-ok":
+        out = np.zeros(int(1.0 * SR))
+        for j, f in enumerate((784.0, 987.8, 1318.5)):
+            _put(out, _pluck(f, .6, .2) * .17, j * .09)
+    elif kind == "pay-fail":
+        out = np.zeros(int(.6 * SR)); _put(out, beep(220, .18, .12), 0.0); _put(out, beep(196, .26, .12), .22)
+    else:                                   # tap
+        k = int(.03 * SR)
+        out = rng.standard_normal(k) * np.exp(-np.arange(k) / SR / .004) * .08
+    return np.asarray(out, np.float32)
+
+
+def screen_events(R, shot, d):
+    """Stage 0d: the phone screens' sounds of a shot (engine/screens.sound_events) -> [(t, kind, clip_fn, info)]."""
+    from . import screens
+    out = []
+    for t, tag, info in screens.sound_events(R, shot, d):
+        if tag == "ringtone":
+            du = max(.2, float(info.get("until", d)) - t)
+            tune = zlib.crc32(str(shot.get("id")).encode()) % len(RING_TUNES)
+            out.append((t, "ringtone", lambda r, du=du, tu=tune: ringtone(r, du, tu), {"until": info.get("until")}))
+        elif tag == "vibrate":
+            du = max(.2, float(info.get("until", d)) - t)
+            out.append((t, "phone-buzz", lambda r, du=du: phone_buzz(r, du), {"until": info.get("until")}))
+        else:
+            out.append((t, tag, lambda r, k=tag: ui_sound(k, r), {}))
+    return out
+
+
 def hit_sound(rng, strength=1.0):
     """An impact (camera shake accent): a falling thump and a crack, sharp onset."""
     k = int(.4 * SR)
@@ -959,6 +1051,9 @@ def action_events(R, starts, durs, fps, S):
         manual = [float(x) for x in _sfx_times(s, d)]
         for t, kind, fn, info in _prop_events(s, d, fps):
             out.append(dict(info, kind=kind, shot=i, t=t, at=starts[i] + t, clip=np.asarray(fn(rng), np.float32)))
+        if R.get("v2"):
+            for t, kind, fn, info in screen_events(R, s, d):
+                out.append(dict(info, kind=kind, shot=i, t=t, at=starts[i] + t, clip=np.asarray(fn(rng), np.float32)))
         shakes = []
         for t, strength in _shake_events(s, d, fps):
             if any(abs(t - m) < .12 for m in manual):

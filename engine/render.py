@@ -448,6 +448,9 @@ def _draw_full_frame(surf, R, si, t, d, m, frame_no, tel=None):
     if tel is not None:
         tel["_scale"], tel["_size"] = k, (surf.get_width(), surf.get_height())
     shot = R["shots"][si]
+    if R.get("v2"):
+        from . import screens
+        screens.frame(R, si, t, d)          # Stage 0d: phone / TV / photo screens read this frame's clock and cast
     view = shots_mod.draw_shot(c, R, si, t, d, m, tel)
     if R.get("v2"):
         from . import framing

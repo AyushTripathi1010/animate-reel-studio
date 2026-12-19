@@ -25,6 +25,7 @@ from engine import (camera, contact, direction_check, framing, fx, inserts, phys
                     schema, shotlist, sound)
 from engine import locations as locations_mod  # noqa: E402
 from engine import items as items_mod  # noqa: E402
+from engine import screens as screens_mod  # noqa: E402
 
 DOC = ROOT / "EPISODE_FORMAT.md"
 EXAMPLE = ROOT / "samples" / "v2_college_comedy.yaml"
@@ -105,6 +106,10 @@ def v2_options():
           if locations_mod.get(lid) and locations_mod.surfaces_of(locations_mod.get(lid))]),
         ("Placed items (`props: [{name, surface: <piece name>, at: -1..1}]`, `{name, x, y, scale}`, shot "
          "`bg: {place: [...]}`, location `place:` or the `item` piece; any registry item)", list(items_mod.ids())),
+        ("Screens (`pov: {mask: phone, screen: {screen: <id>, ...}}`, `held: {item: phone, screen: ...}`, "
+         "`bg: {tv: ...}`, `bg: {photo: [ids]}`; params, * = required)",
+         [f"{r['id']} ({', '.join(k + ('*' if 'required' in v else '') for k, v in r['params'].items())})"
+          for r in screens_mod.catalog_rows()]),
         ("Scroll keys (`cast[].scroll`: an open scroll in both hands; text: a line, a list or "
          "{hindi: [...], english: [...]})", sorted(schema.SCROLL_KEYS)),
         ("Body poses (`cast[].pose`, format 2)", list(schema.CAST_POSES)),

@@ -153,6 +153,14 @@ Prop text is part of each reel, never of the character. Give it on the held item
 in the English twin is fine). A plain list means the same text in both languages. Chanakya's scroll carries the
 episode's shloka.
 
+### Phone screens, TV and family photos
+Readable phone: `size: pov, pov: {mask: phone, of: pappu, screen: {screen: incoming-call, caller: mummy, answer:
+"2.2s"}}` (catalog "screens": `on-call`, `call-ended`, `missed-calls`, `notification`, `lock-screen`, `chat` with
+`messages: [{from: me | <id>, text}]`, `payment-done`). In a hand: `held: {item: phone, screen: {...}}` (`gesture:
+phone` = at the ear); its text reads only in `size: insert`. Names come from the reel: `contacts: {mummy: {hinglish:
+Maa, hindi: "माँ"}}` at reel level, else the character's name; a name that is not a character ("Boss") is fine. Wall
+photo: `photo: [dadi, pappu, mummy]` (1-4); TV: `tv: [mummy]`. Ring, message and payment sounds are automatic.
+
 
 ## 5. New characters (characters/<id>.yaml)
 Build looks ONLY from catalog parts and colours; never describe a real person.
@@ -262,7 +270,7 @@ It comes at the very end of this message, after the catalog.
 
 ---
 
-# Catalog (short, version 436d94)
+# Catalog (short, version bd85a0)
 
 characters: arjun (Runner); bunty (Student); chanakya (Teacher); chintu (Kid); chudail (Ghost); dadi (Grandmother); mummy (Mother); narrator (Host); pappu (Student); principal (Principal); riya (Student); sir (Teacher); tommy (Dog)
 genres: comedy (sfx boing, boom, click, deflate, ding, heartbeat, phone-ping, pop, ring, sad-trombone, slam, soul-rise, swoosh-up, thud, whoosh); drama (sfx bell, ding, heartbeat, phone-ping, slam, sting, thud, whoosh); facts (sfx click, ding, pop, riser, swoosh-up, thud, whoosh); horror (sfx bell, boom, creak, ding, glitch, heartbeat, phone-ping, riser, slam, sting, thud, thunder, whisper, whoosh, wind); kids (sfx boing, ding, phone-ping, pop, slide-down, sparkle, thud, whoosh); motivational (sfx boom, ding, footsteps, heartbeat, impact, riser, sparkle, thud, whoosh); mythology (sfx bell, boom, conch, ding, sting, thud, whoosh); romance (sfx ding, heartbeat, phone-ping, pop, sparkle, thud, whoosh); thriller (sfx boom, ding, glitch, heartbeat, hit, phone-ping, riser, slam, thud, tick, whoosh)
@@ -297,6 +305,7 @@ colours: quoted hex "rrggbb" or red, dark-red, maroon, orange, saffron, yellow, 
 life: birds, blink, clock_tick, crowd_bob, dust, fan_spin, fireflies, flame, flicker, leaves, passerby, rain, shake, smoke, steam, students, sway, water_flow, window_scroll
 pieces: arch, bed, bench(seat), bin, board, building, bush, cabinet, calendar, ceiling, chair(seat), clock, cloud, cobweb, cooler, counter, crowd, cupboard, curtain, debris, desk, display, door, fan, fence, fire, floor, flowers, frame, grass, ground, handrail, hills, hut, item, lamp, light_patch, map, marker, mat(seat), monitor, moon, mountains, path, pillar, plant, pole, poster, pot, printer, railing, rock(seat), roof, seat_row(seat), shelf, shrine, sign, sky, sofa(seat), stairs, stall, sun, table, tree, tulsi, tv, vehicle, wall, water, well, window, wires
 zones: back-wall, floor, ceiling, left, right, center, far-left, far-right, foreground-left, foreground-right, foreground-bottom
+screens (pov / held phone, tv, photo): call-ended, chat, incoming-call, lock-screen, missed-calls, notification, on-call, payment-done, portrait
 voices: abhay_young, abhay_young_polished, akshat_young, anirban_anchor, anirban_sage, anirban_sage_calm, anirban_sage_en, anirban_sage_en_calm, anirban_sage_en_xling, ishwari_professional, jahnavi_professional, malini_narrator, malini_professional, nivedita_young, nivedita_young_polished, shaunak_young, siddhant_anchor, siddhant_anchor_polished, siddhant_professional, siddhant_professional_deeper, sreekar_professional, svara_pappu_original, svara_sir_original, tanushree_young, vaidehi_narrator, vaidehi_narrator_warm, vasant_sage, vasant_sage_calm, vasant_sage_en, vrinda_young
 My sounds: none yet
 planned (ok to use, fallback until the stage): gentle-smile, knowing-smirk, standing-scroll, reading-scroll, seated-stone, padmasana, cards, khadau, cat, monkey, cow, parrot, robot, alien, demon, riverside_ghat

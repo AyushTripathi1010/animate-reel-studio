@@ -1,0 +1,20 @@
+id: missed-calls
+aliases: [missed, missed-call, missed-calls-list, call-log]
+summary: missed calls - rows of names with a red missed mark and a count ("Mummy (27)"), each row comes in at its time and its count ticks up
+sort: 40
+hosts: [pov, held]
+background: 2a1830
+params:
+  calls: {type: list, required: true, summary: "[{from: mummy, count: 27, at: 0.3}, ...] (from: a cast id or a name)"}
+  label: {type: text, default: {hinglish: "Missed calls", english: "Missed calls", hindi: "मिस्ड कॉल"}}
+  wallpaper: {type: color, default: 2a1830}
+  wallpaper2: {type: color, default: 4a2140}
+draw:
+  - {rect: [0, 0, 360, H], fill: param:wallpaper, fill2: param:wallpaper2}
+  - {statusbar: light}
+  - {circle: [40, 66, 20], fill: e8483a}
+  - {glyph: missed, at: [40, 66], size: 22, color: ffffff}
+  - {text: param:label, box: [70, 46, 276, 40], size: 32, bold: true, align: l, color: ffffff}
+  - {list: param:calls, kind: calls, box: [0, 104, 360, 340]}
+sound:
+  - {tag: ping, each: calls}

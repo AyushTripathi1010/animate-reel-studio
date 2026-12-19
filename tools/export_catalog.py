@@ -218,6 +218,20 @@ def _surfaces() -> dict:
     return out
 
 
+def _screens_caps() -> dict:
+    """Stage 0d screen registry (engine/library/screens): phone / TV / photo screens and where they go."""
+    from engine import screens
+    return {"ids": screens.ids(), "rows": screens.catalog_rows(),
+            "where": {"pov": "shot `size: pov, pov: {mask: phone, of: <id>, screen: {screen: <id>, ...}}` (readable)",
+                      "held": "cast `held: {item: phone, screen: {...}}` (text reads only in `size: insert` + "
+                              "`focus: {who, part: item}`; `gesture: phone` holds it at the ear)",
+                      "tv": "shot `bg: {tv: {screen: portrait, of: [<id>]}}` or `bg: {tv: [<id>]}`",
+                      "frame": "shot `bg: {photo: [<id>, ...]}` (1-4 characters in the location's photo frame)"},
+            "contacts": "episode `contacts: {<id>: <name> | {hinglish, hindi, english}, _by: {<owner>: {<id>: "
+                        "<name>}}}` (default: the character's name)",
+            "sounds": ["ringtone", "vibrate", "connect", "call-end", "msg-in", "msg-out", "ping", "pay-ok", "pay-fail"]}
+
+
 def _items_caps() -> dict:
     """Stage 0a item registry (engine/library/items): what a cast can hold, wear and a shot can place."""
     from engine import items, library
@@ -285,6 +299,7 @@ def engine_capabilities(root: Path, voc) -> dict:
         "physics": {"items": list(physics.ITEMS), "keys": sorted(physics.PHYS_KEYS),
                     "body_keys": sorted(physics.BODY_KEYS)},
         "items": _items_caps(),
+        "screens": _screens_caps(),
         "sound": {"events": [{"kind": k, "from": d} for k, d in SOUND_EVENTS], "ambience": list(sound.AMBIENCE),
                   "surfaces": list(sound.SURFACES), "impact_materials": list(sound.IMPACT_TONE),
                   "stems": list(sound.STEMS), "snap": list(sound.SNAP_KINDS),
@@ -478,6 +493,16 @@ def my_sounds_md(rows: list[dict]) -> list[str]:
     return L
 
 
+def _screens_md(sc: dict, ls) -> list[str]:
+    if not sc:
+        return []
+    return ["- screens (phone, TV, photo frame; names from the reel, Latin or Devanagari): " + "; ".join(
+                f"`{r['id']}` ({', '.join(f'{k}' + ('*' if 'required' in v else '') for k, v in r['params'].items())}"
+                f"; aka {', '.join(r['aliases'][:3])})" for r in sc["rows"]) + " (* required)",
+            "- where a screen goes: " + "; ".join(f"{k}: {v}" for k, v in sc["where"].items()),
+            "- caller names: " + sc["contacts"] + "; phone sounds (automatic): " + ls(sc["sounds"])]
+
+
 def _items_md(it: dict, ls) -> list[str]:
     if not it:
         return []
@@ -528,6 +553,7 @@ def engine_md(e: dict) -> list[str]:
          + "; insert boxes: " + ls(e["inserts"]["boxes"]),
          "- physics items: " + ls(e["physics"]["items"]),
          *_items_md(e.get("items") or {}, ls),
+         *_screens_md(e.get("screens") or {}, ls),
          "- sound events (automatic): " + "; ".join(f"`{x['kind']}` ({x['from']})" for x in e["sound"]["events"]),
          "- ambience: " + ls(e["sound"]["ambience"]) + "; surfaces: " + ls(e["sound"]["surfaces"])
          + "; impact materials: " + ls(e["sound"]["impact_materials"]),
@@ -566,6 +592,9 @@ def paste_short(prompt: str, cat: dict) -> str:
     L.append("life: " + ", ".join(cat["life"]))
     L.append("pieces: " + ", ".join(k + ("(seat)" if p.get("seat") else "") for k, p in cat["pieces"].items()))
     L.append("zones: " + ", ".join(v["zones"]))
+    scr = (cat.get("engine") or {}).get("screens") or {}
+    if scr:
+        L.append("screens (pov / held phone, tv, photo): " + ", ".join(scr["ids"]))
     L.append("voices: " + ", ".join(e["id"] for e in cat["voices"]))
     ms = cat.get("my_sounds") or []
     if ms:

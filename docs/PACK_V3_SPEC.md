@@ -1878,3 +1878,23 @@ x1, y1]}` (a state gripped at another point or with another size: the open book 
 fist is on the spine, not on the pages; its box is the object the framing keeps in the safe box). Hand-frame variables in shapes: `hu`, `hx`, `hb`, `hf` and `ha`
 (the shaft's lean, radians; `rotate: {ha: .55}` tilts a canopy with it). The stethoscope's tubes are a light
 stroke over an ink outline, so they read on a dark suit and on a white coat.
+
+## Stage 0d: screens and portraits
+
+One registry, `engine/library/screens/<id>.yaml`, holds every screen (`incoming-call`, `on-call`, `call-ended`,
+`missed-calls`, `notification`, `lock-screen`, `chat`, `payment-done`, `portrait`); `tools/export_catalog.py` lists
+it in `catalog.json` `engine.screens` (ids, params, aliases, where each goes, the contacts form, the automatic phone
+sounds) and in CATALOG.md. A reel writes them the engine's way (EPISODE_FORMAT.md, Screens and portraits):
+
+| Field | Accepted | Importer |
+|---|---|---|
+| reel `contacts` | `{<character or name>: <name> \| {hinglish, hindi, english}, _by: {<owner>: {<who>: <name>}}}` | keys read as character ids (an id, or exactly a character's name: `Mummy` -> `mummy`); names kept as written (at most 40 characters); copied to the episode |
+| line / shot `pov` | `{mask: phone, of, style, screen: {screen: <id>, ...}}` | the screen name by id, alias or nearest match (`incomming-call` -> `incoming-call`, F `S04`); param names by nearest match (`answr` -> `answer`, F `S04`; unknown: dropped, W `S03`); an unknown screen is dropped (W `R03`) and the phone stays; `mask: phone` is added when missing |
+| line / cast `held` | `{item: phone, screen: {...}}` | the screen read as above; it shows readable text only in `size: insert` + `focus: {who, part: item}` (the engine warns for a wider size) |
+| line / shot `photo` | `[<who>, ...]` (1-4), `<who>` or `{of: [...], mood}` | written as `bg: {photo: ...}`; names read as character ids |
+| line / shot `tv` | `[<who>]`, `<who>` or a screen `{screen: portrait, of: [...]}` | written as `bg: {tv: ...}`; a list or a name becomes a `portrait` screen |
+
+People named on a screen (`caller`, `with`, `to`, `title`, `from`, `of`, `photo`) become character ids when they are
+characters (an id, or exactly a character's name); anything else stays text ("Boss", "Papa", "Unknown") and never
+adds a guest. Characters whose faces a screen shows are added to the episode's `characters` so their rigs load
+(they are not on stage, so they do not count towards the 4 on screen).

@@ -1,0 +1,13 @@
+id: portrait
+aliases: [photo, family-photo, picture, tv-portrait, face, faces, group-photo]
+summary: a photo of 1-4 cast members side by side (head and shoulders, eyes to the camera) - on a TV, in a frame piece, or on a phone
+sort: 90
+hosts: [tv, frame, pov, held]
+background: d9cbb0
+phone: false
+params:
+  of: {type: cast, required: true, summary: "a cast id or a list of 1-4"}
+  mood: {type: choice, default: happy}
+  bg: {type: color, default: d9cbb0}
+draw:
+  - {faces: param:of, box: [0, 0, 360, H], mood: param:mood, bg: param:bg}

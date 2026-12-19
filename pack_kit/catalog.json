@@ -1,6 +1,6 @@
 {
  "catalog": 1,
- "version": "436d94",
+ "version": "bd85a0",
  "reelpack": 3,
  "limits": {
   "reels": 12,
@@ -1766,7 +1766,9 @@
      "mirror",
      "painting"
     ],
-    "garland": "bool"
+    "garland": "bool",
+    "photo": "cast",
+    "mood": "text"
    }
   },
   "grass": {
@@ -2120,7 +2122,8 @@
    "family": "fixtures",
    "params": {
     "on": "bool",
-    "cover": "bool"
+    "cover": "bool",
+    "screen": "screen"
    }
   },
   "vehicle": {
@@ -3934,6 +3937,269 @@
    },
    "registry": 57
   },
+  "screens": {
+   "ids": [
+    "call-ended",
+    "chat",
+    "incoming-call",
+    "lock-screen",
+    "missed-calls",
+    "notification",
+    "on-call",
+    "payment-done",
+    "portrait"
+   ],
+   "rows": [
+    {
+     "id": "call-ended",
+     "summary": "a call that ended (\"Call ended 00:07\") or was declined (\"Call declined\"), or your own line (\"Mummy declined your call\")",
+     "aliases": [
+      "call-end",
+      "ended",
+      "declined",
+      "call-declined",
+      "call-over",
+      "busy",
+      "hung-up"
+     ],
+     "hosts": [
+      "pov",
+      "held"
+     ],
+     "params": {
+      "caller": "name (required)",
+      "photo": "portrait",
+      "mood": "choice",
+      "declined": "bool",
+      "text": "text",
+      "since": "time",
+      "ended": "time",
+      "elapsed": "number",
+      "duration": "text"
+     }
+    },
+    {
+     "id": "chat",
+     "summary": "a chat thread - header (photo and name), bubbles that pop in at their times (mine right, theirs left), typing dots, a seen mark; group mode names each sender in a colour",
+     "aliases": [
+      "messages",
+      "message",
+      "texting",
+      "chat-thread",
+      "group-chat",
+      "chat-group",
+      "sms",
+      "dm"
+     ],
+     "hosts": [
+      "pov",
+      "held"
+     ],
+     "params": {
+      "with": "name (required)",
+      "photo": "portrait",
+      "messages": "list (required)",
+      "group": "bool",
+      "typing": "list",
+      "seen": "time",
+      "header": "color"
+     }
+    },
+    {
+     "id": "incoming-call",
+     "summary": "an incoming call - the caller's name (big), their own face as the contact photo, pulsing rings, decline and accept buttons; answer or decline at a time",
+     "aliases": [
+      "call-in",
+      "incoming",
+      "call",
+      "ringing",
+      "calling",
+      "phone-ringing",
+      "phone-call"
+     ],
+     "hosts": [
+      "pov",
+      "held"
+     ],
+     "params": {
+      "caller": "name (required)",
+      "photo": "portrait",
+      "mood": "choice",
+      "label": "text",
+      "wallpaper": "color",
+      "wallpaper2": "color",
+      "answer": "time",
+      "decline": "time",
+      "ring": "choice"
+     }
+    },
+    {
+     "id": "lock-screen",
+     "summary": "a lock screen - a big clock and date over a wallpaper (a colour or a photo of cast members) with notification cards stacking in",
+     "aliases": [
+      "lock",
+      "lockscreen",
+      "locked",
+      "home-screen",
+      "wallpaper"
+     ],
+     "hosts": [
+      "pov",
+      "held"
+     ],
+     "params": {
+      "clock": "text",
+      "date": "text",
+      "notes": "list",
+      "photo": "cast",
+      "mood": "choice",
+      "wallpaper": "color",
+      "wallpaper2": "color",
+      "battery": "number"
+     }
+    },
+    {
+     "id": "missed-calls",
+     "summary": "missed calls - rows of names with a red missed mark and a count (\"Mummy (27)\"), each row comes in at its time and its count ticks up",
+     "aliases": [
+      "missed",
+      "missed-call",
+      "missed-calls-list",
+      "call-log"
+     ],
+     "hosts": [
+      "pov",
+      "held"
+     ],
+     "params": {
+      "calls": "list (required)",
+      "label": "text",
+      "wallpaper": "color",
+      "wallpaper2": "color"
+     }
+    },
+    {
+     "id": "notification",
+     "summary": "a notification banner sliding down over a dim home screen (a title, one or two lines, a generic app glyph); `notify:` adds the same banner over any screen",
+     "aliases": [
+      "notify",
+      "banner",
+      "notification-banner",
+      "alert",
+      "push"
+     ],
+     "hosts": [
+      "pov",
+      "held"
+     ],
+     "params": {
+      "title": "name (required)",
+      "text": "text",
+      "app": "choice",
+      "at": "time",
+      "until": "time",
+      "clock": "text",
+      "wallpaper": "color",
+      "wallpaper2": "color"
+     }
+    },
+    {
+     "id": "on-call",
+     "summary": "an ongoing call - the name, a timer counting up (mm:ss), the contact photo, mute / keypad / speaker and the red end button; end at a time",
+     "aliases": [
+      "ongoing-call",
+      "call-on",
+      "in-call",
+      "talking",
+      "active-call",
+      "call-timer"
+     ],
+     "hosts": [
+      "pov",
+      "held"
+     ],
+     "params": {
+      "caller": "name (required)",
+      "photo": "portrait",
+      "mood": "choice",
+      "since": "time",
+      "elapsed": "number",
+      "muted": "bool",
+      "speaker": "bool",
+      "end": "time",
+      "wallpaper": "color",
+      "wallpaper2": "color"
+     }
+    },
+    {
+     "id": "payment-done",
+     "summary": "a payment screen (generic, no app brand) - a big tick that draws on (or a red cross), the amount in rupees, who it went to, a reference line",
+     "aliases": [
+      "payment",
+      "pay",
+      "paid",
+      "payment-success",
+      "payment-failed",
+      "upi",
+      "money-sent",
+      "transfer"
+     ],
+     "hosts": [
+      "pov",
+      "held"
+     ],
+     "params": {
+      "amount": "number (required)",
+      "to": "name",
+      "status": "choice",
+      "at": "time",
+      "ref": "text"
+     }
+    },
+    {
+     "id": "portrait",
+     "summary": "a photo of 1-4 cast members side by side (head and shoulders, eyes to the camera) - on a TV, in a frame piece, or on a phone",
+     "aliases": [
+      "photo",
+      "family-photo",
+      "picture",
+      "tv-portrait",
+      "face",
+      "faces",
+      "group-photo"
+     ],
+     "hosts": [
+      "tv",
+      "frame",
+      "pov",
+      "held"
+     ],
+     "params": {
+      "of": "cast (required)",
+      "mood": "choice",
+      "bg": "color"
+     }
+    }
+   ],
+   "where": {
+    "pov": "shot `size: pov, pov: {mask: phone, of: <id>, screen: {screen: <id>, ...}}` (readable)",
+    "held": "cast `held: {item: phone, screen: {...}}` (text reads only in `size: insert` + `focus: {who, part: item}`; `gesture: phone` holds it at the ear)",
+    "tv": "shot `bg: {tv: {screen: portrait, of: [<id>]}}` or `bg: {tv: [<id>]}`",
+    "frame": "shot `bg: {photo: [<id>, ...]}` (1-4 characters in the location's photo frame)"
+   },
+   "contacts": "episode `contacts: {<id>: <name> | {hinglish, hindi, english}, _by: {<owner>: {<id>: <name>}}}` (default: the character's name)",
+   "sounds": [
+    "ringtone",
+    "vibrate",
+    "connect",
+    "call-end",
+    "msg-in",
+    "msg-out",
+    "ping",
+    "pay-ok",
+    "pay-fail"
+   ]
+  },
   "sound": {
    "events": [
     {
@@ -4652,6 +4918,7 @@
     "character_defs",
     "characters",
     "cliffhanger",
+    "contacts",
     "created",
     "description",
     "end",

@@ -1633,7 +1633,8 @@ def _clock(c, p, K):
 PIECES["clock"]["params"]["dead"] = "bool"
 
 
-@piece("frame", "fixtures", {"kind": ["photo", "plate", "mirror", "painting"], "garland": "bool"},
+@piece("frame", "fixtures", {"kind": ["photo", "plate", "mirror", "painting"], "garland": "bool", "photo": "cast",
+                             "mood": "text"},
        {"kind": "photo", "garland": False}, color="wood", color2="accent")
 def _frame(c, p, K):
     x0, y0, x1, y1 = box(p)
@@ -1657,6 +1658,12 @@ def _frame(c, p, K):
     elif kind == "painting":
         rect(c, ix0, iy0, ix1, iy1, mix(K.pal["sky"], wall, .2))
         poly_path(c, [(ix0, iy1), ((ix0 + ix1) / 2, iy0 + (iy1 - iy0) * .3), (ix1, iy1)]); src(c, mix(K.pal["foliage"], wall, .2)); c.fill()
+    elif _photo_cast(p):
+        # Stage 0d: a photo of named cast members (their own faces, engine/screens.py), not generic silhouettes
+        from . import screens
+        screens.draw_photo(c, _photo_cast(p), (ix0, iy0, ix1 - ix0, iy1 - iy0), p["prm"].get("mood") or "happy",
+                           mix("e9dcc0", wall, .1))
+        c.rectangle(ix0, iy0, ix1 - ix0, iy1 - iy0); src(c, "ffffff", .06); c.fill()
     else:
         rect(c, ix0, iy0, ix1, iy1, mix("f6ead2", wall, .15))
         fw_ = ix1 - ix0
@@ -1672,6 +1679,13 @@ def _frame(c, p, K):
             u = i / 12
             ell_path(c, x0 + 6 + (w - 12) * u, y1 - 4 + 26 * math.sin(math.pi * u), 7, 7)
             src(c, "f39a1e" if i % 2 else mix("f39a1e", "e24a2a", .35)); c.fill()
+
+
+def _photo_cast(p):
+    v = p["prm"].get("photo")
+    if isinstance(v, str):
+        v = [v]
+    return [x for x in (v or []) if isinstance(x, str)][:4] if isinstance(v, list) else []
 
 
 @piece("calendar", "fixtures", {}, {}, color="light", color2="accent")
@@ -1778,13 +1792,19 @@ def _monitor(c, p, K):
     rr(c, p["x"] - (x1 - x0) * .25, y1 - 5, p["x"] + (x1 - x0) * .25, y1, 2, "2c2f36", K.lw * .6)
 
 
-@piece("tv", "fixtures", {"on": "bool", "cover": "bool"}, {"on": False, "cover": True}, color="dark", color2="sky")
+@piece("tv", "fixtures", {"on": "bool", "cover": "bool", "screen": "screen"}, {"on": False, "cover": True},
+       color="dark", color2="sky")
 def _tv(c, p, K):
     x0, y0, x1, y1 = box(p)
     tw, th = x1 - x0, y1 - y0 - 10
     rr(c, x0, y0, x1, y0 + th, 8, "2c2c34", K.lw)
     on = p["prm"]["on"]
+    scr = p["prm"].get("screen")
     rr(c, x0 + 12, y0 + 12, x1 - 12, y0 + th - 22, 4, mix(p["c2"], "6fb3d8", .5) if on else mix("3d4b5c", K.pal["wall"], .05), 0)
+    if scr is not None:
+        # Stage 0d: a screen on the TV (a portrait of cast members, ...: engine/screens.py)
+        from . import screens
+        screens.draw(c, scr, (x0 + 12, y0 + 12, tw - 24, th - 34), "tv", radius=4)
     if p["prm"]["cover"]:
         c.move_to(x0 - 6, y0 - 4); c.line_to(x1 + 6, y0 - 4); c.line_to(x1 + 6, y0 + 30)
         for q in range(8, -1, -1):

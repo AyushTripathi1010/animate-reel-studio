@@ -1,0 +1,22 @@
+id: notification
+aliases: [notify, banner, notification-banner, alert, push]
+summary: a notification banner sliding down over a dim home screen (a title, one or two lines, a generic app glyph); `notify:` adds the same banner over any screen
+sort: 50
+hosts: [pov, held]
+background: 223047
+params:
+  title: {type: name, required: true, summary: "a cast id (its contact name) or a text"}
+  text: {type: text}
+  app: {type: choice, default: chat, choices: [chat, pay, mail, alarm, call, news, bell]}
+  at: {type: time, default: 0.15}
+  until: {type: time}
+  clock: {type: text, default: "11:47"}
+  wallpaper: {type: color, default: 223047}
+  wallpaper2: {type: color, default: 51406e}
+draw:
+  - {rect: [0, 0, 360, H], fill: param:wallpaper, fill2: param:wallpaper2}
+  - {statusbar: light}
+  - {text: param:clock, box: [0, 170, 360, 96], size: 84, bold: true, color: ffffff, alpha: .35}
+  - {note: true}
+sound:
+  - {tag: ping, at: param:at}

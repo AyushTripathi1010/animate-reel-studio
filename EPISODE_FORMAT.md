@@ -149,6 +149,7 @@ Only these folders and file types are used. Paths inside the YAML are **relative
 | `cliffhanger` | no | text: the open question the reel ends on (also counts as an ending on the peak for the checklist) |
 | `next` | no | id of the next part |
 | `loop` | no | format 2: `true` = the last frame leads into the first (checked: SSIM of the two frames) |
+| `contacts` | no | format 2: how phones name people in this reel: `{mummy: {hinglish: Maa, hindi: "माँ", english: Mom}, boss_id: Boss, _by: {mummy: {pappu: Beta}}}` (default: the character's yaml `name`; see Screens and portraits) |
 | `background_people` | no | format 2: extras in the location for the whole episode (`{kind: students, count: 4}`; kinds `generic`, `office`, `students`, `commuters`, `devotees`) |
 | `description`, `notes`, `tags`, `publish` | no | free text and the publish kit (caption, hashtags); not drawn |
 | `created`, `updated` | no | written by the Studio |
@@ -340,6 +341,52 @@ nearest item (`jhaadu` -> `broom`, `specs` -> `glasses`; the check names what it
 A new item is one YAML file drawn with the shape language (`engine/shapes.py`: rect, rrect, circle, ellipse, poly,
 line, curve, arc, capsule, path, text, group, and `band`: a stroke over the head that turns with it, as the
 headphones' band; colours as hex, roles or `param:<name>`), so no engine code changes.
+
+## Screens and portraits (format 2)
+
+A screen is a small scene drawn from data (`engine/library/screens/<id>.yaml`; the list and each screen's params
+are in Allowed values). The same screen works in four places:
+
+- **The phone the viewer reads (POV):** `size: pov, pov: {mask: phone, of: pappu, screen: {screen: incoming-call,
+  caller: mummy, answer: "2.2s"}}`. A generic modern smartphone (thin even bezel, centred punch-hole camera, no home
+  button, no logo) fills the frame; everything readable sits in the platform safe box at 56 px or more. `pov:
+  {mask: phone, style: modern}` draws the same phone with no screen; without `screen`/`style` the old POV phone
+  is kept (format-1 and golden renders are unchanged).
+- **The phone in a hand:** `held: {item: phone, screen: {...}}`. With `gesture: texting` / `hold` it is in front of
+  the chest; with `gesture: phone` it is at the ear (a lit screen edge). In a wide, full or medium shot its text is
+  drawn as grey bars (symbols only: the screen colour, the face, green and red buttons); to read it use `size:
+  insert` + `focus: {who: pappu, part: item}` or the POV phone (the check warns).
+- **A TV:** `bg: {tv: {screen: portrait, of: [mummy]}}` (or simply `bg: {tv: [mummy]}`) on a location with a `tv`
+  piece; the piece param `screen` does the same in a location file.
+- **A photo frame on the wall:** `bg: {photo: [dadi, pappu, mummy, bunty]}`: 1-4 named characters, their own
+  faces (head and shoulders, eyes to the camera), in every `frame` piece of kind `photo` (`{of: [...], mood: sad}`
+  sets the mood; `{<piece name>: [...]}` picks one frame). The piece param `photo` does the same in a location file.
+
+Screens: `incoming-call` (caller name, the caller's own face drawn from the rig or initials for a name with no
+character, pulsing rings; `answer: <time>` presses the green button and switches to `on-call`, `decline: <time>`
+the red one and switches to `call-ended`; `ring: tone | vibrate | both | silent`), `on-call` (name, a mm:ss timer
+from the shot start or `since`, `elapsed: 63` seconds already on the clock, `muted`, `speaker`, `end: <time>`),
+`call-ended` (`declined: true`, or your own `text`), `missed-calls` (`calls: [{from: mummy, count: 27, at:
+"0.5s"}]`, the count ticks up), `notification` (`title`, `text`, `app: chat | pay | mail | alarm | call | news |
+bell`, `at`, `until`), `lock-screen` (`clock`, `date`, `notes: [{title, text, app, at}]`, `photo: [ids]` wallpaper),
+`chat` (`with`, `messages: [{from: me | them | <cast id>, text, at, deleted}]`, `group: true` names each sender in
+a colour, `typing: ["0.6s", "1.0s"]` (typing dots from, until), `seen: <time>`), `payment-done` (`amount`, `to`, `status: ok | fail`, a tick
+that draws on), `portrait` (`of: [1-4 ids]`, `mood`, `bg`). Any phone screen also takes `notify: [{title, text,
+app, at, until}]` (a banner sliding down over it) and `battery`.
+
+**Names come from the reel.** A caller, sender or title that is a character id is named by the episode's
+`contacts:` (per language, and per phone owner under `_by`: Mummy's phone says "Beta" for Pappu), else by the
+character's yaml `name`; any other text is shown as written ("Boss", "Unknown"). A per-language map is read as
+the reel's language (a Hinglish reel reads `hinglish`, then `english`, then `hindi`; a Hindi reel reads `hindi`
+first), so a Hindi reel shows Devanagari names. Text is shaped with HarfBuzz (Kohinoor: Latin, digits, the rupee
+sign and Devanagari in one face).
+
+**Sounds (automatic, original synths: never a brand's tone):** a ringtone (or `phone-buzz` for `ring: vibrate`)
+while a call rings, until it is answered or declined; a connect beep on answer; the call-end tone; a pop for each
+chat message (in / out); a ping for each notification; a chime for a payment (`pay-fail` for a failed one).
+
+Times are time specs (`"1.4s"`; a bare number 0..1 is a fraction of the shot, as everywhere). A screen name or a
+param name with a typo is read as the nearest one (the check names what it read).
 
 ## Shot sizes and angles (format 2)
 
@@ -836,7 +883,7 @@ Audio: Principal: "Aur Pappu... tumhari attendance kisne lagayi?" (Cold, from th
 <!-- SCHEMA:BEGIN (generated by tools/gen_format_doc.py) -->
 Every key the engine reads, set by set (any other key is reported as unknown):
 
-- **Episode (top level):** `background_people`, `captions`, `character_defs`, `characters`, `cliffhanger`, `created`, `description`, `end`, `format`, `fps`, `genre`, `id`, `language`, `loop`, `music`, `next`, `notes`, `part`, `publish`, `renderer`, `resolution`, `series`, `shots`, `sound`, `tags`, `target_seconds`, `title`, `updated`
+- **Episode (top level):** `background_people`, `captions`, `character_defs`, `characters`, `cliffhanger`, `contacts`, `created`, `description`, `end`, `format`, `fps`, `genre`, `id`, `language`, `loop`, `music`, `next`, `notes`, `part`, `publish`, `renderer`, `resolution`, `series`, `shots`, `sound`, `tags`, `target_seconds`, `title`, `updated`
 - **Shot (`shots[]`):** `action`, `angle`, `background`, `background_people`, `beat`, `beep`, `bg`, `camera`, `caption`, `captions`, `cast`, `cross`, `cut`, `dialogue`, `direction`, `effects`, `focus`, `fx`, `grade`, `id`, `insert`, `lead_in`, `light`, `location`, `min_seconds`, `music`, `notes`, `over`, `pass`, `phases`, `physics`, `pov`, `props`, `react`, `rim`, `sfx`, `shotlist`, `size`, `sound`, `speaker`, `split`, `style`, `tail`, `time`, `transition`, `type`, `zoom_punch`
 - **Cast entry (`shots[].cast[]`):** `chair`, `crouch`, `enter`, `exit`, `facing`, `flip`, `floor`, `gesture`, `gesture_side`, `ground`, `held`, `hide`, `listen`, `look`, `lotus`, `mood`, `move`, `opacity`, `pose`, `position`, `safe`, `scale`, `scroll`, `seated`, `shadow`, `show`, `still`, `talking`, `tilt`, `time_offset`, `walk`, `wear`, `weight`, `who`, `x`, `y`, `z`
 - **Group reaction (`react:`):** `at`, `except`, `gap`, `gesture`, `leader`, `mood`, `who`
@@ -963,6 +1010,8 @@ Every key the engine reads, set by set (any other key is reported as unknown):
 **Surfaces per location (`props: [{name, surface: <name>}]`; a piece name, or its kind):** `building_entrance: security_desk`, `chai_tapri: stall, bench, front_table`, `classroom: teacher_desk, front_desk`, `home: shoe_rack`, `hotel_reception: key_rack, reception`, `kids_room: bookshelf`, `office: far_desks, desk`, `park: bench`
 
 **Placed items (`props: [{name, surface: <piece name>, at: -1..1}]`, `{name, x, y, scale}`, shot `bg: {place: [...]}`, location `place:` or the `item` piece; any registry item):** `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup`, `scroll`, `bottle`, `steel-bottle`, `glass`, `mic`, `broom`, `cricket-bat`, `plate`, `ruler`, `belan`, `tv-remote`, `newspaper`, `notebook`, `pen`, `laptop`, `tray`, `kettle`, `lathi`, `dumbbell`, `barbell`, `umbrella`, `bouquet`, `ring-box`, `baby-bottle`, `frying-pan`, `spatula`, `suitcase`, `slipper`, `book`, `backpack`, `ball`, `box`, `brick`, `cap`, `chalk`, `debris`, `earphones`, `garland`, `glasses`, `headphones`, `lollipop`, `matka`, `mic-stand`, `nurse-cap`, `police-cap`, `reception-bell`, `stethoscope`, `sunglasses`, `watch`, `whistle`
+
+**Screens (`pov: {mask: phone, screen: {screen: <id>, ...}}`, `held: {item: phone, screen: ...}`, `bg: {tv: ...}`, `bg: {photo: [ids]}`; params, * = required):** `call-ended (caller*, photo, mood, declined, text, since, ended, elapsed, duration)`, `chat (with*, photo, messages*, group, typing, seen, header)`, `incoming-call (caller*, photo, mood, label, wallpaper, wallpaper2, answer, decline, ring)`, `lock-screen (clock, date, notes, photo, mood, wallpaper, wallpaper2, battery)`, `missed-calls (calls*, label, wallpaper, wallpaper2)`, `notification (title*, text, app, at, until, clock, wallpaper, wallpaper2)`, `on-call (caller*, photo, mood, since, elapsed, muted, speaker, end, wallpaper, wallpaper2)`, `payment-done (amount*, to, status, at, ref)`, `portrait (of*, mood, bg)`
 
 **Scroll keys (`cast[].scroll`: an open scroll in both hands; text: a line, a list or {hindi: [...], english: [...]}):** `at`, `close`, `dur`, `every`, `hold`, `open`, `reveal`, `text`
 

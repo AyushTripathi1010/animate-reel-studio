@@ -899,6 +899,8 @@ def resolve_episode(ep):
                 i, _how = resolve_use(nm, hold_ok)
                 if i:
                     hp[i] = fix_state(i, prm)
+                    if isinstance(hp[i], dict) and hp[i].get("screen") is not None:
+                        hp[i] = dict(hp[i], _owner=e.get("who"))     # Stage 0d: whose phone (contact names)
             if hp:
                 e["_held_params"] = hp
             if sides is not None:
