@@ -1101,6 +1101,8 @@ def anchors_for(st):
            "gesture": pose.get("gesture", "none"), "rig": rr}
     if a.get("page_text"):
         out["page_text"] = tr(a["page_text"])       # G15: an open page's written area (key action)
+    if a.get("phone_screen"):
+        out["phone_screen"] = tr(a["phone_screen"])   # Stage 0d: a phone held screen-out (its body, bezel included)
     return out
 
 

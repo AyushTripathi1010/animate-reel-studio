@@ -554,6 +554,30 @@ def set_pieces(name, params=None, d=1.0):
     return out
 
 
+def picture_pieces(name, bgp=None):
+    """Stage 0d: pieces showing a picture this shot asks for (`bg: {tv: ...}`: the screen of each tv it applies to;
+    `bg: {photo: ...}`: each photo frame it fills) -> [{id, kind, box}] (wall-layer design units at shift 0: the
+    picture's own area). The camera pans the set so each is in the frame and clear of the cast
+    (engine/framing.frame_pictures)."""
+    loc = get(name)
+    p = bgp if isinstance(bgp, dict) else {}
+    if loc is None or (p.get("tv") is None and p.get("photo") is None):
+        return []
+    hide = set(p.get("hide") or [])
+    out = []
+    for pc in (loc["layers"].get("bg") or {}).get("pieces", []):
+        if pc["piece"] not in ("tv", "frame") or pc.get("name") in hide or pc.get("base") in hide:
+            continue
+        if not screen_override(pc, p):
+            continue
+        x0, y0, x1, y1 = P.piece_box(pc)
+        if pc["piece"] == "tv":                # the screen inside the bezel (pieces._tv), not the stand
+            th = y1 - y0 - 10
+            x0, y0, x1, y1 = x0 + 12, y0 + 12, x1 - 12, y0 + th - 22
+        out.append({"id": pc.get("name") or pc["piece"], "kind": pc["piece"], "box": (x0, y0, x1, y1)})
+    return out
+
+
 def set_lines(name):
     """Strong full-width horizontal lines of the set (engine/framing.clear_lines): cornice under a ceiling, a dado
     line, the skirting."""

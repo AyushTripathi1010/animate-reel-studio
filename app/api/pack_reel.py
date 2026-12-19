@@ -318,11 +318,62 @@ def item_use(item_id, prm: dict, ctx: Ctx, where: str, label: str):
 
 
 SCREEN_PEOPLE = ("caller", "with", "to", "title", "from", "of", "photo")
+# words a reel writes as a contact or a chat side, never a typo of a character id ("Papa" is not "pappu")
+SCREEN_WORDS = {"me", "them", "you", "i", "all", "papa", "paapa", "maa", "ma", "mom", "mum", "dad", "daddy", "boss",
+                "beta", "didi", "bhai", "bhaiya", "bhaiyya", "sir", "madam", "mam", "maam", "unknown", "private",
+                "bank", "office", "home", "ghar", "team", "family", "group", "dost", "jaan", "babu", "chacha",
+                "chachi", "mama", "mami", "nana", "nani", "dada", "bua", "tau", "tai", "sis", "bro"}
 
 
-def screen_person(v, ctx: Ctx):
+def _edits(a: str, b: str) -> int:
+    """Edit distance (insert, delete, change, swap of two neighbours) between two short words."""
+    if a == b:
+        return 0
+    la, lb = len(a), len(b)
+    if abs(la - lb) > 3:
+        return 9
+    d = [[0] * (lb + 1) for _ in range(la + 1)]
+    for i in range(la + 1):
+        d[i][0] = i
+    for j in range(lb + 1):
+        d[0][j] = j
+    for i in range(1, la + 1):
+        for j in range(1, lb + 1):
+            d[i][j] = min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] != b[j - 1]))
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                d[i][j] = min(d[i][j], d[i - 2][j - 2] + 1)
+    return d[la][lb]
+
+
+def _near_char(raw: str, ctx: Ctx, limit: int):
+    """The one character whose id or yaml name is nearest to `raw` within `limit` edits -> (id, 'id' | 'name') or
+    None (none that close, or two equally close)."""
+    low = raw.strip().lower()
+    key = slug_id(raw, re.compile(r".*"), 40) or low
+    best: dict = {}
+    for cid in ctx.known_chars():
+        nm = ctx.voc.char_name(cid) if cid in ctx.voc.characters else (ctx.new_chars.get(cid) or {}).get("name")
+        cands = [(_edits(key, cid), "id")]
+        if isinstance(nm, str) and nm.strip():
+            cands.append((_edits(low, nm.strip().lower()), "name"))
+        dd, how = min(cands, key=lambda c: (c[0], c[1] != "name"))   # as near to the name: read as the name
+        if dd <= limit:
+            best.setdefault(dd, []).append((cid, how))
+    if not best:
+        return None
+    hits = best[min(best)]
+    return hits[0] if len(hits) == 1 else None
+
+
+def screen_person(v, ctx: Ctx, where: str = "", slot: str = "caller"):
     """A person named on a screen: a character id when it is one (id, or exactly a character's name), else the text as
-    written (a contact with no character: 'Boss', 'Papa', 'Unknown'). Never adds a guest."""
+    written (a contact with no character: 'Boss', 'Papa', 'Unknown'). Never adds a guest.
+    Typos: a picture slot (`photo`, a portrait's `of`: slot 'cast') always means a character, so it snaps to the
+    nearest one (F R01) or warns that no face is drawn (W R01). A name slot (caller, with, from, title, a contacts key)
+    snaps when written like an id (lower case, one word) 1-2 edits from a character id or name, or like a name 1-2
+    edits from a character's yaml name; text 1-2 edits from an id but written as a name ('Pappo') is kept and warned
+    (W R01: write the id to draw that face). Contact words ('Papa', 'Boss', 'me', 'them') and the reel's own
+    contacts keys are never read as typos."""
     if not isinstance(v, str):
         return v
     raw = v.strip()
@@ -332,14 +383,47 @@ def screen_person(v, ctx: Ctx):
     sid = slug_id(raw, re.compile(r".*"), 40)
     if raw in known:
         return raw
-    if sid in known and raw.lower() == raw:
+    if sid in known and (raw.lower() == raw or slot == "cast"):
         return sid
     hits = set()
     for cid in known:                       # exactly a character's own name ("Mummy" -> mummy), any case
         nm = ctx.voc.char_name(cid) if cid in ctx.voc.characters else (ctx.new_chars.get(cid) or {}).get("name")
         if isinstance(nm, str) and nm.strip().lower() == raw.lower():
             hits.add(cid)
-    return hits.pop() if len(hits) == 1 else raw
+    if len(hits) == 1:
+        return hits.pop()
+    if not raw or raw.lower() in SCREEN_WORDS or raw in ctx.contact_keys or sid in ctx.contact_keys:
+        return raw
+    if not re.search(r"[A-Za-z]", raw) or len(re.sub(r"[^a-z]", "", raw.lower())) < 3:
+        if slot == "cast":
+            ctx.add("W", "R01", f"screen {slot_label(slot)} '{raw}' is not a character (no face drawn)", where,
+                    frm=raw)
+        return raw
+    short = len(sid or raw) <= 4
+    if slot == "cast":
+        near = _near_char(raw, ctx, 1 if short else max(2, len(sid or raw) // 3))
+        if near:
+            ctx.add("F", "R01", f"screen {slot_label(slot)} '{raw}' -> character '{near[0]}' (nearest match)", where,
+                    frm=raw, to=near[0])
+            return near[0]
+        ctx.add("W", "R01", f"screen {slot_label(slot)} '{raw}' is not a character (no face drawn; characters are "
+                            f"written by id)", where, frm=raw)
+        return raw
+    near = _near_char(raw, ctx, 1 if short else 2)
+    if not near:
+        return raw
+    idlike = raw.lower() == raw and " " not in raw
+    if idlike or near[1] == "name":
+        ctx.add("F", "R01", f"screen {slot} '{raw}' -> character '{near[0]}' (nearest match; its face and contact "
+                            f"name are drawn)", where, frm=raw, to=near[0])
+        return near[0]
+    ctx.add("W", "R01", f"screen {slot} '{raw}' is shown as written; it is close to character '{near[0]}' (write "
+                        f"'{near[0]}' to draw that face)", where, frm=raw)
+    return raw
+
+
+def slot_label(slot: str) -> str:
+    return "photo" if slot == "cast" else slot
 
 
 def norm_screen(spec, ctx: Ctx, where: str, host: str = "pov"):
@@ -377,18 +461,22 @@ def norm_screen(spec, ctx: Ctx, where: str, host: str = "pov"):
                                     f"{', '.join(sorted(e['params']))})", where, frm=k)
                 continue
         p = e["params"].get(k2) or {}
-        if p.get("type") in ("name", "portrait") or k2 in SCREEN_PEOPLE:
-            x = [screen_person(y, ctx) for y in x] if isinstance(x, list) else screen_person(x, ctx)
-        elif p.get("type") == "cast":
-            x = [screen_person(y, ctx) for y in (x if isinstance(x, list) else [x])][:4]
+        w2 = f"{where} > screen {i}"
+        if p.get("type") == "cast":
+            x = [screen_person(y, ctx, w2, "cast") for y in (x if isinstance(x, list) else [x])][:4]
+        elif p.get("type") == "portrait" or k2 in ("of", "photo"):
+            x = ([screen_person(y, ctx, w2, "cast") for y in x][:4] if isinstance(x, list)
+                 else screen_person(x, ctx, w2, "cast"))
+        elif p.get("type") == "name" or k2 in SCREEN_PEOPLE:
+            x = [screen_person(y, ctx, w2, k2) for y in x] if isinstance(x, list) else screen_person(x, ctx, w2, k2)
         elif p.get("type") == "list" and isinstance(x, list):
-            x = [({a: (screen_person(b, ctx) if a in SCREEN_PEOPLE else b) for a, b in r.items()}
+            x = [({a: (screen_person(b, ctx, w2, a) if a in SCREEN_PEOPLE else b) for a, b in r.items()}
                   if isinstance(r, dict) else r) for r in x]
         out[k2] = x
     if isinstance(out.get("notify"), (list, dict)):
         nt = out["notify"] if isinstance(out["notify"], list) else [out["notify"]]
-        out["notify"] = [({a: (screen_person(b, ctx) if a == "title" else b) for a, b in n.items()}
-                          if isinstance(n, dict) else n) for n in nt]
+        out["notify"] = [({a: (screen_person(b, ctx, f"{where} > notify", "title") if a == "title" else b)
+                           for a, b in n.items()} if isinstance(n, dict) else n) for n in nt]
     for k, p in e["params"].items():
         if p.get("required") and out.get(k) in (None, ""):
             ctx.add("W", "S03", f"screen '{i}' needs '{k}'", where)
@@ -401,10 +489,18 @@ def norm_bg_screens(bg: dict, ctx: Ctx, where: str) -> dict:
     if bg.get("photo") is not None:
         ph = bg["photo"]
         if isinstance(ph, (list, str)):
-            out["photo"] = [screen_person(x, ctx) for x in (ph if isinstance(ph, list) else [ph])][:4]
+            out["photo"] = [screen_person(x, ctx, f"{where} > photo", "cast")
+                            for x in (ph if isinstance(ph, list) else [ph])][:4]
         elif isinstance(ph, dict):
-            out["photo"] = {k: ([screen_person(x, ctx) for x in v][:4] if isinstance(v, list) else v)
-                            for k, v in ph.items()}
+            def one(v):
+                if isinstance(v, list):
+                    return [screen_person(x, ctx, f"{where} > photo", "cast") for x in v][:4]
+                if isinstance(v, str):
+                    return screen_person(v, ctx, f"{where} > photo", "cast")
+                if isinstance(v, dict) and v.get("of") is not None:
+                    return dict(v, of=one(v["of"]))
+                return v
+            out["photo"] = one(ph) if "of" in ph else {k: one(v) for k, v in ph.items()}
     tv = bg.get("tv")
     if tv is not None:
         scr = V._engine("screens")
@@ -438,7 +534,7 @@ def norm_contacts(v, ctx: Ctx, where: str):
         return None
 
     def key(k):
-        r = screen_person(str(k), ctx)
+        r = screen_person(str(k), ctx, f"{where} > contacts", "contacts key")
         if r == str(k) and r not in ctx.known_chars():
             return slug_id(str(k), re.compile(r".*"), 40) or str(k)
         return r
@@ -1169,7 +1265,11 @@ def norm_reel(raw: dict, key: str, src: str, ctx: Ctx, man: dict, taken: dict, i
     direction = raw.get("direction") if isinstance(raw.get("direction"), str) else (
         raw.get("notes") if isinstance(raw.get("notes"), str) else None)
     music = norm_music(raw.get("music"), ctx, where)
+    ctx.contact_keys = set()
     contacts = norm_contacts(raw.get("contacts"), ctx, where)
+    # free contacts the reel names (papa_boss: Boss): a caller written that way is that contact, not a typo
+    ctx.contact_keys = {k for k in (contacts or {}) if k != "_by"} | {
+        a for m in ((contacts or {}).get("_by") or {}).values() if isinstance(m, dict) for a in m}
     # default location
     default_loc = None
     for lv in as_list(raw.get("locations")):

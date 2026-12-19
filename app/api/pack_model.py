@@ -85,6 +85,7 @@ class Ctx:
     auto_guests: dict = field(default_factory=dict)    # id -> source name
     own_chars: set = field(default_factory=set)        # catalog ids created earlier by this pack (may be updated)
     char_alias: dict = field(default_factory=dict)     # spelled id -> resolved id (cache)
+    contact_keys: set = field(default_factory=set)     # the current reel's `contacts:` keys (free contacts)
     loc_alias: dict = field(default_factory=dict)
     renamed: dict = field(default_factory=dict)        # ("location" | "prop", pack id) -> id written (12.2 R06)
     domain: str | None = None

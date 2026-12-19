@@ -1806,9 +1806,12 @@ def _tv(c, p, K):
         from . import screens
         screens.draw(c, scr, (x0 + 12, y0 + 12, tw - 24, th - 34), "tv", radius=4)
     if p["prm"]["cover"]:
-        c.move_to(x0 - 6, y0 - 4); c.line_to(x1 + 6, y0 - 4); c.line_to(x1 + 6, y0 + 30)
-        for q in range(8, -1, -1):
-            c.arc(x0 - 6 + (q + .5) * (tw + 12) / 9, y0 + 30, (tw + 12) / 18, 0, math.pi)
+        # the lace cover hangs over the top of the screen; with a picture on the screen it is folded back onto the
+        # top bezel (a short band with small scallops that ends above the screen), so no head in it is cut
+        n, hang = (9, 30.0) if scr is None else (18, 2.0)
+        c.move_to(x0 - 6, y0 - 4); c.line_to(x1 + 6, y0 - 4); c.line_to(x1 + 6, y0 + hang)
+        for q in range(n - 1, -1, -1):
+            c.arc(x0 - 6 + (q + .5) * (tw + 12) / n, y0 + hang, (tw + 12) / (2 * n), 0, math.pi)
         c.close_path(); fill_ink(c, "fbf7ee", K.lw * .6)
     rr(c, p["x"] - 24, y0 + th, p["x"] + 24, y1, 2, "2c2c34", K.lw * .6)
 

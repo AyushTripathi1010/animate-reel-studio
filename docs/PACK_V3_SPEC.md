@@ -1896,5 +1896,11 @@ sounds) and in CATALOG.md. A reel writes them the engine's way (EPISODE_FORMAT.m
 
 People named on a screen (`caller`, `with`, `to`, `title`, `from`, `of`, `photo`) become character ids when they are
 characters (an id, or exactly a character's name); anything else stays text ("Boss", "Papa", "Unknown") and never
-adds a guest. Characters whose faces a screen shows are added to the episode's `characters` so their rigs load
+adds a guest. Typos are read by nearest match, with an import report item: a picture slot (`photo`, a portrait's
+`of`, a call's `photo`) always means characters, so `principl` -> `principal` (F `R01`), and a name no character is
+near is kept with W `R01` (no face drawn); a name slot (`caller`, `with`, `from`, `title`, a `contacts` key) snaps
+when it is written like an id (lower case, one word: `mumy` -> `mummy`) or like a name (`Riyaa` -> `riya`) 1-2
+edits from a character (1 edit for 4 letters or fewer), F `R01`; text written as a name that is only near an id is
+shown as written with W `R01` (write the id to draw that face). Contact words (`Papa`, `Maa`, `Boss`, `me`, `them`,
+...) and the reel's own `contacts` keys are never read as typos. Characters whose faces a screen shows are added to the episode's `characters` so their rigs load
 (they are not on stage, so they do not count towards the 4 on screen).

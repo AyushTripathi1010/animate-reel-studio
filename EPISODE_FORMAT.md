@@ -355,12 +355,17 @@ are in Allowed values). The same screen works in four places:
 - **The phone in a hand:** `held: {item: phone, screen: {...}}`. With `gesture: texting` / `hold` it is in front of
   the chest; with `gesture: phone` it is at the ear (a lit screen edge). In a wide, full or medium shot its text is
   drawn as grey bars (symbols only: the screen colour, the face, green and red buttons); to read it use `size:
-  insert` + `focus: {who: pappu, part: item}` or the POV phone (the check warns).
+  insert` + `focus: {who: pappu, part: item}` (the phone, cradled from behind with no thumb across the screen,
+  fills about half the frame width, the whole phone inside the safe box) or the POV phone (the check warns).
 - **A TV:** `bg: {tv: {screen: portrait, of: [mummy]}}` (or simply `bg: {tv: [mummy]}`) on a location with a `tv`
-  piece; the piece param `screen` does the same in a location file.
+  piece; the piece param `screen` does the same in a location file. The camera frames it: with no `shift` it pans
+  the set (the `shift`, so the TV stays on its cabinet) to the nearest place where the TV is inside the frame and
+  clear of every figure (the home TV is off frame at rest); a static `shift` is moved at most 400 for that; an
+  animated `shift` is kept. A `cover: true` lace is folded back onto the top bezel while a screen shows.
 - **A photo frame on the wall:** `bg: {photo: [dadi, pappu, mummy, bunty]}`: 1-4 named characters, their own
   faces (head and shoulders, eyes to the camera), in every `frame` piece of kind `photo` (`{of: [...], mood: sad}`
   sets the mood; `{<piece name>: [...]}` picks one frame). The piece param `photo` does the same in a location file.
+  A photo the cast would cover is panned clear the same way as the TV.
 
 Screens: `incoming-call` (caller name, the caller's own face drawn from the rig or initials for a name with no
 character, pulsing rings; `answer: <time>` presses the green button and switches to `on-call`, `decline: <time>`
@@ -378,7 +383,8 @@ app, at, until}]` (a banner sliding down over it) and `battery`.
 `contacts:` (per language, and per phone owner under `_by`: Mummy's phone says "Beta" for Pappu), else by the
 character's yaml `name`; any other text is shown as written ("Boss", "Unknown"). A per-language map is read as
 the reel's language (a Hinglish reel reads `hinglish`, then `english`, then `hindi`; a Hindi reel reads `hindi`
-first), so a Hindi reel shows Devanagari names. Text is shaped with HarfBuzz (Kohinoor: Latin, digits, the rupee
+first), so a Hindi reel shows Devanagari names. A Hinglish or English reel never shows a character's hindi-only
+contact in Devanagari: `{riya: {hindi: "रिया दीदी"}}` reads as her yaml name "Riya" there. Text is shaped with HarfBuzz (Kohinoor: Latin, digits, the rupee
 sign and Devanagari in one face).
 
 **Sounds (automatic, original synths: never a brand's tone):** a ringtone (or `phone-buzz` for `ring: vibrate`)

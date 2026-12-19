@@ -148,7 +148,8 @@ LANG_ORDER = {"hindi": ("hindi", "hi", "hinglish", "english", "en"),
 
 def pick_lang(v, language="hinglish"):
     """A text or a per-language map ({hinglish, hindi, english}) -> the text for the reel's language (Hinglish reels
-    read hinglish, then english (Latin), then hindi; Hindi reels read hindi first)."""
+    read hinglish, then english (Latin), then hindi; Hindi reels read hindi first). Contacts of a character fall back
+    to its yaml name before Devanagari in a Latin reel (contact_name)."""
     if isinstance(v, dict):
         for k in LANG_ORDER.get(str(language or "hinglish"), LANG_ORDER["hinglish"]):
             if v.get(k) not in (None, ""):
@@ -163,7 +164,8 @@ def pick_lang(v, language="hinglish"):
 
 def contact_name(who, R=None, owner=None, language=None):
     """How the phone names a person in this reel: the episode's `contacts:` (per owner under `_by`), else the
-    character's yaml `name`, else the text as written (a name with no character: "Boss", "Unknown")."""
+    character's yaml `name`, else the text as written (a name with no character: "Boss", "Unknown"). A Hinglish /
+    English reel skips a contacts entry that has only a `hindi` name and shows the yaml name (Latin) instead."""
     R = R if R is not None else _F.get("R") or {}
     ep = R.get("ep") or {}
     language = language or ep.get("language", "hinglish")
@@ -174,14 +176,25 @@ def contact_name(who, R=None, owner=None, language=None):
     w = str(who)
     con = ep.get("contacts") if isinstance(ep.get("contacts"), dict) else {}
     by = con.get("_by") if isinstance(con.get("_by"), dict) else {}
-    if owner is not None and isinstance(by.get(owner), dict) and w in by[owner]:
-        return pick_lang(by[owner][w], language)
-    if w in con and not w.startswith("_"):
-        return pick_lang(con[w], language)
     ch = (R.get("chars") or {}).get(w)
-    if isinstance(ch, dict) and ch.get("name"):
-        return str(ch["name"])
-    return w
+    yaml_name = str(ch["name"]) if isinstance(ch, dict) and ch.get("name") else None
+    for m in ((by.get(owner) if owner is not None and isinstance(by.get(owner), dict) else None),
+              {k: v for k, v in con.items() if not str(k).startswith("_")}):
+        if m and w in m and _in_script(m[w], language, yaml_name):
+            return pick_lang(m[w], language)
+    return yaml_name if yaml_name is not None else w
+
+
+LATIN_KEYS = ("hinglish", "english", "en")
+
+
+def _in_script(v, language, yaml_name):
+    """A contacts entry names the person in this reel: a plain text always; a per-language map in a Hinglish or
+    English reel only through a Latin key (hinglish / english) when the character has a yaml name to fall back on
+    (a Hinglish reel never shows a hindi-only contact in Devanagari: 'Riya', not 'रिया दीदी')."""
+    if not isinstance(v, dict) or str(language or "hinglish") == "hindi" or yaml_name is None:
+        return True
+    return any(v.get(k) not in (None, "") for k in LATIN_KEYS)
 
 
 def is_cast(who, R=None):
@@ -1385,12 +1398,20 @@ def check_spec(where, spec, R_chars, errs, warns, host="pov", fix=False):
                     warns.append(f"{where}: at most 4 characters in one picture (the first 4 are drawn)")
                 for x in vs:
                     if R_chars is not None and isinstance(x, str) and x not in R_chars:
-                        warns.append(f"{where}: '{x}' is not in the episode's characters (no face drawn)")
+                        warns.append(f"{where}: '{x}' is not in the episode's characters (no face drawn)"
+                                     + did_you_mean(x, R_chars))
             if p["type"] == "time" and v is not None:
                 from .anim import valid_tspec
                 if not valid_tspec(v):
                     errs.append(f"{where}: screen '{i}' {k} '{v}' is not a time (\"1.4s\", 0.5 = half the shot)")
     return i
+
+
+def did_you_mean(x, chars):
+    """' (did you mean 'principal'?)' for a misspelt character id, or ''."""
+    import difflib
+    near = difflib.get_close_matches(str(x).lower(), sorted(str(c) for c in chars or ()), n=1, cutoff=.75)
+    return f" (did you mean '{near[0]}'?)" if near else ""
 
 
 def catalog_rows():

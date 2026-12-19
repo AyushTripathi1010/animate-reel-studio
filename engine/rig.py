@@ -2226,6 +2226,13 @@ def hold_up_ok(item, params=None):
     return -off[1] <= HOLD_UP_MAX
 
 
+def screen_up(pose, item):
+    """Stage 0d: a phone held with its screen to the camera (a screen spec in its params) is cradled from behind:
+    the palm and fingers under it, no thumb across the screen (the caller's face and name stay readable)."""
+    return item == "phone" and isinstance(pose.get("item_params"), dict) and \
+        ((pose["item_params"].get("phone") or {}).get("screen") is not None)
+
+
 def draw_held(c, C, J, pose, s_, item, lw):
     h = J["hand"][s_]
     r = C["hand_r"]
@@ -2410,7 +2417,8 @@ def draw_arm(c, C, J, pose, s_, lw, light, hand=True):
         elif item:
             draw_hand(c, C, J, pose, s_, lw, light, "back")
             draw_held(c, C, J, pose, s_, item, lw)
-            draw_hand(c, C, J, pose, s_, lw, light, "front")
+            if not screen_up(pose, item):
+                draw_hand(c, C, J, pose, s_, lw, light, "front")
         else:
             draw_hand(c, C, J, pose, s_, lw, light)
 
@@ -4060,7 +4068,8 @@ def draw_far_items(c, C, J, pose, lw, light, back):
         if s_ in back and item:
             draw_hand(c, C, J, pose, s_, lw, light, "back")
             draw_held(c, C, J, pose, s_, item, lw)
-            draw_hand(c, C, J, pose, s_, lw, light, "front")
+            if not screen_up(pose, item):
+                draw_hand(c, C, J, pose, s_, lw, light, "front")
 
 
 BACK_TAILS = ("long", "bun", "ponytail", "braid", "puff")
@@ -4210,6 +4219,7 @@ def anchors(C, J, pose):
     xs = [p[0] for p in pts]
     ys = [p[1] for p in pts]
     held = []
+    phone = None
     for s_, item in list((pose.get("held") or {}).items()) + list((pose.get("ext_grip") or {}).items()):
         h = J["hand"][s_]
         r = C["hand_r"]
@@ -4228,6 +4238,13 @@ def anchors(C, J, pose):
             rb = raised_box(item, h, r, rz, pose.get("raised_tight"), pose.get("raised_lean"))  # the raised item, a little
             m_ = r * .2                                             # margin for its shake
             hb_ = _union_box(hb_, (rb[0] - m_, rb[1] - r * .3, rb[2] + m_, rb[3]))
+        if screen_up(pose, item) and not rz and phone is None:
+            # Stage 0d: the phone's screen to the camera: its body (screens.draw_held_phone about the grip point,
+            # bezel included) is what an insert reads (framing makes it big; the safe box holds it)
+            off = _items.hold_of(item, prm_) or HOLD_OFF["phone"]
+            ox_, oy_ = h[0] + off[0] * r, h[1] + off[1] * r
+            phone = (ox_ - r * .92, oy_ - r * 1.76, ox_ + r * .92, oy_ + r * 1.16)
+            hb_ = _union_box(hb_, phone)
         held.append((item, hb_))
     th = pose.get("two_hand")
     if th:
@@ -4252,6 +4269,8 @@ def anchors(C, J, pose):
            "head_centre": (hx_, hy_)}
     if page is not None:
         out["page_text"] = page
+    if phone is not None:
+        out["phone_screen"] = phone
     return out
 
 

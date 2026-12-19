@@ -126,6 +126,7 @@ MEDIUM_HANDS_FACE = .255          # ... unless the face would drop below this sh
 MEDIUM_KNEE_MARGIN = 1.02         # ... or the knees would come within 2 % of the frame bottom
 WIDE_FIG_REACH = .44              # wide: tallest figure's screen bounds at the move's full reach (band <= .45)
 INSERT_PAGE_ASPECT = .7           # G15: an insert item at least this wide for its height is framed as a page
+INSERT_SCREEN_FILL = .96          # Stage 0d: a phone held screen-out in an insert fills this share of the safe box
 INSERT_PAGE_FRAME_W = .98        # G15: a page insert's page (rollers included) spans this share of the frame width
 INSERT_FACE_CLEAR = .02           # G15: a page insert keeps the reader's chin this share of H above the frame top
 KEY_GESTURES = ("point-up", "abhaya", "explain")   # G15: teaching gestures whose raised hand is key action
@@ -516,6 +517,7 @@ def measure(st):
     out = {"face_min": (fa[2] - fa[0], fa[3] - fa[1]), "face": mv(a["face"]), "body": mv(a["body"]), "hands": [mv(h) for h in a["hands"]],
            "held": [mv(b) for _, b in a["held"]], "crown": r["crown"] - oy, "ground": st["root"][1] - oy,
            "page_text": mv(a["page_text"]) if a.get("page_text") else None,
+           "phone_screen": mv(a["phone_screen"]) if a.get("phone_screen") else None,
            "head": (hx_, hy_), "k": k, "lam": k / stage2.K0, "who": st["who"], "i": st["i"], "C": C,
            "root_x": st["root"][0] - ox, "cu_k": float(r.get("band_k_cu") or 1.0)}
     rx, ry = C.get("head_rx", 70) * k, C.get("head_ry", 78) * k
@@ -634,6 +636,8 @@ def _merge(a, b):
     out["held"] = [hb] if hb else []
     if a.get("page_text") or b.get("page_text"):
         out["page_text"] = _union(a.get("page_text"), b.get("page_text"))
+    if a.get("phone_screen") or b.get("phone_screen"):
+        out["phone_screen"] = _union(a.get("phone_screen"), b.get("phone_screen"))
     out["crown"] = min(a["crown"], b["crown"])
     return out
 
@@ -884,6 +888,8 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
         out["held"] = [_shift_box(b, dy) for b in ms["held"]]
         if ms.get("page_text"):
             out["page_text"] = _shift_box(ms["page_text"], dy)
+        if ms.get("phone_screen"):
+            out["phone_screen"] = _shift_box(ms["phone_screen"], dy)
         for k_ in ("crown", "ground", "chest", "pelvis", "knee"):
             out[k_] = ms[k_] + dy
         out["head"] = (ms["head"][0], ms["head"][1] + dy)
@@ -1096,17 +1102,24 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
             else:
                 Mag = TARGET["insert"] * min(vw / max(1.0, box_w(sb)), vh / max(1.0, box_h(sb) * 1.25))
                 target = ((S[0] + S[2]) / 2, (S[1] + S[3]) / 2)
-                if kind == "item" and box_w(sb) >= INSERT_PAGE_ASPECT * box_h(sb):
+                phone_ = (f or {}).get("phone_screen") if kind == "item" else None
+                if kind == "item" and (phone_ or box_w(sb) >= INSERT_PAGE_ASPECT * box_h(sb)):
                     # G15: a page (an open scroll, a sheet held wide) is the whole shot: the page with its rollers
                     # fills the frame's width (INSERT_PAGE_FRAME_W) and its written area (the key action: the
-                    # text) fits the safe box; the move's growth zr included (a push-in ends there)
-                    tb = (f or {}).get("page_text") or sb
-                    Mag = max(Mag, min(INSERT_PAGE_FRAME_W * vw / max(1.0, box_w(sb)),
-                                       (S[2] - S[0]) / max(1.0, box_w(tb)),
-                                       (S[3] - S[1]) / max(1.0, box_h(tb))) / zr)
+                    # text) fits the safe box; the move's growth zr included (a push-in ends there).
+                    # Stage 0d: a phone held screen-out is read the same way: its body fills INSERT_SCREEN_FILL of
+                    # the safe box (the cradling hands may leave the frame)
+                    tb = phone_ or (f or {}).get("page_text") or sb
+                    if phone_:
+                        Mag = max(Mag, INSERT_SCREEN_FILL * min((S[2] - S[0]) / max(1.0, box_w(tb)),
+                                                                (S[3] - S[1]) / max(1.0, box_h(tb))) / zr)
+                    else:
+                        Mag = max(Mag, min(INSERT_PAGE_FRAME_W * vw / max(1.0, box_w(sb)),
+                                           (S[2] - S[0]) / max(1.0, box_w(tb)),
+                                           (S[3] - S[1]) / max(1.0, box_h(tb))) / zr)
                     if tb is not sb:
                         sub_boxes_page = [(tb, lam_s)]
-                        frame_boxes = [(sb, lam_s)]
+                        frame_boxes = [] if phone_ else [(sb, lam_s)]
                     if f is not None and f.get("face"):
                         # ... and an insert shows the page, not its reader: raise the page (its writing not above
                         # the safe box) until the reader's face is wholly above the frame's top edge, never cut at
@@ -1288,6 +1301,7 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
                      reach)
         if alt.line_why != "no-room" and alt.band_ok:
             return alt
+    frame_pictures(cam, SH, owner, bgp, d)
     clear_set(cam, SH, owner, bgp, d)
     cam.track = None
     if is_track(shot):
@@ -1598,6 +1612,86 @@ def visible_share(b, frame, covers, n=24):
 def _set_figure_ids(cam, SH, owner):
     """The SH keys of _set_figures' entries (same order)."""
     return [i for i, ms in SH.items() if not (ms["who"] == owner or i in cam.cull)]
+
+
+PIC_PAD = .04          # a picture (TV screen, family photo) keeps this share of the frame width clear of every figure
+PIC_EDGE = .04         # ... and of the frame's side edges
+PIC_PAN = 400.0        # a shot's own static `shift` is moved at most this much to clear its picture (shift units)
+PIC_SHIFT = (-1600.0, 1600.0)   # the pan range searched when the shot gives no `shift`
+PIC_STEP = 10.0
+
+
+def frame_pictures(cam, SH, owner, bgp, d):
+    """Stage 0d: a shot that shows a picture on the set (`bg: {tv: ...}`, `bg: {photo: ...}`: locations
+    .picture_pieces) gets it in frame and clear of the cast: the camera pans the whole set (the `shift`, so nothing
+    moves against the rest of the room: the TV stays on its cabinet). Nothing changes when every picture is already
+    inside the frame and clear. With no `shift` the nearest pan that shows them clear is used (the home TV is off
+    frame at rest); a static `shift` is moved at most PIC_PAN; an animated `shift` is kept. When no pan clears them
+    the one that hides the least of them (off the frame or behind a figure) is used. cam.pic_shift: the shift to draw with (None: unchanged);
+    cam.pic_why: 'clear' | 'panned' | 'covered' | 'off-frame'."""
+    cam.pic_shift, cam.pic_why = None, None
+    if not isinstance(bgp, dict) or (bgp.get("tv") is None and bgp.get("photo") is None) or cam.detail:
+        return
+    from . import locations as locs
+    if not locs.has(cam.bg):
+        return
+    pics = locs.picture_pieces(cam.bg, bgp)
+    if not pics:
+        return
+    s0 = bgp.get("shift", 0)
+    if not isinstance(s0, (int, float)) or isinstance(s0, bool):
+        return
+    s0 = float(s0)
+    figs = _set_figures(cam, SH, owner)
+    full_w = then(cam.layer(cam.lam_w, cam.shift_w), rest_dyn(cam))
+    vx, vy, vw, vh = cam.vp
+    pad, edge = PIC_PAD * vw, PIC_EDGE * vw
+    covers = [(f[0] - pad, f[1] - pad, f[2] + pad, f[3] + pad) for _, f in figs]
+
+    def scr(b, s):
+        dx = s * .6                                  # the wall layer moves with 0.6 of the shift (locations._piece_dx)
+        sb_ = box_through(full_w, (b[0] + dx, b[1], b[2] + dx, b[3]))
+        return keystone_box(sb_, *cam.keystone) if cam.keystone else sb_
+
+    def area(b):
+        return max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1])
+
+    def cost(s):
+        """-> (off-frame share, covered share) summed over the pictures."""
+        off = hid = 0.0
+        for pc in pics:
+            sb = scr(pc["box"], s)
+            a = area(sb) or 1.0
+            inner = (max(sb[0], vx + edge), max(sb[1], vy), min(sb[2], vx + vw - edge), min(sb[3], vy + vh))
+            off += 1.0 - area(inner) / a
+            for cb in covers:
+                hid += area((max(sb[0], cb[0]), max(sb[1], cb[1]), min(sb[2], cb[2]), min(sb[3], cb[3]))) / a
+        return off, hid
+    off0, hid0 = cost(s0)
+    if off0 < 1e-6 and hid0 < 1e-6:
+        cam.pic_why = "clear"
+        return
+    # a picture above or below the frame (a close-up under a high TV) cannot be panned into view: leave the shot
+    if all(scr(pc["box"], s0)[3] <= vy or scr(pc["box"], s0)[1] >= vy + vh for pc in pics):
+        cam.pic_why = "off-frame"
+        return
+    lo, hi = (s0 - PIC_PAN, s0 + PIC_PAN) if "shift" in bgp else PIC_SHIFT
+    n = int((hi - lo) / PIC_STEP)
+    cands = sorted({round(lo + k * PIC_STEP, 3) for k in range(n + 1)}, key=lambda s: (abs(s - s0), s))
+    best, best_k = None, None
+    for s in cands:
+        off, hid = cost(s)
+        k_ = (round(off + hid, 3), abs(s - s0))
+        if best_k is None or k_ < best_k:
+            best, best_k = s, k_
+        if off < 1e-6 and hid < 1e-6:
+            break
+    if best is None or abs(best - s0) < 1e-6:
+        cam.pic_why = "covered"
+        return
+    cam.pic_shift = best
+    cam.pic_why = "panned" if best_k[0] < 1e-6 else "covered"
+    bgp["shift"] = best                              # the set pieces cleared next (fans) see the same pan
 
 
 def clear_set(cam, SH, owner, bgp, d):
@@ -2081,6 +2175,8 @@ def build_scene(c, R, si, t, d, m, tel=None, info=None):
         bgname = pv.get("background") or shot.get("background") or preset["backgrounds"].get("default", "gradient")
         bgp = dict(pv.get("bg") or {})
         cam = _pane_cam(R, si, d, shot, pv, vp, j, maskinfo, bgname, bgp, style)
+        if getattr(cam, "pic_shift", None) is not None:
+            bgp["shift"] = cam.pic_shift                # Stage 0d: the camera pans the set to show its TV / photo
         L, cast, rec = _pane_layers(R, si, t, d, m, shot, pv, vp, j, cam, bgname, bgp, style)
         layers += L
         all_cast += cast
@@ -2707,6 +2803,8 @@ def _key_box(st, cam, a):
     sb, kind = _subject_box(cam.size, [ms], part, None)
     if kind == "item" and cam.size == "insert" and ms.get("page_text") and sb == ms["held"][0]:
         sb = ms["page_text"]                # G15: a page's key feature is its writing (the rollers may reach the edges)
+    elif kind == "item" and cam.size == "insert" and ms.get("phone_screen") and sb == ms["held"][0]:
+        sb = ms["phone_screen"]             # Stage 0d: a phone held screen-out: the phone (the hands may leave the frame)
     return (sb[0] + ox, sb[1] + oy, sb[2] + ox, sb[3] + oy)
 
 

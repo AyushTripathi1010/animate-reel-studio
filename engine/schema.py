@@ -587,7 +587,8 @@ def _check_bg_screens(where, bg, data, errs, warns):
                 warns.append(f"{where}: bg photo shows at most 4 characters (the first 4 are drawn)")
             for x in ids_:
                 if x not in chars:
-                    warns.append(f"{where}: bg photo '{x}' is not in the episode's characters (no face drawn)")
+                    warns.append(f"{where}: bg photo '{x}' is not in the episode's characters (no face drawn)"
+                                 + screens.did_you_mean(x, chars))
     tv = bg.get("tv")
     if tv is not None:
         if isinstance(tv, (list, str)) and not (isinstance(tv, str) and screens.resolve_id(tv)[1] in ("exact",

@@ -301,3 +301,105 @@ def test_pack_import_reads_screens_contacts_and_photos(real_root):
     assert any("hologram-call" in m and "not in the catalog" in m for m in msgs), msgs
     e, _ = schema.check_episode(ep, real_root)
     assert not e, e
+
+
+def test_pack_import_snaps_people_on_screens(real_root):
+    """Gate: a character id misspelt inside a screen snaps to the nearest character (photo / portrait `of` always;
+    caller / from / with / title when written like an id or a name 1-2 edits away), with an import report item;
+    contact words and the reel's own contacts stay as written."""
+    from test_pack_v3 import episodes, mini
+    from app.api import pack_v3
+    reel = ("locations: [home]\ncontacts: {principal: {hinglish: Boss, hindi: \"बॉस\"}, papa_boss: Papa}\n"
+            "shots:\n"
+            "  - {speaker: pappuu, text: \"Boss ka phone!\", size: pov,"
+            " pov: {mask: phone, of: pappu, screen: {screen: incoming-cal, callr: principl}}}\n"
+            "  - {speaker: pappu, text: \"Itne call?\", size: pov, pov: {mask: phone, of: pappu, screen:"
+            " {screen: missed-calls, calls: [{from: mumy, count: 3}, {from: Papa}, {from: papa_boss}]}}}\n"
+            "  - {speaker: pappu, text: \"Sab yahin hain.\", photo: [principl, riya], tv: [mumy]}\n"
+            "  - {speaker: pappu, text: \"Kaun?\", size: pov, pov: {mask: phone, of: pappu, screen: {screen: chat,"
+            " with: Riyaa, messages: [{from: them, text: \"Hi\"}, {from: me, text: \"Haan\"}]}}}\n"
+            "  - {speaker: pappu, text: \"Kaun?\", photo: [zzqx]}\n")
+    rep = pack_v3.submit_text(mini(reel))
+    assert rep["status"] == "ok", rep["items"]
+    msgs = [i["msg"] for i in rep["items"]]
+    ep = episodes(rep)["hinglish"]
+    s0, s1, s2, s3, s4 = ep["shots"]
+    assert s0["pov"]["screen"] == {"screen": "incoming-call", "caller": "principal"}, s0["pov"]
+    assert [r["from"] for r in s1["pov"]["screen"]["calls"]] == ["mummy", "Papa", "papa_boss"]
+    assert s2["bg"]["photo"] == ["principal", "riya"]
+    assert s2["bg"]["tv"] == {"screen": "portrait", "of": ["mummy"]}
+    assert s3["pov"]["screen"]["with"] == "riya"
+    assert [m["from"] for m in s3["pov"]["screen"]["messages"]] == ["them", "me"]
+    assert s4["bg"]["photo"] == ["zzqx"]
+    assert {"principal", "mummy", "riya"} <= set(ep["characters"])
+    for want in ("caller 'principl' -> character 'principal'", "from 'mumy' -> character 'mummy'",
+                 "photo 'principl' -> character 'principal'", "with 'Riyaa' -> character 'riya'",
+                 "photo 'zzqx' is not a character"):
+        assert any(want in m for m in msgs), (want, msgs)
+    e, w = schema.check_episode(ep, real_root)
+    assert not e, e
+    assert not any("principl" in x or "mumy" in x for x in w), w
+
+
+def test_tv_picture_is_framed_clear_of_the_cast(tmp_path):
+    """Gate: a shot that shows the TV gets it in frame and clear of every figure (the camera pans the set: the home
+    TV is off frame at rest; at shift -1100 the speaker's head covered it). The lace cover folds back over the top
+    bezel so it never cuts a head on the screen."""
+    from engine import framing, locations
+    R, ds = _prepare(tmp_path, _ep([
+        _shot(size="wide", bg={"tv": {"screen": "portrait", "of": ["mummy", "dadi"]}}),
+        _shot("02_pappu", size="wide", bg={"shift": -1100, "tv": ["mummy", "dadi"]},
+              cast=[{"who": "pappu", "position": "left"}]),
+        _shot("03_pappu", size="wide", bg={"shift": -1100})]))
+    for si in range(3):
+        _frame(R, ds, si, w=180, h=320)
+    cams = {k[0]: v for k, v in R["_framing"].items()}
+    assert cams[0].pic_why == "panned" and cams[0].pic_shift is not None      # brought into the frame
+    assert cams[1].pic_why in ("clear", "panned") and abs((cams[1].pic_shift or -1100) + 1100) <= framing.PIC_PAN
+    assert cams[2].pic_why is None and cams[2].pic_shift is None               # no picture asked: the set is as before
+    pics = locations.picture_pieces("home", {"tv": ["mummy"]})
+    assert [p["id"] for p in pics] == ["tv"] and pics[0]["box"][1] > 420      # the screen, below the bezel
+    # the folded cover: the screen's top rows are the portrait, not lace
+    import cairo as _c
+    from engine import pieces as P
+    s = _c.ImageSurface(_c.FORMAT_RGB24, 220, 200)
+    c = _c.Context(s)
+    c.set_source_rgb(1, 1, 1); c.paint()
+    K = type("K", (), {"lw": 3.0, "pal": {"wall": "e8d5b0"}, "t": 0.0})()
+    p = {"piece": "tv", "x": 110, "y": 180, "w": 170, "h": 140, "c1": "2c2c34", "c2": "6fb3d8",
+         "prm": {"on": True, "cover": True, "screen": {"screen": "portrait", "of": ["mummy"], "bg": "00ff00"}}}
+    P._tv(c, p, K)
+    s.flush()
+    a = np.ndarray((200, s.get_stride() // 4, 4), np.uint8, s.get_data())[:, :220, :3]
+    row = a[40 + 12 + 3, 25 + 12 + 4: 195 - 12 - 4]                            # 3 px under the screen's top edge
+    assert (row[:, 1] > 200).mean() > .5 and (row[:, 0] < 60).mean() > .5, row[:6]   # green portrait bg, no lace
+
+
+def test_hinglish_reel_never_shows_a_hindi_only_contact():
+    R = {"ep": {"language": "hinglish", "contacts": {"riya": {"hindi": "रिया दीदी"}, "boss": {"hindi": "बॉस"},
+                                                      "mummy": {"hinglish": "Maa", "hindi": "माँ"}}},
+         "chars": {"riya": {"name": "Riya"}, "mummy": {"name": "Mummy"}}}
+    assert screens.contact_name("riya", R) == "Riya"                 # the yaml name, not Devanagari
+    assert screens.contact_name("mummy", R) == "Maa"
+    assert screens.contact_name("boss", R) == "बॉस"                  # no character to fall back on: as written
+    R["ep"]["language"] = "hindi"
+    assert screens.contact_name("riya", R) == "रिया दीदी"
+
+
+def test_insert_on_a_held_phone_reads_the_screen(tmp_path):
+    """Gate: `size: insert` + focus on the held phone frames the phone big (about half the frame width, the whole
+    phone in the safe box) and no thumb crosses its screen."""
+    R, ds = _prepare(tmp_path, _ep([
+        _shot(size="insert", focus={"who": "pappu", "part": "item"},
+              cast=[{"who": "pappu", "gesture": "texting",
+                     "held": {"item": "phone", "screen": {"screen": "incoming-call", "caller": "mummy"}}}])]))
+    from engine import render
+    d = ds[0]
+    s = cairo.ImageSurface(cairo.FORMAT_RGB24, 1080, 1920)
+    tel = {}
+    render.draw_full_frame(s, R, 0, d * .6, d, .3, 0, tel)
+    key = tel["chars"][0]["key"]
+    assert (key[2] - key[0]) / 1080 >= .45, key
+    assert key[0] >= 65 - 2 and key[2] <= 950 + 2 and key[1] >= 269 - 2 and key[3] <= 1248 + 2, key
+    name = [r for r in tel["texts"] if r["text"] == "Maa"]
+    assert name and name[0]["px"] >= 56
