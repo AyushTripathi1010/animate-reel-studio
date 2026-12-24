@@ -552,7 +552,17 @@ def _base_of(e, r, state=None):
         cc = cairo.Context(rs)
         _draw_local(cc, e, r, 0.0, {"state": state} if state else None, 0.0, {k: "888888" for k in shapes.ROLE_KEYS})
         _x, y, _w, hh = rs.ink_extents()
-        _BASE[key] = y + hh if hh > 0 else 0.0
+        b = y + hh if hh > 0 else 0.0
+        # Stage 0c roster fix: a stroke-only part (the mic stand's tripod legs) has no ink at line width 0, so the
+        # item stood with its legs below the floor. Measured again at line width 1: a bottom lower by more than a
+        # quarter unit is a stroked part (an outline only adds half a line width, which keeps the old base)
+        rs = cairo.RecordingSurface(cairo.CONTENT_COLOR_ALPHA, None)
+        cc = cairo.Context(rs)
+        _draw_local(cc, e, r, 1.0, {"state": state} if state else None, 0.0, {k: "888888" for k in shapes.ROLE_KEYS})
+        _x, y, _w, hh = rs.ink_extents()
+        if hh > 0 and y + hh - 1.0 > b + .25 * r:
+            b = y + hh - 1.0
+        _BASE[key] = b
     return _BASE[key]
 
 

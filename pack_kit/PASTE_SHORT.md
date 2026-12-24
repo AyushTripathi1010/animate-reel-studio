@@ -270,7 +270,7 @@ It comes at the very end of this message, after the catalog.
 
 ---
 
-# Catalog (short, version 4ad8de)
+# Catalog (short, version 97e09f)
 
 characters: arjun (Runner); bunty (Student); chanakya (Teacher); chintu (Kid); chudail (Ghost); dadi (Grandmother); mummy (Mother); narrator (Host); pappu (Student); principal (Principal); riya (Student); sir (Teacher); tommy (Dog)
 genres: comedy (sfx boing, boom, click, deflate, ding, heartbeat, phone-ping, pop, ring, sad-trombone, slam, soul-rise, swoosh-up, thud, whoosh); drama (sfx bell, ding, heartbeat, phone-ping, slam, sting, thud, whoosh); facts (sfx click, ding, pop, riser, swoosh-up, thud, whoosh); horror (sfx bell, boom, creak, ding, glitch, heartbeat, phone-ping, riser, slam, sting, thud, thunder, whisper, whoosh, wind); kids (sfx boing, ding, phone-ping, pop, slide-down, sparkle, thud, whoosh); motivational (sfx boom, ding, footsteps, heartbeat, impact, riser, sparkle, thud, whoosh); mythology (sfx bell, boom, conch, ding, sting, thud, whoosh); romance (sfx ding, heartbeat, phone-ping, pop, sparkle, thud, whoosh); thriller (sfx boom, ding, glitch, heartbeat, hit, phone-ping, riser, slam, thud, tick, whoosh)
@@ -307,6 +307,8 @@ pieces: arch, bed, bench(seat), bin, board, building, bush, cabinet, calendar, c
 zones: back-wall, floor, ceiling, left, right, center, far-left, far-right, foreground-left, foreground-right, foreground-bottom
 clips (cast do: [<clip>, {clip, at, dur}]): barbell-press, bicep-curl, burp, chew, clap, cry-hard, dance-bhangra, dance-disco, drink, ear-squats, eat, facepalm-slap, fart, fist, gulp, hold-ears, laugh-hard, namaste, put-on-headphones, raise-hand, read, scratch-head, sing, sneeze, squat, talk-on-phone, throw-chappal, typing, wave; two-person (action: [{clip, who: [a, b], at}]): handshake, hug, push, ruler-hit, slap
 screens (pov / held phone, tv, photo): call-ended, chat, incoming-call, lock-screen, missed-calls, notification, on-call, payment-done, portrait
+held items (held: x | {right: x, left: y}): phone, report-card, paper, tiffin, note, key, cup, scroll, bottle, steel-bottle, glass, mic, broom, cricket-bat, plate, ruler, belan, tv-remote, newspaper, notebook, pen, laptop, tray, kettle, lathi, dumbbell, barbell, umbrella, bouquet, ring-box, baby-bottle, frying-pan, spatula, suitcase, slipper, book; worn (wear: [..]): backpack, cap, earphones, garland, glasses, headphones, lollipop, nurse-cap, police-cap, stethoscope, sunglasses, watch, whistle; placed only (props: [{name, surface}]): matka, mic-stand, reception-bell
+face marks (marks: [..], any mood; none = mood's own off): tears, tear-stream, sweat, blush, vein, lines, question, slap-mark, stars, zzz; back view: back: true
 voices: abhay_young, abhay_young_polished, akshat_young, anirban_anchor, anirban_sage, anirban_sage_calm, anirban_sage_en, anirban_sage_en_calm, anirban_sage_en_xling, ishwari_professional, jahnavi_professional, malini_narrator, malini_professional, nivedita_young, nivedita_young_polished, shaunak_young, siddhant_anchor, siddhant_anchor_polished, siddhant_professional, siddhant_professional_deeper, sreekar_professional, svara_pappu_original, svara_sir_original, tanushree_young, vaidehi_narrator, vaidehi_narrator_warm, vasant_sage, vasant_sage_calm, vasant_sage_en, vrinda_young
 My sounds: none yet
 planned (ok to use, fallback until the stage): gentle-smile, knowing-smirk, standing-scroll, reading-scroll, seated-stone, padmasana, cards, khadau, cat, monkey, cow, parrot, robot, alien, demon, riverside_ghat

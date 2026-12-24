@@ -29,7 +29,7 @@ LINE_KEYS = {"speaker", "text", "dialogue", "style", "emotion", "mood", "directi
              "background", "beep", "caption", "lang", "say", "shot", "size", "angle", "gesture", "held", "action",
              "sfx", "reaction", "punch", "pause_before", "min_seconds", "silent", "voiceover", "walk", "enter",
              "exit", "seated", "chair", "pose", "camera", "focus", "transition", "background_people", "texts",
-             "position", "look", "who", "id", "props", "effects", "wear", "photo", "tv", "do"}
+             "position", "look", "who", "id", "props", "effects", "wear", "photo", "tv", "do", "marks", "back"}
 
 
 @dataclass
@@ -708,6 +708,38 @@ def norm_wear(v, ctx: Ctx, where: str):
     return out or None
 
 
+MARK_OFF = ("none", "off", "no", "clear")
+
+
+def norm_marks(v, ctx: Ctx, where: str):
+    """Cast `marks:` (Stage 0c face-mark switch): a mark name, `none`, `-<mark>`, {mark, start, end} or a list ->
+    the same with catalog ids (alias / nearest match); unknown names are dropped with a warning."""
+    voc = ctx.voc
+    out = []
+    for x in (as_list(v) if not isinstance(v, dict) else [v]):
+        prm = {}
+        if isinstance(x, dict):
+            prm = {k: y for k, y in x.items() if k in ("start", "end")}
+            x = x.get("mark") or x.get("id") or x.get("name")
+        if not isinstance(x, str) or not x.strip():
+            continue
+        s = x.strip()
+        if s.lower() in MARK_OFF:
+            out.append({"mark": "none", **prm} if prm else "none")
+            continue
+        off = s.startswith("-")
+        m = voc.match("marks", s[1:] if off else s)
+        if m.value is None or m.how in ("planned", "default", "none"):
+            ctx.add("W", "R03", f"face mark '{x}' is not in the catalog (dropped; marks: "
+                                f"{', '.join(voc.allowed('marks'))})", where, frm=x)
+            continue
+        if m.how in ("synonym", "fuzzy", "contains"):
+            ctx.add("F", "S04", f"mark '{x}' -> '{m.value}'", where, frm=x, to=m.value)
+        nm = ("-" if off else "") + m.value
+        out.append({"mark": nm, **prm} if prm else nm)
+    return out or None
+
+
 def norm_walk(w, ctx: Ctx, where: str):
     voc = ctx.voc
     if w is True or w in ("left", "right"):
@@ -905,6 +937,13 @@ def norm_cast_entry(e, ctx: Ctx, where: str, shot: dict, domain):
             w = norm_wear(x, ctx, cw)
             if w:
                 out["wear"] = w
+        elif k in ("marks", "mark", "face_marks", "face_mark", "face-marks"):
+            mk = norm_marks(x, ctx, cw)
+            if mk is not None:
+                out["marks"] = mk
+        elif k in ("back", "back_view", "back-view", "from_behind", "back_to_camera"):
+            if as_bool(x):
+                out["back"] = True
         elif k == "pose":
             m = voc.match("poses", x)
             pose = m.wanted if m.how == "planned" else (m.value or str(x))
@@ -1984,7 +2023,7 @@ def lines_mode(lines: list, ctx: Ctx, where: str, rc: dict) -> list:
             p["_error"] = True
         apply_common(p, {k: x for k, x in L.items() if k not in ("speaker", "text", "with", "to", "reaction",
                                                                "punch", "location", "bg", "background", "silent",
-                                                               "emotion", "mood", "gesture", "held", "wear", "pose", "do",
+                                                               "emotion", "mood", "gesture", "held", "wear", "pose", "do", "marks", "back",
                                                                "seated", "chair", "walk", "enter", "exit",
                                                                "position", "look", "shot", "size", "voiceover")},
                      ctx, lw, rc, idx == 0)
@@ -2081,7 +2120,7 @@ def lines_mode(lines: list, ctx: Ctx, where: str, rc: dict) -> list:
         cast = []
         domain = rc["domain"]
         sp_entry_src = {k: L[k] for k in ("gesture", "held", "wear", "pose", "seated", "chair", "walk", "enter", "exit",
-                                          "position", "look", "do") if k in L}
+                                          "position", "look", "do", "marks", "back") if k in L}
         if emo_v is not None:
             sp_entry_src["mood"] = emo_v
         for c in members:

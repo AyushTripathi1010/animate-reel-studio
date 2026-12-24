@@ -393,6 +393,9 @@ def draw_head(c, C, J, pose, lw, light, rim_col=None):
     path(); src(c, INK); c.set_line_width(lw); c.set_line_join(cairo.LINE_JOIN_ROUND); c.stroke()
     _jaw_line(c, C, H, lw)
     _ear(c, C, H, J, 1, lw, front=True)
+    if pose.get("cast_marks"):
+        from . import marks as _mk          # Stage 0c: switched-on comic marks (the moods' own stay off here)
+        _mk.draw_detail(c, C, J, pose, H.rx, H.ry, lw)
     c.restore()
 
 
@@ -909,6 +912,8 @@ def draw(c, C, J, pose, lw, light, rim_col=None, parts=("far", "body", "near"), 
     """The detail-tier figure: same parts / layering contract as rig.draw (far arm, body, near arm)."""
     from . import rig
     if pose.get("back"):
+        if C["top"] == "angavastram" and C["hair"] == "shikha" and pose.get("back_cast"):
+            return draw_back(c, C, J, pose, lw, light, rim_col, shadow)
         return rig.draw_back(c, C, J, pose, lw, light, rim_col, shadow)
     back = [s for s in "RL" if J["depth"][s] > .15]
     front = [s for s in "RL" if J["depth"][s] <= .15]
@@ -962,6 +967,60 @@ def draw(c, C, J, pose, lw, light, rim_col=None, parts=("far", "body", "near"), 
         for s_ in front:
             rig.draw_arm(c, C, J, pose, s_, lw, light)
             drape_cap(c, C, J, s_, lw, light)
+
+
+def draw_back(c, C, J, pose, lw, light, rim_col=None, shadow=None):
+    """Stage 0c back view of the detail tier (cast `back: true`): the dhoti legs, both arms at the sides, the bare
+    back with the angavastram across it, the bald skull with both ears and the shikha falling down the back. No
+    face, no mala or tilak (they are in front). Uses the front skeleton, as rig.draw_back does."""
+    from . import rig
+    if shadow:
+        rig.draw_shadow(c, C, J, pose, light, shadow)
+    if pose.get("two_hand"):
+        rig._items.draw_two_hand(c, C, J, pose, lw)      # in front of the body: hidden behind it
+    for s_ in "RL":
+        draw_leg(c, C, J, s_, lw, light)
+    for s_ in "RL":
+        rig.draw_arm(c, C, J, pose, s_, lw, light)
+    limb(c, [rig.add(J["C"], J["up"], -12), rig.add(J["neck_top"], J["up"], 16)],
+         [40 * C["hs"] * C["bs"] ** .3] * 2, C["skin_d"], lw)
+    g = rig.torso_geom(C, J)
+    T, tw = g["T"], g["tw"]
+    W = _TW(J)
+    path = lambda: rig.torso_path(c, C, J, g)
+    flat.cel(c, path, C["skin"], C["skin_d"], lw, light, C["sw"] * .22)
+    if rim_col:
+        flat.rim(c, path, rim_col, light, 4)
+    c.save(); path(); c.clip()
+    sdl = mix(C["skin"], C["skin_d"], .6)
+    line(c, [W(0, T * .92), W(0, T * .2)], sdl, lw * .6)                       # the spine
+    for sd in (-1, 1):                                                          # shoulder blades
+        line(c, [W(sd * tw * .2, T * .82), W(sd * tw * .5, T * .7), W(sd * tw * .42, T * .56)], sdl, lw * .5)
+    # the angavastram from behind: a diagonal band from the left shoulder (screen left from behind) to the right hip
+    band = [W(-tw * 1.1, T * 1.05), W(-tw * .45, T * 1.1), W(tw * 1.1, T * .12), W(tw * 1.1, -T * .05),
+            W(tw * .55, -T * .05)]
+    smooth_path(c, band); fill_ink(c, C["top_col"], lw * .8)
+    line(c, [W(-tw * .45, T * 1.1), W(tw * 1.1, T * .12)], C["drape_border"], C["sw"] * .16)
+    c.restore()
+    # the head from behind: ears out at the sides, the bald skull, the shikha down the back
+    H = Head(C, 0.0)
+    c.save(); c.translate(*J["head"]); c.rotate(J["head_rot"])
+    rx, ry = H.rx, H.ry
+    for sd in (-1, 1):
+        ell_path(c, sd * rx * .98, ry * .1, ry * .17, ry * .27); fill_ink(c, C["skin"], lw)
+    ol = H.outline()
+    hp = lambda: _path_pts(c, ol)
+    flat.cel(c, hp, C["skin"], C["skin_d"], lw, light, rx * .2)
+    if rim_col:
+        flat.rim(c, hp, rim_col, light, 3.5)
+    ell_path(c, -rx * .25, -ry * .5, rx * .3, ry * .1, -.3); src(c, C.get("skin_l", C["skin"])); c.fill()
+    c.restore()
+    if pose.get("worn"):
+        rig._items.draw_worn(c, C, J, pose, lw, "torso")
+    J2 = dict(J, ht=0.0)
+    draw_shikha(c, C, J2, pose, lw)
+    if pose.get("worn"):
+        rig._items.draw_worn(c, C, J, pose, lw, "head")
 
 
 def _TW(J):

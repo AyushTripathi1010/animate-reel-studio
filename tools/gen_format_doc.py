@@ -28,6 +28,7 @@ from engine import locations as locations_mod  # noqa: E402
 from engine import items as items_mod  # noqa: E402
 from engine import screens as screens_mod  # noqa: E402
 from engine import clips as clips_mod  # noqa: E402
+from engine import marks as marks_mod  # noqa: E402
 
 DOC = ROOT / "EPISODE_FORMAT.md"
 EXAMPLE = ROOT / "samples" / "v2_college_comedy.yaml"
@@ -112,6 +113,9 @@ def v2_options():
          "`bg: {tv: ...}`, `bg: {photo: [ids]}`; params, * = required)",
          [f"{r['id']} ({', '.join(k + ('*' if 'required' in v else '') for k, v in r['params'].items())})"
           for r in screens_mod.catalog_rows()]),
+        ("Face marks (`cast[].marks`, format 2: any mark on any mood, `none` / `-<mark>` turn the mood's own off, "
+         "`{mark, start, end}` for a time window; aliases such as aansu, dizzy, neend are read as the nearest mark)",
+         [f"{m} ({marks_mod.SUMMARY[m]})" for m in marks_mod.MARKS]),
         ("Scroll keys (`cast[].scroll`: an open scroll in both hands; text: a line, a list or "
          "{hindi: [...], english: [...]})", sorted(schema.SCROLL_KEYS)),
         ("Body poses (`cast[].pose`, format 2)", list(schema.CAST_POSES)),

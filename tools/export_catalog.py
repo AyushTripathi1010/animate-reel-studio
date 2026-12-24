@@ -270,6 +270,31 @@ def _clips_caps() -> dict:
             "registry": len(library.load("clips"))}
 
 
+def _marks_caps() -> dict:
+    """Stage 0c face-mark switch (engine/marks.py) and the back view on any shot."""
+    from engine import marks
+    al: dict[str, list] = {}
+    for a, i in marks.ALIASES.items():
+        al.setdefault(i, []).append(a)
+    return {"ids": list(marks.MARKS), "summary": dict(marks.SUMMARY), "aliases": al,
+            "syntax": {"marks": "cast `marks: tears` | `marks: [sweat, blush]` | `marks: [{mark: stars, start: 0.4s, "
+                                "end: 2s}]` | `marks: none` (the mood's own mark off) | `marks: [-vein, sweat]`",
+                       "back": "cast `back: true` (drawn from behind in any shot size; no face)"}}
+
+
+EXAMPLES = {
+    "held": "- {who: pappu, held: {right: bottle, left: phone}}",
+    "held_state": "- {who: riya, held: {item: book, state: open}}",
+    "wear": "- {who: bunty, wear: [headphones, {item: cap, color: \"1f6fd1\"}, {item: watch, hand: right}]}",
+    "place": "props: [{name: matka, surface: table, at: -0.5}]",
+    "do": "- {who: chintu, do: [drink, {clip: chew, at: 1.2s, dur: 2s}]}",
+    "verb": "action: [{clip: slap, who: [mummy, pappu], at: 0.6s}]",
+    "screen": "pov: {mask: phone, screen: {screen: incoming-call, caller: Boss}}",
+    "marks": "- {who: pappu, mood: angry, marks: [tears, {mark: stars, start: 1s}]}",
+    "back": "- {who: riya, back: true}",
+}
+
+
 def engine_capabilities(root: Path, voc) -> dict:
     from engine import (camera, contact, direction_check as dc, framing, fx, inserts, physics, presets, rig, schema,
                         sound, transitions)
@@ -315,6 +340,8 @@ def engine_capabilities(root: Path, voc) -> dict:
         "items": _items_caps(),
         "clips": _clips_caps(),
         "screens": _screens_caps(),
+        "marks": _marks_caps(),
+        "examples": dict(EXAMPLES),
         "sound": {"events": [{"kind": k, "from": d} for k, d in SOUND_EVENTS], "ambience": list(sound.AMBIENCE),
                   "surfaces": list(sound.SURFACES), "impact_materials": list(sound.IMPACT_TONE),
                   "stems": list(sound.STEMS), "snap": list(sound.SNAP_KINDS),
@@ -564,6 +591,21 @@ def _clips_md(cl: dict, ls) -> list[str]:
             "- what each clip is: " + "; ".join(f"`{r['id']}`: {r['summary']}" for r in rows)]
 
 
+def _marks_md(mk: dict, ls) -> list[str]:
+    if not mk:
+        return []
+    return ["- face marks on any mood (" + mk["syntax"]["marks"] + "): " + "; ".join(
+                f"`{m}`: {mk['summary'][m]}" + (f" (aka {', '.join(mk['aliases'][m][:3])})" if mk["aliases"].get(m)
+                                                 else "") for m in mk["ids"]),
+            "- back view: " + mk["syntax"]["back"]]
+
+
+def _examples_md(ex: dict) -> list[str]:
+    if not ex:
+        return []
+    return ["- examples (one line each): " + "; ".join(f"{k}: `{v}`" for k, v in ex.items())]
+
+
 def engine_md(e: dict) -> list[str]:
     if not e:
         return []
@@ -594,6 +636,8 @@ def engine_md(e: dict) -> list[str]:
          *_items_md(e.get("items") or {}, ls),
          *_clips_md(e.get("clips") or {}, ls),
          *_screens_md(e.get("screens") or {}, ls),
+         *_marks_md(e.get("marks") or {}, ls),
+         *_examples_md(e.get("examples") or {}),
          "- sound events (automatic): " + "; ".join(f"`{x['kind']}` ({x['from']})" for x in e["sound"]["events"]),
          "- ambience: " + ls(e["sound"]["ambience"]) + "; surfaces: " + ls(e["sound"]["surfaces"])
          + "; impact materials: " + ls(e["sound"]["impact_materials"]),
@@ -641,6 +685,14 @@ def paste_short(prompt: str, cat: dict) -> str:
     scr = (cat.get("engine") or {}).get("screens") or {}
     if scr:
         L.append("screens (pov / held phone, tv, photo): " + ", ".join(scr["ids"]))
+    it = (cat.get("engine") or {}).get("items") or {}
+    if it:
+        L.append("held items (held: x | {right: x, left: y}): " + ", ".join(it["held"]) + "; worn (wear: [..]): "
+                 + ", ".join(it["worn"]) + "; placed only (props: [{name, surface}]): " + ", ".join(it["placed"]))
+    mk = (cat.get("engine") or {}).get("marks") or {}
+    if mk:
+        L.append("face marks (marks: [..], any mood; none = mood's own off): " + ", ".join(mk["ids"])
+                 + "; back view: back: true")
     L.append("voices: " + ", ".join(e["id"] for e in cat["voices"]))
     ms = cat.get("my_sounds") or []
     if ms:

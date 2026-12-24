@@ -51,7 +51,7 @@ PANE_KEYS = {"cast", "background", "bg", "props", "focus", "angle", "size", "ove
 CAST_KEYS = {"who", "mood", "gesture", "gesture_side", "look", "position", "x", "y", "scale", "tilt", "flip", "move",
              "enter", "exit", "talking", "time_offset", "still", "opacity", "show", "hide", "z", "safe", "facing",
              "held", "floor", "ground", "crouch", "weight", "shadow", "walk", "seated", "chair", "listen",
-             "scroll", "pose", "lotus", "wear", "do"}
+             "scroll", "pose", "lotus", "wear", "do", "marks", "back"}
 # G15 (format 2): held items drawn only by the v2 rig (not passable, no legacy art); a `held:` mapping
 # {item: scroll, text: ...} carries the scroll's text
 V2_HELD_ITEMS = items_mod.held_v2()      # the scroll and every newer registry item (engine/library/items)
@@ -635,9 +635,12 @@ def _check_cast(where, cast, data, root, errs, warns, char_ok, size=None):
         for k in ("ground", "crouch", "weight"):
             if k in e and not is_anim(e[k]):
                 errs.append(f"{cw}: '{k}' must be a number or an animation mapping")
-        for k in ("safe", "floor", "shadow"):
+        for k in ("safe", "floor", "shadow", "back"):
             if k in e and not isinstance(e[k], bool):
                 errs.append(f"{cw}: '{k}' must be true or false")
+        if "marks" in e:
+            from . import marks as marks_mod     # Stage 0c face-mark switch: any mark on any mood
+            marks_mod.check(cw, e["marks"], errs, warns)
         held = e.get("held")
         sides = items_mod.held_sides(held)
         for hn, hprm in items_mod.held_params(held).items():

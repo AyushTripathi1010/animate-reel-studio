@@ -395,6 +395,8 @@ Each item is one beat. Spoken items need `speaker` + `text`; a silent beat has `
 | `gesture` | str | no | from the emotion (engine default pose) | from catalog: `gestures` | the speaker's gesture |
 | `held` | str or map | no | — | from catalog: `held_items`; one item per hand `{right: bottle, left: phone}` or `{item, hand}`; a state from catalog `items.states`: `{item: book, state: open}`, `{right: {item: ring-box, state: open}, left: bouquet}` | the speaker holds it (Stage 0a: names by alias or nearest match, F `S04`; a misspelt state is read as the item's nearest state, F `S04`, an unknown one dropped, W `R03`) |
 | `wear` | list | no | — | from catalog `items.worn`: names or `{item, <param>: value}` (`color`, the watch's `hand`, `state` from `items.states`) | the speaker wears them in this line's shot (engine cast `wear`) |
+| `marks` | str or list | no | — | from catalog `engine.marks.ids`: a name, `none`, `-<mark>`, `{mark, start, end}` or a list | comic face marks on the speaker's face, on any emotion (engine cast `marks`, Stage 0c) |
+| `back` | bool | no | false | — | the speaker is drawn from behind (engine cast `back`, Stage 0c) |
 | `action` | map | no | — | one contact verb (catalog `actions`); `from` defaults to the speaker; times as strings | engine `action: [...]` |
 | `sfx` | list | no | — | `[{name, at: "0.2s"}]` from catalog `sound.sfx` | engine `sfx` |
 | `reaction` | map | no | — | `{<listener id>: <emotion>}` | listeners' moods; reaction shot mood |
@@ -1929,3 +1931,25 @@ edits from a character (1 edit for 4 letters or fewer), F `R01`; text written as
 shown as written with W `R01` (write the id to draw that face). Contact words (`Papa`, `Maa`, `Boss`, `me`, `them`,
 ...) and the reel's own `contacts` keys are never read as typos. Characters whose faces a screen shows are added to the episode's `characters` so their rigs load
 (they are not on stage, so they do not count towards the 4 on screen).
+
+## Stage 0c: face marks, back view and the roster check
+
+Two cast keys (EPISODE_FORMAT.md, Face marks and back view) and the catalog that lists every Stage 0 name.
+`tools/export_catalog.py` writes `catalog.json` `engine.marks` (ids, a short description of each, aliases and the
+syntax of `marks` and `back`) and `engine.examples` (one line of YAML per family: held, held with a state, wear,
+place, do, verb, screen, marks, back); CATALOG.md and PASTE_INTO_AI.md list them, PASTE_SHORT.md names every held,
+worn and placed-only item, every clip, screen and mark.
+
+| Field | Accepted | Importer |
+|---|---|---|
+| line / cast `marks` (also `mark`, `face_marks`) | a mark name, `none` (also `off`), `-<mark>`, `{mark, start, end}` or a list of these | each name by id, alias or nearest match (`aansu` -> `tears`, `teers` -> `tears`, `dizzy` -> `stars`, `neend` -> `zzz`, F `S04`); unknown: W `R03`, dropped, with the list of marks; `start` / `end` kept as written (engine time specs) |
+| line / cast `back` (also `back_view`, `from_behind`, `back_to_camera`) | `true` / `yes` | written as `back: true`; false or missing: the front view |
+
+Every name a pack may use comes from the engine registries, so a new item, clip, screen or mark is accepted by name,
+alias or a near typo as soon as it is in its registry, and the catalog lists it on the next export. Before a new
+registry entry ships, `tools/roster_check.py` renders it on every body type (normal, saree, kid, old, heavy and the
+Chanakya detail tier) as contact sheets and flags it automatically: an item off the hand or the body, not drawn,
+over the face or cut by the frame; a clip whose elbow or knee jumps, whose limbs stretch, whose face or hands leave
+the frame, whose held item leaves the hand, or whose two faces cover each other; a mark away from the head; a back
+view that moved or left the floor (engine/roster_gate.py; docs/PROPS_AND_ACTIONS.md is the owner-facing list).
+

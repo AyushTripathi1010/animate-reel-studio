@@ -134,6 +134,8 @@ BAND_MARGIN = .005                # the solver aims this far inside a size band 
 CLOSE_HELD_PAD = .03             # a close-up keeps a held item this share of the face width inside the safe box
 HELD_PULL = .88                   # G14: a wide / full pulls back at most to this share to keep held objects safe
 ACTION_LEAN_U = (.3, .4, .5)      # sit / stand: where in the action the head dips lowest (extra framing samples)
+CLIP_STEP = .1                    # Stage 0c: an action clip's span is measured every this many seconds ...
+CLIP_SAMPLES = 24                 # ... at most this many times per clip use
 REACH_STEPS = 6                   # bisection steps when a camera move is fitted to the size band (solve)
 OTS_FG_W = .30                    # over the shoulder: the foreground's visible share of the width (band .18-.42)
 OTS_FG_Y = .70                    # ... its head centre at this share of the height
@@ -2145,6 +2147,18 @@ def _pane_cam(R, si, d, shot, view, vp, j, maskinfo, bgname, bgp, style):
     for a in contact.actions(shot, d):
         if a["kind"] in ("sit", "stand") and 0.0 <= a["at"] < d:
             samples.update(round(min(d, a["at"] + a["dur"] * u), 4) for u in ACTION_LEAN_U)
+    # Stage 0c roster: an action clip (`do:`, a clip verb) swings the arms out and up between the sampled times (a
+    # raised hand left the top of a full shot mid-swing): the framing measures the clip's whole span too
+    try:
+        from . import clips as clips_mod
+        for inst in clips_mod.instances(shot, d, R["out"].fps if R.get("out") else None):
+            if inst.get("e") is None:
+                continue
+            a0, a1 = max(0.0, inst["at"]), min(d, inst["at"] + inst["dur"])
+            n_ = int(min(CLIP_SAMPLES, max(2, math.ceil((a1 - a0) / CLIP_STEP))))
+            samples.update(round(a0 + (a1 - a0) * j / n_, 4) for j in range(n_ + 1) if a1 > a0)
+    except Exception:
+        pass
     samples = sorted(samples)
     for ts in samples:
         for st in _stage(R, shot, view, ts, d, .3 if shot.get("speaker") else 0.0, bgname, bgp, style):
@@ -2334,7 +2348,9 @@ def _pane_layers(R, si, t, d, m, shot, view, vp, j, cam, bgname, bgp, style):
             if abs(rel) * cam.m(lam_c) < 2.0:
                 st["entering"] = False
         shown.append(st)
-    order = stage2.draw_order([s for s in shown if not s.get("back")]) + [s for s in shown if s.get("back")]
+    # an over-the-shoulder foreground is drawn last; a cast `back: true` figure (Stage 0c) stands in the scene
+    fg_ = [s for s in shown if s.get("back") and not s.get("back_cast")]
+    order = stage2.draw_order([s for s in shown if s not in fg_]) + fg_
     subj = then(cam.truck(cam.lam_s, tdx), cam.layer(cam.lam_s, (cam.g_s - cam.A[1]) * (cam.Rh - 1)))
     plist = list(view.get("props") or [])
     by_id = {}
@@ -2346,7 +2362,8 @@ def _pane_layers(R, si, t, d, m, shot, view, vp, j, cam, bgname, bgp, style):
             out.append(("prop", f"{p.get('name')}#{k_}", _wrap(lambda cc, p=p: props_mod.draw_prop(cc, p, t, d, ctx),
                                                               then(subj, dyn), clip)))
     floor_line = cam.stand
-    shadowed = [s for s in order if not s.get("back") and stage2.shadow_for(s, view, floor_line) is not None]
+    shadowed = [s for s in order if (not s.get("back") or s.get("back_cast"))
+                and stage2.shadow_for(s, view, floor_line) is not None]
     if shadowed:
         def draw_sh(cc, sts=tuple(shadowed)):
             for st in sts:
@@ -2644,7 +2661,7 @@ def _telemetry(c, tel, R, shot, view, recs, t, d, layout):
                   "ht": round(float(st["ht"]), 3),
                   "height": st["C"]["height"], "rig": tel_mod.rig_out(Mo, a["rig"]),
                   "ground": tel_mod.r1(Mo.transform_point(st["root"][0], st["root"][1])[1]), "pane": st.get("pane", 0)}
-            if st.get("floor") is not None and not st.get("back"):
+            if st.get("floor") is not None and (not st.get("back") or st.get("back_cast")):
                 fl = then(prec.get("floor_M") or prec.get("wall_M") or
                           then(cam.layer(cam.lam_w, cam.shift_w), prec["dyn"]), base)
                 fy_ = fl.transform_point(st["root"][0], st["floor"])[1]
@@ -2675,7 +2692,9 @@ def _telemetry(c, tel, R, shot, view, recs, t, d, layout):
                     wr["floor_gap"] = [tel_mod.r1(Mo.transform_point(x, gy)[0] - flM.transform_point(x, gy)[0])
                                        for x in wr["foot_x"]]
                 ch["walk"] = wr
-            if st.get("back"):
+            if st.get("back_cast"):
+                ch["back"] = True               # Stage 0c: a back view standing in the scene (not a foreground)
+            elif st.get("back"):
                 ch["back"] = True
                 ch["fg"] = True
                 # the silhouette (back of the head and the shoulders) as drawn, clipped to the frame as a polygon

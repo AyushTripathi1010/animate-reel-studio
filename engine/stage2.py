@@ -22,6 +22,7 @@ import math
 
 from . import W, H, rig, flat, bg2, walk as walk_mod, eyeline, contact, acting
 from . import items as items_mod
+from . import marks as _marks
 from .anim import val, tsec, is_anim
 from .shots import LOOKS
 
@@ -415,6 +416,15 @@ def place_cast(cast, shot, view, R, t, d, bgname=None, bgp=None, allowed=None, w
             ht = max(-1.0, min(1.0, float(val(entry["facing"], t, d))))
             f = max(-1.0, min(1.0, float(val(entry["facing"], max(0.0, t - eyeline.BODY_LEAD), d))))
             st["turn"] = None
+        if entry.get("back") is True and st["C"]["kind"] == "human":
+            # Stage 0c: a back view on any shot (cast `back: true`): drawn from behind (rig.draw_back), no face, the
+            # body square to the camera unless `facing:` turns it
+            st["back"] = st["back_cast"] = True
+            if "facing" not in entry:
+                f, ht = 0.0, 0.0
+                st["turn"] = None
+        if entry.get("marks") is not None:
+            st["marks_on"] = _marks.at(entry["marks"], t, d)     # Stage 0c face-mark switch (engine/marks.py)
         st["f"], st["ht"] = f, ht
         if "gesture_side" not in entry and res[1] and st.get("gesture") in AIM_GESTURES:
             # a gesture aimed at someone (a point, a wave) is made with the arm on the side the body faces: towards
@@ -1039,6 +1049,8 @@ def _pose_kw(st):
         kw["face_add"] = st["face_add"]
     if st.get("listen"):
         kw["listen"] = True
+    if st.get("marks_on") and not st.get("back"):
+        kw["marks"] = st["marks_on"]         # Stage 0c: comic marks switched on / off by the cast entry
     if st.get("vis") is not None:
         kw["vis"] = st["vis"]                # S11 lip sync: the frame's mouth shape from the audio
         if st.get("fine"):
@@ -1100,7 +1112,7 @@ def posed(st):
            repr((st.get("hand_to"), st.get("ext_grip"), st.get("act_gesture"),
                  sorted((st.get("act_sit") or {}).items()), st.get("lean_add"), st.get("grips"),
                  st.get("held_sides"), st.get("worn"), st.get("_handoff"))),
-           st.get("_acting_key"), repr(st.get("clip_kw")) if st.get("clip_kw") else None)
+           st.get("_acting_key"), repr(st.get("clip_kw")) if st.get("clip_kw") else None, st.get("marks_on"))
     hit = st.get("_posed")
     if hit is not None and hit[0] == key:
         return hit[1], hit[2]
@@ -1108,6 +1120,8 @@ def posed(st):
     pose = rig.make_pose(C, **_pose_kw(st))
     if st.get("back"):
         pose["back"] = True             # over-the-shoulder foreground (framing.as_back), kept across re-poses
+        if st.get("back_cast"):
+            pose["back_cast"] = True    # Stage 0c: a cast `back: true` (the detail tier draws its own back view)
     J = rig.solve(C, pose) if C["kind"] == "human" else None
     st["_posed"] = (key, pose, J)
     return pose, J

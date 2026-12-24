@@ -26,6 +26,7 @@ import cairo
 from . import flat
 from . import items as _items
 from . import clips as _clips
+from . import marks as _marks
 from .flat import (INK, TAU, src, ell_path, rrect_path, poly_path, smooth_path, capsule_path, fill_ink, cel, rim,
                    line, curve, limb, mix, shade)
 
@@ -729,7 +730,7 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
                walk_hip=None, feet_f=None, clear=None, hp=0.0, turn=None, hand_to=None, ext_grip=None, sit=None,
                emo=None, face_add=None, listen=False, gt=None, vis=None, grips=None, fine=None, scroll=None,
                lotus=False, jaw=None, worn=None, item_params=None, carry_up=False, tight=False, clip=None,
-               own_to=None):
+               own_to=None, marks=None):
     """High-level pose -> pose dict (feet, hands and face parameters filled in; solve() + draw() use it).
 
     Ground contact (S4): both feet are planted on the ground line (the sole's outer ink edge is exactly at
@@ -813,6 +814,11 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
         if cf.get("marks"):
             e["marks"] = tuple(sorted(set(e.get("marks", ())) | set(cf["marks"])))
             # (the side a slap mark goes on: towards the slapper)
+    cast_marks = ()
+    if marks:
+        # Stage 0c face-mark switch (cast `marks:`, engine/marks.py): any mark on any mood, or the mood's own off
+        e = dict(e)
+        e["marks"], cast_marks = _marks.apply(e.get("marks", ()), marks)
     if ht is None:
         ht = f
     if blink is None:
@@ -860,6 +866,8 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
                 breathe=math.sin(t * 2.2 + C["seed"] % 7), held=dict(held or {}), hand_kind={"R": "relax", "L": "relax"},
                 hipk=HIPK - .16 * crouch, crouch=crouch, weight=float(weight),
                 hp=max(-1.0, min(1.0, float(hp or 0.0))), listen=bool(listen), vis=vis)
+    if cast_marks:
+        pose["cast_marks"] = cast_marks
     if cf and cf.get("side") is not None:
         pose["mark_side"] = float(cf["side"])
     if fine is not None and not listen:
@@ -4071,6 +4079,29 @@ def _face(c, C, J, pose, lw):
         c.new_sub_path(); c.arc(rx * math.sin(ht) + 7 * s, 22 * s, 4.5 * s, -1.0, 4.0)
         src(c, acc["nose-ring"] or "e8b830"); c.set_line_width(2.5 * s); c.stroke()
     # comic marks (funny, flat)
+    comic_marks(c, C, J, pose, lw, rx, ry, s)
+    if sh:
+        c.restore()
+
+
+def comic_marks(c, C, J, pose, lw, rx, ry, s, blush=False):
+    """The comic marks of pose["expr"]["marks"] about the head centre (head space): rx, ry head radii, s the head
+    scale. blush: also the pink cheeks (the flat face draws them earlier, under the beard and mouth). Stage 0c: the
+    marks no mood carries (stars, zzz) come from the cast `marks:` switch (engine/marks.py)."""
+    e = pose["expr"]
+    marks = e.get("marks", ())
+    if not marks:
+        return
+    ht = J["ht"]
+    sn = math.sin(ht)
+    t = pose.get("t", 0.0)
+    if blush and "blush" in marks:
+        for side in (-1, 1):
+            a = ht + side * .5
+            if math.cos(a) < .15:
+                continue
+            ell_path(c, rx * .95 * math.sin(a), 24 * s, 11 * s * (.5 + .5 * math.cos(a)), 6.5 * s)
+            src(c, mix(C["skin"], "ff5a7a", .45)); c.fill()
     if "sweat" in marks:
         sx = -rx * .92 if sn >= 0 else rx * .92
         yy = -ry * .55 + ((t * 40) % 30)
@@ -4137,8 +4168,8 @@ def _face(c, C, J, pose, lw):
         src(c, INK); c.set_line_width(5); c.set_line_cap(1); c.stroke()
         ell_path(c, 1, 22, 3.2, 3.2); src(c, INK); c.fill()
         c.restore()
-    if sh:
-        c.restore()
+    if "stars" in marks or "zzz" in marks:
+        _marks.draw_new(c, marks, rx, ry, s, sn, t, lw)
 
 
 def _mouth(c, C, pose, x, y, w, lw, v=1.0):
@@ -4832,6 +4863,14 @@ def draw_dog(c, C, pose, lw, light, rim_col=None, shadow=None):
             c.new_sub_path(); c.arc(vx0 + math.cos(ang) * 6 * k, vy0 + math.sin(ang) * 6 * k, 5 * k,
                                     ang + math.pi * .55, ang + math.pi * 1.45)
             src(c, "d62f3a"); c.set_line_width(lw * 1.1); c.stroke()
+    on_ = pose.get("cast_marks") or ()
+    if "tears" in on_ or "tear-stream" in on_:       # Stage 0c: a drop under each eye (cast `marks:` only)
+        for q in range(2):
+            ex_ = d * hr * (.25 + .4 * q)
+            yy = -hr * .05 + ((t * 55 + q * 11) % 30) * k
+            ell_path(c, ex_, yy, 4 * k, 6 * k); fill_ink(c, "9be0ff", lw * .6)
+    if "stars" in marks or "zzz" in marks:
+        _marks.draw_new(c, marks, hr, hr, k * 1.1, sn, t, lw)
     c.restore()
     # collar with tag
     if "collar" in C["acc"]:

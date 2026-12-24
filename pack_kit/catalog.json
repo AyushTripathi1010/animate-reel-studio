@@ -1,6 +1,6 @@
 {
  "catalog": 1,
- "version": "4ad8de",
+ "version": "97e09f",
  "reelpack": 3,
  "limits": {
   "reels": 12,
@@ -4721,6 +4721,117 @@
     "pay-fail"
    ]
   },
+  "marks": {
+   "ids": [
+    "tears",
+    "tear-stream",
+    "sweat",
+    "blush",
+    "vein",
+    "lines",
+    "question",
+    "slap-mark",
+    "stars",
+    "zzz"
+   ],
+   "summary": {
+    "tears": "tear drops falling from the eyes",
+    "tear-stream": "two streams of tears down the cheeks (crying hard)",
+    "sweat": "a sweat drop sliding down the temple (nervous, caught)",
+    "blush": "pink cheeks (shy, in love, pleased)",
+    "vein": "the red anger cross on the temple",
+    "lines": "shock lines fanning out above the head",
+    "question": "a question mark beside the head (confused)",
+    "slap-mark": "a red hand print on the cheek (just slapped)",
+    "stars": "small stars circling the head (dizzy after a hit)",
+    "zzz": "Z letters rising from the head (asleep, bored)"
+   },
+   "aliases": {
+    "tears": [
+     "tear",
+     "crying",
+     "cry",
+     "aansu",
+     "ansu",
+     "tears-drop"
+    ],
+    "tear-stream": [
+     "tears-stream",
+     "stream",
+     "river",
+     "sobbing"
+    ],
+    "sweat": [
+     "sweat-drop",
+     "sweating",
+     "paseena",
+     "pasina",
+     "nervous"
+    ],
+    "blush": [
+     "blushing",
+     "shy",
+     "sharma",
+     "pink-cheeks",
+     "cheeks"
+    ],
+    "vein": [
+     "anger",
+     "anger-vein",
+     "angry-vein",
+     "gussa",
+     "angry",
+     "cross"
+    ],
+    "lines": [
+     "shock",
+     "shock-lines",
+     "shocked"
+    ],
+    "question": [
+     "?",
+     "confused",
+     "question-mark"
+    ],
+    "slap-mark": [
+     "slap",
+     "hand-print",
+     "thappad"
+    ],
+    "stars": [
+     "dizzy",
+     "dizzy-stars",
+     "star",
+     "chakkar",
+     "stars-orbit"
+    ],
+    "zzz": [
+     "sleep",
+     "sleeping",
+     "z",
+     "zz",
+     "snore",
+     "neend",
+     "asleep",
+     "bored"
+    ]
+   },
+   "syntax": {
+    "marks": "cast `marks: tears` | `marks: [sweat, blush]` | `marks: [{mark: stars, start: 0.4s, end: 2s}]` | `marks: none` (the mood's own mark off) | `marks: [-vein, sweat]`",
+    "back": "cast `back: true` (drawn from behind in any shot size; no face)"
+   }
+  },
+  "examples": {
+   "held": "- {who: pappu, held: {right: bottle, left: phone}}",
+   "held_state": "- {who: riya, held: {item: book, state: open}}",
+   "wear": "- {who: bunty, wear: [headphones, {item: cap, color: \"1f6fd1\"}, {item: watch, hand: right}]}",
+   "place": "props: [{name: matka, surface: table, at: -0.5}]",
+   "do": "- {who: chintu, do: [drink, {clip: chew, at: 1.2s, dur: 2s}]}",
+   "verb": "action: [{clip: slap, who: [mummy, pappu], at: 0.6s}]",
+   "screen": "pov: {mask: phone, screen: {screen: incoming-call, caller: Boss}}",
+   "marks": "- {who: pappu, mood: angry, marks: [tears, {mark: stars, start: 1s}]}",
+   "back": "- {who: riya, back: true}"
+  },
   "sound": {
    "events": [
     {
@@ -5515,6 +5626,7 @@
     "zoom_punch"
    ],
    "cast": [
+    "back",
     "chair",
     "crouch",
     "do",
@@ -5531,6 +5643,7 @@
     "listen",
     "look",
     "lotus",
+    "marks",
     "mood",
     "move",
     "opacity",

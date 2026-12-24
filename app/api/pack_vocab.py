@@ -491,6 +491,14 @@ class Vocab:
                                            if i in pool and a != i}
             except Exception:  # noqa: BLE001
                 pass
+        marks_mod = _engine("marks")
+        if marks_mod is not None:
+            # Stage 0c face-mark switch (engine/marks.py): cast `marks:` names, their aliases as synonyms
+            try:
+                v["marks"] = list(marks_mod.MARKS)
+                self.extra_syn["marks"] = {a: i for a, i in marks_mod.ALIASES.items() if i in v["marks"]}
+            except Exception:  # noqa: BLE001
+                pass
         clips_mod = _engine("clips")
         if clips_mod is not None:
             # Stage 0b action clips (engine/library/clips): one-person clips for a cast `do:` list, two-person verbs
@@ -735,7 +743,7 @@ class Vocab:
             "gestures": v["gestures"], "sizes": v["sizes"], "angles": v["angles"], "cameras": v["cameras"],
             "transitions": v["transitions"], "held": v["held"], "chairs": v["chairs"], "actions": v["actions"],
             "worn": v.get("worn", []), "items": v.get("items", []),
-            "clips": v.get("clips", []), "clip_verbs": v.get("clip_verbs", []),
+            "clips": v.get("clips", []), "clip_verbs": v.get("clip_verbs", []), "marks": v.get("marks", []),
             "positions": list(v["positions"]), "hair": v["hair"], "tops": v["tops"], "bottoms": v["bottoms"],
             "shoes": v["shoes"], "builds": list(v["builds"]), "face_shapes": list(v["face_shapes"]),
             "moustaches": v["moustaches"], "accessories": list(v["accessories"]), "props": v["props"],

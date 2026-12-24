@@ -230,6 +230,8 @@ at `scale: 1` the head is ~170 px tall and the body reaches 640 px below the hea
 | `z` | draw order (higher = in front). Format 2 then draws the figure whose feet are lower in front, and someone pointing at a neighbour in front of them |
 | `held` | an object held at the chest: `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup` (formats 1 and 2); format 2 also every newer item (`bottle`, `mic`, `broom`, `cricket-bat`, `plate`, `scroll`). One item per hand: `{right: bottle, left: phone}` or `{item: mic, hand: left}`. See "Items" below |
 | `wear` | format 2: items worn for this shot: `[headphones, {item: cap, color: 1f6fd1}, {item: watch, hand: right}]`. See "Items" below |
+| `marks` | format 2: comic face marks on any mood: `marks: tears`, `marks: [sweat, stars]`, `marks: [{mark: zzz, start: "1s", end: "3s"}]`; `marks: none` (or `-vein`) turns the mood's own mark off. See "Face marks and back view" below |
+| `back` | format 2: `true` draws this character from behind (back to the camera) in any shot size, standing in the scene like everyone else (no face, no marks; `facing:` may still turn it). See "Face marks and back view" below |
 | `seated` | format 2: `true` seats this character on a chair for the whole shot (a later `stand` action gets up from it) |
 | `chair` | format 2, with `seated`: `plastic` (default, red), `wooden`, `stool` |
 | `safe` | format 2: `false` lets this face leave the platform safe box (default: faces, and the hand of a key-action gesture such as `point`, `thumbs-up`, `wave` or a held object, are kept inside it) |
@@ -341,6 +343,45 @@ nearest item (`jhaadu` -> `broom`, `specs` -> `glasses`; the check names what it
 A new item is one YAML file drawn with the shape language (`engine/shapes.py`: rect, rrect, circle, ellipse, poly,
 line, curve, arc, capsule, path, text, group, and `band`: a stroke over the head that turns with it, as the
 headphones' band; colours as hex, roles or `param:<name>`), so no engine code changes.
+
+## Face marks and back view (format 2)
+
+**Face marks** are the comic marks round a face: tears, sweat, blush, the anger vein, shock lines, a question
+mark, a slap mark, dizzy stars and Zzz. A mood brings its own mark (`cry` has tears, `angry` the vein, `happy` a
+blush); the cast key `marks:` puts any mark on any mood, or takes the mood's own mark off:
+
+```yaml
+cast:
+  - {who: pappu, mood: angry, marks: tears}                  # angry AND crying
+  - {who: bunty, mood: happy, marks: [sweat, blush]}         # a nervous, shy smile
+  - {who: chintu, mood: idle, marks: [{mark: stars, start: "0.4s", end: "2s"}]}   # dizzy after a hit, then fine
+  - {who: sir, mood: angry, marks: none}                     # angry face without the red vein
+  - {who: dadi, mood: embarrassed, marks: [-sweat, zzz]}     # one of the mood's marks off, Zzz on
+```
+
+- names: `tears`, `tear-stream`, `sweat`, `blush`, `vein`, `lines`, `question`, `slap-mark`, `stars`, `zzz`
+  (all in Allowed values); Hinglish and loose names are read as the nearest mark (`aansu` -> tears, `pasina` ->
+  sweat, `gussa` -> vein, `dizzy` / `chakkar` -> stars, `neend` / `sleep` -> zzz) and the check names what it read;
+- a timed entry `{mark, start, end}` uses the time specs of props (`"1.2s"`, `"40%"`, a fraction); without times
+  the mark stays the whole shot;
+- every human draws every mark (Chanakya's detail tier too, at its own head size); the ghost draws them all; an
+  animal draws sweat, shock lines, the vein, tears, stars and Zzz;
+- an action clip's own face marks (a slap's hand print) still come with the clip; `marks:` adds to them.
+
+**Back view:** `back: true` on a cast entry draws the character from behind in any shot (full, medium,
+close-up, two-shot): the back of the head and hair, the back of the clothes, both arms; no face, no face marks,
+no lip sync. Unlike the over-the-shoulder foreground (`size: ots`), a back-view character stands in the scene
+like everyone else (its feet on the floor, its shadow, in the draw order of its depth). Use it for "silent
+girlfriend" backs, someone walking away, a person staring out of a window, washroom gags (waist-up only).
+
+```yaml
+cast:
+  - {who: riya, back: true}                                  # her back to him: the silent treatment
+  - {who: pappu, mood: sad, look: at:riya, marks: sweat}
+```
+
+Known limits: an item in the hands is hidden behind a back-view body (only a two-hand item drawn in front shows
+past it); the back view uses the front skeleton, so the character's right hand stays on the screen's left.
 
 ## Screens and portraits (format 2)
 
@@ -1013,7 +1054,7 @@ Every key the engine reads, set by set (any other key is reported as unknown):
 
 - **Episode (top level):** `background_people`, `captions`, `character_defs`, `characters`, `cliffhanger`, `contacts`, `created`, `description`, `end`, `format`, `fps`, `genre`, `id`, `language`, `loop`, `music`, `next`, `notes`, `part`, `publish`, `renderer`, `resolution`, `series`, `shots`, `sound`, `tags`, `target_seconds`, `title`, `updated`
 - **Shot (`shots[]`):** `action`, `angle`, `background`, `background_people`, `beat`, `beep`, `bg`, `camera`, `caption`, `captions`, `cast`, `cross`, `cut`, `dialogue`, `direction`, `effects`, `focus`, `fx`, `grade`, `id`, `insert`, `lead_in`, `light`, `location`, `min_seconds`, `music`, `notes`, `over`, `pass`, `phases`, `physics`, `pov`, `props`, `react`, `rim`, `sfx`, `shotlist`, `size`, `sound`, `speaker`, `split`, `style`, `tail`, `time`, `transition`, `type`, `zoom_punch`
-- **Cast entry (`shots[].cast[]`):** `chair`, `crouch`, `do`, `enter`, `exit`, `facing`, `flip`, `floor`, `gesture`, `gesture_side`, `ground`, `held`, `hide`, `listen`, `look`, `lotus`, `mood`, `move`, `opacity`, `pose`, `position`, `safe`, `scale`, `scroll`, `seated`, `shadow`, `show`, `still`, `talking`, `tilt`, `time_offset`, `walk`, `wear`, `weight`, `who`, `x`, `y`, `z`
+- **Cast entry (`shots[].cast[]`):** `back`, `chair`, `crouch`, `do`, `enter`, `exit`, `facing`, `flip`, `floor`, `gesture`, `gesture_side`, `ground`, `held`, `hide`, `listen`, `look`, `lotus`, `marks`, `mood`, `move`, `opacity`, `pose`, `position`, `safe`, `scale`, `scroll`, `seated`, `shadow`, `show`, `still`, `talking`, `tilt`, `time_offset`, `walk`, `wear`, `weight`, `who`, `x`, `y`, `z`
 - **Group reaction (`react:`):** `at`, `except`, `gap`, `gesture`, `leader`, `mood`, `who`
 - **Walk (`cast[].walk`):** `at`, `dir`, `end`, `facing`, `from`, `lead`, `pace`, `phase`, `start`, `steps`, `to`
 - **Phase (`phases[]`):** `background`, `bg`, `camera`, `cast`, `effects`, `location`, `props`, `start`, `type`
@@ -1140,6 +1181,8 @@ Every key the engine reads, set by set (any other key is reported as unknown):
 **Placed items (`props: [{name, surface: <piece name>, at: -1..1}]`, `{name, x, y, scale}`, shot `bg: {place: [...]}`, location `place:` or the `item` piece; any registry item):** `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup`, `scroll`, `bottle`, `steel-bottle`, `glass`, `mic`, `broom`, `cricket-bat`, `plate`, `ruler`, `belan`, `tv-remote`, `newspaper`, `notebook`, `pen`, `laptop`, `tray`, `kettle`, `lathi`, `dumbbell`, `barbell`, `umbrella`, `bouquet`, `ring-box`, `baby-bottle`, `frying-pan`, `spatula`, `suitcase`, `slipper`, `book`, `backpack`, `ball`, `box`, `brick`, `cap`, `chalk`, `debris`, `earphones`, `garland`, `glasses`, `headphones`, `lollipop`, `matka`, `mic-stand`, `nurse-cap`, `police-cap`, `reception-bell`, `stethoscope`, `sunglasses`, `watch`, `whistle`
 
 **Screens (`pov: {mask: phone, screen: {screen: <id>, ...}}`, `held: {item: phone, screen: ...}`, `bg: {tv: ...}`, `bg: {photo: [ids]}`; params, * = required):** `call-ended (caller*, photo, mood, declined, text, since, ended, elapsed, duration)`, `chat (with*, photo, messages*, group, typing, seen, header)`, `incoming-call (caller*, photo, mood, label, wallpaper, wallpaper2, answer, decline, ring)`, `lock-screen (clock, date, notes, photo, mood, wallpaper, wallpaper2, battery)`, `missed-calls (calls*, label, wallpaper, wallpaper2)`, `notification (title*, text, app, at, until, clock, wallpaper, wallpaper2)`, `on-call (caller*, photo, mood, since, elapsed, muted, speaker, end, wallpaper, wallpaper2)`, `payment-done (amount*, to, status, at, ref)`, `portrait (of*, mood, bg)`
+
+**Face marks (`cast[].marks`, format 2: any mark on any mood, `none` / `-<mark>` turn the mood's own off, `{mark, start, end}` for a time window; aliases such as aansu, dizzy, neend are read as the nearest mark):** `tears (tear drops falling from the eyes)`, `tear-stream (two streams of tears down the cheeks (crying hard))`, `sweat (a sweat drop sliding down the temple (nervous, caught))`, `blush (pink cheeks (shy, in love, pleased))`, `vein (the red anger cross on the temple)`, `lines (shock lines fanning out above the head)`, `question (a question mark beside the head (confused))`, `slap-mark (a red hand print on the cheek (just slapped))`, `stars (small stars circling the head (dizzy after a hit))`, `zzz (Z letters rising from the head (asleep, bored))`
 
 **Scroll keys (`cast[].scroll`: an open scroll in both hands; text: a line, a list or {hindi: [...], english: [...]}):** `at`, `close`, `dur`, `every`, `hold`, `open`, `reveal`, `text`
 

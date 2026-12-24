@@ -32,6 +32,7 @@ from __future__ import annotations
 import math
 
 from . import library
+from . import marks as _marks
 from .anim import tsec
 
 KINDS = ("gesture", "move", "loop", "verb")
@@ -58,7 +59,7 @@ FACE_ADD = ("open", "brow", "smile", "pupil", "tilt")
 MOUTHS = ("closed", "small", "wide", "round", "grin", "teeth", "shock", "wavy", "flat", "pursed", "tongue",
           "forced", "crooked", "smirk", "small-side", "shout")
 EYES = ("closed", "smile", "angry", "x", "heart", "open")
-MARKS = ("blush", "sweat", "vein", "lines", "tears", "question", "tear-stream", "slap-mark")
+MARKS = _marks.MARKS        # Stage 0c: every face mark (engine/marks.py), stars and zzz included
 # a gesture played with `do:` comes in on a slower acting curve than a mood change (a wave travels from the hip to
 # over the head: about 18 frames of act and overshoot keep the hand under ~40 design px a frame)
 PLAY_PROF = dict(antic=3, act=14, over=4, settle=6, a=.08, o=.08, freeze=False)
