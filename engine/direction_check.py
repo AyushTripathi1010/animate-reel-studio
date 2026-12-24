@@ -20,7 +20,7 @@ import cairo
 import numpy as np
 
 from . import ROOT, W, H
-from . import output as output_mod, telemetry as tel_mod, metrics, framing
+from . import output as output_mod, telemetry as tel_mod, metrics, framing, presets as presets_mod
 
 DEFAULT_DIRECTION = {
     "punch_share": 0.30,            # §5: punch-ins on at most this share of shots
@@ -69,7 +69,7 @@ CHECKLIST = [
     ("emotion", "Emotion", "Does emotion show without dialogue?", ["emotion", "lipsync"]),
     ("punchline", "Punchline", "Is the punchline or scare preceded by a pause and followed by a reaction?",
      ["punchline", "climax_silence"]),
-    ("ending", "Ending", "Does the ending make the viewer want the next part?", ["ending"]),
+    ("ending", "Ending", "Does the ending make the viewer want the next part?", ["ending", "rhythm"]),
     ("safe_box", "Safe box", "Faces, key action and text inside the platform safe box?",
      ["safe_zone_skill", "safe_zone_platform", "key_action_safe", "text_safe_box", "insert_faces",
       "arms_in_frame"]),
@@ -1538,7 +1538,9 @@ def check_ending(tel, ep, ds, video=None):
     marked = any(beats) or bool(ep.get("cliffhanger")) or bool(clim)
     dur = len(tel["frames"]) / _fps(tel)
     lines = voice_windows(tel, ep, video)
-    evs = _sound_events(tel, ep, video)
+    # S2 (craft_version 2): the tail is measured from the last line or a later hit, not from any sound event
+    # (ambience, foley and transition whooshes no longer hide a long tail)
+    evs = _marks(tel, ep, video)[1] if presets_mod.craft_on(ep) else _sound_events(tel, ep, video)
     last = max([w[1] for w in lines] + [e for e in evs if e <= dur] + [0.0])
     fade = 0.0
     end = ep.get("end")
@@ -1578,6 +1580,80 @@ def check_ending(tel, ep, ds, video=None):
             bits.append("loop: not checked (no video)")
     return _item("ending", title, st, {"peak": peak, "tail_s": round(tail, 2), "recap": recap, "loop_ssim": loop},
                  "; ".join(bits))
+
+
+HIT_KINDS = ("sfx", "climax-hit", "hit")
+
+
+def _marks(tel, ep, video=None):
+    """-> (quiet windows [(t0, t1)], hit onsets [s]) of a render: the sound plan, else from the episode (dry run:
+    smash-cut quiets and climax silences before their cuts; sfx at their times, climax hits on their cuts)."""
+    if video:
+        try:
+            from . import sound as sound_mod
+            if sound_mod.sound_path(video)[0].exists():
+                plan = sound_mod.load_plan(video)
+                return ([tuple(map(float, q)) for q in plan.get("quiet") or []],
+                        sorted(float(e["at"]) for e in plan.get("events") or []
+                               if e.get("kind") in HIT_KINDS and e.get("at") is not None))
+        except Exception:       # noqa: BLE001 - fall back to the episode
+            pass
+    from . import transitions as trn
+    quiet, hits = [], []
+    clim = _climax_shots(tel, ep)
+    shots = ep.get("shots") or []
+    for i in range(len(tel["shots"])):
+        s = shots[i] if i < len(shots) else {}
+        a, _b = _shot_span(tel, i)
+        q = trn.quiet_of(s)
+        if i in clim and i > 0:
+            c = (s.get("sound") or {}).get("climax") if isinstance(s.get("sound"), dict) else None
+            q = max(q, float(c.get("quiet", .7)) if isinstance(c, dict) and isinstance(c.get("quiet"), (int, float))
+                    else .7)
+            hits.append(a)
+        if q > 0 and i > 0:
+            quiet.append((max(0.0, a - q), a))
+    hits = sorted(set(hits) | set(_sound_events(tel, ep, None)))
+    return quiet, hits
+
+
+def check_rhythm(tel, ep, ds, preset, video=None):
+    """S2 (IMPROVEMENTS.md section 5 `rhythm`): with craft_version 2, the unmarked silence between two lines stays
+    within the genre's rhythm.max_gap and the reel stops within rhythm.tail after its last line or a later hit.
+    Silent shots, quiet windows (smash cut, climax), a line's pause beyond the default lead-in and an explicit shot
+    `tail:` are marked silence, not dead air. Older episodes: the measures only (info)."""
+    from . import deadair
+    title = "Rhythm: no dead air between lines, short tail (improvements S2)"
+    if not tel["shots"]:
+        return _item("rhythm", title, "not-checked", detail="no shots")
+    fps = _fps(tel)
+    total = len(tel["frames"]) / fps
+    lines = voice_windows(tel, ep, video)
+    if not lines:
+        return _item("rhythm", title, "info", detail="no spoken lines")
+    quiet, hits = _marks(tel, ep, video)
+    spans = [_shot_span(tel, i) for i in range(len(tel["shots"]))]
+    fade = 0.0
+    end = ep.get("end")
+    if end == "fade-black" or (isinstance(end, dict) and end.get("type") == "fade-black"):
+        fade = float((end if isinstance(end, dict) else {}).get("out", .3) or .3)
+    m = deadair.measure(lines, spans, ep.get("shots") or [], preset, quiet, hits, total, fade)
+    rh = presets_mod.craft_settings(preset, ep)["rhythm"]
+    on = presets_mod.craft_on(ep)
+    tol = 1.0 / fps + 1e-3
+    ids = [sh.get("id") for sh in tel["shots"]]
+    bad = []
+    if rh.get("max_gap") is not None:
+        bad += [f"{ids[g['from']]} -> {ids[g['to']]}: {g['dead']:.2f} s dead air (gap {g['gap']:.2f} s) > "
+                f"max_gap {rh['max_gap']}" for g in m["gaps"] if g["dead"] > rh["max_gap"] + tol]
+    if rh.get("tail") is not None and m.get("tail") is not None and m["tail"] > rh["tail"] + tol:
+        bad.append(f"tail {m['tail']:.2f} s after the last line or hit > rhythm.tail {rh['tail']}")
+    det = (f"longest dead air between lines {m['max_dead']:.2f} s, tail {m.get('tail', 0):.2f} s"
+           + (f" (genre max_gap {rh['max_gap']}, tail {rh['tail']})" if on else " (craft_version 2 not set: measured only)"))
+    st = ("fail" if bad else "pass") if on and (rh.get("max_gap") is not None or rh.get("tail") is not None) else "info"
+    return _item("rhythm", title, st, {"max_dead_s": round(m["max_dead"], 3), "tail_s": m.get("tail"),
+                                       "max_gap": rh.get("max_gap"), "tail_max": rh.get("tail"),
+                                       "gaps": m["gaps"]}, det, bad if on else [])
 
 
 def check_frame1_subject(tel, ds):
@@ -1888,6 +1964,7 @@ def check(episode, video=None, telemetry=None, root=ROOT, audio_dir=None):
         check_still_windows(video, tel["fps"], ds),
         check_punchline(tel, ep, ds, video),
         check_ending(tel, ep, ds, video),
+        check_rhythm(tel, ep, ds, preset, video),
         check_key_action_safe(tel, ds),
         check_insert_faces(tel, ds),
         check_arms_in_frame(tel, ds),

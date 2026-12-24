@@ -94,15 +94,22 @@ def craft_on(episode, version=2) -> bool:
 
 
 CRAFT_PRESET_KEYS = CRAFT_BLOCKS + ("loop",)     # top-level preset keys S1 added (plus captions.mode)
+# Craft engine level: bump it whenever an improvement item changes how a craft_version 2 episode renders (S2 dead-air
+# trim = 2). It is part of a craft episode's render fingerprint (render_view), so its videos are marked out of date
+# and re-rendered with the improvement; episodes without the key never see it.
+CRAFT_ENGINE = 2
 
 
 def render_view(preset, episode):
     """The part of a loaded preset that can change this episode's render, for render fingerprints (the app's
     preset_sha). Without craft_version 2 the craft keys (rhythm, hook, edit_budget, loop, craft, captions.mode) are
     never read, so they are left out: old reels keep the preset fingerprint they had before S1, and tuning a craft
-    number later does not mark their videos out of date. With the key on, the whole preset counts."""
-    if not isinstance(preset, dict) or craft_on(episode):
+    number later does not mark their videos out of date. With the key on, the whole preset counts, plus
+    CRAFT_ENGINE (a new improvement item re-stales craft videos only)."""
+    if not isinstance(preset, dict):
         return preset
+    if craft_on(episode):
+        return dict(preset, _craft_engine=CRAFT_ENGINE)
     out = {k: v for k, v in preset.items() if k not in CRAFT_PRESET_KEYS}
     caps = out.get("captions")
     if isinstance(caps, dict) and "mode" in caps:

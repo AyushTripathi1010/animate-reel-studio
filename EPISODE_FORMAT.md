@@ -73,7 +73,7 @@ prints every check. "Watched" is ticked by a person after watching the video wit
 | Contact | Do hands and objects actually touch? | `contact`, `feet_on_floor`, `feet_on_ground`, `foot_slide`, `walk`, `limbs_attached`, `limb_pops`, `height_ratio` |
 | Emotion | Does emotion show without dialogue? | `emotion`, `lipsync` |
 | Punchline | Is the punchline or scare preceded by a pause and followed by a reaction? | `punchline`, `climax_silence` |
-| Ending | Does the ending make the viewer want the next part? | `ending` |
+| Ending | Does the ending make the viewer want the next part? | `ending`, `rhythm` |
 | Safe box | Faces, key action and text inside the platform safe box? | `safe_zone_skill`, `safe_zone_platform`, `key_action_safe`, `text_safe_box`, `insert_faces`, `arms_in_frame` |
 | Text size | Readable text at least 56 px, no captions unless asked? | `text_size`, `captions` |
 | Sound | Voice loudest, a sound for every action, -14 LUFS? | `loudness`, `voice_loudest`, `action_sounds`, `ambience` |
@@ -89,7 +89,8 @@ prints every check. "Watched" is ticked by a person after watching the video wit
 - The audio for a line is `audio/<line_id>.wav` (or `.m4a` / `.mp3`). Audio is matched **by id, never by file order**.
 - A **silent shot** has `speaker: null` (or no speaker and no dialogue) and any id like `s07_reveal`. It needs no audio.
 - Shot length = `max(min_seconds, lead_in + voiced length + tail)`. Silent shots last `min_seconds`
-  (capped at the preset's `pacing.max_seconds`).
+  (capped at the preset's `pacing.max_seconds`). With `craft_version: 2` the dead-air trim may then shorten them
+  (see "Craft version").
 
 ## Line styles (normal / whisper / loud)
 
@@ -173,6 +174,19 @@ the genre preset (`presets/<genre>.yaml`), so a new genre is one YAML file and a
 An episode without `craft_version: 2` ignores every one of these numbers (the defaults are today's behaviour: no caps,
 no drift, `line` captions, no loop default), whatever the preset holds. The numbers each genre uses are listed under
 "Genre craft numbers" below. The improvements themselves arrive stage by stage; each reads these numbers.
+
+**Dead-air trim (`rhythm.max_gap`, `rhythm.tail`; engine/deadair.py).** With `craft_version: 2`, after the voices are
+loaded the engine shortens speaking shots whose hold after the line (the padding up to `min_seconds` plus the
+per-shot tail) leaves more than `max_gap` seconds of unmarked silence before the next line, and trims the end so the
+reel stops within `tail` seconds of the last line or a later hit (an sfx at a fixed `"0.8s"` time, a climax hit): the
+last speaking shot's hold goes first, then trailing silent shots from the last one back. Never trimmed (marked
+silence): silent shots between lines, a line's pause beyond the genre's default lead-in (`lead_in` / pack
+`pause_before`, the punchline pause), an explicit shot `tail:` (write `tail: 1.5` to keep a held silence after a
+line), smash-cut quiets, climax silences and the time a scripted action still plays. Floors: a speaking shot keeps its lead-in, its voice and 0.12 s; every
+shot keeps its absolute-timed content (`action`, `react`, `fx`, `sfx`, `phases` given in `"...s"`) plus 0.1 s; a
+trimmed silent shot keeps 0.6 s (1.0 s for `wide`, `full`, `two-shot`) and its incoming transition. Shots are never
+made longer. The direction check's `rhythm` item (in the Ending checklist line) fails a gap or tail over the genre
+numbers, and the `ending` item measures the tail from the last line or hit instead of any sound event.
 
 ## Shot fields
 

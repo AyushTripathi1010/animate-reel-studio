@@ -290,7 +290,7 @@ def build_audio(R, audio_dir, censor, tmp, levels=True):
     missing = [lid for lid in lines if audio.find_line_audio(audio_dir, lid) is None]
     if missing:
         raise MissingAudioError(missing, audio_dir)
-    clips, mouth_clips, durs = [], [], []
+    clips, mouth_clips, durs, voiced_s = [], [], [], []
     lip_lines = []
     for i, s in enumerate(shots):
         if s.get("speaker"):
@@ -308,9 +308,13 @@ def build_audio(R, audio_dir, censor, tmp, levels=True):
                 b = audio.style_line(b, styles.get(s.get("style", "normal")))
             clips.append(b); mouth_clips.append(a)
             durs.append(shot_length(s, preset, len(a) / SR, fps))
+            voiced_s.append(len(a) / SR)
         else:
             clips.append(np.zeros(1, np.float32)); mouth_clips.append(clips[-1])
             durs.append(shot_length(s, preset, fps=fps))
+            voiced_s.append(None)
+    from . import deadair
+    durs, dead = deadair.trim(R, durs, voiced_s, fps)    # S2 (craft_version 2 only): unmarked silence closed
     v2 = bool(R.get("v2"))
     from . import transitions as trn
     grid, snapped = None, []
@@ -343,7 +347,7 @@ def build_audio(R, audio_dir, censor, tmp, levels=True):
                 "loudness": snd["loudness"], "shifts": shifts, "events": events,
                 "quiet": [[round(a, 4), round(b, 4)] for a, b in snd["quiet"]],
                 "styles": {s["id"]: s.get("style", "normal") for s in shots if s.get("speaker")}, "lipsync": lip,
-                "stems": snd["stems"], "sound": snd["info"]}
+                "stems": snd["stems"], "sound": dict(snd["info"], deadair=dead) if dead else snd["info"]}
     mix = audio.Mix(total)
     pc = preset["pacing"]
     events = []
@@ -406,6 +410,8 @@ def build_audio(R, audio_dir, censor, tmp, levels=True):
     out_A = {"clips": mouth_clips, "durs": durs, "starts": starts, "total": total, "mix": out, "loudness": loud,
              "shifts": shifts, "events": events, "quiet": [[round(a, 4), round(b, 4)] for a, b in quiet],
              "styles": {s["id"]: s.get("style", "normal") for s in shots if s.get("speaker")}, "lipsync": lip}
+    if dead:
+        out_A["deadair"] = dead
     if cues:
         out_A["cues"] = cues
     if credits:
@@ -789,10 +795,13 @@ def render_episode(episode, audio_dir, out_mp4, *, censor=True, progress=None, r
 
 def preview_lengths(R):
     fps = R["out"].fps if R.get("out") else FPS
-    out = []
+    out, voiced = [], []
     for s in R["shots"]:
-        out.append(shot_length(s, R["preset"], estimate_voiced(s.get("dialogue", "")) if s.get("speaker") else None,
-                               fps))
+        v = estimate_voiced(s.get("dialogue", "")) if s.get("speaker") else None
+        out.append(shot_length(s, R["preset"], v, fps))
+        voiced.append(v)
+    from . import deadair
+    out = deadair.trim(R, out, voiced, fps)[0]        # S2 (craft_version 2 only)
     if R.get("v2"):
         from . import transitions
         out = transitions.retime(R, out, fps)

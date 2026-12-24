@@ -6,6 +6,10 @@
   an existing reel keeps that reel's own craft version, so an old reel keeps its exact look.
 - Catalog: the craft version and each genre's rhythm numbers and loop default (Engine section).
 - Mythology hook mood is `reverent`: a deity or revered character opens calm, serene or blessing, never shocked.
+- Dead-air trim for those reels: silence after a line that nothing asked for is closed to the genre's `max_gap`, and
+  the reel ends within the genre's `tail` after its last line or hit. Silent beats, reactions, `pause_before` beyond
+  the genre default and punchline pauses are kept, so write a pause where you want one. The direction checklist's
+  Ending line now includes the `rhythm` check.
 
 ## v3.1 (2026-12-15, after two field tests; the pack format is unchanged)
 - Curly quotes (“ ” ‘ ’) that a chat or word processor put where YAML quotes belong are repaired before reading, also

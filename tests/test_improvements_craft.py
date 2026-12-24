@@ -214,7 +214,7 @@ def test_render_view_drops_only_craft_keys():
     assert not set(P.CRAFT_PRESET_KEYS) & set(view) and "mode" not in view["captions"]
     assert {k: v for k, v in pre.items() if k not in P.CRAFT_PRESET_KEYS and k != "captions"} == \
         {k: v for k, v in view.items() if k != "captions"}
-    assert P.render_view(pre, {"craft_version": 2}) == pre
+    assert P.render_view(pre, {"craft_version": 2}) == dict(pre, _craft_engine=P.CRAFT_ENGINE)
 
 
 def test_mythology_hook_mood_is_reverent():

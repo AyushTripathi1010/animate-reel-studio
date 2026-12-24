@@ -1,6 +1,6 @@
 {
  "catalog": 1,
- "version": "1b13c1",
+ "version": "7749d9",
  "reelpack": 3,
  "limits": {
   "reels": 12,
@@ -3978,7 +3978,8 @@
      "label": "Ending",
      "question": "Does the ending make the viewer want the next part?",
      "checks": [
-      "ending"
+      "ending",
+      "rhythm"
      ]
     },
     {
