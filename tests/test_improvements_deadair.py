@@ -6,6 +6,7 @@ last line or hit to rhythm.tail; marked silence (silent shots, a pause beyond th
 from __future__ import annotations
 
 import json
+import math
 
 import pytest
 
@@ -208,3 +209,124 @@ def test_measure_counts_a_playing_action_as_scripted_not_dead():
     lines = [(.15, .6, 0), (2.0, 3.0, 1)]
     m = D.measure(lines, [(0, 1.85), (1.85, 3.2)], shots, COMEDY)
     assert m["gaps"][0]["gap"] == pytest.approx(1.4) and m["gaps"][0]["dead"] == pytest.approx(.2, abs=1e-3)
+
+
+# ------------------------------------------------------------------ lengths the engine fills in (verify fix)
+def _hs_end(shot, d):
+    from engine import contact
+    return max(a["at"] + a["dur"] for a in contact.actions(shot, d))
+
+
+def test_a_handshake_without_dur_is_never_cut():
+    # a handshake has no `dur`: it lasts offer + hesitate + antic + reach + bounces + hold + release (2.44 s here)
+    hs = {"handshake": ["pappu", "bunty"], "at": "1.6s", "hesitate": "0.5s", "bounces": 3, "hold": "0.4s"}
+    shots = [spk(5, min_seconds=4.5, action=[hs]), spk(6)]
+    voiced = [1.2, .8]
+    R = R_of(shots)
+    d0 = natural(R, voiced)
+    assert D.content_end(shots[0]) == pytest.approx(1.6)            # what the old floor saw
+    assert _hs_end(shots[0], d0[0]) == pytest.approx(4.04)
+    d1, rep = D.trim(R, d0, voiced, FPS)
+    assert d1[0] < d0[0]                                            # still trimmed, but only down to the clasp's end
+    assert _hs_end(shots[0], d1[0]) + D.CONTENT_PAD <= d1[0] + 1e-9
+    assert d1[0] == pytest.approx(125 / FPS)                        # ceil((4.04 + 0.1) * 30) frames
+    assert D.timed_floor(shots[0], d0[0], FPS) == pytest.approx(125 / FPS)
+
+
+@pytest.mark.parametrize("act,end", [({"give": {"from": "a", "to": "b"}, "at": "0.4s"}, 1.6),      # GIVE_DUR 1.2
+                                     ({"hug": ["a", "b"], "at": "0.3s"}, 2.5),                     # HUG_DUR 2.2
+                                     ({"sit": "a", "at": "0.5s"}, 1.35),                          # SIT_DUR 0.85
+                                     ({"stand": "a", "at": "1.0s"}, 1.85)])
+def test_default_action_lengths_hold_the_shot(act, end):
+    shots = [spk(1, min_seconds=3.5, action=[act]), spk(2)]
+    voiced = [.5, .8]
+    R = R_of(shots)
+    d0 = natural(R, voiced)
+    d1, _ = D.trim(R, d0, voiced, FPS)
+    assert D.model_ends(shots[0], d0[0], FPS)[("action", 0)] == pytest.approx(end)
+    assert d1[0] >= end + D.CONTENT_PAD - 1e-9 and d1[0] < d0[0]
+
+
+def test_a_relative_action_time_is_solved_at_the_trimmed_length():
+    # `at: "50%"` moves with the cut: the shot keeps a length where the give (1.2 s) still ends inside it
+    shots = [spk(1, min_seconds=4.0, action=[{"give": {"from": "a", "to": "b"}, "at": "50%"}]), spk(2)]
+    voiced = [.5, .8]
+    R = R_of(shots)
+    d1, _ = D.trim(R, natural(R, voiced), voiced, FPS)
+    assert d1[0] / 2 + 1.2 + D.CONTENT_PAD <= d1[0] + 1e-9
+    assert d1[0] <= (1.2 + D.CONTENT_PAD) * 2 + 1 / FPS + 1e-9
+
+
+def test_an_action_carried_over_the_cut_is_cut_no_more_than_before():
+    # the handshake already overruns its natural shot (it carries over the cut): the trim leaves that shot alone
+    hs = {"handshake": ["a", "b"], "at": "1.0s"}
+    shots = [spk(1, min_seconds=2.6, action=[hs]), spk(2)]
+    voiced = [.4, .8]
+    R = R_of(shots)
+    d0 = natural(R, voiced)
+    assert _hs_end(shots[0], d0[0]) > d0[0]
+    assert D.trim(R, d0, voiced, FPS)[0][0] == d0[0]
+
+
+@pytest.mark.parametrize("extra,end", [({"camera": {"move": "static", "shake": {"at": "1.5s"}}}, 1.8),
+                                       ({"camera": {"move": "punch-in", "at": "1.2s"}}, 1.2 + 4 / FPS),
+                                       ({"fx": [{"id": "hearts", "at": "1.0s"}]}, 2.6),
+                                       ({"fx": [{"id": "pow", "at": "1.5s"}]}, 2.0),
+                                       ({"fx": [{"id": "rain"}]}, None)])        # ambient: the whole shot, no hold
+def test_default_camera_and_accent_lengths(extra, end):
+    shot = spk(1, min_seconds=3.5, **extra)
+    ends = D.model_ends(shot, 3.5, FPS)
+    if end is None:
+        assert ends == {}
+    else:
+        assert max(ends.values()) == pytest.approx(end)
+        assert D.timed_floor(shot, 3.5, FPS) == pytest.approx(math.ceil((end + D.CONTENT_PAD) * FPS - 1e-6) / FPS)
+
+
+def test_measure_marks_a_default_length_give_as_scripted():
+    shots = [spk(1, action=[{"give": {"from": "a", "to": "b"}, "at": "0.3s"}]), spk(2)]     # 1.2 s by default
+    lines = [(.15, .6, 0), (2.0, 3.0, 1)]
+    m = D.measure(lines, [(0, 1.85), (1.85, 3.2)], shots, COMEDY)
+    assert m["gaps"][0]["dead"] == pytest.approx(.4, abs=1e-3)       # 1.5 .. 1.6 + pad, then 1.6 .. 2.0 is dead
+
+
+def test_absolute_end_counts():
+    assert D.content_end({"cast": [{"who": "a", "walk": {"from": "off-left", "start": "0.2s", "end": "2.4s"}}]}) \
+        == pytest.approx(2.4)
+    assert D.content_end({"cast": [{"who": "a", "walk": {"from": "off-left", "end": "80%"}}]}) == 0.0
+
+
+def test_a_walk_to_a_mark_keeps_its_pace_and_arrival():
+    from engine import ROOT, sound, walk
+    import yaml
+    ep = yaml.safe_load((ROOT / "samples" / "v2_walk.yaml").read_text())
+    old = render.preview_lengths(render.prepare(dict(ep)))
+    R = render.prepare(dict(ep, craft_version=2))
+    new = render.preview_lengths(R)
+    for si in (0, 4):                      # walk-ins to a mark without `end` (they would speed up in a short shot)
+        (P, args), = sound.walk_plans(R, si, old[si]).values()
+        Q = walk.plan(*args[:4], new[si], *args[4:])
+        assert (Q["N"], round(Q["te"], 6), round(Q["T"], 6)) == (P["N"], round(P["te"], 6), round(P["T"], 6))
+        assert new[si] >= P["te"] + walk.ARRIVE_BEFORE_END - 1e-6
+    assert new[0] < old[0]                 # trimmed, but only to where the walk is unchanged
+    # the rhythm measure counts the walk's own time as scripted, not dead air
+    d4 = new[4]
+    w4 = sound.walk_plans(R, 4, d4)
+    lines = [(.15, .6, 0), (d4 + .15, d4 + 1.0, 1)]
+    spans = [(0.0, d4), (d4, d4 + 1.2)]
+    shots = [R["shots"][4], R["shots"][5]]
+    bare = D.measure(lines, spans, shots, COMEDY, fps=FPS)["gaps"][0]["dead"]
+    held = D.measure(lines, spans, shots, COMEDY, fps=FPS, walks={0: w4})["gaps"][0]["dead"]
+    assert held == pytest.approx(max(0.0, d4 - D.timed_floor(shots[0], d4, FPS, w4)) + .15, abs=2e-3)
+    assert held < bare
+
+
+def test_dry_run_voice_windows_use_the_preset_pacing():
+    tel = {"shots": [{"speaker": "a", "start_frame": 0, "frames": 60}], "frames": [{}] * 60, "fps": 30}
+    pre = {"pacing": {"lead_in": .3, "tail": .5}}
+    ep = {"shots": [{"id": "01_a", "speaker": "a"}]}
+    w = dc.voice_windows(tel, ep, None, pre)
+    span = dc._shot_span(tel, 0)
+    assert w == [(pytest.approx(span[0] + .3), pytest.approx(span[1] - .5), 0)]
+    assert dc.voice_windows(tel, {"shots": [{"id": "01_a", "speaker": "a", "lead_in": .1}]}, None, pre)[0][0] == \
+        pytest.approx(span[0] + .1)

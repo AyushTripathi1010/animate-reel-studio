@@ -1360,9 +1360,9 @@ def _shot_span(tel, i):
     return sh["start_frame"] / _fps(tel), (sh["start_frame"] + sh["frames"]) / _fps(tel)
 
 
-def voice_windows(tel, ep, video=None):
+def voice_windows(tel, ep, video=None, preset=None):
     """-> [(t0, t1, shot index)] absolute seconds of every spoken line: the render's sound plan, else lead-in to
-    tail of each spoken shot (dry run)."""
+    tail of each spoken shot (dry run; a shot's own lead_in / tail, else the preset's pacing ones when given)."""
     if video:
         try:
             from . import sound as sound_mod
@@ -1378,8 +1378,9 @@ def voice_windows(tel, ep, video=None):
         if not tsh.get("speaker"):
             continue
         a, b = _shot_span(tel, i)
-        t0 = a + float(s.get("lead_in", .15) or 0)
-        t1 = max(t0, b - float(s.get("tail", .25) or 0))
+        pc = (preset or {}).get("pacing") or {}
+        t0 = a + float(s.get("lead_in", pc.get("lead_in", .15)) or 0)
+        t1 = max(t0, b - float(s.get("tail", pc.get("tail", .25)) or 0))
         out.append((t0, t1, i))
     return out
 
@@ -1617,7 +1618,29 @@ def _marks(tel, ep, video=None):
     return quiet, hits
 
 
-def check_rhythm(tel, ep, ds, preset, video=None):
+def _walk_plans(source, root, ep, spans):
+    """{shot index: walk plans at the rendered length} (deadair._walks) for the shots with a walk, so the measure
+    counts a walk's own time (arrival, turn, the hold before the cut) as scripted. {} when there is none or the
+    scene cannot be built."""
+    from . import deadair, render, sound as sound_mod
+    shots = ep.get("shots") or []
+    if source is None or not any(sound_mod._has_walk(s) for s in shots):
+        return {}
+    try:
+        import copy
+        R = render.prepare(copy.deepcopy(source) if isinstance(source, dict) else source, root)
+        out = {}
+        for k, (a, b) in enumerate(spans):
+            if k < len(R["shots"]):
+                w = deadair._walks(R, k, b - a)
+                if w:
+                    out[k] = w
+        return out
+    except Exception:          # noqa: BLE001 - measure without them
+        return {}
+
+
+def check_rhythm(tel, ep, ds, preset, video=None, source=None, root=ROOT):
     """S2 (IMPROVEMENTS.md section 5 `rhythm`): with craft_version 2, the unmarked silence between two lines stays
     within the genre's rhythm.max_gap and the reel stops within rhythm.tail after its last line or a later hit.
     Silent shots, quiet windows (smash cut, climax), a line's pause beyond the default lead-in and an explicit shot
@@ -1628,7 +1651,7 @@ def check_rhythm(tel, ep, ds, preset, video=None):
         return _item("rhythm", title, "not-checked", detail="no shots")
     fps = _fps(tel)
     total = len(tel["frames"]) / fps
-    lines = voice_windows(tel, ep, video)
+    lines = voice_windows(tel, ep, video, preset)
     if not lines:
         return _item("rhythm", title, "info", detail="no spoken lines")
     quiet, hits = _marks(tel, ep, video)
@@ -1637,7 +1660,8 @@ def check_rhythm(tel, ep, ds, preset, video=None):
     end = ep.get("end")
     if end == "fade-black" or (isinstance(end, dict) and end.get("type") == "fade-black"):
         fade = float((end if isinstance(end, dict) else {}).get("out", .3) or .3)
-    m = deadair.measure(lines, spans, ep.get("shots") or [], preset, quiet, hits, total, fade)
+    m = deadair.measure(lines, spans, ep.get("shots") or [], preset, quiet, hits, total, fade, fps,
+                        _walk_plans(source, root, ep, spans))
     rh = presets_mod.craft_settings(preset, ep)["rhythm"]
     on = presets_mod.craft_on(ep)
     tol = 1.0 / fps + 1e-3
@@ -1964,7 +1988,7 @@ def check(episode, video=None, telemetry=None, root=ROOT, audio_dir=None):
         check_still_windows(video, tel["fps"], ds),
         check_punchline(tel, ep, ds, video),
         check_ending(tel, ep, ds, video),
-        check_rhythm(tel, ep, ds, preset, video),
+        check_rhythm(tel, ep, ds, preset, video, episode, root),
         check_key_action_safe(tel, ds),
         check_insert_faces(tel, ds),
         check_arms_in_frame(tel, ds),

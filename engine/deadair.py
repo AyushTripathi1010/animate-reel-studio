@@ -18,7 +18,9 @@ Marked silence is never trimmed and does not count as dead air:
 - the time an absolute-timed action, react, fx or sfx of the shot still plays (it is the shot's floor, below).
 
 Floors: a speaking shot keeps its lead-in, its voice and POST_MIN (or its own `tail:`) after it; every shot keeps
-its content (the latest action, react, fx, sfx or phase given in absolute seconds) plus CONTENT_PAD; a trailing
+its content (the latest action, react, fx, sfx, phase or walk given in absolute seconds) plus CONTENT_PAD, and
+everything the engine times itself plays out (model_ends: a handshake's own length, a give / hug / sit / stand
+without `dur`, a camera move's or an accent's default length, a walk's arrival and turn; timed_floor); a trailing
 silent shot keeps SILENT_MIN (SILENT_MIN_WIDE for wide / full / two-shot) and its incoming transition.
 """
 from __future__ import annotations
@@ -54,8 +56,10 @@ def _abs_sec(v, sec_numbers=False):
 
 
 def content_end(shot):
-    """The latest absolute time (s from the shot's start) any timed entry of the shot needs: action / react / fx /
-    sfx / cast keyframes / phases (`at`, `t`, `start`, plus `dur`), sfx repeats. 0 when nothing is absolute."""
+    """The latest absolute time (s from the shot's start) any timed entry of the shot writes out: action / react /
+    fx / sfx / cast keyframes / phases / walks (`at`, `t`, `start`, plus `dur`; `end`), sfx repeats. 0 when nothing
+    is absolute. Lengths the engine fills in itself (a handshake, a give or hug without `dur`, a camera move's or an
+    accent's default length, a walk's arrival) come from the models: model_ends / timed_floor."""
     best = [0.0]
 
     def walk(x, sec_numbers):
@@ -66,6 +70,9 @@ def content_end(shot):
                     v = _abs_sec(x[k], sec_numbers)
                     if v is not None:
                         t0 = v if t0 is None else max(t0, v)
+            e_abs = _abs_sec(x.get("end"), sec_numbers)
+            if e_abs is not None:           # a walk / fx / tween / prop with an absolute end time
+                best[0] = max(best[0], e_abs)
             if t0 is not None:
                 end = t0
                 d = _abs_sec(x.get("dur"), True)
@@ -87,6 +94,111 @@ def content_end(shot):
         if isinstance(v, (dict, list)) and k not in ("beep",):
             walk(v, k == "sfx")
     return best[0]
+
+
+def _sec(v, x, unit="frac"):
+    from .anim import tsec
+    try:
+        r = tsec(v, x, unit)
+    except (TypeError, ValueError):
+        return None
+    return None if r is None else float(r)
+
+
+def model_ends(shot, x, fps, walks=None):
+    """{key: end (s from the shot's start)} of everything the engine times itself in a shot of length x, with the
+    lengths it fills in by default: contact actions (engine/contact.actions: a handshake's own length, a give /
+    hug / sit / stand without `dur`), the camera move and its shake accent (engine/camera DEFAULTS), fx accents
+    (engine/fx LIFE) and walks to a mark (walks: {key: (plan at the natural length, plan args)} from
+    sound.walk_plans; a walk counts only while re-planning it at x gives the same walk, else its end is inf)."""
+    from . import contact, camera as cam_mod, fx as fx_mod
+    out = {}
+    try:
+        acts = contact.actions(shot, x)
+    except Exception:          # noqa: BLE001 - a bad action is schema's business
+        acts = []
+    for a in acts:
+        out[("action", a["n"])] = float(a["at"]) + float(a["dur"])
+    try:
+        sp = cam_mod.parse(shot.get("camera"))
+    except Exception:          # noqa: BLE001
+        sp = None
+    if sp:
+        mv = sp["move"]
+        try:
+            if mv in ("punch-in", "snap-zoom-out"):
+                st = _sec(sp["at"], x, "sec") if sp.get("at") is not None else 0.0
+                out[("camera",)] = max(0.0, st or 0.0) + max(1, int(round(float(sp["frames"])))) / fps
+            elif mv in cam_mod.PAN_MOVES:
+                du = max(1.0 / fps, float(sp["dur"]))
+                st = _sec(sp["at"], x, "sec") if sp.get("at") is not None else max(0.0, (x - du) / 2)
+                out[("camera",)] = max(0.0, st or 0.0) + du
+            elif mv == "shake" and not sp.get("follow"):
+                st = _sec(sp["at"], x, "sec") if sp.get("at") is not None else 0.0
+                out[("camera",)] = max(0.0, st or 0.0) + float(sp["dur"])
+            sk = sp.get("shake")
+            if sk:
+                st = _sec(sk.get("at"), x, "sec") if sk.get("at") is not None else 0.0
+                out[("shake",)] = max(0.0, st or 0.0) + float(sk.get("dur", .3))
+        except (TypeError, ValueError, KeyError):
+            pass
+    for j, p in enumerate(shot.get("fx") or []):
+        if not isinstance(p, dict):
+            continue
+        t0 = max(0.0, _sec(p.get("at", 0), x) or 0.0)
+        if p.get("end") is not None:
+            e = _sec(p["end"], x)
+        else:
+            life = p.get("dur", fx_mod.LIFE.get(p.get("id")))
+            try:
+                e = None if life is None else t0 + max(.05, float(life))   # None: an ambient one, the whole shot
+            except (TypeError, ValueError):
+                e = None
+        if e is not None:
+            out[("fx", j)] = e
+    from . import walk as walk_mod
+    for key, (P, args) in (walks or {}).items():
+        if P.get("mode") != "to":
+            continue            # a walk through the shot (walk-and-talk) has no end of its own
+        end = float(P["te"])
+        if abs(float(P.get("f_rest", 0.0)) - float(P["f_walk"])) > .15:
+            end += .03 + 2 * walk_mod.SHUFFLE_T        # the turn on the spot after arriving (walk.state)
+        if abs(x - float(P.get("_d", x))) > 1e-6:
+            try:
+                Q = walk_mod.plan(*args[:4], x, *args[4:])
+            except Exception:  # noqa: BLE001
+                Q = None
+            same = bool(Q) and Q.get("mode") == "to" and Q["N"] == P["N"] and all(
+                abs(float(Q[k]) - float(P[k])) < 1e-6 for k in ("t0", "te", "T"))
+            if not same:
+                end = math.inf  # a shorter shot would change the walk (it speeds up to arrive in time)
+        out[("walk",) + tuple(key)] = end
+    return out
+
+
+def timed_floor(shot, d, fps, walks=None):
+    """Shortest whole-frame length (s) at which no model-timed item (model_ends) of a shot of natural length d is
+    cut off: each item ends CONTENT_PAD before the cut, or is cut no more than at the natural length (an action
+    carried over the cut). 0 when the shot has none."""
+    nat = model_ends(shot, d, fps, walks)
+    if not nat:
+        return 0.0
+
+    def ok(x):
+        now = model_ends(shot, x, fps, walks)
+        for k, e0 in nat.items():
+            e = now.get(k)
+            if e is None:
+                continue
+            if e + CONTENT_PAD <= x + 1e-6 or e - x <= e0 - d + 1e-6:
+                continue
+            return False
+        return True
+
+    n = int(round(d * fps))
+    while n > 1 and ok((n - 1) / fps):
+        n -= 1
+    return n / fps
 
 
 def _size(shot):
@@ -125,10 +237,12 @@ def _transition_s(shot, fps):
     return float(fr) / fps if isinstance(fr, (int, float)) and not isinstance(fr, bool) and sp["type"] != "cut" else 0.0
 
 
-def floor_of(shot, preset, voiced, fps):
-    """Shortest length (s) the trim may give this shot."""
+def floor_of(shot, preset, voiced, fps, d=None, walks=None):
+    """Shortest length (s) the trim may give this shot (d: its natural length, for the model-timed content)."""
     ce = content_end(shot)
     f = ce + CONTENT_PAD if ce > 0 else 0.0
+    if d is not None:
+        f = max(f, timed_floor(shot, d, fps, walks))
     if shot.get("speaker") and voiced is not None:
         hold = float(shot["tail"]) if isinstance(shot.get("tail"), (int, float)) and not isinstance(
             shot.get("tail"), bool) else POST_MIN
@@ -162,6 +276,19 @@ def _hit_offsets(shot, R):
     return out
 
 
+def _walks(R, si, d):
+    """Walk plans of shot si at length d (sound.walk_plans), only for shots with a walk to a mark. If the probe
+    scene cannot be built, such a walk keeps the whole natural length: {key: (a plan ending at the cut, None)}."""
+    from . import sound, walk as walk_mod
+    shot = R["shots"][si]
+    if not R.get("v2") or not sound._has_walk(shot):
+        return None
+    try:
+        return sound.walk_plans(R, si, d)
+    except Exception:          # noqa: BLE001 - keep the walk whole rather than guess
+        return {("probe",): ({"mode": "to", "te": float(d), "f_walk": 0.0, "_d": d}, None)}
+
+
 def trim(R, durs, voiced, fps):
     """-> (new durs, report or None). durs: natural shot lengths (s, whole frames); voiced: per shot the line's
     voiced seconds (None for silent shots). Nothing changes without craft_version 2 or without rhythm numbers."""
@@ -174,7 +301,7 @@ def trim(R, durs, voiced, fps):
     if max_gap is None and tail is None:
         return list(durs), None
     out = list(durs)
-    floors = [floor_of(s, preset, voiced[i], fps) for i, s in enumerate(shots)]
+    floors = [floor_of(s, preset, voiced[i], fps, durs[i], _walks(R, i, durs[i])) for i, s in enumerate(shots)]
     spk = [i for i, s in enumerate(shots) if s.get("speaker") and voiced[i] is not None]
     vend = {i: _lead(shots[i], preset) + voiced[i] for i in spk}
     changes = []
@@ -247,12 +374,13 @@ def _measure_minus(a, b, marked):
     return max(0.0, (b - a) - cov)
 
 
-def measure(lines, shot_spans, shots, preset, quiet=(), hits=(), total=None, fade=0.0):
+def measure(lines, shot_spans, shots, preset, quiet=(), hits=(), total=None, fade=0.0, fps=30, walks=None):
     """Dead air of a rendered reel. lines: [(t0, t1, shot index)] voice windows; shot_spans: [(t0, t1)] per shot;
     shots: the episode's shot dicts (speaker, lead_in, tail); quiet: marked quiet windows; hits: hit onsets (s).
     -> {gaps: [{from, to, gap, dead}], max_dead, tail, anchor}. A gap's `dead` part excludes silent shots, quiet
     windows, the line's pause beyond the default lead-in, an explicit shot `tail:` and the time a shot's
-    absolute-timed content (action, react, fx, sfx) still plays."""
+    timed content (action, react, fx, sfx, camera move, walk: content_end, timed_floor) still plays. walks:
+    {shot index: walk plans at the rendered length} (direction_check builds them)."""
     base = _base_lead(preset)
     marked = [tuple(q) for q in quiet]
     for k, (a, b) in enumerate(shot_spans):
@@ -260,8 +388,9 @@ def measure(lines, shot_spans, shots, preset, quiet=(), hits=(), total=None, fad
         if not s.get("speaker"):
             marked.append((a, b))
         ce = content_end(s)
-        if ce > 0:          # an action / react / fx still playing holds the shot: scripted, not dead air
-            marked.append((a, min(b, a + ce + CONTENT_PAD)))
+        hold = max(ce + CONTENT_PAD if ce > 0 else 0.0, timed_floor(s, b - a, fps, (walks or {}).get(k)))
+        if hold > 0:        # an action / react / fx / walk still playing holds the shot: scripted, not dead air
+            marked.append((a, min(b, a + hold)))
     lines = sorted(lines)
     gaps = []
     for (a0, a1, i), (b0, _b1, j) in zip(lines, lines[1:]):
