@@ -1953,4 +1953,15 @@ Chanakya detail tier) as contact sheets and flags it automatically: an item off 
 over the face or cut by the frame; a clip whose elbow or knee jumps, whose limbs stretch, whose face or hands leave
 the frame, whose held item leaves the hand, or whose two faces cover each other; a mark away from the head; a back
 view that moved or left the floor (engine/roster_gate.py; docs/PROPS_AND_ACTIONS.md is the owner-facing list).
+A two-person clip (slap, push, ruler-hit, hug, handshake) is rendered in four sets (home, office, street, gym) with
+the doer on the left and mirrored on the right, and also fails on a collapsed camera (zoom under 0.5, or under 0.6
+of the same shot without the clip), a figure drawn under 20 % of the frame height, a hit star away from the contact,
+a slap hand off the cheek, or a struck item (a ruler) that misses the palm or runs on past it.
+
+Two-person clips in a pack's two-shot (the importer picks one for an angry or punch line with a clip verb, R22):
+the pair stands on one ground line (an explicit `position:` no longer puts a short partner's feet further back), and
+a set drawn no wider than the frame (an unknown location's fallback) never makes the camera pull back past 90 % of
+the subject framing: the picture slides toward the set as far as the faces' safe box allows and the edge shows
+instead of two tiny figures on an empty floor. A slap's hand lands on the cheek with the star on the contact (fx part
+`cheek`); a ruler's tip crosses the palm (arm key `strike`), whatever the teacher's and student's heights.
 

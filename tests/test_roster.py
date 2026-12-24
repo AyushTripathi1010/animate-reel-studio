@@ -301,3 +301,107 @@ def test_pack_import_walk_in_shows_the_people_already_there(real_root):
         render.draw_full_frame(s, R, si, t, d, 0.0, int(t * 30), rec)
         drawn = {c["id"] for c in rec.get("chars", []) if not c.get("offscreen")}
         assert "pappu" in drawn, (t, drawn)
+
+
+# ------------------------------------------------------------------ Roster gate fixes: two-person clips anywhere
+def test_two_person_clips_are_checked_mirrored_in_four_sets():
+    """Every two-person clip is played with the doer on the left and on the right in home, office, street and gym
+    (the gate's push / ruler bug only showed with the doer on the right outside home)."""
+    for cid in clips.ids():
+        cases = rg.clip_cases(cid)
+        if clips.get(cid)["kind"] == "verb":
+            assert {loc for loc, _ in cases} >= {"home", "office", "street", "gym"}, cid
+            assert {s for _, s in cases} == {"left", "right"}, cid
+        else:
+            assert cases == [("home", None)], cid
+
+
+def test_the_roster_check_fails_a_collapsed_camera(monkeypatch):
+    """With the old solver (a set no wider than the frame pulled a two-shot back without limit) the roster check
+    flags the collapse by itself; with the fix the same case passes."""
+    from engine import framing
+    ok = rg.run_clip("push", {"normal": "bunty"}, cols=2, cases=[("gym", "right")])
+    assert ok[0]["ok"], ok[0]["fail"]
+    monkeypatch.setattr(framing, "SET_PULL", 0.0)
+    bad = rg.run_clip("push", {"normal": "bunty"}, cols=2, cases=[("gym", "right")])
+    assert any("camera collapsed" in f for f in bad[0]["fail"]), bad[0]["fail"]
+    assert any("drawn small" in f for f in bad[0]["fail"]), bad[0]["fail"]
+
+
+@pytest.mark.parametrize("loc", ["office", "street", "gym", "chai_tapri"])
+@pytest.mark.parametrize("cid", ["push", "ruler-hit"])
+def test_a_reach_clip_two_shot_keeps_its_framing_with_the_doer_on_the_right(cid, loc):
+    """The gate pack: a reach clip in a two-shot with the doer on the RIGHT kept a zoom of 0.2 (two tiny figures on
+    an empty floor). Any set, either side: the camera stays near the shot without the clip and both are big."""
+    for side in ("left", "right"):
+        ep, *_ = rg.clip_episode(cid, "riya", loc, side, partner="bunty")
+        R = rg.prepare(ep)
+        _, rec = rg.frame(R, .9)
+        R0 = rg.prepare(dict(ep, shots=[{k: v for k, v in ep["shots"][0].items() if k != "action"}]))
+        _, rec0 = rg.frame(R0, .9)
+        z, z0 = rec["cam"]["zoom"], rec0["cam"]["zoom"]
+        assert z >= rg.ZOOM_MIN and z >= .7 * z0, (side, z, z0)
+        for c in rec["chars"]:
+            assert c["body"][3] - c["body"][1] > .3 * rg.TH, (side, c["id"], c["body"])
+
+
+@pytest.mark.parametrize("a,b", [("chanakya", "chintu"), ("sir", "chintu"), ("dadi", "mummy"), ("chintu", "principal")])
+def test_ruler_tip_crosses_the_palm_whatever_the_heights(a, b):
+    """Clips gate nit: with a tall teacher and a short student the ruler ran past the palm across the student's belly
+    (the hand offset was in the student's units, the ruler in the teacher's). With `strike` the ruler's point lands
+    on the palm and the tip stops a little past it; the star is on the palm."""
+    for side in ("left", "right"):
+        ep, at, dur, p = rg.clip_episode("ruler-hit", a, "home", side, partner=b)
+        R = rg.prepare(ep)
+        fps = R["out"].fps
+        inst = clips.instances(R["shots"][0], R["_d"], fps)[0]
+        fh = int(round((inst["at"] + inst["dur"] * inst["e"]["hit"]) * fps))
+        _, rec = rg.frame(R, fh / fps)
+        bad = rg.check_hit(R, rec, a, b, "ruler-hit", fh)
+        assert not bad, (side, bad)
+
+
+@pytest.mark.parametrize("a,b", [("bunty", "pappu"), ("chanakya", "pappu"), ("bunty", "chanakya"),
+                                 ("chintu", "principal"), ("chintu", "mummy")])
+def test_slap_lands_on_the_cheek_with_the_star_on_the_contact(a, b):
+    """Clips gate nit: the hand landed at the jaw (87 % of the face box) with the star 70-100 px higher at the
+    eyes. Now the palm is on the cheek and the star (fx part `cheek`) on that same point, both sides."""
+    for side in ("left", "right"):
+        ep, at, dur, p = rg.clip_episode("slap", a, "home", side, partner=b)
+        R = rg.prepare(ep)
+        fps = R["out"].fps
+        inst = clips.instances(R["shots"][0], R["_d"], fps)[0]
+        fh = int(round((inst["at"] + inst["dur"] * inst["e"]["hit"]) * fps))
+        _, rec = rg.frame(R, fh / fps)
+        assert not rg.check_hit(R, rec, a, b, "slap", fh), side
+        star = next(x for x in rec["extras"]["fx"] if x["id"] == "impact-star")
+        k = rec["_scale"]
+        hand = min((rg._hand(rg._char(rec, a), i)[0] for i in (0, 1)),
+                   key=lambda q: abs(q[0] - star["anchor"][0] * k))
+        assert abs(hand[0] - star["anchor"][0] * k) < 4 and abs(hand[1] - star["anchor"][1] * k) < 4, (side, hand)
+
+
+def test_strike_key_needs_a_partner_anchor_and_rot():
+    warns = []
+    keys = clips._arm_keys([{"u": .5, "to": "shoulder", "strike": .7, "rot": 1.0},
+                            {"u": .6, "to": "partner:palm", "strike": .7, "rot": -4.9}], "t", warns)
+    assert "strike" not in keys[0] and keys[1]["strike"] == pytest.approx(.7)
+    assert any("strike" in w for w in warns)
+
+
+@pytest.mark.parametrize("cid", ["push", "ruler-hit"])
+def test_a_reach_clip_two_shot_in_a_data_root_without_the_location(real_root, cid):
+    """The gate's fresh pack root draws office / street from the fallback set, which is no wider than the frame: the
+    two-shot with the doer on the right pulled back to zoom 0.2. It now keeps 90 % of its framing at least."""
+    from engine import render
+    import cairo
+    for loc in ("office", "street", "gym"):
+        ep, *_ = rg.clip_episode(cid, "riya", loc, "right", partner="bunty")
+        R = render.prepare(copy.deepcopy(ep), real_root)
+        d = render.preview_lengths(R)[0]
+        s = cairo.ImageSurface(cairo.FORMAT_RGB24, 180, 320)
+        rec = {}
+        render.draw_full_frame(s, R, 0, d / 2, d, 0.0, int(d * 15), rec)
+        assert rec["cam"]["zoom"] > .75, (loc, rec["cam"]["zoom"])
+        for c in rec["chars"]:
+            assert c["body"][3] - c["body"][1] > .3 * 320, (loc, c["id"], c["body"])

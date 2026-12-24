@@ -24,7 +24,7 @@ tracks:
         - {u: 0.45, to: shoulder, dx: -0.05, dy: -0.88, fwd: -0.15, units: U, hand: grip, elbow: out, rot: -2.58}
         - {u: 0.53, to: shoulder, dx: 0.25, dy: -0.05, units: U, hand: grip, elbow: out, rot: -3.2, ease: in}
         - {u: 0.565, to: partner:palm, dx: 6.5, dy: -3.5, units: hand_r, hand: grip, elbow: out, rot: -3.45, ease: in}
-        - {u: 0.58, to: partner:palm, dx: 4.2, dy: -1.6, units: hand_r, hand: grip, elbow: out, rot: -4.93, ease: linear}     # fastest at the contact
+        - {u: 0.58, to: partner:palm, strike: 0.72, hand: grip, elbow: out, rot: -4.93, ease: linear}     # fastest at the contact
         - {u: 0.68, to: shoulder, dx: 0.3, dy: 0.6, units: U, hand: grip, elbow: out, rot: -5.6}
         - {u: 1.0, at: home, rot: -6.283}
     body:

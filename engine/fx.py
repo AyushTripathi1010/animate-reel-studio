@@ -31,7 +31,7 @@ LIFE = {"pow": .5, "impact-star": .36, "dust-cloud": .8, "sweat": None, "rain": 
         "fireflies": None, "sparkles": None, "hearts": 1.6, "stink-cloud": 1.6, "spray": .45}
 FX = list(LIFE)
 SCREEN_DEFAULT = {"rain", "fog", "fireflies", "sparkles"}
-PARTS = ("face", "head", "hand", "body", "feet")
+PARTS = ("face", "head", "hand", "body", "feet", "cheek")      # cheek: Stage 0c, the cheek towards `_toward`
 FX_KEYS = {"id", "at", "dur", "end", "x", "y", "of", "part", "dx", "dy", "scale", "color", "colors", "text",
            "count", "seed", "space", "layer", "sound", "area", "ground", "wind", "intensity", "alpha", "dir",
            "body", "hit", "hand"}

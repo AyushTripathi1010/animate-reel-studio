@@ -289,6 +289,18 @@ def space(out, shot, d):
         L, Rt = (A, B) if A["root"][0] <= B["root"][0] else (B, A)
         if abs(L["root"][0] - Rt["root"][0]) < 1e-6:
             Rt["root"][0] += 1.0
+        if a.get("clip") and A.get("floor") is not None and B.get("floor") is not None and \
+                abs(A["k"] - B["k"]) < 1e-6 and abs(A["root"][1] - B["root"][1]) > 1e-6:
+            # Stage 0c: a two-person clip's pair stands on one ground line (the front one): explicit `position:`
+            # slots stand a short partner's feet further back (its face at the slot height), and a slap or a ruler
+            # aimed across two depths misses (no hop for a kid, the hand short of the cheek)
+            gy = max(A["root"][1], B["root"][1])
+            for st in (A, B):
+                dy_ = gy - st["root"][1]
+                if dy_:
+                    st["root"][1] = gy
+                    if st.get("face") is not None:
+                        st["face"] = (st["face"][0], st["face"][1] + dy_)
         fl = HUG_F if a["kind"] == "hug" else FACE_F
         CL, CR = L["C"], Rt["C"]
         kL, kR = L["k"], Rt["k"]
@@ -314,16 +326,23 @@ def space(out, shot, d):
             UB = clips._unit(Bc["C"], key["units"])
             bx, by = pB[0] - sgA * key["dx"] * UB, pB[1] + key["dy"] * UB
             kA, kB = Ac["k"], Bc["k"]
+            bxk, byk = bx * kB, by * kB
+            if a.get("item") and key.get("strike") is not None:
+                # Stage 0c: a held item strikes the point (a ruler on the palm): the hand is aimed the item's
+                # length back along the key's rotation (clips.strike_offset), and that is what must be in reach
+                so = clips.strike_offset(Ac["C"], a["item"], key["strike"], key["rot"], sgA)
+                if so is not None:
+                    bxk, byk = bxk - so[0] * kA, byk - so[1] * kA
             r = (Ac["C"]["upper"] + Ac["C"]["fore"]) * kA * REACH
-            dy = (Bc["root"][1] + by * kB) - (Ac["root"][1] + shAy * kA)
+            dy = (Bc["root"][1] + byk) - (Ac["root"][1] + shAy * kA)
             dxr = math.sqrt(max(r * r - dy * dy, 0.0))
             # horizontal shoulder -> point distance = gap - sgA x shA x kA + sgA x bx x kB (gap along sgA)
-            gmax = dxr + sgA * shA * kA - sgA * bx * kB
+            gmax = dxr + sgA * shA * kA - sgA * bxk
             gmin = fL + fR + 6 * (kL + kR)
             # G15: the aimed point lies out in front of the actor's shoulder (REACH_OUT of the reach), not on it
             # or behind it: a hit aimed at the shoulder folds the arm across the chest, and a target sliding past
             # the shoulder (a palm snatched back) swings the elbow round (within the reach: gmax still wins)
-            gmin = max(gmin, min(gmax, REACH_OUT * r + sgA * shA * kA - sgA * bx * kB))
+            gmin = max(gmin, min(gmax, REACH_OUT * r + sgA * shA * kA - sgA * bxk))
         elif a["kind"] == "hug":
             # they stand a short step apart facing each other; leaning in closes the rest (contact.apply)
             gmin = fL + fR + 4 * (kL + kR)

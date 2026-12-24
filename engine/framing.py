@@ -132,6 +132,7 @@ INSERT_FACE_CLEAR = .02           # G15: a page insert keeps the reader's chin t
 KEY_GESTURES = ("point-up", "abhaya", "explain")   # G15: teaching gestures whose raised hand is key action
 BAND_MARGIN = .005                # the solver aims this far inside a size band (shares of H / W)
 CLOSE_HELD_PAD = .03             # a close-up keeps a held item this share of the face width inside the safe box
+SET_PULL = .9                     # Stage 0c: a set's edge pulls a medium / two-shot / close-up back at most this share
 HELD_PULL = .88                   # G14: a wide / full pulls back at most to this share to keep held objects safe
 ACTION_LEAN_U = (.3, .4, .5)      # sit / stand: where in the action the head dips lowest (extra framing samples)
 CLIP_STEP = .1                    # Stage 0c: an action clip's span is measured every this many seconds ...
@@ -1175,9 +1176,10 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
     use_soft = [bool(soft_boxes)]
     use_held = [bool(held_boxes) and held_floor is not None]
 
-    def focus_shift(cam):
+    def focus_shift(cam, ranges=False):
         """-> (dx, dy) that brings every subject box into the allowed region (the safe box through the whole
-        camera move; soft boxes: the frame), (0, 0) if inside, None if too big."""
+        camera move; soft boxes: the frame), (0, 0) if inside, None if too big. ranges: -> the shifts that keep
+        every subject box allowed instead, (lo_x, hi_x, lo_y, hi_y) (None if too big)."""
         rolled = rest_dyn(cam)
         lo_x, hi_x, lo_y, hi_y = -1e9, 1e9, -1e9, 1e9
         boxes = [(b, lm, S) for b, lm in sub_boxes] + [(b, lm, frame_v) for b, lm in frame_boxes] + \
@@ -1194,12 +1196,15 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
             lo_y, hi_y = max(lo_y, allowed[1] - sb_[1]), min(hi_y, allowed[3] - sb_[3])
         if lo_x > hi_x + .5 or lo_y > hi_y + .5:
             return None
+        if ranges:
+            return lo_x, hi_x, lo_y, hi_y
         dx = 0.0 if lo_x <= 0 <= hi_x else (lo_x if lo_x > 0 else hi_x)
         dy = 0.0 if lo_y <= 0 <= hi_y else (lo_y if lo_y > 0 else hi_y)
         return dx, dy
     offx, ty = 0.0, target[1]
     cam = None
     best = None
+    safe_mag = None                             # the first (largest) Mag that framed the subject safely
     for _ in range(60):
         cam = make(Mag, offx, ty)
         fs_ = focus_shift(cam)
@@ -1223,6 +1228,8 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
             ty += fs_[1]
             continue
         best = cam                              # subject safe (set bounds may still be violated)
+        if safe_mag is None:
+            safe_mag = Mag
         rolled, _ = cam.dyn(0.0, 1.0)
         viol = _set_violation(cam, rolled)
         if viol is None:
@@ -1235,6 +1242,19 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
         if fs2 is not None and abs(fs2[0]) < .01 and abs(fs2[1]) < .01:
             offx, ty = offx + viol[0], ty + viol[1]
             continue
+        if sz not in ("wide", "full") and Mag * .97 < safe_mag * SET_PULL:
+            # Stage 0c roster: a set drawn no wider than the frame (a fallback set, an unknown location) cannot
+            # hold a pair spread by a reach clip (a push, a ruler hit) at the subject's size: pulling back only
+            # shows more past its edge (the camera collapsed to two tiny figures on an empty floor). The size
+            # keeps its framing: the picture moves toward the set as far as the subject's safe box allows, and the
+            # rest of the edge shows
+            rg = focus_shift(cam, ranges=True)
+            if rg is not None:
+                offx += min(max(viol[0], min(0.0, rg[0])), max(0.0, rg[1]))
+                ty += min(max(viol[1], min(0.0, rg[2])), max(0.0, rg[3]))
+                cam = make(Mag, offx, ty)
+                best = cam
+            break
         Mag *= 1.04 if sz in ("wide", "full") else .97
         if Mag > 40 or Mag < .2:
             break

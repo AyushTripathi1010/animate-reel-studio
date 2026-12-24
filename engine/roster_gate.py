@@ -15,7 +15,12 @@ of the cast (BODIES: normal, saree, kid, old, heavy and the detail tier) and mea
   most), and the frame edge does not cut it;
 * clips (every frame of the clip, a verb with PARTNER as its other role): no elbow / knee pops (rig_gate.limb_pops),
   bone lengths kept (rig_gate.limbs_attached), the performer's face and hands inside the frame, a held item on its
-  holder's hand every frame, and in a verb the two faces never cover each other;
+  holder's hand every frame, and in a verb the two faces never cover each other. A two-person clip is played in
+  every VERB_SETS location with the doer on the LEFT and mirrored on the RIGHT, and also fails on a camera that
+  collapses (zoom under ZOOM_MIN, or under ZOOM_REL of the same shot without the clip), on either figure drawn
+  smaller than FIG_MIN of the frame height, on a hit star away from the contact (STAR_R hand radii from the
+  hand that lands, or from the palm a held item strikes) and on a struck item that misses the palm or runs on
+  past it (STRIKE_OVER of the striker's hand radius);
 * face marks (every mark on a mood that does not carry it, plus `marks: none`): the mark is drawn and stays round the
   head;
 * back view (`back: true` at full, medium and close-up): drawn from behind (telemetry `back`, no foreground flag),
@@ -56,6 +61,16 @@ FEET_PX = 2.0
 SIZES_BACK = ("full", "medium", "close-up")
 FACE_ATTACH = ("head", "ears", "face", "mouth")        # worn items that belong on the face / head
 FACE_OK = {"mic", "lollipop", "whistle"}               # held items meant to be near the mouth
+HUG_FACES = .75                            # a hug's two heads side by side may share this much of the smaller face box
+VERB_SETS = ("home", "office", "street", "gym")        # a two-person clip is checked in each, doer left and right
+SIDES = ("left", "right")
+ZOOM_MIN = .5                              # a two-shot camera under this zoom has collapsed (two tiny figures)
+ZOOM_REL = .6                              # ... or under this share of the same shot's zoom without the clip
+FIG_MIN = .2                               # each figure's height at least this share of the frame height
+CHEEK_Y = (.55, .84)                       # a slap's hand lands between these shares of the face box height
+STAR_R = 1.5                               # the hit star within this many hand radii (half the hand box) of contact
+STRIKE_NEAR = 1.0                          # a struck palm within this many hand radii of the item's ink
+STRIKE_OVER = 2.5                          # the item's ink at most this many striker hand radii past the palm
 
 
 # ------------------------------------------------------------------ rendering
@@ -299,22 +314,30 @@ def _standalone(iid):
 
 
 # ------------------------------------------------------------------ clips
-def clip_episode(cid, who):
+def clip_episode(cid, who, location="home", side=None, partner=None):
+    """A one-shot episode playing clip cid by `who` -> (episode, at, dur, partner). A verb: a two-shot with the
+    partner (PARTNER by default); side: where the doer stands (left / right, the partner opposite; None: the cast
+    order places it)."""
     from . import clips
     e = clips.get(cid)
     at = .4
     if e["kind"] == "verb":
         dur = e["dur"]
-        cast = [{"who": who}, {"who": PARTNER if who != PARTNER else BODIES["normal"]}]
+        cast = [{"who": who}, {"who": partner or (PARTNER if who != PARTNER else BODIES["normal"])}]
+        if side in SIDES:
+            cast[0]["position"] = side
+            cast[1]["position"] = "right" if side == "left" else "left"
         action = [{"clip": cid, "who": [cast[0]["who"], cast[1]["who"]], "at": f"{at}s"}]
-        return _ep(cast, size="two-shot", seconds=at + dur + .6, action=action), at, dur, cast[1]["who"]
+        return (_ep(cast, size="two-shot", location=location, seconds=at + dur + .6, action=action), at, dur,
+                cast[1]["who"])
     dur = e["cycle"] * 2 if e["kind"] in ("loop", "gesture") else e["dur"]
     cast = [{"who": who, "do": [{"clip": cid, "at": f"{at}s", "dur": f"{dur}s"}]}]
     return _ep(cast, size="full", seconds=at + dur + .6), at, dur, None
 
 
-def check_clip(frames, who, partner, tw=TW, th=TH):
-    """Telemetry checks over consecutive frames -> list of failure strings (first frame of each kind)."""
+def check_clip(frames, who, partner, tw=TW, th=TH, face_cover=.5):
+    """Telemetry checks over consecutive frames -> list of failure strings (first frame of each kind). face_cover:
+    the share of the smaller face box the two faces may share (a hug's heads meet cheek to cheek: HUG_FACES)."""
     from . import rig_gate
     tel = {"width": tw, "height": th, "frames": frames}
     bad = []
@@ -364,30 +387,141 @@ def check_clip(frames, who, partner, tw=TW, th=TH):
                 bad.append(f"{o['id']} off {o['holder']}'s hand at frame {fr['f']} ({best:.1f} px)")
         if partner and partner in chs and "faces" not in seen:
             a, b = face, chs[partner].get("face")
-            if a and b and _inter(a, b) > .5 * min(_area(a), _area(b)):
+            if a and b and _inter(a, b) > face_cover * min(_area(a), _area(b)):
                 seen.add("faces")
                 bad.append(f"faces overlap at frame {fr['f']}")
     return bad
 
 
-def run_clip(cid, bodies, cols=6, every=1):
+def check_pair_camera(frames, who, partner, base_zoom, th=TH):
+    """A two-person clip's framing -> failures: the camera never collapses (zoom under ZOOM_MIN, or under ZOOM_REL
+    of the shot without the clip) and both figures stay drawn at FIG_MIN of the frame height or more."""
+    bad, seen = [], set()
+    for fr in frames:
+        z = float((fr.get("cam") or {}).get("zoom") or 1.0)
+        if "zoom" not in seen and (z < ZOOM_MIN or (base_zoom and z < ZOOM_REL * base_zoom)):
+            seen.add("zoom")
+            bad.append(f"camera collapsed: zoom {z:.2f}" + (f" (without the clip {base_zoom:.2f})" if base_zoom else "")
+                       + f" at frame {fr['f']}")
+        chs = {c["id"]: c for c in fr.get("chars", []) if not c.get("offscreen")}
+        for w in (who, partner):
+            if w in seen:
+                continue
+            ch = chs.get(w)
+            if ch is None:
+                seen.add(w)
+                bad.append(f"{w} not drawn at frame {fr['f']}")
+                continue
+            b = ch.get("body") or ch.get("face")
+            if b and (b[3] - b[1]) < FIG_MIN * th:
+                seen.add(w)
+                bad.append(f"{w} drawn small ({(b[3] - b[1]) / th:.0%} of the frame height) at frame {fr['f']}")
+    return bad
+
+
+def check_hit(R, rec, who, partner, cid, f):
+    """The contact frame of a two-person clip -> failures: the hit star sits on the contact (the hand that lands, or
+    the palm a held item strikes), and a struck item crosses the palm without running on past it."""
+    from . import clips
+    e = clips.get(cid)
+    bad = []
+    chs = {c["id"]: c for c in rec.get("chars", [])}
+    A, B = chs.get(who), chs.get(partner)
+    if A is None or B is None:
+        return bad
+    k = float(rec.get("_scale", TW / W))
+    hands = [(_hand(c, i), c["id"]) for c in (A, B) for i in (0, 1)]
+    hands = [(p, r, w) for (p, r), w in hands if p is not None]
+    star = [x for x in (rec.get("extras") or {}).get("fx") or [] if x["id"] == "impact-star" and x.get("anchor")]
+    key = clips._hit_key(e, e["roles"][0])
+    # a held item strikes the partner's hand (a ruler on the palm); a bare hand lands on the cheek (a slap)
+    strike = key is not None and key["partner"] in ("hand", "palm") and \
+        bool((e["tracks"].get(e["roles"][0]) or {}).get("item"))
+    if key is not None and key["partner"] in ("cheek", "cheek-other"):
+        fb = B.get("face")
+        ta = [h for h in (_hand(A, 0), _hand(A, 1)) if h[0] is not None]
+        if fb and ta:
+            p, r = min(ta, key=lambda h: math.dist(h[0], ((fb[0] + fb[2]) / 2, (fb[1] + fb[3]) / 2)))
+            fy = (p[1] - fb[1]) / max(1.0, fb[3] - fb[1])
+            if not (fb[0] - r <= p[0] <= fb[2] + r) or not CHEEK_Y[0] <= fy <= CHEEK_Y[1]:
+                bad.append(f"hand lands off the cheek (at {fy:.0%} of the face height) at frame {f}")
+    for x in star[:1]:
+        sp = (x["anchor"][0] * k, x["anchor"][1] * k)
+        p, r, w = min(hands, key=lambda h: math.dist(h[0], sp) / h[1])
+        if math.dist(p, sp) > STAR_R * r:
+            bad.append(f"hit star {math.dist(p, sp):.0f} px from the contact at frame {f}")
+    if strike:
+        s1, _ = frame(R, f / R["out"].fps)
+        with no_items():
+            s0, _ = frame(R, f / R["out"].fps)
+        m = ink(s1, s0)
+        # the palm: the partner's hand nearest the striker's hands
+        pa = [(_hand(B, i)) for i in (0, 1)]
+        pa = [h for h in pa if h[0] is not None]
+        ta = [h for h in (_hand(A, 0), _hand(A, 1)) if h[0] is not None]
+        if pa and ta and m.any():
+            palm, pr = min(pa, key=lambda h: min(math.dist(h[0], t[0]) for t in ta))
+            tr = max(t[1] for t in ta)
+            near = _near(m, palm)
+            if near > STRIKE_NEAR * pr:
+                bad.append(f"struck item misses the palm by {near:.0f} px at frame {f}")
+            sg = 1.0 if B["body"][0] + B["body"][2] > A["body"][0] + A["body"][2] else -1.0
+            ys, xs = np.nonzero(m)
+            over = float(np.max(sg * (xs + .5 - palm[0])))
+            if over > STRIKE_OVER * tr:
+                bad.append(f"struck item runs {over:.0f} px past the palm at frame {f}")
+    return bad
+
+
+def clip_cases(cid):
+    """[(location, side)] a clip is checked in: a two-person clip in every VERB_SETS location with the doer on each
+    side; a one-person clip at home."""
+    from . import clips
+    if clips.get(cid)["kind"] == "verb":
+        return [(loc, side) for loc in VERB_SETS for side in SIDES]
+    return [("home", None)]
+
+
+def run_clip(cid, bodies, cols=6, every=1, cases=None):
+    from . import clips
     out = []
-    for body, who in bodies.items():
-        ep, at, dur, partner = clip_episode(cid, who)
-        R = prepare(ep)
-        fps = R["out"].fps
-        f0, f1 = int(round(max(0.0, at - .1) * fps)), int(round((at + dur + .1) * fps))
-        frames, tiles = [], []
-        pick = {int(round(f0 + (f1 - f0) * j / max(1, cols - 1))) for j in range(cols)}
-        for f in range(f0, f1 + 1, every):
-            s, rec = frame(R, f / fps)
-            rec["f"], rec["s"] = f, 0
-            frames.append(rec)
-            if f in pick or (every > 1 and any(abs(f - q) < every / 2 + .01 for q in pick)):
-                tiles.append((f / fps, s))
-        bad = check_clip(frames, who, partner)
-        out.append({"kind": "clip", "id": cid, "body": body, "who": who, "partner": partner, "ok": not bad,
-                    "fail": bad, "tiles": tiles[:cols], "frames": len(frames)})
+    e = clips.get(cid)
+    for loc, side in (cases or clip_cases(cid)):
+        for body, who in bodies.items():
+            ep, at, dur, partner = clip_episode(cid, who, loc, side)
+            R = prepare(ep)
+            fps = R["out"].fps
+            f0, f1 = int(round(max(0.0, at - .1) * fps)), int(round((at + dur + .1) * fps))
+            frames, tiles = [], []
+            pick = {int(round(f0 + (f1 - f0) * j / max(1, cols - 1))) for j in range(cols)}
+            fh = None
+            if e["kind"] == "verb" and e.get("hit") is not None:
+                inst = clips.instances(R["shots"][0], R["_d"], fps)[0]
+                fh = int(round((inst["at"] + inst["dur"] * e["hit"]) * fps))
+                pick = sorted(pick)
+                pick[min(range(len(pick)), key=lambda j: abs(pick[j] - fh))] = fh      # the contact frame shown
+                pick = set(pick)
+            hit_rec = None
+            for f in range(f0, f1 + 1, every):
+                s, rec = frame(R, f / fps)
+                rec["f"], rec["s"] = f, 0
+                frames.append(rec)
+                if f == fh:
+                    hit_rec = rec
+                if f in pick or (every > 1 and any(abs(f - q) < every / 2 + .01 for q in pick)):
+                    tiles.append((f / fps, s))
+            bad = check_clip(frames, who, partner, face_cover=HUG_FACES if e.get("space") == "close" else .5)
+            if e["kind"] == "verb":
+                ep0 = dict(ep, shots=[{k: v for k, v in ep["shots"][0].items() if k != "action"}])
+                R0 = prepare(ep0)
+                _, rec0 = frame(R0, .5)
+                bad += check_pair_camera(frames, who, partner, float((rec0.get("cam") or {}).get("zoom") or 0.0))
+                if hit_rec is not None:
+                    bad += check_hit(R, hit_rec, who, partner, cid, fh)
+            case = f"{loc}, doer {side}" if side else ""
+            out.append({"kind": "clip", "id": cid, "body": body, "who": who, "partner": partner, "ok": not bad,
+                        "fail": bad, "tiles": tiles[:cols], "frames": len(frames), "case": case,
+                        "location": loc, "side": side})
     return out
 
 
@@ -522,9 +656,17 @@ def sheets(results, out_dir):
                 rows.setdefault(r["case"], []).append((r["body"], r["surf"], r["fail"]))
             paths.append(_sheet([(k, v) for k, v in rows.items()], f"item {iid}", out_dir / "items" / f"{iid}.png"))
         elif kind == "clip":
-            rows = [(r["body"], [(f"t={t:.2f}", s, r["fail"] if j == 0 else []) for j, (t, s) in enumerate(r["tiles"])])
-                    for r in rs]
-            paths.append(_sheet(rows, f"clip {iid}", out_dir / "clips" / f"{iid}.png"))
+            # one sheet per location (a two-person clip: the doer left and right on every body)
+            by_loc = {}
+            for r in rs:
+                by_loc.setdefault(r.get("location") or "home", []).append(r)
+            for loc, rl in by_loc.items():
+                rows = [(r["body"] + (f" ({r['who']}, doer {r['side']})" if r.get("side") else ""),
+                         [(f"t={t:.2f}", s, r["fail"] if j == 0 else []) for j, (t, s) in enumerate(r["tiles"])])
+                        for r in rl]
+                name = iid if loc == "home" else f"{iid}@{loc}"
+                paths.append(_sheet(rows, f"clip {iid}" + (f" in {loc}" if len(by_loc) > 1 else ""),
+                                    out_dir / "clips" / f"{name}.png"))
         elif kind == "mark":
             rows = {}
             for r in rs:

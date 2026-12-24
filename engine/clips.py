@@ -72,7 +72,7 @@ VOICE_GAIN = 1.0
 # the hit: HOP_REACH of the arm's length is what the hop brings the point within, HOP_MAX leg lengths the highest it
 # goes; it leaves the ground HOP_UP of the clip before the hit, hangs HOP_HOLD and is down HOP_DOWN later
 HOP_REACH = .92
-HOP_MAX = .5
+HOP_MAX = .8
 HOP_UP, HOP_HOLD, HOP_DOWN = .12, .04, .16
 
 
@@ -201,6 +201,11 @@ def _arm_keys(keys, fid, warns):
             q["rot"] = _num(k["rot"])
         if "jitter" in k:
             q["jitter"] = _num(k["jitter"])
+        if "strike" in k:
+            if q.get("partner") and "rot" in q:
+                q["strike"] = _num(k["strike"], .75, 0.0, 1.0)
+            else:
+                warns.append(f"{fid}: `strike` needs a partner anchor (to: partner:<anchor>) and `rot` (ignored)")
         if k.get("elbow") is not None:
             if str(k["elbow"]) in ELBOWS:
                 q["elbow"] = str(k["elbow"])
@@ -983,10 +988,17 @@ def apply(out, shot, t, d, R=None, framed=False):
             pr = contact._rig(st, q, contact._M(st))
             arms = st["clip_kw"]["arms"]
             a, b, s, kind, rot, elb = arms[side]
+            spec = {"pt": pr}
+            sq = _strike_offset(st, key) if key.get("strike") is not None else None
+            if sq is not None:
+                # Stage 0c: the held item's striking point (not the hand) lands on the partner point: the hand
+                # stays the item's length back along the key's rotation (in the actor's own units: a tall teacher's
+                # long ruler and a small student's palm)
+                spec["strike"] = (sq[0], sq[1], key["rot"])
             if slot == 0:
-                a = {"pt": pr}
+                a = spec
             else:
-                b = {"pt": pr}
+                b = spec
             arms[side] = (a, b, s, kind, rot, elb)
     for st in out:
         if st.get("clip_kw"):
@@ -994,6 +1006,41 @@ def apply(out, shot, t, d, R=None, framed=False):
             st["_acting_key"] = (st.get("_acting_key"), repr(_sig(st["clip_kw"])), st.get("mood"), st.get("hp"),
                                  repr(st.get("worn")))
     return states
+
+
+def strike_q(C, name, share, params=None):
+    """The striking point of held item `name` (share of its length from the end nearer the grip) as an offset from
+    the gripping hand, unrotated, in rig units of character C; None for an item no hand holds."""
+    from . import items as items_mod
+    if not isinstance(name, str):
+        return None
+    off = items_mod.hold_of(name, params)
+    box = items_mod.box_of(name, params)
+    if off is None or box is None:
+        return None
+    r = C["hand_r"]
+    ny, fy = off[1] + box[1], off[1] + box[3]
+    if abs(ny) > abs(fy):
+        ny, fy = fy, ny
+    return off[0] * r, (ny + (fy - ny) * share) * r
+
+
+def strike_offset(C, name, share, rot, sg, params=None):
+    """The gripping hand -> striking point offset of a held item turned as an arm key's `rot` turns it on the arm of
+    own side sg (rig_targets: drawn at -sg x rot), rig units; None without an item."""
+    q = strike_q(C, name, share, params)
+    if q is None:
+        return None
+    th = -sg * rot
+    c_, s_ = math.cos(th), math.sin(th)
+    return q[0] * c_ - q[1] * s_, q[0] * s_ + q[1] * c_
+
+
+def _strike_offset(st, key):
+    """strike_q of the actor's held item for an arm key with `strike` (None without an item)."""
+    ck = st.get("clip_kw") or {}
+    name = ck.get("item") or st.get("held_item")
+    return strike_q(st["C"], name, key["strike"], (st.get("item_params") or {}).get(name))
 
 
 def _hit_key(e, role):
@@ -1227,6 +1274,11 @@ def resolve_pt(C, J, spec, arm, sg, t=0.0):
             return pa or pb
         return (pa[0] + (pb[0] - pa[0]) * s, pa[1] + (pb[1] - pa[1]) * s)
     if "pt" in spec:
+        if spec.get("strike") is not None and spec["pt"] is not None:
+            qx, qy, rot = spec["strike"]
+            th = -sg * rot                      # the item's drawn rotation (rig_targets)
+            c_, s_ = math.cos(th), math.sin(th)
+            return (spec["pt"][0] - (qx * c_ - qy * s_), spec["pt"][1] - (qx * s_ + qy * c_))
         return spec["pt"]
     p = anchor(C, J, spec["to"], arm, sg)
     U = _unit(C, spec["units"])
@@ -1479,8 +1531,8 @@ def _extras(s, x, e, roles, fps=None):
             f = {k: v for k, v in c.items() if k not in ("u",)}
             f.setdefault("of", who)
             others = [w for r, w in roles.items() if r != role]
-            if f.get("part") == "hand" and "hand" not in f and others:
-                f["_toward"] = others[0]                     # the hand held out towards the partner
+            if f.get("part") in ("hand", "cheek") and "hand" not in f and others:
+                f["_toward"] = others[0]                     # the hand held out / the cheek turned towards the partner
             if f.get("id") == "spray" and "dir" not in f:
                 f["dir"] = _facing_hint(s, who, roles)       # the spray flies the way the character faces
             if "toward" in f:                                # px towards the partner (a slap's star on the cheek)
@@ -1615,7 +1667,10 @@ def space_acts(shot, d):
                 if keys:
                     k = min(keys, key=lambda k_: abs(k_["u"] - hit))
                     other = [r for r in e["roles"] if r != role][0]
-                    rec = {"kind": "reach", "a": roles[role], "b": roles[other], "key": k}
+                    rec = {"kind": "reach", "a": roles[role], "b": roles[other], "key": k, "clip": cid}
+                    it_ = (e["tracks"].get(role) or {}).get("item") or {}
+                    if k.get("strike") is not None and it_.get("default"):
+                        rec["item"] = it_["default"]          # the hand stays the item's length back (strike)
                     # the partner's own arm at the hit (a palm held out for the ruler): the aimed hand is there,
                     # not hanging at rest (contact.space)
                     pk = ((e["tracks"].get(other) or {}).get("arms") or {}).get("main") or []

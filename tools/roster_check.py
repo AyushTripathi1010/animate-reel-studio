@@ -7,8 +7,11 @@ automatic failure flags (engine/roster_gate.py).
 
 --what: items, clips, marks, back (comma list; default all). --bodies: normal, saree, kid, old, heavy, detail
 (default all six). --only: item / clip / mark ids. --every N: clip frames step (1 = every frame; the jump check needs
-consecutive frames, so N > 1 skips it). Writes DIR/items/<id>.png, DIR/clips/<id>.png, DIR/marks.png, DIR/back.png
-and DIR/items_overview.png; prints each failure; exit 1 when any case fails. Nothing is executed from data: the
+consecutive frames, so N > 1 skips it). A two-person clip is played in every engine/roster_gate.VERB_SETS location
+(home, office, street, gym) with the doer on the left and mirrored on the right, and fails on a collapsed camera,
+figures drawn small, a hit star off the contact, a slap off the cheek, a struck item off the palm. Writes
+DIR/items/<id>.png, DIR/clips/<id>.png (a two-person clip: DIR/clips/<id>@<location>.png too), DIR/marks.png,
+DIR/back.png and DIR/items_overview.png; prints each failure; exit 1 when any case fails. Nothing is executed from data: the
 roster is the engine's own registries.
 """
 import argparse

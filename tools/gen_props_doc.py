@@ -101,7 +101,10 @@ def build():
           "## Checking something new", "",
           "Every name above is checked on every body type by the roster check, which draws contact sheets and flags "
           "problems by itself (an item off the hand, a limb jump, a hand out of the frame, a mark away from the face, "
-          "a back view off the floor):", "",
+          "a back view off the floor). A two-person action (slap, push, ruler hit, hug, handshake) is also played in "
+          f"{', '.join(roster_gate.VERB_SETS)} with the doer on the left and on the right, and fails when the camera "
+          "collapses, someone is drawn too small, the hit star misses the contact, a slap misses the cheek or a ruler "
+          "misses the palm:", "",
           "```", "app-env/bin/python tools/roster_check.py --out videos/roster            # everything",
           "app-env/bin/python tools/roster_check.py --what items --only matka --out videos/roster",
           "```", "",
