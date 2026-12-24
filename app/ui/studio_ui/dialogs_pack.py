@@ -173,8 +173,11 @@ def result_panel(prefix: str, rep: dict, into: str | None = None, blocked_why: s
                 if clash:
                     flow.warn_line(clash)
     chips = []
-    for c in rep.get("characters_new") or []:
-        chips.append(f"{c['name']} · {c.get('voice_name') or 'no voice'}")
+    news = [c for c in rep.get("characters_new") or [] if isinstance(c, dict) and c.get("name")]
+    for c in news:
+        v = c.get("voice_name")
+        chips.append(f"New character: {c['name']} (voice: {v})" if v else
+                     f"New character: {c['name']} (no voice yet)")
     for loc in rep.get("locations_new") or []:
         chips.append(f"New place · {loc.get('name') or nice(loc.get('id'))}")
     empty = [s["slot"] for s in rep.get("slots") or [] if s.get("status") == "empty"]
@@ -184,6 +187,10 @@ def result_panel(prefix: str, rep: dict, into: str | None = None, blocked_why: s
     # new place switches on by itself once its pictures are added, see pack_apply.settle_upgrades)
     if chips:
         st.html("".join(f'<span class="chip">{flow.esc(x)}</span>' for x in chips))
+    if news:
+        flow.muted(f"{'A new character is' if len(news) == 1 else 'New characters are'} added to Characters with "
+                   "the voice in brackets, picked by the app. You can pick another voice in step 2 Cast & voices "
+                   "before you lock it.")
     if empty:
         flow.muted(f"The pack asks for {len(empty)} picture{'s' if len(empty) != 1 else ''} made with an image AI. "
                    "After you create the reel, add them from its Story card (Add pack pictures). Until then a "
@@ -462,13 +469,33 @@ def again_text(ep: str | None) -> str:
             "make": "the video you make in step 6 has it"}[video_mode(ep)]
 
 
-def place_note(s: dict, n_empty: int, wait: dict | None, mode: str = "make") -> str:
+def where_text(nums: list[int], n_shots: int = 0) -> str:
+    """'All shots of this reel' when the list covers the whole reel (a reel of 4 lines can have 5 shots: saying
+    'shots 1-5' there puzzles), else 'Shots 1-3 and 5'."""
+    got = sorted({int(n) for n in nums or [] if n})
+    if n_shots and got == list(range(1, n_shots + 1)):
+        return "All shots of this reel"
+    t = shots_text(got) or "Its shots"
+    return t[:1].upper() + t[1:]
+
+
+def shot_count_note(shots: list[dict]) -> str:
+    """One sentence when the reel has shots without a line, so 'shot 5' in a reel of '4 lines' makes sense."""
+    shots = [x for x in shots or [] if isinstance(x, dict)]
+    silent = sum(1 for x in shots if not x.get("speaker"))
+    if not silent:
+        return ""
+    spoken = len(shots) - silent
+    return (f"Shots are counted with the pictures that have no line too: this reel has {len(shots)} shots, "
+            f"{spoken} with a line and {silent} without.")
+
+
+def place_note(s: dict, n_empty: int, wait: dict | None, mode: str = "make", n_shots: int = 0) -> str:
     """What happens after the pictures of one place / object are added, in one sentence. mode: video_mode()."""
     what = "place" if s.get("kind") == "location" else "object"
     after = VIDEO_AFTER.get(mode, VIDEO_AFTER["make"])
     if wait:
-        where = shots_text(wait.get("shots") or []) or "Its shots"
-        where = where[:1].upper() + where[1:]
+        where = where_text(wait.get("shots") or [], n_shots)
         if n_empty:
             return (f"{where} use a stand-in {what} ({nice(wait.get('used')) or 'a simple one'}) for now. They switch "
                     f"to this {what} by themselves when its last picture is added "
@@ -492,9 +519,16 @@ def images_dialog(ep: str):
         empty = [s for s in slots if s.get("status") == "empty"]
         waits = waiting_places(info)
         mode = video_mode(ep)
+        from .sec_record import episode_data
+        try:
+            shots = ((episode_data(ep) or {}).get("episode") or {}).get("shots") or []
+        except api.ApiError:          # the notes then name shot numbers without the count
+            shots = []
         flow.muted("Your pack asked for its own pictures for this reel. For each one: press Copy image prompt, "
                    "give that text to an image AI (any free one), save the picture it makes, and upload it on the "
                    "same row. Each picture is checked, resized to fit and saved.")
+        if waits and shot_count_note(shots):
+            flow.muted(shot_count_note(shots))
         if empty:
             st.html(f'<div class="rs-warnl">{len(empty)} of {len(slots)} picture{"s" if len(slots) != 1 else ""} '
                     'still missing</div>')
@@ -517,7 +551,7 @@ def images_dialog(ep: str):
                 n_empty = sum(1 for s in rows if s.get("status") == "empty")
                 st.html(f'<div class="rs-slot"><b>{flow.esc(rows[0].get("name") or nice(gid))}</b></div>')
                 wait = waits.get(gid)
-                flow.muted(place_note(rows[0], n_empty, wait, mode))
+                flow.muted(place_note(rows[0], n_empty, wait, mode, len(shots)))
                 if wait and n_empty and wait.get("for_pictures"):
                     # the other way, for an owner without an image AI: switch now, drawn from simple shapes
                     what = "place" if rows[0].get("kind") == "location" else "object"

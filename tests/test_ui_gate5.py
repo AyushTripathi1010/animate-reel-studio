@@ -100,7 +100,7 @@ def test_story_card_keeps_one_primary_and_explains_pack_changes(studio, monkeypa
     assert inside == {"ep_upgrades"}                                  # Apply lives inside, after the explanation
     prim = [b.label for b in at.button if b.proto.type == "primary" and b.key and b.key.startswith("ep_")
             and b.key not in inside and b.key != "ep_notes_save"]     # Save notes: inside Direction, greyed
-    assert prim == ["Edit lines"], prim
+    assert prim == [], prim             # a Done Story card has no main button (gate 10): the Next strip names it
     assert button(at, "ep_images").proto.type == "secondary"
     h = html(at)
     assert "Shots 1-5: the place changes from Abandoned house to Abandoned railway waiting room, night." in h

@@ -160,7 +160,9 @@ def render(P: dict, ep, state: str, nxt, prev):
         with st.container(key="ep_lines_row", horizontal=True, gap="small", vertical_alignment="center"):
             row_label("Lines")
             if st.button("Edit lines", icon=":material/edit_note:", key="ep_edit",
-                         type="primary" if (errors or not empty) and not gone else "secondary",
+                         # the main button only while the story still needs work: on a Done card the one
+                         # primary is on the step the Next strip names, never here
+                         type="primary" if not gone and (errors or (not empty and state != "done")) else "secondary",
                          help="Change who says what, the direction and the style of every line"):
                 dialogs.open_dialog("lines", ep=ep)
             if st.button("Paste a script", icon=":material/content_paste:", key="ep_paste",

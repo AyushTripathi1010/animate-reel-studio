@@ -178,7 +178,7 @@ def render(P: dict, ep, state: str, nxt, prev):
         # ---- teleprompter
         sty = line.get("style") or "normal"
         sty_html = f'<span class="tp-sty {sty}">{sty}</span>' if sty != "normal" else ""
-        st.html(f'<div class="tp"><div class="tp-who"><span class="tp-spk">{flow.esc(line["speaker"])}</span>{sty_html}'
+        st.html(f'<div class="tp"><div class="tp-who"><span class="tp-spk">{flow.esc(flow.speaker_name(P, line["speaker"]))}</span>{sty_html}'
                 f'<span class="tp-num">{ids.index(cur) + 1} / {len(ids)}</span></div>'
                 f'<div class="tp-line">{flow.esc(line["dialogue"] or "…")}</div>'
                 f'<div class="tp-dir">{flow.esc(line["direction"])}</div></div>')

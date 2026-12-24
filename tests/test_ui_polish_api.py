@@ -64,6 +64,94 @@ def test_relabel_helper_keeps_other_warnings():
     assert sounds.relabel_trim(["quiet"], hum) == ["quiet"]
 
 
+def noise_bed(path, colour, seconds=7.0, amp=0.1, seed=0, sr=48000):
+    """A level noise bed (pink = rain / room tone, brown = rumble / crowd): no quiet start or end, but a few random
+    10 ms peaks poke above the engine's trim line."""
+    import soundfile as sf
+    rng = np.random.default_rng(seed)
+    n = int(seconds * sr)
+    w = rng.standard_normal(n)
+    spec = np.fft.rfft(w)
+    f = np.maximum(np.fft.rfftfreq(n, 1 / sr), 20.0)      # real beds have no sub-audio drift
+    spec *= (1 / np.sqrt(f)) if colour == "pink" else (1 / f)
+    a = np.fft.irfft(spec, n)
+    a = (amp * a / np.abs(a).max()).astype(np.float32)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    sf.write(str(path), a, sr, subtype="PCM_16")
+    return path
+
+
+@pytest.mark.parametrize("colour,amp", [("pink", 0.1), ("pink", 0.2), ("brown", 0.1)])
+def test_noise_bed_is_steady_and_keeps_its_whole_length(real_client, tmp_path, colour, amp):
+    p = noise_bed(tmp_path / f"amb_{colour}.wav", colour, amp=amp)
+    d = post(real_client, p).json()["drafts"][0]
+    assert "steady" in d["warnings"] and "too_short" not in d["warnings"], d["warnings"]
+    assert not any("Very short" in m for m in d["messages"])
+    s, e = d["suggest"]["trim"]
+    assert s == 0.0 and e == pytest.approx(7.0, abs=0.02)        # nothing of the bed is cut
+    # Auto trim on in the editor: the engine would keep only the stretch between two noise peaks; the app keeps all
+    r = real_client.post(f"/api/sounds/drafts/{d['draft_id']}/preview",
+                         json={"category": "ambience", "edit": {"start": 0.0, "end": 7.0, "auto_trim": True}})
+    assert r.status_code == 200, r.text
+    pv = r.json()
+    assert pv["duration"] == pytest.approx(7.0, abs=0.02)
+    assert "steady" in pv["warnings"] and any(m.startswith("Steady sound") for m in pv["messages"])
+
+
+FFMPEG = "/opt/homebrew/bin/ffmpeg" if os.path.exists("/opt/homebrew/bin/ffmpeg") else None
+
+
+@pytest.mark.skipif(FFMPEG is None, reason="ffmpeg not installed")
+@pytest.mark.parametrize("name,src", [("amb_pink.wav", "anoisesrc=c=pink:a=0.1:d=7"),
+                                      ("rain_ambience.wav", "anoisesrc=c=pink:a=0.2:d=7"),
+                                      ("amb_brown.wav", "anoisesrc=c=brown:a=0.1:d=7"),
+                                      ("crowd_ambience.wav",
+                                       "anoisesrc=c=brown:a=0.2:d=8,volume='0.6+0.4*sin(2*PI*0.7*t)':eval=frame")])
+def test_ffmpeg_noise_beds_are_steady(real_client, tmp_path, name, src):
+    """The exact beds the gate uploaded (ffmpeg anoisesrc): one or two random 10 ms peaks must not turn a 7 s bed
+    into 'Very short sound' or cut it down to the stretch between two peaks."""
+    import subprocess
+    p = tmp_path / name
+    subprocess.run([FFMPEG, "-y", "-loglevel", "error", "-f", "lavfi", "-i", src, "-ar", "48000", str(p)], check=True)
+    d = post(real_client, p).json()["drafts"][0]
+    assert "steady" in d["warnings"] and "too_short" not in d["warnings"], (name, d["warnings"])
+    assert any(m.startswith("Steady sound") for m in d["messages"])
+    s, e = d["suggest"]["trim"]
+    assert s == 0.0 and e == pytest.approx(d["duration"], abs=0.02)
+
+
+def test_steady_rule_over_many_beds_and_not_on_real_hits():
+    from app.api import sounds
+    sr = 48000
+    for seed in range(20):
+        for colour in ("pink", "brown"):
+            rng = np.random.default_rng(seed)
+            n = 7 * sr
+            spec = np.fft.rfft(rng.standard_normal(n))
+            f = np.maximum(np.fft.rfftfreq(n, 1 / sr), 20.0)
+            spec *= (1 / np.sqrt(f)) if colour == "pink" else (1 / f)
+            bed = np.fft.irfft(spec, n)
+            bed = (0.1 * bed / np.abs(bed).max()).astype(np.float32)
+            assert sounds.is_steady(bed), (colour, seed)
+            s, e, w = sounds.steady_trim(bed, "ambience", [])
+            assert (s, e, w) == (0.0, 7.0, ["steady"])
+    # a hit in a quiet room, a tone with silence around it and a loop with a silent tail are NOT steady
+    rng = np.random.default_rng(1)
+    room = (0.002 * rng.standard_normal(3 * sr)).astype(np.float32)
+    room[int(1.2 * sr):int(1.35 * sr)] += 0.5 * np.sin(2 * np.pi * 200 * np.arange(int(.15 * sr)) / sr)
+    assert not sounds.is_steady(room)
+    tone = (0.3 * np.sin(2 * np.pi * 440 * np.arange(sr) / sr)).astype(np.float32)
+    padded = np.concatenate([np.zeros(sr, np.float32), tone, np.zeros(sr, np.float32)])
+    assert not sounds.is_steady(padded)
+    s, e, w = sounds.steady_trim(padded, "other", [])
+    assert 0.8 < s < 1.0 and 2.0 < e < 2.2 and "steady" not in w
+    loop = np.concatenate([np.tile(tone, 4), np.zeros(int(1.5 * sr), np.float32)])
+    assert not sounds.is_steady(loop)
+    click = (0.002 * rng.standard_normal(7 * sr)).astype(np.float32)
+    click[3 * sr:3 * sr + 1440] += 0.5                    # a 30 ms click in a long quiet room
+    assert not sounds.is_steady(click)
+
+
 # ------------------------------------------------------------------ (b) Start at past the end
 def test_start_at_after_the_end_says_so(real_client, tmp_path):
     p = tone_wav(tmp_path / "chappal.wav", seconds=0.6)

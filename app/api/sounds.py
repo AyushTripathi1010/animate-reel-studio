@@ -71,16 +71,41 @@ def sl():
     return eng.get("soundlib")
 
 
+STEADY_MIN_S = 1.0          # a sound this long with no quiet start or end is a bed / hum / drone, not a hit
+STEADY_SPREAD_DB = 12.0     # its loudest 0.1 s is at most this far above its median 0.1 s level
+STEADY_EDGE_DB = 6.0        # and its first and last 0.3 s are within this of its median level (not quiet)
+
+
 def is_steady(a) -> bool:
-    """True when no 10 ms window rises above the engine's trim threshold: a hum, a drone or an ambience bed with
-    no quiet head or tail. The engine reports that case as "too_short" (it trims nothing either way)."""
+    """True for a hum, a drone or an ambience bed: nothing at the start or end is quieter than the rest.
+
+    The engine's trim cuts everything below max(-60 dBFS, loudest - 45 dB, quietest 10 % + 8 dB), judged on
+    10 ms windows. On a level noise bed (pink, brown, rain, crowd) a few random 10 ms peaks poke above that line,
+    so the engine either keeps the whole bed and calls it "too short" (one peak) or silently cuts it down to the
+    stretch between two peaks. Both are wrong: such a sound has no quiet head or tail. Rules (either is enough):
+    - longer than 0.3 s and no 10 ms window above the trim line at all (a pure hum), or
+    - at least 1 s long and, measured in 0.1 s blocks (so single noise peaks average out), the loudest block is
+      within 12 dB of the median block (no hit standing out of a quiet room) and the first and last 0.3 s are
+      within 6 dB of the median (no quiet start or end)."""
     import numpy as np
     a = np.asarray(a, np.float32)
     if len(a) < int(.3 * LIB_SR):          # under 0.3 s it really is a short sound
         return False
     db, _n = sl()._rms_windows(a, LIB_SR)
+    if len(db) < 2:
+        return False
     thr = max(-60.0, float(db.max()) - 45.0, float(np.percentile(db, 10)) + 8.0)
-    return not bool((db > thr).any())
+    if not bool((db > thr).any()):
+        return True
+    if len(a) < int(STEADY_MIN_S * LIB_SR):
+        return False
+    m = len(db) // 10
+    blk = 10 * np.log10((10 ** (db[:m * 10] / 10)).reshape(m, 10).mean(axis=1) + 1e-24)
+    med = float(np.median(blk))
+    if med <= -60.0 or float(blk.max()) - med > STEADY_SPREAD_DB:
+        return False
+    head, tail = float(np.median(blk[:3])), float(np.median(blk[-3:]))
+    return head >= med - STEADY_EDGE_DB and tail >= med - STEADY_EDGE_DB
 
 
 def relabel_trim(warns: list, a) -> list:
@@ -88,6 +113,34 @@ def relabel_trim(warns: list, a) -> list:
     if "too_short" in (warns or []) and a is not None and is_steady(a):
         return ["steady" if w == "too_short" else w for w in warns]
     return list(warns or [])
+
+
+def steady_trim(a, category: str, warns: list) -> tuple[float, float, list]:
+    """The trim the app suggests for a new upload -> (start, end, warnings). A steady sound keeps its whole
+    length and says so ("steady"); anything else gets the engine's suggestion."""
+    w = list(warns or [])
+    if a is not None and is_steady(a):
+        w = [x for x in w if x != "too_short"]
+        return 0.0, round(len(a) / LIB_SR, 3), list(dict.fromkeys(w + ["steady"]))
+    s, e = sl().suggest_trim(a, LIB_SR, category, w)
+    return float(s), float(e), w
+
+
+def process_edit(a, c, e: dict, category: str):
+    """The engine's process(), except that Auto trim never cuts a steady sound (a bed has no quiet start or end:
+    the engine would keep only the stretch between two random noise peaks). The edit keeps Auto trim on; the
+    report says "steady" instead."""
+    S = sl()
+    part = _edit_slice(a, c, e)
+    if e.get("auto_trim") and is_steady(part):
+        out, rep = S.process(a, {**e, "auto_trim": False}, category, LIB_SR, cleaned=c)
+        rep["edit"] = dict(rep.get("edit") or {}, auto_trim=True)
+        w = [x for x in (rep.get("warnings") or []) if x != "too_short"]
+        rep["warnings"] = list(dict.fromkeys(w + ["steady"]))
+        return out, rep
+    out, rep = S.process(a, e, category, LIB_SR, cleaned=c)
+    rep["warnings"] = relabel_trim(rep.get("warnings") or [], part)
+    return out, rep
 
 
 def root() -> Path:
@@ -287,8 +340,7 @@ def new_draft(res: dict, how: str, replace: str | None = None, edit: dict | None
     if suggest_over:
         sug.update(suggest_over)
     warns = list(res.get("warnings") or [])
-    s, e = S.suggest_trim(a, LIB_SR, sug["category"], warns)
-    warns = relabel_trim(warns, a)
+    s, e, warns = steady_trim(a, sug["category"], warns)
     sug["trim"] = [float(s), float(e)]
     m = {"draft_id": did, "created": time.time(), "how": how, "original_name": res.get("original_name"),
          "original_format": res.get("original_format"), "duration": res.get("duration"),
@@ -441,10 +493,9 @@ def preview(did: str, category: str, edit: dict | None) -> dict:
     if p.exists() and rp.exists():
         rep = json.loads(rp.read_text())
     else:
-        out, rep = S.process(a, e, category, LIB_SR, cleaned=c)
+        out, rep = process_edit(a, c, e, category)
         S.write_wav24(p, out)
         rep = {k: v for k, v in rep.items() if k != "edit"}
-        rep["warnings"] = relabel_trim(rep.get("warnings") or [], _edit_slice(a, c, e))
         rp.write_text(json.dumps(rep))
         olds = sorted(d.glob("preview-*.wav"), key=lambda q: q.stat().st_mtime, reverse=True)
         for q in olds[5:]:
@@ -632,8 +683,7 @@ def save(did: str, body: dict) -> dict:
             if len(lib) >= config.SOUND_LIBRARY_MAX:
                 raise SoundError(507, f"My sounds is full ({config.SOUND_LIBRARY_MAX} sounds). Delete some first.")
         sid = replace or S.make_id(fields["name"], rt, taken=set(lib))
-        out, rep = S.process(a, e, cat, LIB_SR, cleaned=c)
-        rep["warnings"] = relabel_trim(rep.get("warnings") or [], _edit_slice(a, c, e))
+        out, rep = process_edit(a, c, e, cat)
         ldir = S.lib_dir(rt)
         (ldir / "files").mkdir(parents=True, exist_ok=True)
         (ldir / "source").mkdir(parents=True, exist_ok=True)
@@ -888,13 +938,53 @@ def _reprocess(e: dict, old_cat: str, rt: Path) -> None:
         edit["fade_out_ms"] = None
     if edit.get("use_cleaned") and c is None:
         edit["use_cleaned"] = False
-    out, rep = S.process(a, edit, e["category"], LIB_SR, cleaned=c)
+    out, rep = process_edit(a, c, edit, e["category"])
     tmp = ldir / "files" / f".{e['id']}.tmp.wav"
     S.write_wav24(tmp, out)
     tmp.replace(ldir / "files" / f"{e['id']}.wav")
     e.update(duration=rep["duration"], peak_dbfs=rep["peak_dbfs"], lufs_m_max=rep["lufs_m_max"],
              lufs_i=rep["lufs_i"], onset_ms=rep["onset_ms"], sha256=S.file_sha(ldir / "files" / f"{e['id']}.wav"),
              edit=dict(rep["edit"]))
+
+
+def _reedit_key(e: dict) -> str:
+    """What a re-edit draft was made from: the saved sound's file and its edit. When the sound is saved again
+    (from this draft or another one) the key changes and an old draft no longer counts as 'the open edit'."""
+    return hashlib.sha256(json.dumps([e.get("sha256"), e.get("content_sha"), e.get("edit")], sort_keys=True,
+                                     default=str).encode()).hexdigest()[:16]
+
+
+def _open_reedit(sid: str, e: dict) -> dict | None:
+    """The newest unfinished re-edit draft of this sound (made from its current version) -> meta, or None.
+    Identical untouched copies left by earlier presses of Edit sound are removed (they add nothing)."""
+    d = drafts_dir()
+    key = _reedit_key(e)
+    found = []
+    for p in d.iterdir() if d.is_dir() else []:
+        if not (p.is_dir() and DRAFT_RE.match(p.name)):
+            continue
+        try:
+            m = draft_meta(p.name)
+        except SoundError:
+            continue
+        if m.get("how") != "reedit" or m.get("replace") != sid:
+            continue
+        same = m.get("based_on") == key if m.get("based_on") else (
+            m.get("content_sha") == e.get("content_sha") and (m.get("edit") or None) == (e.get("edit") or None))
+        if same:
+            found.append(m)
+    if not found:
+        return None
+    found.sort(key=lambda x: -float(x.get("created") or 0))
+    touched = [m for m in found if (m.get("edit") or None) != (e.get("edit") or None)]
+    keep = touched[0] if touched else found[0]      # an edit in progress wins over an untouched copy
+    for m in found:
+        if m is not keep and (m.get("edit") or None) == (e.get("edit") or None):
+            shutil.rmtree(_draft_path(m["draft_id"]), ignore_errors=True)
+    if not keep.get("based_on"):
+        keep["based_on"] = key
+        _write_meta(keep["draft_id"], keep)
+    return keep
 
 
 def reedit(sid: str) -> dict:
@@ -906,6 +996,9 @@ def reedit(sid: str) -> dict:
     src = ldir / str(e.get("source") or "")
     if not e.get("source") or not src.exists():
         raise SoundError(409, "The original of this sound is missing, so it cannot be re-edited")
+    open_ = _open_reedit(sid, e)
+    if open_ is not None:              # Edit sound pressed again: carry on with the open edit, never stack copies
+        return {**draft_view(open_), "sound": open_.get("sound")}
     a, sr = S.read_wav(src)
     import numpy as np
     raw = (np.clip(a, -1, 32767 / 32768) * 32768).astype(np.int16).tobytes()
@@ -923,6 +1016,7 @@ def reedit(sid: str) -> dict:
     m = draft_meta(v["draft_id"])
     m["sound"] = {k: e.get(k) for k in ("name", "category", "tags", "genres", "description", "has_voice", "gain_db",
                                         "ai_catalog", "origin")}
+    m["based_on"] = _reedit_key(e)
     if e.get("edit"):
         # the saved sound's own range: end None means "to the end of the original" (not the trim the app would
         # suggest for a new upload), so Save without touching anything keeps the sound as it is

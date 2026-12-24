@@ -99,8 +99,23 @@ def line_names(P: dict) -> dict[str, str]:
         meta = pl.get(lid) if isinstance(pl.get(lid), dict) else {}
         n = meta.get("n") or i
         who = meta.get("speaker") or spk.get(lid) or (str(lid).split("_", 1)[1] if "_" in str(lid) else "")
-        out[lid] = f"Line {n} · {names.get(who) or str(who).replace('_', ' ').title()}" if who else f"Line {n}"
+        out[lid] = f"Line {n} · {names.get(who) or speaker_name(P, who)}" if who else f"Line {n}"
     return out
+
+
+def speaker_name(P: dict, cid) -> str:
+    """A speaker id as the owner knows it ('sir' -> 'Sharma Sir', 'station_wali' -> 'Station Wali'): the reel's own
+    cast first, then the character library, never the raw id."""
+    if not cid:
+        return ""
+    for c in sec(P, "cast").get("chars") or []:
+        if isinstance(c, dict) and c.get("id") == cid and c.get("name"):
+            return str(c["name"])
+    try:
+        from .dialogs_sound import char_name
+        return char_name(cid)
+    except Exception:  # noqa: BLE001 - the library is optional here; a readable id beats an error
+        return str(cid).replace("_", " ").title()
 
 
 def line_label(P: dict, lid: str) -> str:
