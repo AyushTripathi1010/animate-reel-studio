@@ -182,11 +182,13 @@ reel stops within `tail` seconds of the last line or a later hit (an sfx at a fi
 last speaking shot's hold goes first, then trailing silent shots from the last one back. Never trimmed (marked
 silence): silent shots between lines, a line's pause beyond the genre's default lead-in (`lead_in` / pack
 `pause_before`, the punchline pause), an explicit shot `tail:` (write `tail: 1.5` to keep a held silence after a
-line), smash-cut quiets, climax silences and the time a scripted action still plays. Floors: a speaking shot keeps its lead-in, its voice and 0.12 s; every
+line), smash-cut quiets, climax silences and the time a scripted action or reaction still plays. Floors: a speaking shot keeps its lead-in, its voice and 0.12 s; every
 shot keeps its absolute-timed content (`action`, `react`, `fx`, `sfx`, `phases`, walk `end` given in `"...s"`) plus
 0.1 s, with the lengths the engine fills in itself played out too (a handshake's own length, a give / hug / sit /
-stand without `dur`, a camera move's or shake's and an accent's default length, a walk to a mark arriving and turning
-at its own pace; an action timed in `%` keeps a length where it still ends inside the shot); a
+stand without `dur`, a camera move's or shake's and an accent's default length, every acted mood change (a `react:`
+beat or a cast `mood` keyframe: its whole take, anticipation to settle, 0.53 s for most moods, 0.8 s for `sad` /
+`cry`, 1.4 s for the slow `suspicious` lean-in, from the last member of a react wave), a walk to a mark arriving and turning at its own pace; an action or
+reaction timed in `%` keeps a length where it still ends inside the shot); a
 trimmed silent shot keeps 0.6 s (1.0 s for `wide`, `full`, `two-shot`) and its incoming transition. Shots are never
 made longer. The direction check's `rhythm` item (in the Ending checklist line) fails a gap or tail over the genre
 numbers, and the `ending` item measures the tail from the last line or hit instead of any sound event.

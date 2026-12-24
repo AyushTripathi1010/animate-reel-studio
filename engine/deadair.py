@@ -20,7 +20,8 @@ Marked silence is never trimmed and does not count as dead air:
 Floors: a speaking shot keeps its lead-in, its voice and POST_MIN (or its own `tail:`) after it; every shot keeps
 its content (the latest action, react, fx, sfx, phase or walk given in absolute seconds) plus CONTENT_PAD, and
 everything the engine times itself plays out (model_ends: a handshake's own length, a give / hug / sit / stand
-without `dur`, a camera move's or an accent's default length, a walk's arrival and turn; timed_floor); a trailing
+without `dur`, a camera move's or an accent's default length, a mood change's or a react wave's whole take, a walk's
+arrival and turn; timed_floor); a trailing
 silent shot keeps SILENT_MIN (SILENT_MIN_WIDE for wide / full / two-shot) and its incoming transition.
 """
 from __future__ import annotations
@@ -59,7 +60,7 @@ def content_end(shot):
     """The latest absolute time (s from the shot's start) any timed entry of the shot writes out: action / react /
     fx / sfx / cast keyframes / phases / walks (`at`, `t`, `start`, plus `dur`; `end`), sfx repeats. 0 when nothing
     is absolute. Lengths the engine fills in itself (a handshake, a give or hug without `dur`, a camera move's or an
-    accent's default length, a walk's arrival) come from the models: model_ends / timed_floor."""
+    accent's default length, a mood change's take, a walk's arrival) come from the models: model_ends / timed_floor."""
     best = [0.0]
 
     def walk(x, sec_numbers):
@@ -105,11 +106,25 @@ def _sec(v, x, unit="frac"):
     return None if r is None else float(r)
 
 
+def take_len(mood):
+    """Seconds an acted mood change (a mood keyframe or a `react:` beat, its gesture with it) plays from its onset
+    until the pose has settled: engine/acting PROFILES (anticipate + act + overshoot + settle), or the emotion body's
+    slower lean-in (acting.BODY `ramp`) when that is longer. None for a mood the engine cannot read."""
+    from . import acting, rig
+    try:
+        m = rig.MOOD_ALIAS.get(mood, mood)
+        ramp = (acting.BODY.get(m) or {}).get("ramp") or 0.0
+        return max(acting.curve_len(acting.profile(mood)), float(ramp))
+    except (TypeError, ValueError, KeyError):
+        return None
+
+
 def model_ends(shot, x, fps, walks=None):
     """{key: end (s from the shot's start)} of everything the engine times itself in a shot of length x, with the
     lengths it fills in by default: contact actions (engine/contact.actions: a handshake's own length, a give /
     hug / sit / stand without `dur`), the camera move and its shake accent (engine/camera DEFAULTS), fx accents
-    (engine/fx LIFE) and walks to a mark (walks: {key: (plan at the natural length, plan args)} from
+    (engine/fx LIFE), every acted mood change (acting.schedule: cast mood keyframes and `react:` beats at their
+    wave-staggered onsets, each plus take_len of its mood) and walks to a mark (walks: {key: (plan at the natural length, plan args)} from
     sound.walk_plans; a walk counts only while re-planning it at x gives the same walk, else its end is inf)."""
     from . import contact, camera as cam_mod, fx as fx_mod
     out = {}
@@ -156,6 +171,16 @@ def model_ends(shot, x, fps, walks=None):
                 e = None
         if e is not None:
             out[("fx", j)] = e
+    from . import acting
+    try:
+        sched = acting.schedule(shot, x, fps)
+    except Exception:          # noqa: BLE001 - a bad mood key / react is schema's business
+        sched = {}
+    for i, ks in sched.items():
+        for j, k in enumerate(ks[1:], 1):    # ks[0] holds from the shot's start: no take
+            ln = take_len(k[1])
+            if ln is not None:
+                out[("mood", i, j)] = float(k[0]) + ln
     from . import walk as walk_mod
     for key, (P, args) in (walks or {}).items():
         if P.get("mode") != "to":

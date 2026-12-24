@@ -330,3 +330,80 @@ def test_dry_run_voice_windows_use_the_preset_pacing():
     assert w == [(pytest.approx(span[0] + .3), pytest.approx(span[1] - .5), 0)]
     assert dc.voice_windows(tel, {"shots": [{"id": "01_a", "speaker": "a", "lead_in": .1}]}, None, pre)[0][0] == \
         pytest.approx(span[0] + .1)
+
+
+# ------------------------------------------------------------------ acted mood changes (verify round 3)
+def _ceil(t):
+    return math.ceil(t * FPS - 1e-6) / FPS
+
+
+def test_take_lengths_come_from_the_acting_profiles():
+    from engine import acting
+    assert D.take_len("shocked") == pytest.approx(16 / 30)          # freeze 4 + jolt 3 + overshoot 3 + settle 6
+    assert D.take_len("sad") == pytest.approx(24 / 30)
+    assert D.take_len("cry") == pytest.approx(24 / 30)
+    assert D.take_len("serene") == pytest.approx(acting.curve_len(acting.PROFILES["default"]))   # unknown: default
+    assert D.take_len("suspicious") == pytest.approx(acting.BODY["suspicious"]["ramp"])        # slow lean-in
+    assert D.take_len(["not", "a", "mood"]) is None
+
+
+def test_a_react_after_the_punchline_plays_its_whole_take():
+    # the verifier's repro: the punchline shot's react at 3.4 s used to be cut 0.1 s after its key (floor 3.5)
+    react = {"who": ["bunty"], "mood": "shocked", "at": "3.4s"}
+    cast = [{"who": "pappu"}, {"who": "bunty", "mood": "confused"}]
+    shots = [spk(5, speaker="pappu", min_seconds=4.5, beat="punchline", cast=cast, react=react), spk(6)]
+    voiced = [1.2, .8]
+    R = R_of(shots)
+    d0 = natural(R, voiced)
+    assert D.model_ends(shots[0], d0[0], FPS) == {("mood", 1, 1): pytest.approx(3.4 + 16 / 30)}
+    d1, _ = D.trim(R, d0, voiced, FPS)
+    assert d1[0] < d0[0]
+    assert d1[0] == pytest.approx(_ceil(3.4 + 16 / 30 + D.CONTENT_PAD))     # 121 frames, not 105
+    # the same for a cast mood keyframe at that time
+    key = [{"who": "pappu"}, {"who": "bunty", "mood": [{"t": 0, "mood": "confused"}, {"t": "3.4s", "mood": "shocked"}]}]
+    shots2 = [dict(shots[0], cast=key), spk(6)]
+    shots2[0].pop("react")
+    assert D.timed_floor(shots2[0], d0[0], FPS) == pytest.approx(d1[0])
+
+
+def test_a_react_with_no_time_moves_with_the_cut():
+    # `at` defaults to half the shot: the trimmed shot keeps a length where the take settles inside it
+    shot = spk(1, min_seconds=4.0, cast=[{"who": "bunty"}, {"who": "a"}], react={"who": ["a"], "mood": "happy"})
+    shots = [shot, spk(2)]
+    voiced = [.5, .8]
+    R = R_of(shots)
+    d1, _ = D.trim(R, natural(R, voiced), voiced, FPS)
+    take = D.take_len("happy")
+    assert d1[0] / 2 + take + D.CONTENT_PAD <= d1[0] + 1e-9
+    assert d1[0] <= (take + D.CONTENT_PAD) * 2 + 2 / FPS
+
+
+def test_a_three_member_wave_holds_until_the_last_one_settles():
+    from engine import acting
+    cast = [{"who": "a"}, {"who": "b"}, {"who": "c"}]
+    shot = sil("s07", min_seconds=3.0, cast=cast, react={"who": "all", "mood": "sad", "at": "1.2s", "gap": 4})
+    ends = D.model_ends(shot, 3.0, FPS)
+    onsets = sorted(k[0] for ks in acting.schedule(shot, 3.0, FPS).values() for k in ks[1:])
+    assert onsets == pytest.approx([1.2, 1.2 + 4 / FPS, 1.2 + 8 / FPS])       # the wave's stagger counts
+    last = 1.2 + 8 / FPS + 24 / 30
+    assert max(ends.values()) == pytest.approx(last)
+    assert D.timed_floor(shot, 3.0, FPS) == pytest.approx(_ceil(last + D.CONTENT_PAD))
+    # a trailing reaction shot is trimmed for the tail only down to the last member's settle
+    shots = [spk(1), shot]
+    voiced = [.6, None]
+    R = R_of(shots)
+    d0 = natural(R, voiced)
+    assert d0[1] == pytest.approx(3.0)
+    d1, rep = D.trim(R, d0, voiced, FPS)
+    assert any(c["shot"] == 1 for c in rep["changes"])
+    assert d1[1] == pytest.approx(_ceil(last + D.CONTENT_PAD))
+
+
+def test_measure_counts_a_playing_take_as_scripted():
+    react = {"who": ["a"], "mood": "shocked", "at": "1.0s"}
+    shots = [spk(1, cast=[{"who": "bunty"}, {"who": "a"}], react=react), spk(2)]
+    lines = [(.15, .6, 0), (2.0, 3.0, 1)]
+    m = D.measure(lines, [(0, 1.85), (1.85, 3.2)], shots, COMEDY, fps=FPS)
+    # scripted until the take settles (1.0 + 16/30) plus the pad, rounded to frames; then dead up to the next line
+    held = _ceil(1.0 + 16 / 30 + D.CONTENT_PAD)
+    assert m["gaps"][0]["dead"] == pytest.approx(2.0 - held, abs=2e-3)
