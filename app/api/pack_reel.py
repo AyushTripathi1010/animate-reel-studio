@@ -711,6 +711,22 @@ def norm_wear(v, ctx: Ctx, where: str):
 MARK_OFF = ("none", "off", "no", "clear")
 
 
+def mark_match(name: str, voc):
+    """A face-mark name -> Match, read the way the engine reads it (engine/marks.resolve: exact, alias, nearest at
+    the engine's own cutoff), so the importer keeps every mark the renderer would draw ('sweet' -> sweat); the
+    vocabulary match (pack synonyms) is the fallback for a name the engine does not read."""
+    mm = V._engine("marks")
+    if mm is not None:
+        try:
+            mid, how = mm.resolve(name)
+        except Exception:  # noqa: BLE001
+            mid, how = None, None
+        if mid is not None and mid in voc.allowed("marks"):
+            exact = str(name).strip() == mid
+            return V.Match(mid, "exact" if exact else {"alias": "synonym", "nearest": "fuzzy"}.get(how, "normalised"))
+    return voc.match("marks", name)
+
+
 def norm_marks(v, ctx: Ctx, where: str):
     """Cast `marks:` (Stage 0c face-mark switch): a mark name, `none`, `-<mark>`, {mark, start, end} or a list ->
     the same with catalog ids (alias / nearest match); unknown names are dropped with a warning."""
@@ -728,7 +744,7 @@ def norm_marks(v, ctx: Ctx, where: str):
             out.append({"mark": "none", **prm} if prm else "none")
             continue
         off = s.startswith("-")
-        m = voc.match("marks", s[1:] if off else s)
+        m = mark_match(s[1:] if off else s, voc)
         if m.value is None or m.how in ("planned", "default", "none"):
             ctx.add("W", "R03", f"face mark '{x}' is not in the catalog (dropped; marks: "
                                 f"{', '.join(voc.allowed('marks'))})", where, frm=x)
@@ -736,7 +752,9 @@ def norm_marks(v, ctx: Ctx, where: str):
         if m.how in ("synonym", "fuzzy", "contains"):
             ctx.add("F", "S04", f"mark '{x}' -> '{m.value}'", where, frm=x, to=m.value)
         nm = ("-" if off else "") + m.value
-        out.append({"mark": nm, **prm} if prm else nm)
+        e = {"mark": nm, **prm} if prm else nm
+        if e not in out:                       # 'teers' and 'tars' both read as tears: one entry
+            out.append(e)
     return out or None
 
 
@@ -1048,6 +1066,14 @@ def is_clip_name(voc, name) -> bool:
     if not isinstance(name, str) or len(name.strip()) < 3:
         return False
     return any(clip_lookup(voc, name, fam)[0] for fam in ("clip_verbs", "clips"))
+
+
+def clip_people(a) -> list:
+    """The characters a normalised two-person clip action names ({clip, who: [a, b]} or {clip, roles: {..}})."""
+    if not isinstance(a, dict) or "clip" not in a:
+        return []
+    who = list(a["roles"].values()) if isinstance(a.get("roles"), dict) else a.get("who")
+    return [x for x in (who if isinstance(who, list) else []) if isinstance(x, str)]
 
 
 def clip_action(a: dict, name, ctx: Ctx, where: str, speaker, shot: dict, domain):
@@ -2060,23 +2086,29 @@ def lines_mode(lines: list, ctx: Ctx, where: str, rc: dict) -> list:
         else:
             size = "medium"
         if walkers and not hint:
-            size = "full" if len(scene_cast) <= 3 else "wide"
+            # the engine's `full` frames one figure head to feet (the focus): a newcomer walking in to people already
+            # there is a `wide`, so everyone in the shot's cast is seen; `full` when the walkers are alone
+            size = "full" if all(c in walkers for c in scene_cast) else "wide"
         if vo and not hint:
             size = "wide" if not with_ else ("medium" if len(with_) == 1 else "wide")
         if size in TWO_PERSON and not (to and to in scene_cast) and not others:
             size = "medium"
         addressee = to if to in scene_cast else (others[0] if others else None)
-        partners = []
+        partners, verb_pair = [], False
         for a in p.get("action") or []:
             if isinstance(a.get("give"), dict):
                 partners += [a["give"].get("from"), a["give"].get("to")]
             for kind in ("handshake", "hug"):
                 if isinstance(a.get(kind), list):
                     partners += a[kind]
+            if clip_people(a):
+                verb_pair = True
+                partners += clip_people(a)
         partners = [x for x in dict.fromkeys(partners) if x and x != spk]
         if partners and size in ("close-up", "ecu", "insert") and not hint and spk:
-            # a contact action needs both people in frame (A4)
-            size, addressee = "ots", partners[0]
+            # a contact action needs both people in frame (A4); a two-person clip (a slap) lands on the partner's
+            # face, which an over-the-shoulder turns away: a two-shot shows the contact side by side
+            size, addressee = ("two-shot" if verb_pair else "ots"), partners[0]
         # cast (A5)
         if vo:
             members = [c for c in with_ if c in scene_cast] or []
@@ -2105,6 +2137,8 @@ def lines_mode(lines: list, ctx: Ctx, where: str, rc: dict) -> list:
                     cand = CYCLE[(k + step) % len(CYCLE)]
                     if cand in TWO_PERSON and not addressee:
                         continue
+                    if partners and cand in ("close-up", "ecu", "insert"):
+                        continue  # a contact action keeps both people in frame (A4)
                     size = cand
                     break
                 if size in ("close-up", "ecu"):
@@ -2135,8 +2169,10 @@ def lines_mode(lines: list, ctx: Ctx, where: str, rc: dict) -> list:
                     if ups:
                         ce["_ups"] = ups
             if c in walkers and "walk" not in ce:
+                # the side of the walker's mark (the cast stands left to right in members order), so a newcomer
+                # never walks through the people already there
                 side = ce.get("enter") if ce.get("enter") in ("left", "right") else (
-                    "right" if len(cast) % 2 == 0 else "left")
+                    "left" if 2 * members.index(c) + 1 < len(members) else "right")
                 ce["walk"] = {"from": f"off-{side}", "to": "mark"}
             cast.append(ce)
         for who, d in p.pop("_dos", []):
@@ -2236,6 +2272,7 @@ def finish(plan: ReelPlan, protos: list, ctx: Ctx, rc: dict, man: dict, **kw):
             for kind in ("sit", "stand"):
                 if kind in a:
                     refs.append(("action", a[kind]))
+            refs += [("action", x) for x in clip_people(a)]
         cam = p.get("camera")
         if isinstance(cam, dict) and cam.get("who"):
             refs.append(("camera", cam["who"]))

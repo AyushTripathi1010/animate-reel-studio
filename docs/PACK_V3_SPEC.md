@@ -73,8 +73,8 @@ image slots), `pack_images.py` + `pack_image_worker.py` (images), `tools/export_
 | R19 | In a v3 pack **every bare time number means seconds** (W `S07` once per field). The engine meaning (fraction of the shot) applies only to engine-native episodes pasted as they are (F `P01d`). |
 | R20 | YAML: JSON is tried first; then a core-schema loader (only `true`/`false` are booleans; `no`, `on`, `08`, `1:30`, dates stay strings); duplicate keys give W `P10` (last wins); no aliases or anchors; on a parse error curly quotes are fixed and text lines re-quoted (F `P07q`). |
 | R21 | Language keys accept synonyms (`hi`, `hin`, `devanagari`, `en`, `eng`, `text_hi`, ...); sibling keys (`text_hi`, `text_en`) are folded into a map (F `S06f`). With no language, the `chanakya_motivation` domain defaults to twins (F `S06t`). |
-| R22 | Lines mode: the scene cast is the cumulative union of speakers and `with` ids; `with` is inherited until changed; a newcomer mid-scene walks in (`walk: {from: off-<enter side>, to: mark}`, size `full`); `pause_before` becomes `lead_in`. The S1 result (section 16) is a test. |
-| R23 | Auto-shots: two-person sizes are skipped when only one person is on screen; a contact action (`give`, `handshake`, `hug`) turns a close-up into an over-the-shoulder; the end-of-reel reaction is only for comedy, drama, kids and romance; `voiceover: true` lines show the listeners (or nobody, speaker at opacity 0); generated shot ids never collide with ids the author gave. |
+| R22 | Lines mode: the scene cast is the cumulative union of speakers and `with` ids; `with` is inherited until changed; a newcomer mid-scene walks in (`walk: {from: off-<enter side>, to: mark}`; size `wide` when anyone else is already in the scene, so every cast member is drawn through the walk, `full` when the walkers are alone: the engine's `full` frames one figure head to feet); `pause_before` becomes `lead_in`. The S1 result (section 16) is a test. |
+| R23 | Auto-shots: two-person sizes are skipped when only one person is on screen; a contact action (`give`, `handshake`, `hug`) or a two-person clip verb (`action: {clip: slap, who: [a, b]}`) turns a close-up (an angry, loud or punch line) into a shot that keeps both people (an over-the-shoulder for a contact action, a two-shot for a clip verb, so the contact on the partner's face is seen), and the neighbour rule never steps it back to a close-up; every character a clip verb names is in the shot's cast (F `R04` adds a missing one); the end-of-reel reaction is only for comedy, drama, kids and romance; `voiceover: true` lines show the listeners (or nobody, speaker at opacity 0); generated shot ids never collide with ids the author gave. |
 | R24 | `background_people` (and generic words like "students", "colleagues" used as speakers or `with`) never invent character ids; they are stored as background people (planned G9, I `R05`). |
 | R25 | Pieces may be placed by zone (`at: back-wall | floor | ceiling | left | right | center | far-left | far-right | foreground-*`, `size: small | medium | large | full`) instead of coordinates. Floors and ground go to `mg`; sky, walls, ceiling, mountains, hills, buildings, sun, moon and clouds go to `bg` (moved with F). |
 | R26 | Images: `image.file` and `image.stand_y` are not used (the slot is `<location>/<layer>`). Defaults per layer: `bg` opaque; `mg` / `fg` alpha, keyed from chroma `00ff00` (magenta `ff00ff` when the prompt shows plants or green), size 1152x2048; all layers of a location share one aspect. |
@@ -1403,8 +1403,9 @@ publish:
 ```
 
 Result: one reel `phone_jama_karo` (format 2): `01_bunty` close-up with push-in (hook, A3), `s02` establishing wide
-(2+ in the scene, A3b), `03_pappu` OTS over Bunty (A4 rule 4) with the phone `give`, `04_sir` medium (3 in the
-scene, A4 rule 5) with `lead_in` 0.7, `s05` reaction close-up of Bunty, scared (A7). Report: 0 E, 0 W.
+(2+ in the scene, A3b), `03_pappu` OTS over Bunty (A4 rule 4) with the phone `give`, `04_sir` wide (Sir walks in
+to the two already there, R22) with `lead_in` 0.7, `s05` group reaction wide, Bunty scared and Pappu shocked (A7).
+Report: 0 E, 0 W.
 
 ### S2 Two existing characters, different domain
 
@@ -1942,7 +1943,7 @@ worn and placed-only item, every clip, screen and mark.
 
 | Field | Accepted | Importer |
 |---|---|---|
-| line / cast `marks` (also `mark`, `face_marks`) | a mark name, `none` (also `off`), `-<mark>`, `{mark, start, end}` or a list of these | each name by id, alias or nearest match (`aansu` -> `tears`, `teers` -> `tears`, `dizzy` -> `stars`, `neend` -> `zzz`, F `S04`); unknown: W `R03`, dropped, with the list of marks; `start` / `end` kept as written (engine time specs) |
+| line / cast `marks` (also `mark`, `face_marks`) | a mark name, `none` (also `off`), `-<mark>`, `{mark, start, end}` or a list of these | each name read the engine's way (`engine/marks.resolve`: id, alias or nearest match at the engine's cutoff, so the importer keeps every mark the renderer would draw: `aansu` -> `tears`, `teers` -> `tears`, `sweet` -> `sweat`, `vien` -> `vein`, `dizzy` -> `stars`, `neend` -> `zzz`, F `S04`; a name the engine does not read falls back to the vocabulary match); a repeated mark is kept once; unknown: W `R03`, dropped, with the list of marks; `start` / `end` kept as written (engine time specs) |
 | line / cast `back` (also `back_view`, `from_behind`, `back_to_camera`) | `true` / `yes` | written as `back: true`; false or missing: the front view |
 
 Every name a pack may use comes from the engine registries, so a new item, clip, screen or mark is accepted by name,

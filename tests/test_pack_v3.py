@@ -506,7 +506,7 @@ def test_examples_import_cleanly(real_root, name):
 def test_s1_shot_plan(real_root):
     ep = episodes(pack_v3.submit_text(example("s1")))["hinglish"]
     got = [(s["id"], s["size"]) for s in ep["shots"]]
-    assert got == [("01_bunty", "close-up"), ("s02", "wide"), ("03_pappu", "ots"), ("04_sir", "full"),
+    assert got == [("01_bunty", "close-up"), ("s02", "wide"), ("03_pappu", "ots"), ("04_sir", "wide"),
                    ("s05", "wide")]
     s = {x["id"]: x for x in ep["shots"]}
     assert s["01_bunty"]["camera"] == {"move": "push-in", "amount": 0.08}

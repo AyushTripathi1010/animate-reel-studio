@@ -236,3 +236,68 @@ def test_pack_import_marks_and_back(real_root):
     assert "S04" in codes(rep, "F")                    # aansu / dizy read by nearest match
     e, _w = schema.check_episode(ep, real_root)
     assert not e, e
+
+
+def test_pack_import_mark_typos_read_as_the_engine_reads_them(real_root):
+    """The importer reads a mark name the way the renderer does (engine/marks.resolve): one-letter typos keep their
+    mark instead of being dropped."""
+    from test_pack_v3 import codes, episodes, mini
+    from app.api import pack_v3
+    for typo, want in (("sweet", "sweat"), ("teers", "tears"), ("vien", "vein"), ("tars", "tears"),
+                       ("swet", "sweat"), ("blsh", "blush"), ("strs", "stars"), ("tearz", "tears")):
+        assert marks.resolve(typo)[0] == want
+        reel = ("locations: [home]\nlines:\n"
+                f"  - {{speaker: pappu, text: \"Yeh kya ho gaya yaar.\", emotion: sad, marks: [{typo}, -{typo}]}}\n")
+        rep = pack_v3.submit_text(mini(reel))
+        assert rep["status"] == "ok" and "R03" not in codes(rep, "W"), (typo, rep["items"])
+        cast = [c for s in episodes(rep)["hinglish"]["shots"] for c in s.get("cast") or [] if c.get("marks")]
+        assert cast and cast[0]["marks"] == [want, "-" + want], (typo, cast)
+
+
+@pytest.mark.parametrize("punch", [False, True])
+def test_pack_import_angry_slap_line_frames_both(real_root, punch):
+    """A lines-mode pack written from PASTE_INTO_AI.md alone: an angry (close-up) line with a two-person clip verb
+    `action: {clip: slap, who: [mummy, pappu]}` frames both people (A4 partners), with no `size:` needed."""
+    from test_pack_v3 import codes, episodes, mini
+    from app.api import pack_v3
+    reel = ("locations: [home]\nlines:\n"
+            "  - {speaker: pappu, text: \"Bas ek game aur mummy.\", emotion: smug, with: [mummy], held: phone}\n"
+            "  - {speaker: mummy, text: \"Ruk tu abhi batati hoon!\", emotion: angry, with: [pappu],"
+            + (" punch: true," if punch else "") +
+            " marks: [sweet], action: {clip: slap, who: [mummy, pappu], at: \"0.4s\"}}\n"
+            "  - {speaker: pappu, text: \"Sorry mummy, galti ho gayi.\", emotion: sad, marks: [stars, slap-mark],"
+            " do: [hold-ears]}\n")
+    rep = pack_v3.submit_text(mini(reel))
+    assert rep["status"] == "ok" and rep["counts"]["E"] == 0, rep["items"]
+    assert "R03" not in codes(rep, "W"), rep["items"]
+    ep = episodes(rep)["hinglish"]
+    sl = next(s for s in ep["shots"] if any(a.get("clip") == "slap" for a in s.get("action") or []))
+    assert {c["who"] for c in sl["cast"]} >= {"mummy", "pappu"}
+    assert sl["size"] == "two-shot"                   # the contact on the partner's face is seen
+    mum = next(c for c in sl["cast"] if c["who"] == "mummy")
+    assert mum["marks"] == ["sweat"]
+    e, _w = schema.check_episode(ep, real_root)
+    assert not e, e
+
+
+def test_pack_import_walk_in_shows_the_people_already_there(real_root):
+    """A newcomer walking in to someone already in the scene is a wide (the engine's `full` frames one figure):
+    both are drawn through the walk; a walker alone keeps `full`."""
+    from test_pack_v3 import episodes, mini
+    from app.api import pack_v3
+    reel = ("locations: [home]\nlines:\n"
+            "  - {speaker: pappu, text: \"Aaj toh chhutti hai, mast.\", emotion: happy}\n"
+            "  - {speaker: mummy, text: \"Pappu! Phone kyun nahi utha raha?\", emotion: angry, to: pappu,"
+            " with: [pappu], held: belan}\n")
+    ep = episodes(pack_v3.submit_text(mini(reel)))["hinglish"]
+    si, sh = next((i, s) for i, s in enumerate(ep["shots"]) if any(c.get("walk") for c in s.get("cast") or []))
+    assert sh["size"] == "wide" and {c["who"] for c in sh["cast"]} == {"pappu", "mummy"}
+    from engine import render
+    R = render.prepare(copy.deepcopy(ep), real_root)
+    d = render.preview_lengths(R)[si]
+    for t in (0.2, d / 2, d - .1):
+        s = __import__("cairo").ImageSurface(__import__("cairo").FORMAT_RGB24, 180, 320)
+        rec = {}
+        render.draw_full_frame(s, R, si, t, d, 0.0, int(t * 30), rec)
+        drawn = {c["id"] for c in rec.get("chars", []) if not c.get("offscreen")}
+        assert "pappu" in drawn, (t, drawn)
