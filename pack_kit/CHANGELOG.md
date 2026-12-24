@@ -1,5 +1,11 @@
 # Reel pack kit changelog
 
+## v3.1 + craft version (2026-12-25; the pack format is unchanged)
+- Every NEW reel made from a pack gets `craft_version: 2` in its episode: the genre's craft numbers (rhythm, hook,
+  edit budget, loop default, caption mode, craft) apply to it. A pack never writes this key. Re-importing a pack over
+  an existing reel keeps that reel's own craft version, so an old reel keeps its exact look.
+- Catalog: the craft version and each genre's rhythm numbers and loop default (Engine section).
+
 ## v3.1 (2026-12-15, after two field tests; the pack format is unchanged)
 - Curly quotes (“ ” ‘ ’) that a chat or word processor put where YAML quotes belong are repaired before reading, also
   inside `[...]` lists and `{...}` maps (colours, assumptions, beep words no longer get lost).

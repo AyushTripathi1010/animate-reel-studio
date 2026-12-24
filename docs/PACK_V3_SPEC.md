@@ -1107,7 +1107,7 @@ Synonym tables (contract minimum; the build may add, never remove):
 
 | Path | Written when | Content |
 |---|---|---|
-| `episodes/<ep>.yaml` | each reel (twin: each language) | engine episode, `format: 2`, raw keys only (no `_` keys), `characters` = derived list |
+| `episodes/<ep>.yaml` | each reel (twin: each language) | engine episode, `format: 2`, `craft_version: 2` for a new reel (an existing reel keeps its own value or its absence: EPISODE_FORMAT.md "Craft version"), raw keys only (no `_` keys), `characters` = derived list |
 | `episodes/<ep>.reel.yaml` | each reel | CAST_SPEC sidecar (`version`, `domain`, `extras`, `created`) plus additive keys: `pack: {id, key, hash, imported, notes_hash}`, `twin: {group, languages}`, `line_meta: {<line id>: {lang, say, emotion}}`, `upgrades: [...]` |
 | `episodes/<ep>.direction.md` | reel has `direction` (or `hook`) | the notes (32 KB max) |
 | `episodes/<ep>.publish.yaml` | reel has `publish` | section 9 |

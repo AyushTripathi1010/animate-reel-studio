@@ -41,7 +41,7 @@ voice_hints:
   - "Land the punchline, then pause half a beat"
   - "Swag lines: lazy, drawn-out vowels, smiling while you speak"
   - "Dead / defeated lines: tiny, breathy, almost a whisper"
-captions: {font: "Kohinoor Devanagari", latin_font: "Arial Rounded MT Bold", font_size: 54, color: "ffffff",
+captions: {mode: words, font: "Kohinoor Devanagari", latin_font: "Arial Rounded MT Bold", font_size: 54, color: "ffffff",
            outline: "1b1020", outline_width: 9, position: bottom, box: null, uppercase: false}
 publish:
   hashtags: ["#comedy", "#hindicomedy", "#collegelife", "#animation", "#reels", "#funny", "#desi"]
@@ -50,3 +50,14 @@ master: {drive: 1.1}
 # Engine v2 (format 2) look: cel-shadow light direction and the rim light on dark scenes
 direction: {light: upper-left, rim_color: "fff1d0",
             mood_palette: {background: "f9c86b", main: "2f7fd6", accent: "e8483a"}}
+# Improvements (IMPROVEMENTS.md S1). Used ONLY by episodes with `craft_version: 2` (New reel and the pack importer
+# write it); older episodes ignore every number below and captions.mode, so they render exactly as before.
+# rhythm: shot length target / cap, longest gap between lines, longest end tail (seconds)
+rhythm: {avg_shot: 2.2, max_shot: 3.0, max_gap: 0.4, tail: 0.8}
+# hook: shot-1 length cap (s), minimum face mood, shot-1 camera move, default hook-card style
+hook: {max_len: 2.0, min_mood: non-neutral, camera: punch-in, text_style: pov}
+# edit_budget: zoom punches per second, freeze frames per reel, meme sound effects per reel
+edit_budget: {zoom_punch_per_s: 0.17, freeze_max: 1, meme_sfx: 4}
+loop: true
+# craft: overshoot and squash fractions, body on twos, idle camera drift (px at 1080 wide)
+craft: {overshoot: 0.12, squash: 0.1, on_twos: true, drift_px: 3}

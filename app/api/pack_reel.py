@@ -1757,8 +1757,10 @@ def finish(plan: ReelPlan, protos: list, ctx: Ctx, rc: dict, man: dict, **kw):
         if not moves and lang == languages[0]:
             ctx.add("W", "D01", "shot 1 has no movement (static camera, nobody walking, no gesture): the hook needs "
                                 "movement on frame 1", f"{plan.src} > shot 1")
-        ep = {"format": 2, "id": plan.ids[lang], "title": plan.title + (f" · {lang.title()}" if len(languages) > 1
-                                                                        else ""),
+        # craft_version (S1): every improvement on for a reel made from a pack. pack_apply keeps an EXISTING reel's
+        # own value (or its absence) so re-importing over an old reel never changes its look.
+        ep = {"format": 2, "craft_version": V.craft_version(), "id": plan.ids[lang],
+              "title": plan.title + (f" · {lang.title()}" if len(languages) > 1 else ""),
               "genre": rc["genre"], "language": lang, "target_seconds": kw["target"], "captions": kw["captions"]}
         if man.get("series") and plan.part:
             ep["series"] = man["series"]["name"]

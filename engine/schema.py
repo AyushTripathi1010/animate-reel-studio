@@ -30,7 +30,7 @@ _LOUD_RE = re.compile(r"\b(shout(s|ed|ing)?|scream(s|ed|ing)?|yell(s|ed|ing)?|lo
 EPISODE_KEYS = {"format", "id", "title", "series", "part", "genre", "language", "target_seconds", "captions",
                 "characters", "character_defs", "shots", "music", "description", "notes", "publish", "created",
                 "updated", "tags", "cliffhanger", "next", "fps", "resolution", "renderer", "background_people",
-                "end", "sound", "loop"}
+                "end", "sound", "loop", "craft_version"}
 SHOT_KEYS = {"id", "speaker", "dialogue", "direction", "type", "background", "bg", "cast", "camera", "transition",
              "min_seconds", "lead_in", "tail", "sfx", "beep", "props", "effects", "music", "phases", "captions",
              "zoom_punch", "notes", "caption", "style", "pass", "light", "rim",
@@ -717,6 +717,22 @@ def _check_props(where, plist, errs, warns, key="props", v2=False):
                 errs.append(f"{where}: {key[:-1]} '{n}': bad time for '{k}': {p[k]!r}")
 
 
+def _check_craft(data, preset, genre, errs, warns):
+    """S1: `craft_version` (the single opt-in key for every improvement) and the genre preset's craft numbers."""
+    if "craft_version" in data:
+        v = data["craft_version"]
+        if isinstance(v, bool) or not isinstance(v, int) or v not in presets_mod.CRAFT_VERSIONS:
+            errs.append(f"episode: craft_version {_allowed(v, [str(x) for x in presets_mod.CRAFT_VERSIONS])} "
+                        f"(1 = the look every reel had before the improvements, 2 = improvements on)")
+    if preset is None or not presets_mod.craft_on(data):
+        return
+    for e in presets_mod.check_craft(preset):
+        warns.append(f"episode: presets/{genre}.yaml {e} (the default is used)")
+    cam = (preset.get("hook") or {}).get("camera") if isinstance(preset.get("hook"), dict) else None
+    if cam is not None and cam not in ("static",) + tuple(camera_mod.V2_CAMERAS) + tuple(camera_mod.ZOOM_MOVES):
+        warns.append(f"episode: presets/{genre}.yaml hook.camera {_allowed(cam, camera_mod.V2_CAMERAS)}")
+
+
 def check_episode(data, root=ROOT):
     """-> (errors, warnings). Errors name the shot index/id and field."""
     errs, warns = [], []
@@ -744,6 +760,7 @@ def check_episode(data, root=ROOT):
         errs.append(f"episode: unknown language {_allowed(lang, LANGUAGES)}")
     if "loop" in data and not isinstance(data["loop"], bool):
         warns.append("episode: loop must be true or false (ignored)")
+    _check_craft(data, preset, genre, errs, warns)
     if "captions" in data and not isinstance(data["captions"], bool):
         errs.append("episode: captions must be true or false")
     if data.get("end") is not None:

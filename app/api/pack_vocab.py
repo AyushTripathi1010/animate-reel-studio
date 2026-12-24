@@ -429,6 +429,16 @@ def _engine(name):
         return None
 
 
+def craft_version() -> int:
+    """The craft version a NEW reel gets (engine presets.CRAFT_VERSION, IMPROVEMENTS.md S1): the single key that turns
+    every improvement on. 2 when the engine cannot be read (the version this importer was written for)."""
+    pm = _engine("presets")
+    try:
+        return int(getattr(pm, "CRAFT_VERSION", 2))
+    except (TypeError, ValueError):
+        return 2
+
+
 class Vocab:
     """One snapshot of everything a pack may name. Built by live() (cached by the mtimes of the inputs)."""
 

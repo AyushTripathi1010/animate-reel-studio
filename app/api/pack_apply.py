@@ -242,7 +242,14 @@ def _apply(plan: Plan, pid: str, keys: list[str], voice_choice: dict, st: dict) 
                 for side in (existing, store.publish_file(eid), reels.sidecar_path(eid), reels.direction_path(eid),
                              reel_meta_path(eid)):
                     j.touch(side)
-                takes_kept += keep_takes(eid, store.read_raw_file(existing), data)
+                old_raw = store.read_raw_file(existing)
+                takes_kept += keep_takes(eid, old_raw, data)
+                # S1: an existing reel with shots keeps its craft version (absent = the look it always had); an
+                # empty reel (New reel before S1) has no look yet and takes the pack's
+                if "craft_version" in old_raw:
+                    data["craft_version"] = old_raw["craft_version"]
+                elif old_raw.get("shots"):
+                    data.pop("craft_version", None)
             else:
                 j.touch(safe_join(settings.episodes, eid + ".yaml"))
                 for side in (store.publish_file(eid), reels.sidecar_path(eid), reels.direction_path(eid),

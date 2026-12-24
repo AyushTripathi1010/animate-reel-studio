@@ -27,7 +27,7 @@ shot_defaults: {type: close-up, camera: slow-zoom}
 transitions: {default: cut, sfx: {whoosh-cut: whoosh, flash: sparkle}, sfx_offset: -0.1}
 zoom_punch: {strength: 0.05, duration: 0.25, drift: 0.01}
 voice_hints: ["Smile while you talk", "Soft, close to the mic", "Shy lines: hesitate, trail off"]
-captions: {font: "Kohinoor Devanagari", latin_font: "Arial Rounded MT Bold", font_size: 50, color: "ffffff",
+captions: {mode: line, font: "Kohinoor Devanagari", latin_font: "Arial Rounded MT Bold", font_size: 50, color: "ffffff",
            outline: "a0305a", outline_width: 8, position: bottom, box: null, uppercase: false}
 publish:
   hashtags: ["#romance", "#love", "#lovestory", "#animation", "#reels", "#couplegoals"]
@@ -36,3 +36,14 @@ master: {drive: 1.05}
 # Engine v2 (format 2) look: cel-shadow light direction and a warm rim light on dark scenes
 direction: {light: upper-right, rim_color: "ffd6c2",
             mood_palette: {background: "ffd6c9", main: "c85c7a", accent: "ffb347"}}
+# Improvements (IMPROVEMENTS.md S1). Used ONLY by episodes with `craft_version: 2` (New reel and the pack importer
+# write it); older episodes ignore every number below and captions.mode, so they render exactly as before.
+# rhythm: shot length target / cap, longest gap between lines, longest end tail (seconds)
+rhythm: {avg_shot: 3.0, max_shot: 4.5, max_gap: 0.8, tail: 1.0}
+# hook: shot-1 length cap (s), minimum face mood, shot-1 camera move, default hook-card style
+hook: {max_len: 2.5, min_mood: non-neutral, camera: slow-push, text_style: pov}
+# edit_budget: zoom punches per second, freeze frames per reel, meme sound effects per reel
+edit_budget: {zoom_punch_per_s: 0.08, freeze_max: 1, meme_sfx: 1}
+loop: false
+# craft: overshoot and squash fractions, body on twos, idle camera drift (px at 1080 wide)
+craft: {overshoot: 0.08, squash: 0.04, on_twos: false, drift_px: 2}

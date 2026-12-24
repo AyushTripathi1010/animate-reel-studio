@@ -29,7 +29,7 @@ transitions: {default: cut, sfx: {whoosh-cut: whoosh, flash: bell}, sfx_offset: 
 zoom_punch: {strength: 0.03, duration: 0.3, drift: 0.01}
 voice_hints: ["Calm authority: every word weighed", "Sanskrit lines slow and clear, with a breath before them",
               "Let the last line of each beat ring out"]
-captions: {font: "Kohinoor Devanagari", latin_font: "Georgia", font_size: 52, color: "fff4dc", outline: "3a1a08",
+captions: {mode: line, font: "Kohinoor Devanagari", latin_font: "Georgia", font_size: 52, color: "fff4dc", outline: "3a1a08",
            outline_width: 8, position: bottom, box: null, uppercase: false}
 publish:
   hashtags: ["#mythology", "#itihasa", "#chanakya", "#wisdom", "#animation", "#reels", "#hindistory"]
@@ -38,3 +38,14 @@ master: {drive: 1.05}
 # skill section 10 mood palette (mythology extension): the location library derives its palette roles from it (G9)
 direction: {light: upper-right, rim_color: "ffe2a8",
             mood_palette: {background: "f3d9a4", main: "b5542a", accent: "e8b83a"}}
+# Improvements (IMPROVEMENTS.md S1). Used ONLY by episodes with `craft_version: 2` (New reel and the pack importer
+# write it); older episodes ignore every number below and captions.mode, so they render exactly as before.
+# rhythm: shot length target / cap, longest gap between lines, longest end tail (seconds)
+rhythm: {avg_shot: 4.0, max_shot: 6.0, max_gap: 0.8, tail: 1.0}
+# hook: shot-1 length cap (s), minimum face mood, shot-1 camera move, default hook-card style
+hook: {max_len: 3.0, min_mood: non-neutral, camera: slow-push, text_style: none}
+# edit_budget: zoom punches per second, freeze frames per reel, meme sound effects per reel
+edit_budget: {zoom_punch_per_s: 0.0, freeze_max: 0, meme_sfx: 0}
+loop: false
+# craft: overshoot and squash fractions, body on twos, idle camera drift (px at 1080 wide)
+craft: {overshoot: 0.05, squash: 0.0, on_twos: false, drift_px: 2}

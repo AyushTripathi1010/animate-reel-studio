@@ -134,6 +134,18 @@ def options_block():
         d = presets.load_preset(g, ROOT).get("direction") or {}
         out.append(f"- `{g}`: " + (", ".join(f"`{k}`" for k in sorted(d)) or "(engine defaults)"))
     out.append("")
+    out.append("**Genre craft numbers (`presets/<genre>.yaml`; used only with `craft_version: 2`):**")
+    out.append("")
+    for g in presets.list_presets(ROOT):
+        c = presets.craft_settings(presets.load_preset(g, ROOT), {"craft_version": presets.CRAFT_VERSION})
+
+        def fm(d):
+            return ", ".join(f"{k} {'null' if v is None else str(v).lower() if isinstance(v, bool) else v}"
+                             for k, v in d.items())
+        out.append(f"- `{g}`: rhythm {{{fm(c['rhythm'])}}}; hook {{{fm(c['hook'])}}}; edit_budget "
+                   f"{{{fm(c['edit_budget'])}}}; loop {str(c['loop']).lower()}; captions.mode {c['captions_mode']}; "
+                   f"craft {{{fm(c['craft'])}}}")
+    out.append("")
     out.append("**Characters shipped in characters/:** " + ", ".join(
         f"`{c}`" for c in __import__("engine.characters", fromlist=["x"]).list_characters(ROOT)))
     return "\n".join(out)

@@ -26,7 +26,7 @@ shot_defaults: {type: close-up, camera: static}
 transitions: {default: whoosh-cut, sfx: {whoosh-cut: whoosh, flash: sparkle, iris: pop}, sfx_offset: -0.1}
 zoom_punch: {strength: 0.1, duration: 0.2, drift: 0.01}
 voice_hints: ["Big, clear, friendly voices", "Exaggerate surprise and joy", "Slow enough for small kids to follow"]
-captions: {font: "Kohinoor Devanagari", latin_font: "Arial Rounded MT Bold", font_size: 58, color: "ffffff",
+captions: {mode: words, font: "Kohinoor Devanagari", latin_font: "Arial Rounded MT Bold", font_size: 58, color: "ffffff",
            outline: "1565c0", outline_width: 10, position: bottom, box: null, uppercase: false}
 publish:
   hashtags: ["#kids", "#kidsstories", "#cartoon", "#animation", "#reels", "#moralstory"]
@@ -34,3 +34,14 @@ publish:
 master: {drive: 1.05}
 # skill section 10 mood palette: the location library derives its default palette roles from it (G9)
 direction: {mood_palette: {background: "bdebff", main: "6ccb5f", accent: "ff8a3d"}}
+# Improvements (IMPROVEMENTS.md S1). Used ONLY by episodes with `craft_version: 2` (New reel and the pack importer
+# write it); older episodes ignore every number below and captions.mode, so they render exactly as before.
+# rhythm: shot length target / cap, longest gap between lines, longest end tail (seconds)
+rhythm: {avg_shot: 2.5, max_shot: 3.5, max_gap: 0.5, tail: 0.8}
+# hook: shot-1 length cap (s), minimum face mood, shot-1 camera move, default hook-card style
+hook: {max_len: 2.0, min_mood: non-neutral, camera: punch-in, text_style: question}
+# edit_budget: zoom punches per second, freeze frames per reel, meme sound effects per reel
+edit_budget: {zoom_punch_per_s: 0.15, freeze_max: 1, meme_sfx: 3}
+loop: true
+# craft: overshoot and squash fractions, body on twos, idle camera drift (px at 1080 wide)
+craft: {overshoot: 0.12, squash: 0.1, on_twos: true, drift_px: 3}

@@ -32,7 +32,7 @@ shot_defaults: {type: close-up, camera: push-in}
 transitions: {default: cut, sfx: {whoosh-cut: whoosh, glitch: glitch, flash: hit}, sfx_offset: -0.05}
 zoom_punch: {strength: 0.08, duration: 0.15, drift: 0.015}
 voice_hints: ["Low and controlled; tension, not shouting", "Clip the ends of sentences", "Reveal lines: a beat of silence first"]
-captions: {font: "Kohinoor Devanagari", latin_font: "Helvetica Neue", font_size: 48, color: "ffffff", outline: "000000",
+captions: {mode: line, font: "Kohinoor Devanagari", latin_font: "Helvetica Neue", font_size: 48, color: "ffffff", outline: "000000",
            outline_width: 7, position: bottom, box: null, uppercase: true}
 publish:
   hashtags: ["#thriller", "#suspense", "#mystery", "#animation", "#reels", "#hindistory"]
@@ -40,3 +40,14 @@ publish:
 master: {drive: 1.15}
 # skill section 10 mood palette: the location library derives its default palette roles from it (G9)
 direction: {mood_palette: {background: "101820", main: "2f6f7e", accent: "f2a93b"}}
+# Improvements (IMPROVEMENTS.md S1). Used ONLY by episodes with `craft_version: 2` (New reel and the pack importer
+# write it); older episodes ignore every number below and captions.mode, so they render exactly as before.
+# rhythm: shot length target / cap, longest gap between lines, longest end tail (seconds)
+rhythm: {avg_shot: 2.5, max_shot: 4.0, max_gap: 0.8, tail: 0.8}
+# hook: shot-1 length cap (s), minimum face mood, shot-1 camera move, default hook-card style
+hook: {max_len: 2.0, min_mood: strong, camera: punch-in, text_style: warning}
+# edit_budget: zoom punches per second, freeze frames per reel, meme sound effects per reel
+edit_budget: {zoom_punch_per_s: 0.1, freeze_max: 1, meme_sfx: 0}
+loop: false
+# craft: overshoot and squash fractions, body on twos, idle camera drift (px at 1080 wide)
+craft: {overshoot: 0.06, squash: 0.04, on_twos: false, drift_px: 2}

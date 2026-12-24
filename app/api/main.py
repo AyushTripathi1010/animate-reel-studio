@@ -750,7 +750,10 @@ def get_preset(name: str):
 @app.put("/api/presets/{name}")
 def put_preset(name: str, data: dict = Body(...)):
     check_slug(name, "preset name")
-    eng.rooted("presets", "save_preset")(name, data)
+    try:
+        eng.rooted("presets", "save_preset")(name, data)
+    except ValueError as e:      # presets.PresetError: bad name or bad craft numbers
+        raise HTTPException(400, str(e))
     for eid in store.list_episode_ids():
         director.kick(eid)
     return {"saved": name}
@@ -774,12 +777,20 @@ def list_episodes():
     return [store.episode_summary(e) for e in store.list_episode_ids()]
 
 
+def _craft_version() -> int:
+    """The craft version a NEW reel gets (engine presets.CRAFT_VERSION): turns every improvement on for it."""
+    from . import pack_vocab
+    return pack_vocab.craft_version()
+
+
 @app.post("/api/episodes")
 def create_episode(req: NewEpisode):
     eid = check_slug(req.id or packs.slugify(req.title, "episode"), "episode id")
     if store.episode_file(eid):
         raise HTTPException(409, f"Episode '{eid}' already exists")
-    data = {"format": 1, "id": eid, "title": req.title, "series": req.series or "", "part": req.part,
+    # craft_version (IMPROVEMENTS.md S1): a new episode gets every improvement; old episodes never get the key
+    data = {"format": 1, "craft_version": _craft_version(), "id": eid, "title": req.title, "series": req.series or "",
+            "part": req.part,
             "genre": req.genre, "language": req.language, "target_seconds": req.target_seconds,
             "captions": req.captions, "characters": [check_slug(c, "character id") for c in req.characters],
             "shots": []}
@@ -1109,8 +1120,8 @@ def create_reel(req: NewReel):
     warnings: list[str] = []
     for eid, lang in zip(ids, langs):
         title = req.title.strip() + (f" · {lang.title()}" if len(langs) > 1 else "")
-        data = {"format": 1, "id": eid, "title": title, "genre": genre, "language": lang, "characters": [],
-                "shots": []}
+        data = {"format": 1, "craft_version": _craft_version(), "id": eid, "title": title, "genre": genre,
+                "language": lang, "characters": [], "shots": []}
         warnings += [w for w in store.save_episode(data, eid) if not _empty_shots_warning(w)]
         reels.save_sidecar(eid, domain=req.domain, extras=picks)
         if req.notes.strip():
