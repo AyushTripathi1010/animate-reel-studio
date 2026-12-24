@@ -125,6 +125,11 @@ def actions(shot, d):
         else:
             at = max(0.0, float(tsec(a.get("at", 0.0), d) or 0.0))
         rec = {"kind": kind, "n": n, "at": at, "sfx": a.get("sfx", True) is not False}
+        if a.get("_clip"):
+            # Stage 0b: a contact verb written as a clip (`{clip: hug, who: [a, b]}`): its contact hands hand off
+            # from the arm the character draws without them (rig._own_arms). The verb syntax (`hug: [a, b]`,
+            # `give:`) keeps the hand-off it always had, so older episodes render exactly as before
+            rec["handoff"] = True
         if kind == "give":
             v = v if isinstance(v, dict) else {}
             rec.update(a=v.get("from"), b=v.get("to"), item=str(v.get("item", a.get("item", "phone"))))
@@ -369,7 +374,7 @@ def space(out, shot, d):
 # ------------------------------------------------------------------ per-frame state
 def _clear(st):
     for k in ("hand_to", "ext_grip", "act_gesture", "act_sit", "lean_add", "contact_layers", "_contact", "_hug",
-              "chair"):
+              "chair", "_handoff"):
         st.pop(k, None)
     if "_cc0" in st:                              # crouch as placed (contact actions bend knees per frame)
         for k, v in zip(("crouch", "stance_crouch"), st["_cc0"]):
@@ -488,6 +493,10 @@ def apply(out, shot, t, d, R=None, framed=False):
             s = _hug(a, A, B, t, Mf)
         else:
             s = _sit(a, A, t, d, acts)
+        if a.get("handoff"):
+            for st_ in (A, B):
+                if st_ is not None and st_.get("hand_to"):
+                    st_["_handoff"] = True       # (rig.make_pose own_to: the clip syntax's contact hand-off)
         if s is not None:
             states.append(s)
     for st in out:

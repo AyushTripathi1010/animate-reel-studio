@@ -523,7 +523,9 @@ How clips play:
   is measured there, not hanging), at least half its reach out in front of the shoulder, and never closer than the
   two bodies touching. The character whose hand lands on the partner is drawn in front of the partner for the whole shot, so
   the contact is seen (the hand never goes behind the head). The hit key (`hit:`) lies on an exact frame: the
-  contact pose, its sound and its fx (an impact star, a slap mark) are all there on that one frame.
+  contact pose, its sound and its fx (an impact star, a slap mark) are all there on that one frame. An actor too
+  short to reach the aimed point (a kid slapping a tall grown-up's cheek) hops up for the hit: it leaves the ground
+  just before the hit key, hangs on it and lands again, only as high as the point needs (at most half a leg).
 * **Elbows.** The elbow follows the hand continuously (a small 3D arm: a hand close to the body is held out in
   front, the elbow swivels through the camera instead of flipping sides). A key's `elbow:` (`down`, `out`, `in`,
   `up`, `back`) is the side the elbow prefers at that key. Between two keys the arm moves by rotation (the upper
@@ -531,8 +533,10 @@ How clips play:
   outside, never across the chest), so a hand dropping from the forehead swings down instead of the elbow sweeping
   across the body. At the start and end of a clip the arm turns from and back to exactly the arm the character
   draws without the clip (its own bend, an elbow tucked clear of a neighbour), so nothing jumps on any body.
-  Contact verbs (`hug`, `handshake`) hand over the same way, and the two characters of a two-person clip do not
-  push each other's elbows aside with the clip's own arms.
+  Contact verbs written as clips (`{clip: hug, who: [a, b]}`, `{clip: handshake, ...}`) hand over the same way;
+  the verb syntax (`hug: [a, b]`, `handshake:`, `give:`) keeps its own hand-over, so older episodes render exactly
+  as before. The two characters of a two-person clip do not push each other's elbows aside with the clip's own
+  arms, and the partner's near elbow stays tucked at its side while the other's arm is in its space.
 * **Item turn.** A key's `rot:` (radians) turns the held item; it is interpolated as written, so the sign picks
   the way round (ruler-hit raises the ruler with its tip turning up on the inside, `rot` negative, never across
   the student). A `home` key may carry `rot` too (`-6.283` = a full turn: hanging again, turned on round).

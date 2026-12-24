@@ -304,7 +304,9 @@ def test_clip_hand_off_and_return_have_no_pops_on_any_body(tmp_path, who, clip):
 @pytest.mark.parametrize("clip,a,b", [("ruler-hit", "chanakya", "riya"), ("ruler-hit", "principal", "chanakya"),
                                       ("ruler-hit", "dadi", "principal"), ("hug", "chanakya", "riya"),
                                       ("handshake", "sir", "chintu"), ("push", "sir", "chintu"),
-                                      ("slap", "bunty", "narrator"), ("push", "bunty", "narrator")])
+                                      ("slap", "bunty", "narrator"), ("push", "bunty", "narrator"),
+                                      ("slap", "riya", "chanakya"), ("push", "riya", "chanakya"),
+                                      ("ruler-hit", "riya", "chanakya")])
 def test_two_person_clips_have_no_pops_on_other_pairs(tmp_path, clip, a, b):
     """Contact hands start and end on the arm the character draws without the contact (its elbow tucked clear of
     the partner included), and a partner's clip arm does not sweep the other's clearance line over its elbow."""
@@ -343,3 +345,49 @@ def test_ruler_stays_clear_of_the_students_face(tmp_path):
         hk = min(_ch(frames[fh + k], "chanakya")["rig"]["j"]["hand"], key=lambda p: math.dist(p, hit))
         assert hk[1] > prev[1], k                             # the follow-through goes down, never back up
         prev = hk
+
+
+# ------------------------------------------------------------------ older episodes unchanged (gate 3)
+_V2_GOLD = Path(__file__).resolve().parent / "golden" / "v2_contact_frames.json"
+
+
+@pytest.mark.parametrize("ep", sorted(__import__("json").loads(_V2_GOLD.read_text())), ids=lambda p: Path(p).stem)
+def test_older_v2_episodes_render_bit_identical(ep):
+    """The verb syntax (`give:`, `handshake:`, `hug:`, `sit:` / `stand:`) and shots without clips draw exactly as
+    before Stage 0b: md5 of every 3rd frame (720 x 1280, mouth 0.3) of the contact shots of the samples, rendered by
+    the engine at 3f0216f. Clip-only behaviour (own-arm hand-off, verb-partner clearance, hops) must not reach them."""
+    import hashlib
+    import json
+    gold = json.loads(_V2_GOLD.read_text())[ep]
+    R = render.prepare(ROOT / ep)
+    ds = render.preview_lengths(R)
+    s = cairo.ImageSurface(cairo.FORMAT_RGB24, 720, 1280)
+    bad = []
+    for key, frames in sorted(gold.items()):
+        si = int(key.split("|")[0])
+        assert R["shots"][si].get("id") == key.split("|")[1]
+        for f, h in sorted(frames.items(), key=lambda kv: int(kv[0])):
+            render.draw_full_frame(s, R, si, int(f) / R["out"].fps, ds[si], .3, int(f))
+            s.flush()
+            if hashlib.md5(bytes(s.get_data())).hexdigest() != h:
+                bad.append((key, int(f)))
+    assert not bad, bad[:10]
+
+
+@pytest.mark.parametrize("a,b", [("chintu", "mummy"), ("chintu", "dadi"), ("chintu", "principal")])
+def test_a_short_slapper_hops_to_reach_a_tall_partners_cheek(tmp_path, a, b):
+    """A kid slapping a tall grown-up hops up for the hit (clips._hop_need): the hand lands on the cheek (inside the
+    face box, below the eyes), the feet leave the ground only around the hit, and nothing pops."""
+    R = _episode(tmp_path, [a, b], {"min_seconds": 2.6, "size": "two-shot", "cast": [{"who": a}, {"who": b}],
+                                    "action": [{"clip": "slap", "who": [a, b], "at": "0.4s"}]})
+    frames, d, fps = _render(R)
+    inst = clips.instances(R["shots"][0], d, fps)[0]
+    fh = round((inst["at"] + inst["e"]["hit"] * inst["dur"]) * fps)
+    v = _ch(frames[fh], b)
+    hand = min(_ch(frames[fh], a)["rig"]["j"]["hand"], key=lambda p: math.dist(p, v["rig"]["head"]))
+    assert _in(hand, v["face"]) and hand[1] > (v["eyes"][1] + v["eyes"][3]) / 2, (hand, v["face"])
+    assert _ch(frames[fh], a)["rig"]["air"]                              # off the ground at the hit
+    assert not _ch(frames[0], a)["rig"]["air"] and not _ch(frames[max(frames)], a)["rig"]["air"]
+    worst, bad = _pops(frames)
+    assert not bad, bad[:3]
+    assert not _strict_pops(frames), _strict_pops(frames)[:3]

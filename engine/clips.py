@@ -67,6 +67,12 @@ BLEND = .25                  # s: a loop / a played gesture blends in and out ov
 DEFAULT_DUR = 1.2
 SPACE = ("reach", "close", "none")
 VOICE_GAIN = 1.0
+# a two-person clip's actor whose aimed point on the partner (a tall partner's cheek) is above its reach hops up for
+# the hit: HOP_REACH of the arm's length is what the hop brings the point within, HOP_MAX leg lengths the highest it
+# goes; it leaves the ground HOP_UP of the clip before the hit, hangs HOP_HOLD and is down HOP_DOWN later
+HOP_REACH = .92
+HOP_MAX = .5
+HOP_UP, HOP_HOLD, HOP_DOWN = .12, .04, .16
 
 
 def _num(v, default=0.0, lo=None, hi=None):
@@ -861,11 +867,15 @@ def apply(out, shot, t, d, R=None, framed=False):
     pass gets it too). Idempotent: each pass restores what the previous one changed for this frame."""
     fps = float(R["out"].fps) if R and R.get("out") is not None else None
     token = (id(shot), round(float(t), 6))
-    for st in out:
-        _restore(st, token)
     insts = instances(shot, d, fps)
     if not insts:
         return []
+    # only the clips' own cast is saved / restored: anyone else (and every shot without clips) keeps exactly the
+    # state the other passes gave it (the eyeline aim's head pitch, its look), so older episodes render as before
+    involved = {w for inst in insts for w in inst["roles"].values()}
+    for st in out:
+        if st["who"] in involved:
+            _restore(st, token)
     by = {}
     for st in out:
         by.setdefault(st["who"], st)
@@ -937,6 +947,25 @@ def apply(out, shot, t, d, R=None, framed=False):
                 other = sts[e["roles"][1] if role == e["roles"][0] else e["roles"][0]]
             _apply_track(st, tr, inst, u, env, t, other, pending)
         states.append(rec)
+    # an actor too short to reach the aimed point on its partner hops up for the hit (rig: clip `hop`)
+    for inst in insts:
+        if inst["kind"] != "verb" or not inst["e"].get("hit"):
+            continue
+        uv = _u(inst, t)
+        if uv is None:
+            continue
+        for role, who in inst["roles"].items():
+            st = by.get(who)
+            other = by.get([w for r, w in inst["roles"].items() if r != role][0])
+            if st is None or other is None or st["C"]["kind"] != "human" or other["C"]["kind"] != "human":
+                continue
+            hu = _hop_u(uv[0], inst["e"]["hit"])
+            if hu <= 0:
+                continue
+            key = _hit_key(inst["e"], role)
+            need = _hop_need(st, other, key) if key is not None else 0.0
+            if need > 0:
+                st.setdefault("clip_kw", {})["hop"] = need * hu
     # partner anchors: resolved on the partner's posed skeleton (after its own clip state), through each
     # character's design -> frame matrix (exact on screen under S5 framing)
     if pending:
@@ -964,6 +993,50 @@ def apply(out, shot, t, d, R=None, framed=False):
             st["_acting_key"] = (st.get("_acting_key"), repr(_sig(st["clip_kw"])), st.get("mood"), st.get("hp"),
                                  repr(st.get("worn")))
     return states
+
+
+def _hit_key(e, role):
+    """The arm key of a verb role aimed at the partner nearest the hit (contact spacing measures it), or None."""
+    keys = [k for ks in ((e["tracks"].get(role) or {}).get("arms") or {}).values() for k in ks if k.get("partner")]
+    if not keys:
+        return None
+    hit = e.get("hit") or .5
+    return min(keys, key=lambda k_: abs(k_["u"] - hit))
+
+
+def _hop_u(u, hit):
+    """The hop's weight at clip time u: up over HOP_UP before the hit, held HOP_HOLD, down over HOP_DOWN."""
+    if u <= hit - HOP_UP or u >= hit + HOP_HOLD + HOP_DOWN:
+        return 0.0
+    if u < hit:
+        return _smooth((u - (hit - HOP_UP)) / HOP_UP)
+    if u <= hit + HOP_HOLD:
+        return 1.0
+    return 1.0 - _smooth((u - hit - HOP_HOLD) / HOP_DOWN)
+
+
+def _hop_need(A, B, key):
+    """Rig units actor A rises so that its aimed point on partner B (key: the hit key) lies within HOP_REACH of the
+    arm from its shoulder (both at rest, turned to each other as contact.space stands them; 0: within reach)."""
+    from . import contact
+    sg = 1.0 if B["root"][0] > A["root"][0] else -1.0          # the partner's side, seen from the actor
+    CA, CB, kA, kB = A["C"], B["C"], A["k"], B["k"]
+    _, JA = contact.rest_J(CA, contact.FACE_F * sg)
+    _, JB = contact.rest_J(CB, -contact.FACE_F * sg)
+    shx = (max if sg > 0 else min)(JA["sh"]["R"][0], JA["sh"]["L"][0])
+    sx, sy = A["root"][0] + shx * kA, A["root"][1] + JA["sh"]["R"][1] * kA
+    armB = "R" if (JB["sh"]["R"][0] - JB["sh"]["L"][0]) * -sg > 0 else "L"
+    pB = anchor(CB, JB, key["partner"], armB, -sg)
+    UB = _unit(CB, key["units"])
+    px = B["root"][0] + (pB[0] - sg * key["dx"] * UB) * kB
+    py = B["root"][1] + (pB[1] + key["dy"] * UB) * kB
+    up = sy - py                                                # the point's height over the shoulder
+    if up <= 0:
+        return 0.0
+    r = (CA["upper"] + CA["fore"]) * kA * HOP_REACH
+    hx = abs(px - sx)
+    need = up - math.sqrt(r * r - hx * hx) if hx < r else up
+    return max(0.0, min(need, HOP_MAX * CA["leg"] * kA)) / kA
 
 
 def _sig(ck):
@@ -1360,6 +1433,7 @@ def resolve_episode(ep, fps=None):
                         who = [roles.get(r) for r in e["roles"]]
                         na = {k: v for k, v in a.items() if k not in ("clip", "who", "roles", "with")}
                         na[e["builtin"]] = who
+                        na["_clip"] = cid        # the clip syntax: its arms hand off from the drawn own arm
                         acts[j] = na
                     elif e is not None and e["kind"] == "verb":
                         roles = verb_roles(a, e)

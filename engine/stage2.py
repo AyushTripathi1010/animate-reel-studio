@@ -641,7 +641,7 @@ def _clearance_lines(hum):
     two neighbours' reaches overlap, the gap between their bodies is split in proportion to the reaches (continuous
     with the no-overlap case, where the line is the neighbour's arm)."""
     res = {}
-    body, reach, reach_v = {}, {}, {}
+    body, reach, reach_v, shx = {}, {}, {}, {}
     for o in hum:
         af = o.get("act_from")
         if af and not 0.0 <= af["w"] <= 1.0:
@@ -660,6 +660,7 @@ def _clearance_lines(hum):
         b1 = max(a[2], max(sx) + w)
         ax = [p_[0] for s_ in "RL" for p_ in (J["elbow"][s_], J["hand"][s_])]
         body[id(o)] = (x + b0 * ko, x + b1 * ko)
+        shx[id(o)] = (min(sx), max(sx))
         reach[id(o)] = (max(0.0, b0 - (min(ax) - w)) * ko, max(0.0, (max(ax) + w) - b1) * ko)
         ck = o.get("clip_kw") or {}
         if o.get("_verb_with") and ck.get("arms"):
@@ -701,7 +702,15 @@ def _clearance_lines(hum):
                 near = theirs - sg * ex_t                           # their arm (or body) edge
             else:
                 near = mine + sg * max(0.0, gap) * ex_m / (ex_m + ex_t)    # the overlap split by reach
-            clear.setdefault(sg, []).append((near - x0) / k - sg * CLEAR_GAP * C["hand_r"])
+            v = (near - x0) / k - sg * CLEAR_GAP * C["hand_r"]
+            if pair:
+                # G15: a two-person clip's partner reaches into this character's space on purpose (a slap's hand on
+                # the cheek): the line towards it is never passed as an overlap (rig._clear_elbows passes a line
+                # inside the shoulder): it stops at the shoulder, so the near elbow stays tucked at the side while
+                # the partner's arm or a turn moves the line across it (no elbow out-tucked-out flip)
+                edge = shx[id(st)][1 if sg > 0 else 0]
+                v = edge + sg * max(sg * (v - edge), 1e-3)
+            clear.setdefault(sg, []).append(v)
         if clear:
             # nearest first; the rig skips a line it cannot clear (someone overlapping) and stops at the next
             res[id(st)] = {s_: tuple(round(v, 3) for v in sorted(vs, key=lambda v: s_ * v))
@@ -1000,6 +1009,8 @@ def _pose_kw(st):
               clear=st.get("clear"))
     if st.get("hand_to"):
         kw["hand_to"] = st["hand_to"]
+        if st.get("_handoff"):
+            kw["own_to"] = True              # Stage 0b clip-syntax contact verb: hand off from the drawn own arm
     if st.get("held_sides") and st["C"]["kind"] == "human":
         kw["held"] = dict(st["held_sides"])  # one item per hand: {R: cup, L: phone} (engine/items.py)
     if st.get("worn") and st["C"]["kind"] == "human":
@@ -1088,7 +1099,7 @@ def posed(st):
            tuple(sorted(st["clear"].items())) if st.get("clear") else None,
            repr((st.get("hand_to"), st.get("ext_grip"), st.get("act_gesture"),
                  sorted((st.get("act_sit") or {}).items()), st.get("lean_add"), st.get("grips"),
-                 st.get("held_sides"), st.get("worn"))),
+                 st.get("held_sides"), st.get("worn"), st.get("_handoff"))),
            st.get("_acting_key"), repr(st.get("clip_kw")) if st.get("clip_kw") else None)
     hit = st.get("_posed")
     if hit is not None and hit[0] == key:

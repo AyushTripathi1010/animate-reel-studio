@@ -342,6 +342,7 @@ def build(d):
 
 
 HIPK = .985                  # standing hip height as a share of the leg length (knees very slightly soft)
+HOP_TUCK = .25               # Stage 0b clip hop: the feet tuck up this share of the hop under the risen body
 SQUAT_K = .38                # Stage 0b: a full clip squat drops the hips this share of the leg below the stance
 
 
@@ -426,10 +427,14 @@ def make_pose(C, act=None, **kw):
     hto_ = kw.get("hand_to") or {}
     exact_ = [s_ for s_, v in hto_.items() if s_ in ("R", "L") and v is not None
               and not (len(v) > 4 and v[4]) and not (len(v) > 5 and v[5] is not None)]
-    if exact_ and C["kind"] == "human" and kw.get("own_to") is None:
-        # G15: the arms this character draws without its contact hands (the contact's hand-off reference)
-        kw0 = dict(kw, hand_to={s_: v for s_, v in hto_.items() if s_ not in exact_} or None)
-        kw = dict(kw, own_to=_own_arms(C, act, kw0, clip_arms=False))
+    if kw.get("own_to") is True:
+        # Stage 0b: asked for by a contact verb written as a clip (contact.actions `handoff`): the arms this
+        # character draws without its contact hands are the hand-off reference. Without the request (the verb
+        # syntax, `give:`) the contact hands keep their own elbow rule, as they always had
+        kw = dict(kw, own_to=None)
+        if exact_ and C["kind"] == "human":
+            kw0 = dict(kw, hand_to={s_: v for s_, v in hto_.items() if s_ not in exact_} or None)
+            kw = dict(kw, own_to=_own_arms(C, act, kw0, clip_arms=False))
     if not act or act.get("w") is None:
         return _make_pose(C, **kw)
     w = float(act["w"])
@@ -918,6 +923,14 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
             fx_, fy_ = pose["feet"][s_]
             pose["feet"][s_] = (fx_, fy_ - max(0.0, float(v)))
             pose["lift"][s_] = max(0.0, float(v))
+    hop_ = float((clip or {}).get("hop") or 0.0) if C["kind"] == "human" else 0.0
+    if hop_ > 0:
+        # Stage 0b: a clip actor hops (a short slapper reaching a tall partner's cheek, engine/clips.py): the whole
+        # body rises hop_ units, the feet tucked a little under it; the ground line stays (shadow, telemetry: air)
+        pose["rise"] = hop_
+        for s_ in list(pose["feet"]):
+            fx_, fy_ = pose["feet"][s_]
+            pose["feet"][s_] = (fx_, fy_ - hop_ * (1.0 + HOP_TUCK))
     pose["gesture"] = gesture
     pose["side"] = side
     if grips is not None:
@@ -2258,6 +2271,8 @@ def solve(C, pose):
     rt = (math.cos(ang), math.sin(ang))
     ground = pose.get("ground", 0.0)
     ankle_y = ground - C["ankle_h"]
+    if pose.get("rise"):
+        ankle_y -= pose["rise"]          # Stage 0b clip hop: the body off the ground line (the feet set with it)
     hip_h = C["leg"] * pose.get("hipk", HIPK) - pose.get("bob", 0.0)
     px = pose.get("x", 0.0) + pose.get("sway", 0.0)
     feet = pose.get("feet") or {"R": (px - 20, ankle_y), "L": (px + 20, ankle_y)}
