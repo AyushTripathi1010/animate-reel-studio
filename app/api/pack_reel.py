@@ -2094,7 +2094,7 @@ def lines_mode(lines: list, ctx: Ctx, where: str, rc: dict) -> list:
         if size in TWO_PERSON and not (to and to in scene_cast) and not others:
             size = "medium"
         addressee = to if to in scene_cast else (others[0] if others else None)
-        partners, verb_pair = [], False
+        partners, verb_pair, own_pair = [], False, False
         for a in p.get("action") or []:
             if isinstance(a.get("give"), dict):
                 partners += [a["give"].get("from"), a["give"].get("to")]
@@ -2103,11 +2103,15 @@ def lines_mode(lines: list, ctx: Ctx, where: str, rc: dict) -> list:
                     partners += a[kind]
             if clip_people(a):
                 verb_pair = True
+                own_pair = own_pair or spk in clip_people(a)
                 partners += clip_people(a)
         partners = [x for x in dict.fromkeys(partners) if x and x != spk]
-        if partners and size in ("close-up", "ecu", "insert") and not hint and spk:
+        if partners and not hint and spk and (size in ("close-up", "ecu", "insert") or (
+                own_pair and size in ("medium", "ots", "full"))):
             # a contact action needs both people in frame (A4); a two-person clip (a slap) lands on the partner's
-            # face, which an over-the-shoulder turns away: a two-shot shows the contact side by side
+            # face, which an over-the-shoulder turns away: a two-shot shows the contact side by side. The speaker's
+            # own two-person clip (a push, a slap, a ruler: a hand landing an arm away) is a two-shot whatever the
+            # line's mood: a medium frames one figure and would show the doer hitting empty air
             size, addressee = ("two-shot" if verb_pair else "ots"), partners[0]
         # cast (A5)
         if vo:

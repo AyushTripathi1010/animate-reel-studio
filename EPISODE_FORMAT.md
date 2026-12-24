@@ -554,7 +554,11 @@ action:
 A clip that holds an item brings its own default (drink: a cup, read: a book, bicep-curl: a dumbbell, sing: a mic)
 unless the character already holds one it accepts (`held: glass` + `do: [drink]` drinks from the glass). Thrown
 items (`throw-chappal`) fly with physics; worn items (`put-on-headphones`) stay on after the clip. `handshake` and
-`hug` as clips are the contact actions above. The legacy gestures `wave`, `clap`, `fist` and `scratch-head` are
+`hug` as clips are the contact actions above. A two-person clip keeps both people in the picture: a `medium` (or a
+shot with no size that reads as one) framed on one of the pair is drawn as the pair's two-shot, so a push, a slap
+or a ruler never lands on empty air (the camera record says `two-shot`; a `close-up` stays as written). In a
+two-shot the clip's partner is the second person framed. The older contact syntax (`hug: [a, b]`) frames as
+before. The legacy gestures `wave`, `clap`, `fist` and `scratch-head` are
 drawn from the same clip files (`cast[].gesture` is unchanged and looks exactly as before).
 
 How clips play:

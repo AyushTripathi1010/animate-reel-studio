@@ -209,10 +209,45 @@ def spec(shot):
     if not size:
         alias = TYPE_ALIAS.get(shot.get("type") or "close-up", {"size": "close-up"})
         size = alias["size"]
+    if size == "medium" and isinstance(shot.get("action"), list) and clip_partner(shot):
+        # a two-person clip (a push, a slap, a ruler: a hand landing on a partner an arm away; a hug) on the framed
+        # character: a medium frames one figure, so the doer would hit empty air or the partner's face would be cut
+        # by the frame edge. Framed as the pair's two-shot (the partner stays in)
+        size = "two-shot"
     cam = shot.get("camera") if isinstance(shot.get("camera"), dict) else {}
     return {"size": size, "angle": ang, "framing": "camera" if is_camera(shot) else "staged", "alias": alias,
             "roll": aopt.get("roll", cam.get("roll")), "keystone": aopt.get("keystone"),
             "lens": cam.get("lens"), "height": aopt.get("height")}
+
+
+def _focus_one(shot):
+    """The one character a shot is framed on: its focus when that names one person, else its speaker, else its first
+    cast member (as _focus picks)."""
+    f = shot.get("focus")
+    if isinstance(f, dict):
+        f = f.get("who")
+    if isinstance(f, list):
+        f = f[0] if len(f) == 1 else None
+    if isinstance(f, str):
+        return f
+    if shot.get("speaker"):
+        return shot["speaker"]
+    first = next((e for e in shot.get("cast") or [] if isinstance(e, dict) and e.get("who")), None)
+    return first["who"] if first else None
+
+
+def clip_partner(shot, who=None):
+    """The partner of the shot's framed character in a two-person clip (clip syntax), when both are in the cast."""
+    who = who or _focus_one(shot)
+    if not who:
+        return None
+    try:
+        from . import clips as clips_mod
+        p = clips_mod.verb_partner(shot, who)
+    except Exception:
+        return None
+    cast = {e.get("who") for e in shot.get("cast") or [] if isinstance(e, dict)}
+    return p if p and who in cast and p in cast else None
 
 
 def _focus(view, ids, speaker, size):
@@ -844,7 +879,19 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
         by_who.setdefault(cast_rest[i]["who"], cast_rest[i])
     who, part, detail = _focus(view, [w for w in ids if w != owner], shot.get("speaker") if shot.get("speaker") != owner
                                else None, sz)
-    if sz == "two-shot" and len(who) == 2 and not _explicit_pair(view):
+    vp_ = None
+    if sz == "two-shot" and who and not _explicit_pair(view) and isinstance(shot.get("action"), list):
+        # a two-person clip's partner is the pair (a push, a slap: the other person is where the hand lands)
+        try:
+            from . import clips as clips_mod
+            vp_ = clips_mod.verb_partner(shot, who[0])
+        except Exception:
+            vp_ = None
+        if vp_ in ids and vp_ != owner and vp_ != who[0]:
+            who = [who[0], vp_]
+        else:
+            vp_ = None
+    if sz == "two-shot" and len(who) == 2 and not _explicit_pair(view) and vp_ is None:
         # the default partner is the speaker's nearest neighbour in the same row (not the first cast entry, who may
         # stand at the far end: the pair would not fit the 9:16 width at a two-shot's face size; and not someone in
         # a back row, who would read as a small background figure next to the speaker)

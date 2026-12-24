@@ -16,7 +16,8 @@ of the cast (BODIES: normal, saree, kid, old, heavy and the detail tier) and mea
 * clips (every frame of the clip, a verb with PARTNER as its other role): no elbow / knee pops (rig_gate.limb_pops),
   bone lengths kept (rig_gate.limbs_attached), the performer's face and hands inside the frame, a held item on its
   holder's hand every frame, and in a verb the two faces never cover each other. A two-person clip is played in
-  every VERB_SETS location with the doer on the LEFT and mirrored on the RIGHT, and also fails on a camera that
+  every VERB_SETS location with the doer on the LEFT and mirrored on the RIGHT, as a two-shot and as a `medium` on
+  the doer (the pack importer's default size: the partner must stay drawn), and also fails on a camera that
   collapses (zoom under ZOOM_MIN, or under ZOOM_REL of the same shot without the clip), on either figure drawn
   smaller than FIG_MIN of the frame height, on a hit star away from the contact (STAR_R hand radii from the
   hand that lands, or from the palm a held item strikes) and on a struck item that misses the palm or runs on
@@ -63,6 +64,7 @@ FACE_ATTACH = ("head", "ears", "face", "mouth")        # worn items that belong 
 FACE_OK = {"mic", "lollipop", "whistle"}               # held items meant to be near the mouth
 HUG_FACES = .75                            # a hug's two heads side by side may share this much of the smaller face box
 VERB_SETS = ("home", "office", "street", "gym")        # a two-person clip is checked in each, doer left and right
+VERB_SIZES = ("two-shot", "medium")        # ... at each size (medium: the pack importer's default for a line)
 SIDES = ("left", "right")
 ZOOM_MIN = .5                              # a two-shot camera under this zoom has collapsed (two tiny figures)
 ZOOM_REL = .6                              # ... or under this share of the same shot's zoom without the clip
@@ -314,10 +316,10 @@ def _standalone(iid):
 
 
 # ------------------------------------------------------------------ clips
-def clip_episode(cid, who, location="home", side=None, partner=None):
-    """A one-shot episode playing clip cid by `who` -> (episode, at, dur, partner). A verb: a two-shot with the
-    partner (PARTNER by default); side: where the doer stands (left / right, the partner opposite; None: the cast
-    order places it)."""
+def clip_episode(cid, who, location="home", side=None, partner=None, size="two-shot"):
+    """A one-shot episode playing clip cid by `who` -> (episode, at, dur, partner). A verb: a shot of `size` (a
+    two-shot, or the pack importer's default `medium` on the doer, its speaker) with the partner (PARTNER by
+    default); side: where the doer stands (left / right, the partner opposite; None: the cast order places it)."""
     from . import clips
     e = clips.get(cid)
     at = .4
@@ -328,8 +330,10 @@ def clip_episode(cid, who, location="home", side=None, partner=None):
             cast[0]["position"] = side
             cast[1]["position"] = "right" if side == "left" else "left"
         action = [{"clip": cid, "who": [cast[0]["who"], cast[1]["who"]], "at": f"{at}s"}]
-        return (_ep(cast, size="two-shot", location=location, seconds=at + dur + .6, action=action), at, dur,
-                cast[1]["who"])
+        ep = _ep(cast, size=size, location=location, seconds=at + dur + .6, action=action)
+        if size != "two-shot":
+            ep["shots"][0]["focus"] = who           # a medium frames the doer (a pack line's speaker)
+        return ep, at, dur, cast[1]["who"]
     dur = e["cycle"] * 2 if e["kind"] in ("loop", "gesture") else e["dur"]
     cast = [{"who": who, "do": [{"clip": cid, "at": f"{at}s", "dur": f"{dur}s"}]}]
     return _ep(cast, size="full", seconds=at + dur + .6), at, dur, None
@@ -474,21 +478,24 @@ def check_hit(R, rec, who, partner, cid, f):
 
 
 def clip_cases(cid):
-    """[(location, side)] a clip is checked in: a two-person clip in every VERB_SETS location with the doer on each
-    side; a one-person clip at home."""
+    """[(location, side, size)] a clip is checked in: a two-person clip in every VERB_SETS location with the doer on
+    each side, as a two-shot and as VERB_SIZES' other sizes (the pack importer's default `medium`: the partner must
+    stay drawn); a one-person clip at home."""
     from . import clips
     if clips.get(cid)["kind"] == "verb":
-        return [(loc, side) for loc in VERB_SETS for side in SIDES]
-    return [("home", None)]
+        return [(loc, side, sz) for sz in VERB_SIZES for loc in VERB_SETS for side in SIDES]
+    return [("home", None, "full")]
 
 
 def run_clip(cid, bodies, cols=6, every=1, cases=None):
     from . import clips
     out = []
     e = clips.get(cid)
-    for loc, side in (cases or clip_cases(cid)):
+    for case_ in (cases or clip_cases(cid)):
+        loc, side = case_[0], case_[1]
+        size = case_[2] if len(case_) > 2 else ("two-shot" if e["kind"] == "verb" else "full")
         for body, who in bodies.items():
-            ep, at, dur, partner = clip_episode(cid, who, loc, side)
+            ep, at, dur, partner = clip_episode(cid, who, loc, side, size=size)
             R = prepare(ep)
             fps = R["out"].fps
             f0, f1 = int(round(max(0.0, at - .1) * fps)), int(round((at + dur + .1) * fps))
@@ -512,16 +519,18 @@ def run_clip(cid, bodies, cols=6, every=1, cases=None):
                     tiles.append((f / fps, s))
             bad = check_clip(frames, who, partner, face_cover=HUG_FACES if e.get("space") == "close" else .5)
             if e["kind"] == "verb":
-                ep0 = dict(ep, shots=[{k: v for k, v in ep["shots"][0].items() if k != "action"}])
+                # the same pair's two-shot without the clip (a medium of one figure is no measure for a pair)
+                ep0 = dict(ep, shots=[{**{k: v for k, v in ep["shots"][0].items() if k != "action"},
+                                       "size": "two-shot"}])
                 R0 = prepare(ep0)
                 _, rec0 = frame(R0, .5)
                 bad += check_pair_camera(frames, who, partner, float((rec0.get("cam") or {}).get("zoom") or 0.0))
                 if hit_rec is not None:
                     bad += check_hit(R, hit_rec, who, partner, cid, fh)
-            case = f"{loc}, doer {side}" if side else ""
+            case = (f"{loc}, doer {side}" + (f", {size}" if size != "two-shot" else "")) if side else ""
             out.append({"kind": "clip", "id": cid, "body": body, "who": who, "partner": partner, "ok": not bad,
                         "fail": bad, "tiles": tiles[:cols], "frames": len(frames), "case": case,
-                        "location": loc, "side": side})
+                        "location": loc, "side": side, "size": size})
     return out
 
 
@@ -657,16 +666,18 @@ def sheets(results, out_dir):
             paths.append(_sheet([(k, v) for k, v in rows.items()], f"item {iid}", out_dir / "items" / f"{iid}.png"))
         elif kind == "clip":
             # one sheet per location (a two-person clip: the doer left and right on every body)
+            # (and per size: a medium's sheet is <id>@<location>-medium)
             by_loc = {}
             for r in rs:
-                by_loc.setdefault(r.get("location") or "home", []).append(r)
-            for loc, rl in by_loc.items():
+                sz = r.get("size") if r.get("size") not in (None, "two-shot", "full") else ""
+                by_loc.setdefault((r.get("location") or "home", sz), []).append(r)
+            for (loc, sz), rl in by_loc.items():
                 rows = [(r["body"] + (f" ({r['who']}, doer {r['side']})" if r.get("side") else ""),
                          [(f"t={t:.2f}", s, r["fail"] if j == 0 else []) for j, (t, s) in enumerate(r["tiles"])])
                         for r in rl]
-                name = iid if loc == "home" else f"{iid}@{loc}"
-                paths.append(_sheet(rows, f"clip {iid}" + (f" in {loc}" if len(by_loc) > 1 else ""),
-                                    out_dir / "clips" / f"{name}.png"))
+                name = (iid if loc == "home" else f"{iid}@{loc}") + (f"-{sz}" if sz else "")
+                paths.append(_sheet(rows, f"clip {iid}" + (f" in {loc}" if len(by_loc) > 1 else "")
+                                    + (f", {sz}" if sz else ""), out_dir / "clips" / f"{name}.png"))
         elif kind == "mark":
             rows = {}
             for r in rs:

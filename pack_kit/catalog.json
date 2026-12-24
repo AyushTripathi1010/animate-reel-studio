@@ -1,6 +1,6 @@
 {
  "catalog": 1,
- "version": "fce952",
+ "version": "dac5b1",
  "reelpack": 3,
  "limits": {
   "reels": 12,
@@ -4455,7 +4455,7 @@
    ],
    "syntax": {
     "do": "cast `do: [drink, {clip: chew, at: 1.2s, dur: 2s}, {clip: wave, at: 3s}]` (one person; any gesture name plays once with anticipation and settle)",
-    "verb": "shot `action: [{clip: slap, who: [pappu, bunty], at: 0.6s}]` (who: [first role, second role]) or `roles: {slapper: pappu, victim: bunty}`"
+    "verb": "shot `action: [{clip: slap, who: [pappu, bunty], at: 0.6s}]` (who: [first role, second role]) or `roles: {slapper: pappu, victim: bunty}`; both people stay in the picture (a line with one is framed as their two-shot, any mood)"
    },
    "registry": 34
   },

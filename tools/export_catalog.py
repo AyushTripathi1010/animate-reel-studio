@@ -266,7 +266,8 @@ def _clips_caps() -> dict:
             "syntax": {"do": "cast `do: [drink, {clip: chew, at: 1.2s, dur: 2s}, {clip: wave, at: 3s}]` (one person; "
                              "any gesture name plays once with anticipation and settle)",
                        "verb": "shot `action: [{clip: slap, who: [pappu, bunty], at: 0.6s}]` (who: [first role, "
-                               "second role]) or `roles: {slapper: pappu, victim: bunty}`"},
+                               "second role]) or `roles: {slapper: pappu, victim: bunty}`; both people stay in the picture (a "
+                               "line with one is framed as their two-shot, any mood)"},
             "registry": len(library.load("clips"))}
 
 

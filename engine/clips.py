@@ -1689,6 +1689,28 @@ def space_acts(shot, d):
     return out
 
 
+def verb_partner(shot, who, spaces=None):
+    """The partner `who` meets in a two-person clip verb of the shot (`action: [{clip: push, who: [a, b]}]`), or None.
+    spaces: only verbs of these contact spaces (("reach",): a push, a slap, a ruler, a handshake, done at arm's
+    length). A built-in verb written in the clip syntax counts in its prepared form too ({hug: [a, b], _clip: hug});
+    the older contact syntax ({hug: [a, b]} alone) does not. The framing keeps that partner in a shot framed on
+    `who` (framing.spec, _solve)."""
+    acts = shot.get("action") if isinstance(shot.get("action"), list) else []
+    for a in acts:
+        if not isinstance(a, dict) or not (a.get("clip") or a.get("_clip")):
+            continue
+        cid, _ = resolve(a.get("clip") or a.get("_clip"))
+        e = get(cid) if cid else None
+        if e is None or e["kind"] != "verb" or (spaces and e["space"] not in spaces):
+            continue
+        if not a.get("clip") and e.get("builtin") and isinstance(a.get(e["builtin"]), list):
+            a = {"who": a[e["builtin"]]}
+        roles = verb_roles(a, e)
+        if roles and who in roles.values():
+            return [w for w in roles.values() if w != who][0]
+    return None
+
+
 def look_windows(shot, who, d):
     out = []
     for inst in instances(shot, d):

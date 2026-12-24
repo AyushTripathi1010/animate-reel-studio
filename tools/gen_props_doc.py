@@ -72,7 +72,8 @@ def build():
     rows = clips.catalog()
     for title, kinds, how in (("One-person actions", ("move", "gesture"), "cast `do: [<name>]`, played once"),
                               ("Loops", ("loop",), "cast `do: [{clip: <name>, dur: 2s}]`, repeated"),
-                              ("Two-person actions", ("verb",), "shot `action: [{clip: <name>, who: [a, b]}]`")):
+                              ("Two-person actions", ("verb",), "shot `action: [{clip: <name>, who: [a, b]}]`; both people are always "
+                               "in the picture (a medium on one of them becomes their two-shot)")):
         L += ["", f"## {title}", "", how + ".", "", "| name | what happens | also called | uses |", "|---|---|---|---|"]
         for r in rows:
             if r["kind"] in kinds:
@@ -102,8 +103,9 @@ def build():
           "Every name above is checked on every body type by the roster check, which draws contact sheets and flags "
           "problems by itself (an item off the hand, a limb jump, a hand out of the frame, a mark away from the face, "
           "a back view off the floor). A two-person action (slap, push, ruler hit, hug, handshake) is also played in "
-          f"{', '.join(roster_gate.VERB_SETS)} with the doer on the left and on the right, and fails when the camera "
-          "collapses, someone is drawn too small, the hit star misses the contact, a slap misses the cheek or a ruler "
+          f"{', '.join(roster_gate.VERB_SETS)} with the doer on the left and on the right, as a two-shot and as a "
+          "medium (the size a pack line gets by default), and fails when the camera collapses, the partner is not "
+          "drawn, someone is drawn too small, the hit star misses the contact, a slap misses the cheek or a ruler "
           "misses the palm:", "",
           "```", "app-env/bin/python tools/roster_check.py --out videos/roster            # everything",
           "app-env/bin/python tools/roster_check.py --what items --only matka --out videos/roster",

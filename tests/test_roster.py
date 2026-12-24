@@ -310,10 +310,13 @@ def test_two_person_clips_are_checked_mirrored_in_four_sets():
     for cid in clips.ids():
         cases = rg.clip_cases(cid)
         if clips.get(cid)["kind"] == "verb":
-            assert {loc for loc, _ in cases} >= {"home", "office", "street", "gym"}, cid
-            assert {s for _, s in cases} == {"left", "right"}, cid
+            assert {loc for loc, _, _ in cases} >= {"home", "office", "street", "gym"}, cid
+            assert {s for _, s, _ in cases} == {"left", "right"}, cid
+            # ... as a two-shot and at the pack importer's default size, each location both sides
+            assert {sz for _, _, sz in cases} >= {"two-shot", "medium"}, cid
+            assert len(cases) == len(set(cases)) == 4 * 2 * len(rg.VERB_SIZES), cid
         else:
-            assert cases == [("home", None)], cid
+            assert cases == [("home", None, "full")], cid
 
 
 def test_the_roster_check_fails_a_collapsed_camera(monkeypatch):
@@ -405,3 +408,79 @@ def test_a_reach_clip_two_shot_in_a_data_root_without_the_location(real_root, ci
         assert rec["cam"]["zoom"] > .75, (loc, rec["cam"]["zoom"])
         for c in rec["chars"]:
             assert c["body"][3] - c["body"][1] > .3 * 320, (loc, c["id"], c["body"])
+
+
+# ------------------------------------------------------------------ Roster gate 6: a two-person clip in a medium
+def _drawn(R, si, t, d):
+    import cairo
+    from engine import render
+    s = cairo.ImageSurface(cairo.FORMAT_RGB24, 180, 320)
+    rec = {}
+    render.draw_full_frame(s, R, si, t, d, 0.0, int(t * 30), rec)
+    return {c["id"] for c in rec.get("chars", []) if not c.get("offscreen")}, rec
+
+
+@pytest.mark.parametrize("cid", ["push", "slap", "ruler-hit", "handshake", "hug"])
+def test_a_two_person_clip_in_a_medium_keeps_the_partner(cid):
+    """Gate: a medium frames one figure, so a push / slap / ruler written at `size: medium` hit empty air (the
+    partner off screen). A two-person clip on the framed character makes the medium the pair's two-shot."""
+    from engine import framing
+    for side in ("left", "right"):
+        for loc in ("office", "street"):
+            ep, at, dur, p = rg.clip_episode(cid, "riya", loc, side, partner="bunty", size="medium")
+            assert framing.spec(ep["shots"][0])["size"] == "two-shot"
+            R = rg.prepare(ep)
+            for t in (at + .05, at + dur * .5):
+                _, rec = rg.frame(R, t)
+                drawn = {c["id"] for c in rec["chars"] if not c.get("offscreen")}
+                assert drawn == {"riya", "bunty"}, (cid, side, loc, drawn)
+                for c in rec["chars"]:
+                    assert c["body"][3] - c["body"][1] > rg.FIG_MIN * rg.TH, (cid, side, loc, c["id"])
+
+
+def test_a_medium_without_a_clip_or_with_the_older_contact_syntax_is_unchanged():
+    from engine import framing
+    sh = {"size": "medium", "speaker": "riya", "cast": [{"who": "riya"}, {"who": "bunty"}]}
+    assert framing.spec(sh)["size"] == "medium"
+    assert framing.spec(dict(sh, action=[{"hug": ["riya", "bunty"]}]))["size"] == "medium"
+    # a clip between two other people does not move a medium on riya
+    sh3 = dict(sh, cast=sh["cast"] + [{"who": "pappu"}], action=[{"clip": "push", "who": ["pappu", "bunty"]}])
+    assert framing.spec(sh3)["size"] == "medium"
+    assert framing.spec(dict(sh3, action=[{"clip": "push", "who": ["bunty", "riya"]}]))["size"] == "two-shot"
+
+
+def test_the_roster_check_fails_a_medium_that_loses_the_partner(monkeypatch):
+    """The roster plays every two-person clip at the importer's default `medium` too: with the old framing (a
+    medium on the doer alone) the partner is not drawn and the case fails by itself."""
+    from engine import framing
+    ok = rg.run_clip("push", {"normal": "riya"}, cols=2, every=3, cases=[("office", "right", "medium")])
+    assert ok[0]["ok"], ok[0]["fail"]
+    monkeypatch.setattr(framing, "clip_partner", lambda shot, who=None: None)
+    bad = rg.run_clip("push", {"normal": "riya"}, cols=2, every=3, cases=[("office", "right", "medium")])
+    assert any("not drawn" in f for f in bad[0]["fail"]), bad[0]["fail"]
+
+
+@pytest.mark.parametrize("emotion,size", [("happy", None), ("smug", None), ("stern", "medium"), ("calm", None)])
+@pytest.mark.parametrize("cid,alias", [("push", "dhakka"), ("slap", "thappad"), ("ruler-hit", "ruler-maar")])
+def test_pack_import_clip_line_of_any_mood_shows_both(real_root, cid, alias, emotion, size):
+    """Gate: a non-angry line with the speaker's own two-person clip stayed `medium` (only the doer drawn). Any mood
+    with no size gives a two-shot; a written `medium` keeps the partner drawn (engine)."""
+    from test_pack_v3 import episodes, mini
+    from app.api import pack_v3
+    from engine import render
+    reel = ("locations: [office]\nlines:\n"
+            "  - {speaker: bunty, text: \"Aaj toh kaam nahi hoga yaar.\", emotion: idle, with: [riya]}\n"
+            "  - {speaker: riya, text: \"Chalo, kaam karo abhi!\", emotion: " + emotion + ", to: bunty,"
+            + (f" size: {size}," if size else "") +
+            " action: {clip: " + alias + ", who: [riya, bunty], at: \"0.3s\"}}\n")
+    rep = pack_v3.submit_text(mini(reel))
+    assert rep["status"] == "ok" and rep["counts"]["E"] == 0, rep["items"]
+    ep = episodes(rep)["hinglish"]
+    si, sh = next((i, s) for i, s in enumerate(ep["shots"]) if any(a.get("clip") == cid for a in s.get("action") or []))
+    assert {c["who"] for c in sh["cast"]} == {"riya", "bunty"}
+    assert sh["size"] == (size or "two-shot")
+    R = render.prepare(copy.deepcopy(ep), real_root)
+    d = render.preview_lengths(R)[si]
+    for t in (.35, d / 2):
+        drawn, _ = _drawn(R, si, t, d)
+        assert drawn == {"riya", "bunty"}, (t, drawn)
