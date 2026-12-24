@@ -1,6 +1,6 @@
 {
  "catalog": 1,
- "version": "5c1fa2",
+ "version": "1b13c1",
  "reelpack": 3,
  "limits": {
   "reels": 12,
@@ -3704,7 +3704,7 @@
      },
      "hook": {
       "max_len": 3.0,
-      "min_mood": "non-neutral",
+      "min_mood": "reverent",
       "camera": "slow-push",
       "text_style": "none"
      },

@@ -164,7 +164,7 @@ the genre preset (`presets/<genre>.yaml`), so a new genre is one YAML file and a
 | preset key | meaning (seconds unless noted) |
 |---|---|
 | `rhythm: {avg_shot, max_shot, max_gap, tail}` | shot length target and cap, longest silence between two lines, longest time after the last line or hit (`pacing.tail` stays the per-shot hold) |
-| `hook: {max_len, min_mood, camera, text_style}` | shot 1: length cap, face mood (`any`, `non-neutral`, `strong`), camera move, default hook-card style (`none`, `pov`, `question`, `stat`, `warning`) |
+| `hook: {max_len, min_mood, camera, text_style}` | shot 1: length cap, face mood (`any`, `non-neutral`, `strong`, `reverent`: a deity or revered character may open calm, serene or blessing, never shocked; anyone else needs a non-neutral face), camera move, default hook-card style (`none`, `pov`, `question`, `stat`, `warning`) |
 | `edit_budget: {zoom_punch_per_s, freeze_max, meme_sfx}` | meme edits allowed: zoom punches per second, freeze frames per reel, meme sound effects per reel (`null` = no cap, `0` = none) |
 | `loop` | `true` / `false`: the episode's `loop` default when the episode has none |
 | `captions.mode` | `line` (one caption per line) or `words` (1-3 word groups; drawn as `line` until the words track is built) |
@@ -946,7 +946,7 @@ Every key the engine reads, set by set (any other key is reported as unknown):
 - `horror`: rhythm {avg_shot 3.5, max_shot 5.0, max_gap 1.5, tail 1.0}; hook {max_len 3.0, min_mood any, camera slow-push, text_style warning}; edit_budget {zoom_punch_per_s 0.0, freeze_max 0, meme_sfx 0}; loop false; captions.mode line; craft {overshoot 0.0, squash 0.0, on_twos false, drift_px 2}
 - `kids`: rhythm {avg_shot 2.5, max_shot 3.5, max_gap 0.5, tail 0.8}; hook {max_len 2.0, min_mood non-neutral, camera punch-in, text_style question}; edit_budget {zoom_punch_per_s 0.15, freeze_max 1, meme_sfx 3}; loop true; captions.mode words; craft {overshoot 0.12, squash 0.1, on_twos true, drift_px 3}
 - `motivational`: rhythm {avg_shot 3.5, max_shot 5.0, max_gap 0.6, tail 1.0}; hook {max_len 2.5, min_mood strong, camera slow-push, text_style question}; edit_budget {zoom_punch_per_s 0.1, freeze_max 0, meme_sfx 0}; loop false; captions.mode words; craft {overshoot 0.06, squash 0.04, on_twos false, drift_px 2}
-- `mythology`: rhythm {avg_shot 4.0, max_shot 6.0, max_gap 0.8, tail 1.0}; hook {max_len 3.0, min_mood non-neutral, camera slow-push, text_style none}; edit_budget {zoom_punch_per_s 0.0, freeze_max 0, meme_sfx 0}; loop false; captions.mode line; craft {overshoot 0.05, squash 0.0, on_twos false, drift_px 2}
+- `mythology`: rhythm {avg_shot 4.0, max_shot 6.0, max_gap 0.8, tail 1.0}; hook {max_len 3.0, min_mood reverent, camera slow-push, text_style none}; edit_budget {zoom_punch_per_s 0.0, freeze_max 0, meme_sfx 0}; loop false; captions.mode line; craft {overshoot 0.05, squash 0.0, on_twos false, drift_px 2}
 - `romance`: rhythm {avg_shot 3.0, max_shot 4.5, max_gap 0.8, tail 1.0}; hook {max_len 2.5, min_mood non-neutral, camera slow-push, text_style pov}; edit_budget {zoom_punch_per_s 0.08, freeze_max 1, meme_sfx 1}; loop false; captions.mode line; craft {overshoot 0.08, squash 0.04, on_twos false, drift_px 2}
 - `thriller`: rhythm {avg_shot 2.5, max_shot 4.0, max_gap 0.8, tail 0.8}; hook {max_len 2.0, min_mood strong, camera punch-in, text_style warning}; edit_budget {zoom_punch_per_s 0.1, freeze_max 1, meme_sfx 0}; loop false; captions.mode line; craft {overshoot 0.06, squash 0.04, on_twos false, drift_px 2}
 

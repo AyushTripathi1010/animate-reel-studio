@@ -51,7 +51,9 @@ DEFAULT_PRESET = {
 # craft_settings(preset, episode), never from the preset directly.
 CRAFT_VERSION = 2            # newest craft version: what New reel and the pack importer write
 CRAFT_VERSIONS = (1, 2)
-HOOK_MOODS = ("any", "non-neutral", "strong")
+# reverent (mythology, sensitivity_rules F9): a deity or revered character's shot-1 face counts when it is calm,
+# serene, meditative or blessing (never a shocked or meme face); any other character needs a non-neutral face.
+HOOK_MOODS = ("any", "non-neutral", "strong", "reverent")
 HOOK_TEXT_STYLES = ("none", "pov", "question", "stat", "warning")
 CAPTION_MODES = ("line", "words")
 # Today's behaviour: null = no limit / the engine's built-in amount; 0 / false = off.
@@ -60,7 +62,7 @@ CRAFT_DEFAULTS = {
     # max_gap: longest silence between two lines (S2); tail: longest time after the last line or hit (S2). Not the
     # same as pacing.tail, which is the per-shot hold after a line.
     "rhythm": {"avg_shot": None, "max_shot": None, "max_gap": None, "tail": None},
-    # shot 1 (B2): max_len seconds, min_mood (any / non-neutral / strong), camera (a camera move for shot 1, e.g.
+    # shot 1 (B2): max_len seconds, min_mood (any / non-neutral / strong / reverent), camera (a camera move for shot 1, e.g.
     # punch-in), text_style (none / pov / question / stat / warning: the default hook card style)
     "hook": {"max_len": None, "min_mood": "any", "camera": None, "text_style": "none"},
     # meme edit-grammar budget (S6): zoom punches per second of reel, freeze frames per reel, meme sound effects
@@ -77,13 +79,11 @@ DEFAULT_PRESET.update(copy.deepcopy(CRAFT_DEFAULTS))   # a loaded preset always 
 
 
 def craft_version(episode) -> int:
-    """The episode's craft version: 1 (absent, bad or unknown: today's behaviour) or 2 (improvements on)."""
-    v = (episode or {}).get("craft_version", 1) if isinstance(episode, dict) else 1
-    if isinstance(v, bool):
-        return 1
-    try:
-        v = int(v)
-    except (TypeError, ValueError):
+    """The episode's craft version: 1 (absent, bad or unknown: today's behaviour) or 2 (improvements on).
+    The same rule as schema's check: only a whole number (not true/false, not "2", not 2.0) in CRAFT_VERSIONS counts,
+    so an episode that schema rejects never turns improvements on."""
+    v = episode.get("craft_version", 1) if isinstance(episode, dict) else 1
+    if isinstance(v, bool) or not isinstance(v, int):
         return 1
     return v if v in CRAFT_VERSIONS else 1
 
@@ -91,6 +91,23 @@ def craft_version(episode) -> int:
 def craft_on(episode, version=2) -> bool:
     """True when the episode opted into improvements of `version` (the gate every improvement item checks)."""
     return craft_version(episode) >= version
+
+
+CRAFT_PRESET_KEYS = CRAFT_BLOCKS + ("loop",)     # top-level preset keys S1 added (plus captions.mode)
+
+
+def render_view(preset, episode):
+    """The part of a loaded preset that can change this episode's render, for render fingerprints (the app's
+    preset_sha). Without craft_version 2 the craft keys (rhythm, hook, edit_budget, loop, craft, captions.mode) are
+    never read, so they are left out: old reels keep the preset fingerprint they had before S1, and tuning a craft
+    number later does not mark their videos out of date. With the key on, the whole preset counts."""
+    if not isinstance(preset, dict) or craft_on(episode):
+        return preset
+    out = {k: v for k, v in preset.items() if k not in CRAFT_PRESET_KEYS}
+    caps = out.get("captions")
+    if isinstance(caps, dict) and "mode" in caps:
+        out["captions"] = {k: v for k, v in caps.items() if k != "mode"}
+    return out
 
 
 def craft_settings(preset, episode) -> dict:

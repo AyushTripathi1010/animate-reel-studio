@@ -22,7 +22,7 @@ ROOT = P.ROOT
 
 # ------------------------------------------------------------------ version and resolution
 @pytest.mark.parametrize("ep,v", [({}, 1), (None, 1), ({"craft_version": 1}, 1), ({"craft_version": 2}, 2),
-                                  ({"craft_version": "2"}, 2), ({"craft_version": True}, 1),
+                                  ({"craft_version": "2"}, 1), ({"craft_version": 2.0}, 1), ({"craft_version": True}, 1),
                                   ({"craft_version": 9}, 1), ({"craft_version": "x"}, 1)])
 def test_craft_version_parse(ep, v):
     assert P.craft_version(ep) == v
@@ -172,3 +172,52 @@ def test_pack_importer_writes_craft_version_for_new_reels_only(real_root):
     assert pack_apply.apply(upd["pending_id"], mode="update")["episodes"] == [ep]
     d = yaml.safe_load(path.read_text())
     assert "craft_version" not in d and any("turant" in (s.get("dialogue") or "") for s in d["shots"])
+
+
+# ------------------------------------------------------------------ render fingerprint (old videos stay up to date)
+# preset_sha of every shipped genre at main 0b1c3a6, before S1 added the craft keys. An episode without
+# craft_version: 2 must keep it, or every existing rendered reel's video shows as out of date (and Autopilot
+# re-renders it). Update a value only for a deliberate change to a NON-craft preset number.
+BASE_PRESET_SHA = {"comedy": "3d908464ee89299d", "drama": "b1ceeb346a4844dd", "facts": "62394cfa14f21da9",
+                   "horror": "6c40b02d3ff304c9", "kids": "5f43acf7ec764ec6", "motivational": "900b0742113d5446",
+                   "mythology": "0bc43f4e391b81ba", "romance": "5225ad7a9d462199", "thriller": "8eec915b06be5c61"}
+
+
+def test_render_fingerprint_unchanged_for_episodes_without_the_key(real_root):
+    from app.api import pipeline
+    for g, sha in BASE_PRESET_SHA.items():
+        for ep in ({"genre": g}, {"genre": g, "craft_version": 1}, {"genre": g, "format": 2},
+                   {"genre": g, "craft_version": "2"}):
+            assert pipeline.render_expect(ep, {})["uncensored"]["preset_sha"] == sha, (g, ep)
+        on = pipeline.render_expect({"genre": g, "craft_version": 2}, {})["uncensored"]["preset_sha"]
+        assert on and on != sha, g          # with the key the craft numbers count
+
+
+def test_tuning_craft_numbers_restales_only_reels_with_the_key(real_root):
+    from app.api import pipeline
+    p = real_root / "presets" / "comedy.yaml"
+    old, new = {"genre": "comedy"}, {"genre": "comedy", "craft_version": 2}
+    before = [pipeline.render_expect(e, {})["uncensored"] for e in (old, new)]
+    doc = yaml.safe_load(p.read_text(encoding="utf-8"))
+    doc["rhythm"]["avg_shot"] = 2.7
+    doc.setdefault("captions", {})["mode"] = "line"
+    doc["hook"]["min_mood"] = "strong"
+    p.write_text(yaml.safe_dump(doc), encoding="utf-8")
+    after = [pipeline.render_expect(e, {})["uncensored"] for e in (old, new)]
+    assert pipeline.render_matches(before[0], after[0])          # old reel: still up to date
+    assert not pipeline.render_matches(before[1], after[1])      # craft reel: out of date
+
+
+def test_render_view_drops_only_craft_keys():
+    pre = P.load_preset("mythology", ROOT)
+    view = P.render_view(pre, {})
+    assert not set(P.CRAFT_PRESET_KEYS) & set(view) and "mode" not in view["captions"]
+    assert {k: v for k, v in pre.items() if k not in P.CRAFT_PRESET_KEYS and k != "captions"} == \
+        {k: v for k, v in view.items() if k != "captions"}
+    assert P.render_view(pre, {"craft_version": 2}) == pre
+
+
+def test_mythology_hook_mood_is_reverent():
+    # sensitivity_rules F9: a deity opens calm, serene or blessing, never shocked: B2 must not demand non-neutral
+    assert P.load_preset("mythology", ROOT)["hook"]["min_mood"] == "reverent"
+    assert "reverent" in P.HOOK_MOODS and not P.check_craft(P.load_preset("mythology", ROOT))
