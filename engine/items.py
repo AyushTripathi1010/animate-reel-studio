@@ -22,6 +22,8 @@ look. An item with draw.code and draw.shapes keeps its code drawing for the defa
 spatula, frying pan): `gesture: fist` raises the item in its own hand beside the head, ready to hit. Long things hang below the grip (`hold` with a positive y) so they never cross the face.
 Worn items are drawn in a body-part frame that follows the rig (head turn, torso turn, arm), so they fit every
 pose, view (front, 3/4, side, back) and body type (normal, saree, kid, old, heavy, the detail tier).
+`rev1: {draw: {...}}`: the drawing an item had before it was upgraded, used by reels at engine_rev 1 (engine/
+compat.py: reels made before Stage 0 render exactly as they did); `drawing(e)` picks the one in use.
 """
 from __future__ import annotations
 
@@ -41,7 +43,7 @@ FRAME_VARS = {"hand": ("r", "w", "h", "hu", "hx", "hb", "hf", "ha"), "head": ("r
 PHYS_MATERIALS = ("plastic", "soft", "metal", "clay", "wood", "rubber", "chalk", "stone", "glass", "cloth")
 KEYS = {"id", "aliases", "family", "summary", "needs", "fallback", "sort", "legacy", "holdable", "v2_only", "hold",
         "box", "grips2", "hold_up", "two_hand", "physics", "params", "states", "draw", "attach", "views", "place",
-        "sound", "text_slots", "units", "hide_talking", "carry", "strike", "lift", "state_hold", "state_box"}
+        "sound", "text_slots", "units", "hide_talking", "carry", "strike", "lift", "state_hold", "state_box", "rev1"}
 ATTACH_ORDER = {"back": 0, "waist": 1, "chest": 2, "neck": 3, "wrist": 4, "ears": 5, "head": 6, "face": 7,
                 "mouth": 8}
 PLACE_R = 11.0          # design px per drawing unit of a placed item (about an adult's hand radius)
@@ -108,16 +110,22 @@ def _check(raw, e, warns):
         e["physics"] = None
     e["params"] = dict(raw.get("params") or {})
     e["states"] = [str(s) for s in raw.get("states") or []]
-    d = raw.get("draw") if isinstance(raw.get("draw"), dict) else {}
-    e["draw"] = {}
-    if d.get("code"):
-        e["draw"]["code"] = str(d["code"])
-    if isinstance(d.get("shapes"), list):
-        # with draw.code too: the code draws the default look (and the first state), the shapes the other states
-        e["draw"]["shapes"] = d["shapes"]
+    def draw_spec(d):
+        out = {}
+        if d.get("code"):
+            out["code"] = str(d["code"])
+        if isinstance(d.get("shapes"), list):
+            # with draw.code too: the code draws the default look (and the first state), the shapes the other states
+            out["shapes"] = d["shapes"]
+        return out
+    e["draw"] = draw_spec(raw.get("draw") if isinstance(raw.get("draw"), dict) else {})
     if not e["draw"]:
         warns.append(f"items/{fid}: no draw (needs draw.code or draw.shapes; skipped)")
         return None
+    r1 = raw.get("rev1")
+    e["draw_rev1"] = draw_spec(r1["draw"]) if isinstance(r1, dict) and isinstance(r1.get("draw"), dict) else None
+    if r1 is not None and not e["draw_rev1"]:
+        warns.append(f"items/{fid}: rev1 needs draw.code or draw.shapes (ignored)")
     at = raw.get("attach")
     if fam == "worn":
         if at not in FRAME_OF:
@@ -261,11 +269,21 @@ def phys_table():
     return out
 
 
+def drawing(e):
+    """The draw spec in use for an item entry: its `rev1:` drawing for a reel at engine_rev 1 (engine/compat.py),
+    else its `draw:`."""
+    if e.get("draw_rev1"):
+        from . import compat
+        if not compat.modern():
+            return e["draw_rev1"]
+    return e["draw"]
+
+
 def code_of(item):
     e = get(item)
     if e is None:
         return item
-    return e["draw"].get("code")
+    return drawing(e).get("code")
 
 
 def look(e, params=None, hand=False):
@@ -282,9 +300,9 @@ def look(e, params=None, hand=False):
 def by_code(e, state):
     """True: the built-in drawer (draw.code) draws this look. An item with draw.code and draw.shapes draws its
     default look and first state with the code and its other states (when: {state: ...}) with the shapes."""
-    if e is None or "code" not in e["draw"]:
+    if e is None or "code" not in drawing(e):
         return False
-    if "shapes" not in e["draw"]:
+    if "shapes" not in drawing(e):
         return True
     return state in (None, "default") or bool(e["states"] and state == e["states"][0])
 
@@ -454,7 +472,7 @@ def draw_shapes(c, e, vars_, unit, lw, params=None, t=0.0, roles=None, pass_="ne
     if state is None and p.get("state") is not None:
         state = str(p["state"])
     env = shapes.Env(vars_, unit, p, roles or {}, t, state, pass_, view, lw, ears, turn)
-    shapes.draw(c, e["draw"]["shapes"], env)
+    shapes.draw(c, drawing(e)["shapes"], env)
 
 
 HAND_TOP = 2.9       # the open umbrella's shaft ends this many hand radii above the head (umbrella.yaml {hu: -1, r: -2.9})
@@ -488,7 +506,7 @@ def draw_item(c, item, r, lw, params=None, t=0.0, head=None):
     """A shapes-drawn item about its hand origin (r = hand radius). -> False if the item has no shapes.
     head: (up, across, head_rx) from the origin to the holder's head top / centre (hand_vars)."""
     e = get(item)
-    if e is None or "shapes" not in e["draw"]:
+    if e is None or "shapes" not in drawing(e):
         return False
     ph = e["physics"]
     w, h = (ph["w"] * r, ph["h"] * r) if ph else (2 * r, 2 * r)
@@ -499,7 +517,7 @@ def draw_item(c, item, r, lw, params=None, t=0.0, head=None):
 def draw_phys(c, item, r, w, h, lw, params=None):
     """A physics-only body drawn about its centre (w, h in px)."""
     e = get(item)
-    if e is None or "shapes" not in e["draw"]:
+    if e is None or "shapes" not in drawing(e):
         return False
     draw_shapes(c, e, dict(hand_vars(r), r=r, w=w, h=h), "r", lw, params)
     return True
@@ -513,7 +531,7 @@ def _draw_local(c, e, r, lw, params=None, t=0.0, roles=None):
         vs = {v: r for v in FRAME_VARS[fr]}
         for ps in ("far", "near"):
             draw_shapes(c, e, vs, FRAME_VARS[fr][0], lw, params, t, roles, ps)
-    elif "shapes" in e["draw"] and not by_code(e, look(e, params)):
+    elif "shapes" in drawing(e) and not by_code(e, look(e, params)):
         ph = e["physics"]
         w, h = (ph["w"] * r, ph["h"] * r) if ph else (2 * r, 2 * r)
         draw_shapes(c, e, dict(hand_vars(r), r=r, w=w, h=h), "r", lw, params, t, roles,
@@ -817,7 +835,7 @@ def draw_two_hand(c, C, J, pose, lw):
     if th["dir"] < 0:
         c.scale(-1, 1)
     r = th["r"]
-    if "shapes" in e["draw"] and not by_code(e, look(e, th.get("params"), hand=True)):
+    if "shapes" in drawing(e) and not by_code(e, look(e, th.get("params"), hand=True)):
         draw_item(c, item, r, lw, th.get("params"), float(pose.get("t", 0.0) or 0.0))
     else:
         rig.draw_item(c, item, r, lw, th.get("params"))
@@ -890,7 +908,7 @@ def held_params(h):
     return out
 
 
-def resolve_episode(ep):
+def resolve_episode(ep, modern=True):
     """Format 2: normalise cast `held:` hand mappings and `wear:` (ids resolved by alias / nearest match) on every
     cast entry before rendering. A hand mapping becomes e['_held_sides']; `held: {item: x}` (not a scroll) becomes
     `held: x`; `wear:` becomes e['_worn'] = [(id, params)]."""
@@ -953,7 +971,8 @@ def resolve_episode(ep):
                     e["_held_sides"] = out
             elif isinstance(h, dict) and h.get("item") and str(h["item"]) != "scroll" and not h.get("text"):
                 e["held"] = str(h["item"])
-            if isinstance(e.get("held"), str) and e["held"] not in hold_ok:
+            if isinstance(e.get("held"), str) and e["held"] not in hold_ok and modern:
+                # (engine_rev 1, engine/compat.py: an older reel's misspelt held item stays unknown, as it was)
                 i, how = resolve_use(e["held"], hold_ok)
                 if i and how in ("alias", "nearest"):
                     e["held"] = i

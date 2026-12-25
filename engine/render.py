@@ -95,20 +95,23 @@ def prepare(episode, root=ROOT, fps=None, resolution=None):
     if spec.v2:
         from . import rig
         R["v2"] = True
+        from . import compat
+        R["rev"] = compat.rev(ep)           # older reels keep the framing / holding rules they were made with
+        compat.use(R)
         from . import scroll as scroll_mod
         from . import items as items_mod
-        items_mod.resolve_episode(ep)       # Stage 0a: per-hand held items, `wear:` (ids by alias / nearest match)
+        items_mod.resolve_episode(ep, compat.modern(R))       # Stage 0a: per-hand held items, `wear:` (ids by alias / nearest match)
         from . import clips as clips_mod
         clips_mod.resolve_episode(ep, spec.fps)       # Stage 0b: `do:` clip names, verb clips, clip fx / thrown items
         scroll_mod.resolve_episode(ep)      # G15: scroll text for the episode language
-        R["loc_warnings"] = resolve_locations(ep, preset)
+        R["loc_warnings"] = resolve_locations(ep, preset, compat.modern(R))
         R["rigs"] = {cid: rig.build(d) for cid, d in chars.items()}
         from . import eyeline
         eyeline.annotate(R)         # S7: scene geography (180-degree rule, off-screen eyelines, cut turns)
     return R
 
 
-def resolve_locations(ep, preset):
+def resolve_locations(ep, preset, modern=True):
     """G9 (format 2): every shot / phase / pane background is a legacy background or a YAML location; an unknown
     id is replaced by the preset's default location (else `plain`) and a pack prop held item by its `held_like`
     catalog item. -> warnings (telemetry header `locations.warnings`, direction check `locations`)."""
@@ -128,7 +131,8 @@ def resolve_locations(ep, preset):
     def fix_cast(where, cast):
         for e in cast or []:
             h = e.get("held") if isinstance(e, dict) else None
-            if isinstance(h, str) and h not in schema.HELD_ITEMS and h not in schema.V2_HELD_ITEMS:
+            # engine_rev 1 (engine/compat.py): only the old held items are drawn (a held scroll was dropped then)
+            if isinstance(h, str) and h not in schema.HELD_ITEMS and (h not in schema.V2_HELD_ITEMS or not modern):
                 pd = locations.prop_def(h)
                 if pd is not None and pd.get("held_like") in schema.HELD_ITEMS:
                     e["held"] = pd["held_like"]
@@ -443,6 +447,8 @@ def draw_full_frame(surf, R, si, t, d, m, frame_no, tel=None):
 
 
 def _draw_full_frame(surf, R, si, t, d, m, frame_no, tel=None):
+    from . import compat
+    compat.use(R)                       # the rig / item drawing follows this reel's engine revision
     c = cairo.Context(surf)
     k = surf.get_width() / W
     if k != 1.0:

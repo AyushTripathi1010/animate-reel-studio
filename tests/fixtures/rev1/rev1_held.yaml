@@ -1,0 +1,729 @@
+format: 2
+id: rev1_held
+title: held items in every size
+series: rev1 probes
+genre: comedy
+language: hinglish
+captions: false
+characters:
+- arjun
+- bunty
+- chanakya
+- chintu
+- dadi
+- mummy
+- pappu
+- principal
+- riya
+- sir
+shots:
+- id: 01_bunty
+  speaker: bunty
+  dialogue: Yeh dekho, kya hai yeh?
+  background: home
+  size: close-up
+  cast:
+  - who: bunty
+    held: phone
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: fist
+  min_seconds: 1.4
+- id: 02_riya
+  speaker: riya
+  dialogue: Yeh dekho, kya hai yeh?
+  background: office
+  size: medium
+  cast:
+  - who: riya
+    held: phone
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: point
+  min_seconds: 1.4
+- id: 03_sir
+  speaker: sir
+  dialogue: Yeh dekho, kya hai yeh?
+  background: classroom
+  size: full
+  cast:
+  - who: sir
+    held: phone
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: hold
+  min_seconds: 1.4
+- id: 04_mummy
+  speaker: mummy
+  dialogue: Yeh dekho, kya hai yeh?
+  background: home
+  size: two-shot
+  cast:
+  - who: mummy
+    held: phone
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: texting
+  - who: principal
+    mood:
+    - t: 0
+      mood: idle
+    - t: 60%
+      mood: shocked
+  min_seconds: 1.4
+  camera:
+    move: push-in
+    amount: 0.08
+- id: 05_dadi
+  speaker: dadi
+  dialogue: Yeh dekho, kya hai yeh?
+  background: office
+  size: insert
+  cast:
+  - who: dadi
+    held: phone
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: shrug
+  min_seconds: 1.4
+  focus:
+    who: dadi
+    part: item
+  angle: low
+- id: 06_riya
+  speaker: riya
+  dialogue: Yeh dekho, kya hai yeh?
+  background: classroom
+  size: close-up
+  cast:
+  - who: riya
+    held: report-card
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: point
+  min_seconds: 1.4
+- id: 07_sir
+  speaker: sir
+  dialogue: Yeh dekho, kya hai yeh?
+  background: home
+  size: medium
+  cast:
+  - who: sir
+    held: report-card
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: hold
+  min_seconds: 1.4
+- id: 08_mummy
+  speaker: mummy
+  dialogue: Yeh dekho, kya hai yeh?
+  background: office
+  size: full
+  cast:
+  - who: mummy
+    held: report-card
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: wave
+  min_seconds: 1.4
+  camera:
+    move: push-in
+    amount: 0.08
+- id: 09_dadi
+  speaker: dadi
+  dialogue: Yeh dekho, kya hai yeh?
+  background: classroom
+  size: two-shot
+  cast:
+  - who: dadi
+    held: report-card
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: shrug
+  - who: chanakya
+    mood:
+    - t: 0
+      mood: idle
+    - t: 60%
+      mood: shocked
+  min_seconds: 1.4
+- id: 10_chintu
+  speaker: chintu
+  dialogue: Yeh dekho, kya hai yeh?
+  background: home
+  size: insert
+  cast:
+  - who: chintu
+    held: report-card
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: fist
+  min_seconds: 1.4
+  focus:
+    who: chintu
+    part: item
+  angle: low
+- id: 11_sir
+  speaker: sir
+  dialogue: Yeh dekho, kya hai yeh?
+  background: office
+  size: close-up
+  cast:
+  - who: sir
+    held: paper
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: hold
+  min_seconds: 1.4
+- id: 12_mummy
+  speaker: mummy
+  dialogue: Yeh dekho, kya hai yeh?
+  background: classroom
+  size: medium
+  cast:
+  - who: mummy
+    held: paper
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: wave
+  min_seconds: 1.4
+  camera:
+    move: push-in
+    amount: 0.08
+- id: 13_dadi
+  speaker: dadi
+  dialogue: Yeh dekho, kya hai yeh?
+  background: home
+  size: full
+  cast:
+  - who: dadi
+    held: paper
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: shrug
+  min_seconds: 1.4
+- id: 14_chintu
+  speaker: chintu
+  dialogue: Yeh dekho, kya hai yeh?
+  background: office
+  size: two-shot
+  cast:
+  - who: chintu
+    held: paper
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: fist
+  - who: arjun
+    mood:
+    - t: 0
+      mood: idle
+    - t: 60%
+      mood: shocked
+  min_seconds: 1.4
+- id: 15_principal
+  speaker: principal
+  dialogue: Yeh dekho, kya hai yeh?
+  background: classroom
+  size: insert
+  cast:
+  - who: principal
+    held: paper
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: point
+  min_seconds: 1.4
+  focus:
+    who: principal
+    part: item
+  angle: low
+- id: 16_mummy
+  speaker: mummy
+  dialogue: Yeh dekho, kya hai yeh?
+  background: home
+  size: close-up
+  cast:
+  - who: mummy
+    held: tiffin
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: wave
+  min_seconds: 1.4
+  camera:
+    move: push-in
+    amount: 0.08
+- id: 17_dadi
+  speaker: dadi
+  dialogue: Yeh dekho, kya hai yeh?
+  background: office
+  size: medium
+  cast:
+  - who: dadi
+    held: tiffin
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: shrug
+  min_seconds: 1.4
+- id: 18_chintu
+  speaker: chintu
+  dialogue: Yeh dekho, kya hai yeh?
+  background: classroom
+  size: full
+  cast:
+  - who: chintu
+    held: tiffin
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: fist
+  min_seconds: 1.4
+- id: 19_principal
+  speaker: principal
+  dialogue: Yeh dekho, kya hai yeh?
+  background: home
+  size: two-shot
+  cast:
+  - who: principal
+    held: tiffin
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: point
+  - who: pappu
+    mood:
+    - t: 0
+      mood: idle
+    - t: 60%
+      mood: shocked
+  min_seconds: 1.4
+- id: 20_chanakya
+  speaker: chanakya
+  dialogue: Yeh dekho, kya hai yeh?
+  background: office
+  size: insert
+  cast:
+  - who: chanakya
+    held: tiffin
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: hold
+  min_seconds: 1.4
+  focus:
+    who: chanakya
+    part: item
+  camera:
+    move: push-in
+    amount: 0.08
+  angle: low
+- id: 21_dadi
+  speaker: dadi
+  dialogue: Yeh dekho, kya hai yeh?
+  background: classroom
+  size: close-up
+  cast:
+  - who: dadi
+    held: note
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: shrug
+  min_seconds: 1.4
+- id: 22_chintu
+  speaker: chintu
+  dialogue: Yeh dekho, kya hai yeh?
+  background: home
+  size: medium
+  cast:
+  - who: chintu
+    held: note
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: fist
+  min_seconds: 1.4
+- id: 23_principal
+  speaker: principal
+  dialogue: Yeh dekho, kya hai yeh?
+  background: office
+  size: full
+  cast:
+  - who: principal
+    held: note
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: point
+  min_seconds: 1.4
+- id: 24_chanakya
+  speaker: chanakya
+  dialogue: Yeh dekho, kya hai yeh?
+  background: classroom
+  size: two-shot
+  cast:
+  - who: chanakya
+    held: note
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: hold
+  - who: bunty
+    mood:
+    - t: 0
+      mood: idle
+    - t: 60%
+      mood: shocked
+  min_seconds: 1.4
+  camera:
+    move: push-in
+    amount: 0.08
+- id: 25_arjun
+  speaker: arjun
+  dialogue: Yeh dekho, kya hai yeh?
+  background: home
+  size: insert
+  cast:
+  - who: arjun
+    held: note
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: wave
+  min_seconds: 1.4
+  focus:
+    who: arjun
+    part: item
+  angle: low
+- id: 26_chintu
+  speaker: chintu
+  dialogue: Yeh dekho, kya hai yeh?
+  background: office
+  size: close-up
+  cast:
+  - who: chintu
+    held: key
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: fist
+  min_seconds: 1.4
+- id: 27_principal
+  speaker: principal
+  dialogue: Yeh dekho, kya hai yeh?
+  background: classroom
+  size: medium
+  cast:
+  - who: principal
+    held: key
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: point
+  min_seconds: 1.4
+- id: 28_chanakya
+  speaker: chanakya
+  dialogue: Yeh dekho, kya hai yeh?
+  background: home
+  size: full
+  cast:
+  - who: chanakya
+    held: key
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: hold
+  min_seconds: 1.4
+  camera:
+    move: push-in
+    amount: 0.08
+- id: 29_arjun
+  speaker: arjun
+  dialogue: Yeh dekho, kya hai yeh?
+  background: office
+  size: two-shot
+  cast:
+  - who: arjun
+    held: key
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: wave
+  - who: riya
+    mood:
+    - t: 0
+      mood: idle
+    - t: 60%
+      mood: shocked
+  min_seconds: 1.4
+- id: 30_pappu
+  speaker: pappu
+  dialogue: Yeh dekho, kya hai yeh?
+  background: classroom
+  size: insert
+  cast:
+  - who: pappu
+    held: key
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: shrug
+  min_seconds: 1.4
+  focus:
+    who: pappu
+    part: item
+  angle: low
+- id: 31_principal
+  speaker: principal
+  dialogue: Yeh dekho, kya hai yeh?
+  background: home
+  size: close-up
+  cast:
+  - who: principal
+    held: cup
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: point
+  min_seconds: 1.4
+- id: 32_chanakya
+  speaker: chanakya
+  dialogue: Yeh dekho, kya hai yeh?
+  background: office
+  size: medium
+  cast:
+  - who: chanakya
+    held: cup
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: hold
+  min_seconds: 1.4
+  camera:
+    move: push-in
+    amount: 0.08
+- id: 33_arjun
+  speaker: arjun
+  dialogue: Yeh dekho, kya hai yeh?
+  background: classroom
+  size: full
+  cast:
+  - who: arjun
+    held: cup
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: wave
+  min_seconds: 1.4
+- id: 34_pappu
+  speaker: pappu
+  dialogue: Yeh dekho, kya hai yeh?
+  background: home
+  size: two-shot
+  cast:
+  - who: pappu
+    held: cup
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: shrug
+  - who: sir
+    mood:
+    - t: 0
+      mood: idle
+    - t: 60%
+      mood: shocked
+  min_seconds: 1.4
+- id: 35_bunty
+  speaker: bunty
+  dialogue: Yeh dekho, kya hai yeh?
+  background: office
+  size: insert
+  cast:
+  - who: bunty
+    held: cup
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: fist
+  min_seconds: 1.4
+  focus:
+    who: bunty
+    part: item
+  angle: low
+- id: 36_chanakya
+  speaker: chanakya
+  dialogue: Yeh dekho, kya hai yeh?
+  background: classroom
+  size: close-up
+  cast:
+  - who: chanakya
+    held: scroll
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: hold
+  min_seconds: 1.4
+  camera:
+    move: push-in
+    amount: 0.08
+- id: 37_chanakya
+  speaker: chanakya
+  dialogue: Yeh dekho, kya hai yeh?
+  background: home
+  size: medium
+  cast:
+  - who: chanakya
+    held: scroll
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: wave
+  min_seconds: 1.4
+- id: 38_pappu
+  speaker: pappu
+  dialogue: Yeh dekho, kya hai yeh?
+  background: office
+  size: full
+  cast:
+  - who: pappu
+    held: scroll
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: shrug
+  min_seconds: 1.4
+- id: 39_chanakya
+  speaker: chanakya
+  dialogue: Yeh dekho, kya hai yeh?
+  background: classroom
+  size: two-shot
+  cast:
+  - who: chanakya
+    held: scroll
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: fist
+  - who: mummy
+    mood:
+    - t: 0
+      mood: idle
+    - t: 60%
+      mood: shocked
+  min_seconds: 1.4
+- id: 40_riya
+  speaker: riya
+  dialogue: Yeh dekho, kya hai yeh?
+  background: home
+  size: insert
+  cast:
+  - who: riya
+    held: scroll
+    mood:
+    - t: 0
+      mood: happy
+    - t: 45%
+      mood: angry
+      gesture: point
+  min_seconds: 1.4
+  focus:
+    who: riya
+    part: item
+  camera:
+    move: push-in
+    amount: 0.08
+  angle: low

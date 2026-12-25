@@ -249,6 +249,10 @@ def check_contact(tel, ds):
     lmd = (f"limbs: {lm['checks']} elbow / hand checks, {len(lm['hits'])} intrusion run(s) into a face or torso; "
            f"mouths: {mo['checks']} talking-mouth / held-item checks, {len(mo['fail'])} run(s) of an item over the "
            f"mouth")
+    if mo.get("advisory"):
+        # engine_rev 1 (engine/compat.py): an older reel keeps its old hold; `engine_rev: 2` keeps items under it
+        lmd += " (engine_rev 1 reel: advisory; `engine_rev: 2` holds items under the mouth)"
+        mo = dict(mo, fail=[])
     if not n and not rep["held"]["grips"]:
         if not lm["pass"] or not mo["pass"]:
             return _item("contact", title, "fail", {"actions": 0, "limb_hits": len(lm["hits"]),

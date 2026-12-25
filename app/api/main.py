@@ -779,7 +779,7 @@ def create_episode(req: NewEpisode):
     eid = check_slug(req.id or packs.slugify(req.title, "episode"), "episode id")
     if store.episode_file(eid):
         raise HTTPException(409, f"Episode '{eid}' already exists")
-    data = {"format": 1, "id": eid, "title": req.title, "series": req.series or "", "part": req.part,
+    data = {"format": 1, "engine_rev": 2, "id": eid, "title": req.title, "series": req.series or "", "part": req.part,
             "genre": req.genre, "language": req.language, "target_seconds": req.target_seconds,
             "captions": req.captions, "characters": [check_slug(c, "character id") for c in req.characters],
             "shots": []}
@@ -1109,8 +1109,8 @@ def create_reel(req: NewReel):
     warnings: list[str] = []
     for eid, lang in zip(ids, langs):
         title = req.title.strip() + (f" · {lang.title()}" if len(langs) > 1 else "")
-        data = {"format": 1, "id": eid, "title": title, "genre": genre, "language": lang, "characters": [],
-                "shots": []}
+        data = {"format": 1, "engine_rev": 2, "id": eid, "title": title, "genre": genre, "language": lang,
+                "characters": [], "shots": []}
         warnings += [w for w in store.save_episode(data, eid) if not _empty_shots_warning(w)]
         reels.save_sidecar(eid, domain=req.domain, extras=picks)
         if req.notes.strip():

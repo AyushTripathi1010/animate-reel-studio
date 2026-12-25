@@ -49,7 +49,7 @@ import zlib
 import cairo
 import numpy as np
 
-from . import W, H, rig, flat, bg2, stage2, camera
+from . import W, H, rig, flat, bg2, stage2, camera, compat
 from .anim import val, active
 from . import telemetry as tel_mod
 
@@ -557,7 +557,7 @@ def measure(st):
            "page_text": mv(a["page_text"]) if a.get("page_text") else None,
            "phone_screen": mv(a["phone_screen"]) if a.get("phone_screen") else None,
            "head": (hx_, hy_), "k": k, "lam": k / stage2.K0, "who": st["who"], "i": st["i"], "C": C,
-           "root_x": st["root"][0] - ox, "cu_k": float(r.get("band_k_cu") or 1.0)}
+           "root_x": st["root"][0] - ox, "cu_k": float(r.get("band_k_cu") or 1.0) if compat.modern() else 1.0}
     rx, ry = C.get("head_rx", 70) * k, C.get("head_ry", 78) * k
     s = C.get("hs", 1.0) * k
     if C["kind"] == "human":
@@ -1133,7 +1133,7 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
                 tx = (S[0] + S[2]) / 2 + (.08 * vw) * (1 if _ots_side(SH, f, view, owner) < 0 else -1)
             target = (tx, S[1] + vh * (.02 if sz == "close-up" else .05))
             sub_boxes = [(fb, f["lam"])]
-            if sz == "close-up" and f["held"]:
+            if sz == "close-up" and f["held"] and compat.modern(R):
                 # a held object is key action here too (rig: beside the chin, a raised one at the ear): pull back
                 # inside the close-up band and shift until it is in the safe box with the face
                 # (the measured poses miss a little of the body's sway: aim CLOSE_HELD_PAD of the face width inside)
@@ -1249,6 +1249,7 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
         dy = 0.0 if lo_y <= 0 <= hi_y else (lo_y if lo_y > 0 else hi_y)
         return dx, dy
     offx, ty = 0.0, target[1]
+    modern_ = compat.modern(R)                  # Stage 0 rules (engine/compat.py): older reels keep the old solve
     cam = None
     best = None
     safe_mag = None                             # the first (largest) Mag that framed the subject safely
@@ -1289,7 +1290,7 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
         if fs2 is not None and abs(fs2[0]) < .01 and abs(fs2[1]) < .01:
             offx, ty = offx + viol[0], ty + viol[1]
             continue
-        if sz not in ("wide", "full") and Mag * .97 < safe_mag * SET_PULL:
+        if sz not in ("wide", "full") and Mag * .97 < safe_mag * SET_PULL and modern_:
             # Stage 0c roster: a set drawn no wider than the frame (a fallback set, an unknown location) cannot
             # hold a pair spread by a reach clip (a push, a ruler hit) at the subject's size: pulling back only
             # shows more past its edge (the camera collapsed to two tiny figures on an empty floor). The size
@@ -2191,6 +2192,8 @@ def _pane_cam(R, si, d, shot, view, vp, j, maskinfo, bgname, bgp, style):
     cache = R.setdefault("_framing", {})
     if key in cache:
         return cache[key]
+    if "rev" in R:
+        compat.use(R)               # the poses measured below follow this reel's engine revision (engine/compat.py)
     sp = spec(view)
     mask, owner = maskinfo if maskinfo else (None, None)
     if sp["angle"] == "top":
@@ -2206,7 +2209,8 @@ def _pane_cam(R, si, d, shot, view, vp, j, maskinfo, bgname, bgp, style):
     # overshoot peak between the sampled times)
     from . import acting
     try:
-        samples.update(acting.extreme_times(shot, d, R))
+        if compat.modern(R):
+            samples.update(acting.extreme_times(shot, d, R))
     except Exception:
         pass
     # a sit / stand leans the body forward and down mid-action: the framing measures that lean too

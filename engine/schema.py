@@ -3,6 +3,7 @@
 Data is only ever parsed with yaml.safe_load / json.loads. Nothing from data is evaluated or executed.
 """
 import copy
+import difflib
 import json
 import re
 from pathlib import Path
@@ -31,7 +32,7 @@ _LOUD_RE = re.compile(r"\b(shout(s|ed|ing)?|scream(s|ed|ing)?|yell(s|ed|ing)?|lo
 EPISODE_KEYS = {"format", "id", "title", "series", "part", "genre", "language", "target_seconds", "captions",
                 "characters", "character_defs", "shots", "music", "description", "notes", "publish", "created",
                 "updated", "tags", "cliffhanger", "next", "fps", "resolution", "renderer", "background_people",
-                "end", "sound", "loop", "contacts"}
+                "end", "sound", "loop", "contacts", "engine_rev"}
 SHOT_KEYS = {"id", "speaker", "dialogue", "direction", "type", "background", "bg", "cast", "camera", "transition",
              "min_seconds", "lead_in", "tail", "sfx", "beep", "props", "effects", "music", "phases", "captions",
              "zoom_punch", "notes", "caption", "style", "pass", "light", "rim",
@@ -965,8 +966,11 @@ def check_episode(data, root=ROOT):
         return ["episode must be a mapping"], []
     for k in data:
         if k not in EPISODE_KEYS and not str(k).startswith("_"):
-            warns.append(f"episode: unknown key '{k}' (ignored)")
+            near = difflib.get_close_matches(str(k), sorted(EPISODE_KEYS), 1, .75)
+            warns.append(f"episode: unknown key '{k}' (ignored)" + (f"; did you mean '{near[0]}'?" if near else ""))
     errs += output_mod.validate(data)
+    from . import compat
+    compat.check(data, errs, warns)          # engine_rev: 1 | 2
     eid = data.get("id")
     if eid is not None and not SLUG_RE.match(str(eid)):
         errs.append(f"episode: id '{eid}' must be a slug (a-z, 0-9, _ or -)")

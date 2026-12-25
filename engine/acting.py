@@ -27,6 +27,7 @@ import math
 import random
 
 from .anim import tsec
+from . import compat
 
 REF_FPS = 30.0
 
@@ -444,7 +445,8 @@ def apply(out, shot, t, d, R):
         emo["lean"] *= lean_k
         # a close-up with a held or raised item beside the face: the head's roll plays smaller too (it swung the
         # face across a frame the face and the item already fill: out of the safe box)
-        tilt_k = HELD_CU_TILT if size == "close-up" and human and (e.get("held") or e.get("_held_sides")) else 1.0
+        tilt_k = HELD_CU_TILT if size == "close-up" and human and (e.get("held") or e.get("_held_sides")) \
+            and compat.modern(R) else 1.0
         emo["tilt"] *= tilt_k
         st["emo"] = emo
         st["face_add"] = face

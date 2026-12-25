@@ -1,0 +1,325 @@
+format: 2
+id: rev1_gestures
+title: gesture blends
+series: rev1 probes
+genre: comedy
+language: hinglish
+captions: false
+characters:
+- arjun
+- bunty
+- chanakya
+- chintu
+- dadi
+- mummy
+- pappu
+- principal
+- riya
+- sir
+shots:
+- id: 01_bunty
+  speaker: bunty
+  dialogue: Arre, yeh kya ho raha hai bhai?
+  background: home
+  size: close-up
+  cast:
+  - who: bunty
+    mood:
+    - t: 0
+      mood: idle
+      gesture: none
+    - t: 40%
+      mood: angry
+      gesture: point
+    - t: 75%
+      mood: sad
+      gesture: none
+  min_seconds: 2.0
+- id: 02_riya
+  speaker: riya
+  dialogue: Arre, yeh kya ho raha hai bhai?
+  background: office
+  size: medium
+  cast:
+  - who: riya
+    mood:
+    - t: 0
+      mood: idle
+      gesture: point-up
+    - t: 40%
+      mood: angry
+      gesture: hands-up
+    - t: 75%
+      mood: sad
+      gesture: point-up
+  min_seconds: 2.0
+- id: 03_sir
+  speaker: sir
+  dialogue: Arre, yeh kya ho raha hai bhai?
+  background: classroom
+  size: full
+  cast:
+  - who: sir
+    mood:
+    - t: 0
+      mood: idle
+      gesture: wave
+    - t: 40%
+      mood: angry
+      gesture: facepalm
+    - t: 75%
+      mood: sad
+      gesture: wave
+  min_seconds: 2.0
+- id: 04_mummy
+  speaker: mummy
+  dialogue: Arre, yeh kya ho raha hai bhai?
+  background: home
+  size: wide
+  cast:
+  - who: mummy
+    mood:
+    - t: 0
+      mood: idle
+      gesture: fist
+    - t: 40%
+      mood: angry
+      gesture: shrug
+    - t: 75%
+      mood: sad
+      gesture: fist
+  - who: chanakya
+    mood: happy
+    gesture: namaste
+  min_seconds: 2.0
+  react:
+  - at: 50%
+    mood: shocked
+    who:
+    - mummy
+    - chanakya
+- id: 05_dadi
+  speaker: dadi
+  dialogue: Arre, yeh kya ho raha hai bhai?
+  background: office
+  size: two-shot
+  cast:
+  - who: dadi
+    mood:
+    - t: 0
+      mood: idle
+      gesture: thumbs-up
+    - t: 40%
+      mood: angry
+      gesture: phone
+    - t: 75%
+      mood: sad
+      gesture: thumbs-up
+  - who: arjun
+    mood: happy
+    gesture: clap
+  min_seconds: 2.0
+- id: 06_chintu
+  speaker: chintu
+  dialogue: Arre, yeh kya ho raha hai bhai?
+  background: classroom
+  size: close-up
+  cast:
+  - who: chintu
+    mood:
+    - t: 0
+      mood: idle
+      gesture: texting
+    - t: 40%
+      mood: angry
+      gesture: namaste
+    - t: 75%
+      mood: sad
+      gesture: texting
+  min_seconds: 2.0
+- id: 07_principal
+  speaker: principal
+  dialogue: Arre, yeh kya ho raha hai bhai?
+  background: home
+  size: medium
+  cast:
+  - who: principal
+    mood:
+    - t: 0
+      mood: idle
+      gesture: pray
+    - t: 40%
+      mood: angry
+      gesture: clap
+    - t: 75%
+      mood: sad
+      gesture: pray
+  min_seconds: 2.0
+- id: 08_chanakya
+  speaker: chanakya
+  dialogue: Arre, yeh kya ho raha hai bhai?
+  background: office
+  size: full
+  cast:
+  - who: chanakya
+    mood:
+    - t: 0
+      mood: idle
+      gesture: snatch
+    - t: 40%
+      mood: angry
+      gesture: chin
+    - t: 75%
+      mood: sad
+      gesture: snatch
+  min_seconds: 2.0
+- id: 09_arjun
+  speaker: arjun
+  dialogue: Arre, yeh kya ho raha hai bhai?
+  background: classroom
+  size: wide
+  cast:
+  - who: arjun
+    mood:
+    - t: 0
+      mood: idle
+      gesture: akimbo
+    - t: 40%
+      mood: angry
+      gesture: salute
+    - t: 75%
+      mood: sad
+      gesture: akimbo
+  - who: sir
+    mood: happy
+    gesture: scratch-head
+  min_seconds: 2.0
+  react:
+  - at: 50%
+    mood: shocked
+    who:
+    - arjun
+    - sir
+- id: 10_pappu
+  speaker: pappu
+  dialogue: Arre, yeh kya ho raha hai bhai?
+  background: home
+  size: two-shot
+  cast:
+  - who: pappu
+    mood:
+    - t: 0
+      mood: idle
+      gesture: cower
+    - t: 40%
+      mood: angry
+      gesture: belly
+    - t: 75%
+      mood: sad
+      gesture: cower
+  - who: mummy
+    mood: happy
+    gesture: open-arms
+  min_seconds: 2.0
+- id: 11_bunty
+  speaker: bunty
+  dialogue: Arre, yeh kya ho raha hai bhai?
+  background: office
+  size: close-up
+  cast:
+  - who: bunty
+    mood:
+    - t: 0
+      mood: idle
+      gesture: arms-crossed
+    - t: 40%
+      mood: angry
+      gesture: scratch-head
+    - t: 75%
+      mood: sad
+      gesture: arms-crossed
+  min_seconds: 2.0
+- id: 12_riya
+  speaker: riya
+  dialogue: Arre, yeh kya ho raha hai bhai?
+  background: classroom
+  size: medium
+  cast:
+  - who: riya
+    mood:
+    - t: 0
+      mood: idle
+      gesture: hand-on-neck
+    - t: 40%
+      mood: angry
+      gesture: open-arms
+    - t: 75%
+      mood: sad
+      gesture: hand-on-neck
+  min_seconds: 2.0
+- id: 13_sir
+  speaker: sir
+  dialogue: Arre, yeh kya ho raha hai bhai?
+  background: home
+  size: full
+  cast:
+  - who: sir
+    mood:
+    - t: 0
+      mood: idle
+      gesture: hold
+    - t: 40%
+      mood: angry
+      gesture: hands-low
+    - t: 75%
+      mood: sad
+      gesture: hold
+  min_seconds: 2.0
+- id: 14_mummy
+  speaker: mummy
+  dialogue: Arre, yeh kya ho raha hai bhai?
+  background: office
+  size: wide
+  cast:
+  - who: mummy
+    mood:
+    - t: 0
+      mood: idle
+      gesture: hand-on-hip
+    - t: 40%
+      mood: angry
+      gesture: abhaya
+    - t: 75%
+      mood: sad
+      gesture: hand-on-hip
+  - who: chanakya
+    mood: happy
+    gesture: point
+  min_seconds: 2.0
+  react:
+  - at: 50%
+    mood: shocked
+    who:
+    - mummy
+    - chanakya
+- id: 15_dadi
+  speaker: dadi
+  dialogue: Arre, yeh kya ho raha hai bhai?
+  background: classroom
+  size: two-shot
+  cast:
+  - who: dadi
+    mood:
+    - t: 0
+      mood: idle
+      gesture: gyan
+    - t: 40%
+      mood: angry
+      gesture: explain
+    - t: 75%
+      mood: sad
+      gesture: gyan
+  - who: arjun
+    mood: happy
+    gesture: hands-up
+  min_seconds: 2.0

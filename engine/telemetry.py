@@ -196,6 +196,8 @@ def header(R, spec, durs, starts=None):
                               "warnings": list(R.get("loc_warnings") or [])}
     if R.get("v2") and R["ep"].get("end"):
         extra["end"] = R["ep"].get("end")
+    if R.get("v2") and R.get("rev") is not None:
+        extra["engine_rev"] = R["rev"]          # engine/compat.py: the rules this reel was rendered with
     return {**extra, "version": VERSION, "renderer": "reel_studio.engine", "renderer_version": None,
             "format": int(ep.get("format", 1) or 1), "episode": ep["id"], "genre": ep.get("genre"),
             "width": spec.width, "height": spec.height, "fps": fps, "design": [W, H], "scale": spec.scale,

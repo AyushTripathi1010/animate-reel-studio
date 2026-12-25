@@ -1,0 +1,54 @@
+# Old-syntax probe (0b1c3a6 vocabulary): the G15 `held:` mapping form ({item: scroll, text: ...} and an old item
+# written as a mapping), next to the `scroll:` key, in several sizes (tools/golden_vs.py, engine/compat.py).
+format: 2
+id: rev1_heldmap
+title: held mappings
+series: rev1 probes
+genre: motivational
+language: hinglish
+captions: false
+characters: [bunty, chanakya, mummy, riya]
+shots:
+- id: 01_chanakya
+  speaker: chanakya
+  dialogue: Dhairya rakho, samay badlega.
+  location: ashram
+  size: medium
+  cast:
+  - {who: chanakya, mood: calm, held: {item: scroll, text: [Dhairya, Samay]}}
+  min_seconds: 1.6
+- id: 02_chanakya
+  speaker: chanakya
+  dialogue: Padho, aur samjho.
+  location: ashram
+  size: close-up
+  cast:
+  - {who: chanakya, mood: stern, scroll: {text: [Vidya, Dhan], at: 0.2s, dur: 0.8}}
+  min_seconds: 2.0
+- id: 03_bunty
+  speaker: bunty
+  dialogue: Mera phone kahan hai?
+  background: classroom
+  size: medium
+  cast:
+  - who: bunty
+    held: {item: phone}
+    mood: [{t: 0, mood: confused}, {t: 50%, mood: happy, gesture: point}]
+  min_seconds: 1.6
+- id: 04_mummy
+  speaker: mummy
+  dialogue: Tiffin le ja beta!
+  background: home
+  size: close-up
+  cast:
+  - {who: mummy, mood: angry, held: {item: tiffin}}
+  min_seconds: 1.4
+- id: 05_riya
+  speaker: riya
+  dialogue: Yeh lo report card.
+  background: classroom
+  size: full
+  cast:
+  - {who: riya, mood: smug, held: {item: report-card}, gesture: point}
+  - {who: bunty, mood: scared}
+  min_seconds: 1.4

@@ -27,6 +27,7 @@ from . import flat
 from . import items as _items
 from . import clips as _clips
 from . import marks as _marks
+from . import compat as _compat
 from .flat import (INK, TAU, src, ell_path, rrect_path, poly_path, smooth_path, capsule_path, fill_ink, cel, rim,
                    line, curve, limb, mix, shade)
 
@@ -657,7 +658,7 @@ def _blend_elbows(C, pA, pB, p, w):
         # the forearm's bend takes the shorter way: through straight between two bend sides (the usual case), but
         # through folded between two nearly folded arms (a close-up's mic at the chin, the elbow down: its bend
         # reads +178 in one mood and -165 in the next, and the long way swings the forearm out past the frame edge)
-        d2 = _wrap(b2 - a2)
+        d2 = _wrap(b2 - a2) if _compat.modern() else b2 - a2      # engine_rev 1: the old (long-way) blend
         # successive breaking of joints: of three timings (together, the upper arm leading, the forearm leading)
         # the arm takes the one with the shortest hand path (an unfolding point lifts the elbow first instead of
         # dropping the hand to the waist on the way); fixed per move, so the path is continuous
@@ -687,7 +688,7 @@ def _blend_elbows(C, pA, pB, p, w):
         # so the solved elbow lands on the hint (solve() with one end's lengths cannot reach it and swings it out)
         fsA, fsB = (float((pX.get("arm_fs") or {}).get(s_, 1.0)) for pX in (pA, pB))
         fuA, fuB = (float((pX.get("arm_fs_u") or {}).get(s_, 1.0)) for pX in (pA, pB))
-        if abs(fsA - fsB) > 1e-6 or abs(fuA - fuB) > 1e-6:
+        if (abs(fsA - fsB) > 1e-6 or abs(fuA - fuB) > 1e-6) and _compat.modern():
             # (an overshoot past either end never draws a bone longer than it is)
             fs_ = min(max(fsA, fsB), max(.05, fsA + (fsB - fsA) * v2))
             nu = min(max(fsA * fuA, fsB * fuB), max(.05, fsA * fuA + (fsB * fuB - fsA * fuA) * v1))
@@ -999,7 +1000,7 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
                     pose[k_] = q_[k_]
     if gesture in PHONE_SLOT and C["kind"] == "human" and reach is None and not ext_grip:
         _state_grip(C, pose, hands, held2, item, item_params)
-        if gesture == "hold-up":
+        if gesture == "hold-up" and _compat.modern():        # engine_rev 1: the item where it was held
             _hold_up_cap(C, J0, pose, hands, held2, item, item_params)
     pose["bend"] = _bend_sides(C, J0, pose, gesture, side)
     if gm and gm[1] > 1e-6 and gm[0] != gesture:
@@ -1185,7 +1186,7 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
             fk = min(free, key=lambda s_: J0["depth"][s_])
             pose["held"][fk] = item
             kinds[fk] = "grip"
-            if C["kind"] == "human" and not _items.carry_side(item) and fk not in hto:
+            if C["kind"] == "human" and not _items.carry_side(item) and fk not in hto and _compat.modern():
                 # carried at the waist, the elbow bent (not hanging by the hip): a medium shot keeps it (key
                 # action) in its safe box and a long belan or ruler does not reach below the knees
                 h0, ch_ = hands[fk], J0["C"]
@@ -2671,6 +2672,20 @@ def draw_item(c, item, r, lw, params=None, head=None):
             line(c, [(r * .25, -r * 1.75), (r * .85, -r * 1.3)], "d11f1f", lw * .7)
             line(c, [(r * .25, -r * 1.3), (r * .85, -r * 1.75)], "d11f1f", lw * .7)
         c.restore()
+    elif item == "tiffin":
+        # engine_rev 1 (tiffin.yaml rev1): the steel tiffin carrier drawn before the Props stage, three stacked tins
+        # on two side clips carried by a handle loop (older reels render exactly as they did)
+        u = r * 1.25
+        c.move_to(-u * .8, 0); c.curve_to(-u * .8, -u * 1.2, u * .8, -u * 1.2, u * .8, 0)
+        src(c, INK); c.set_line_width(lw * 3.2); c.stroke()
+        c.move_to(-u * .8, 0); c.curve_to(-u * .8, -u * 1.2, u * .8, -u * 1.2, u * .8, 0)
+        src(c, "aeb3bb"); c.set_line_width(lw * 1.4); c.stroke()
+        for i in range(3):
+            yy = u * .15 + i * u * .9
+            rrect_path(c, -u * 1.2, yy, u * 2.4, u * .86, u * .22); fill_ink(c, ("e3e6ea", "d3d7dd", "c4c9d0")[i], lw)
+            line(c, [(-u * .95, yy + u * .26), (u * .95, yy + u * .26)], "f7f8fa", lw * .7)
+        for sx in (-1, 1):
+            line(c, [(sx * u * 1.2, u * .1), (sx * u * 1.2, u * 2.85)], "8d939c", lw * 1.1)
     elif item == "note":
         # a folded chit passed under the desk: lined paper, a fold, a pencil heart and two scribbled lines
         c.save(); c.rotate(.06)

@@ -23,6 +23,7 @@ import math
 from . import W, H, rig, flat, bg2, walk as walk_mod, eyeline, contact, acting
 from . import items as items_mod
 from . import marks as _marks
+from . import compat as _compat
 from .anim import val, tsec, is_anim
 from .shots import LOOKS
 
@@ -461,7 +462,7 @@ def place_cast(cast, shot, view, R, t, d, bgname=None, bgp=None, allowed=None, w
         st["face"] = (st["x"], st["y"])
         st["s"] = 80 * k / 175          # legacy-equivalent scale for props anchored to a character (`of:`)
     hold_up = bool(R.get("v2")) and shot.get("size") == "medium"
-    tight = bool(R.get("v2")) and shot.get("size") == "close-up"
+    tight = bool(R.get("v2")) and shot.get("size") == "close-up" and _compat.modern(R)   # Stage 0 (engine_rev 2)
     for st in out:
         st["type_gesture"] = tg
         if hold_up:

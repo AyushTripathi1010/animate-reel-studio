@@ -515,6 +515,24 @@ def norm_bg_screens(bg: dict, ctx: Ctx, where: str) -> dict:
     return out
 
 
+ENGINE_REV = 2      # engine/compat.py CURRENT: the revision every imported (new) reel is written with
+
+
+def norm_engine_rev(v, ctx: Ctx, where: str):
+    """A reel's `engine_rev` (engine/compat.py): 1 keeps the framing / holding rules of reels made before Stage 0,
+    2 (the default for every new reel) the current ones."""
+    if v is None:
+        return ENGINE_REV
+    try:
+        n = int(str(v).strip().lstrip("vVrR"))
+    except ValueError:
+        n = None
+    if n not in (1, 2):
+        ctx.add("W", "S04", f"engine_rev '{v}' is not 1 or 2 ({ENGINE_REV} used)", where)
+        return ENGINE_REV
+    return n
+
+
 def norm_contacts(v, ctx: Ctx, where: str):
     """contacts: {who: name | {hinglish, hindi, english}, _by: {owner: {who: name}}} (how phones name people in this
     reel): keys read as character ids (exact or a character's name), names kept as written."""
@@ -1481,10 +1499,17 @@ def norm_reel(raw: dict, key: str, src: str, ctx: Ctx, man: dict, taken: dict, i
     # reel-level fields
     known = {"key", "id", "title", "part", "language", "languages", "domain", "genre", "target_seconds", "captions",
              "cast", "extras", "locations", "logline", "hook", "ending", "next", "direction", "music", "lines",
-             "shots", "publish", "background_people", "twin_of", "notes", "description", "audio", "contacts"}
+             "shots", "publish", "background_people", "twin_of", "notes", "description", "audio", "contacts",
+             "engine_rev"}
+    rev_key = "engine_rev" if "engine_rev" in raw else next(
+        (k for k in raw if k not in known and difflib.get_close_matches(str(k).strip().lower().replace("-", "_"),
+                                                                        ["engine_rev"], 1, .75)), None)
     for k in raw:
-        if k not in known:
+        if k == rev_key and k != "engine_rev":
+            ctx.add("F", "S03", f"key '{k}' read as 'engine_rev'", where)
+        elif k not in known:
             ctx.add("W", "S03", f"unknown key '{k}' (ignored)", where)
+    engine_rev = norm_engine_rev(raw.get(rev_key) if rev_key else None, ctx, where)
     asked = as_int(raw.get("target_seconds"), 10, 90, None, ctx, where, "target_seconds") or man.get(
         "target_seconds")
     target = asked or V.GENRE_SECONDS.get(genre, 35)
@@ -1561,7 +1586,8 @@ def norm_reel(raw: dict, key: str, src: str, ctx: Ctx, man: dict, taken: dict, i
         plan.error = True
         return plan
     finish(plan, protos, ctx, rc, man, target=target, asked=asked, captions=captions, logline=logline, hook=hook,
-           ending=ending, direction=direction, music=music, publish=raw.get("publish"), contacts=contacts)
+           ending=ending, direction=direction, music=music, publish=raw.get("publish"), contacts=contacts,
+           engine_rev=engine_rev)
     if raw.get("audio"):
         plan.audio = {}
     return plan
@@ -2489,6 +2515,8 @@ def finish(plan: ReelPlan, protos: list, ctx: Ctx, rc: dict, man: dict, **kw):
         ep["characters"] = chars
         if kw.get("contacts"):
             ep["contacts"] = kw["contacts"]
+        # a new reel renders with the current engine rules (engine/compat.py; reels made before Stage 0 keep theirs)
+        ep["engine_rev"] = kw.get("engine_rev") or ENGINE_REV
         if plan.stand_ins:
             ep["character_defs"] = {cid: copy.deepcopy(V.CHANAKYA_STANDIN) for cid in plan.stand_ins
                                     if cid == "chanakya"}

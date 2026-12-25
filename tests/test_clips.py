@@ -355,7 +355,8 @@ _V2_GOLD = Path(__file__).resolve().parent / "golden" / "v2_contact_frames.json"
 def test_older_v2_episodes_render_bit_identical(ep):
     """The verb syntax (`give:`, `handshake:`, `hug:`, `sit:` / `stand:`) and shots without clips draw exactly as
     before Stage 0b: md5 of every 3rd frame (720 x 1280, mouth 0.3) of the contact shots of the samples, rendered by
-    the engine at 3f0216f. Clip-only behaviour (own-arm hand-off, verb-partner clearance, hops) must not reach them."""
+    the engine at 0b1c3a6 (main; regenerated in the Golden stage: older reels render as on main, engine/compat.py).
+    Clip-only behaviour (own-arm hand-off, verb-partner clearance, hops) must not reach them."""
     import hashlib
     import json
     gold = json.loads(_V2_GOLD.read_text())[ep]

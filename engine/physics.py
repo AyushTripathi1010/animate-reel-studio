@@ -185,7 +185,7 @@ def dims(bb):
     """Collision box (w, h) in design px; rig items use their measured drawing (engine/rig.draw_item)."""
     item = bb["item"]
     if item in ITEM_SIZE:
-        w, h = ITEM_SIZE[item]
+        w, h = measured(item)[1]
     else:
         w, h = SHAPES[item][1], SHAPES[item][2]
     return w * bb["r"], h * bb["r"]
@@ -417,7 +417,7 @@ def draw_body(c, bb, x, y, a, lw):
     w, h = dims(bb)
     if item in RIG_ITEMS:
         from . import rig
-        ox, oy = ITEM_CENTRE.get(item, (0.0, 0.0))
+        ox, oy = measured(item)[0]
         c.translate(-ox * r, -oy * r)
         rig.draw_item(c, item, r, lw)
     elif item == "debris":
@@ -435,16 +435,33 @@ ITEM_CENTRE = {}        # item -> (x, y) centre of the rig drawing about its ori
 ITEM_SIZE = {}          # item -> (w, h) of the rig drawing in hand radii (ink excluded)
 
 
-def _measure_items():
+_MEASURED = {}          # (item, engine revision) -> (centre, size): an item with a `rev1:` drawing measures twice
+
+
+def _measure(item):
     import cairo
     from . import rig
+    rs = cairo.RecordingSurface(cairo.CONTENT_COLOR_ALPHA, None)
+    cc = cairo.Context(rs)
+    rig.draw_item(cc, item, 100.0, 4.0)
+    x, y, w, h = rs.ink_extents()
+    return ((x + w / 2) / 100.0, (y + h / 2) / 100.0), (max(.3, (w - 4.0) / 100.0), max(.3, (h - 4.0) / 100.0))
+
+
+def measured(item):
+    """(centre, size) in hand radii of a rig item's drawing as the reel being drawn draws it (engine/compat.py: a
+    reel at engine_rev 1 keeps an upgraded item's old drawing, and so its old collision box)."""
+    from . import compat
+    key = (item, 2 if compat.modern() else 1)
+    if key not in _MEASURED:
+        _MEASURED[key] = _measure(item)
+    return _MEASURED[key]
+
+
+def _measure_items():
     for item in RIG_ITEMS:
-        rs = cairo.RecordingSurface(cairo.CONTENT_COLOR_ALPHA, None)
-        cc = cairo.Context(rs)
-        rig.draw_item(cc, item, 100.0, 4.0)
-        x, y, w, h = rs.ink_extents()
-        ITEM_CENTRE[item] = ((x + w / 2) / 100.0, (y + h / 2) / 100.0)
-        ITEM_SIZE[item] = (max(.3, (w - 4.0) / 100.0), max(.3, (h - 4.0) / 100.0))
+        ITEM_CENTRE[item], ITEM_SIZE[item] = _measure(item)
+        _MEASURED[(item, 2)] = (ITEM_CENTRE[item], ITEM_SIZE[item])
 
 
 _measure_items()

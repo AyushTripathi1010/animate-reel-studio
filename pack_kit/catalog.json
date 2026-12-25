@@ -1,6 +1,6 @@
 {
  "catalog": 1,
- "version": "dac5b1",
+ "version": "dabfb0",
  "reelpack": 3,
  "limits": {
   "reels": 12,
@@ -5556,6 +5556,7 @@
     "created",
     "description",
     "end",
+    "engine_rev",
     "format",
     "fps",
     "genre",

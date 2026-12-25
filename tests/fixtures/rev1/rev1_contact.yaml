@@ -1,0 +1,374 @@
+format: 2
+id: rev1_contact
+title: physics, contact, pass
+series: rev1 probes
+genre: comedy
+language: hinglish
+captions: false
+characters:
+- bunty
+- chintu
+- dadi
+- mummy
+- pappu
+- principal
+- riya
+- sir
+shots:
+- id: p00
+  background: classroom
+  size: full
+  cast:
+  - who: pappu
+    mood: scared
+    position: center
+  physics:
+    heads:
+    - pappu
+    bodies:
+    - id: b0
+      item: phone
+      x: 200
+      y: -60
+      at: 0.2s
+      v:
+      - 30
+      - 0
+      spin: -150
+    - id: b1
+      item: paper
+      x: 300
+      y: -100
+      at: 0.4s
+      v:
+      - 10
+      - 0
+      spin: 150
+    - id: b2
+      item: note
+      x: 400
+      y: -140
+      at: 0.6s
+      v:
+      - -10
+      - 0
+      spin: -150
+    - id: b3
+      item: tiffin
+      x: 500
+      y: -180
+      at: 0.8s
+      v:
+      - -30
+      - 0
+      spin: 150
+  min_seconds: 2.2
+- id: p01
+  background: classroom
+  size: full
+  cast:
+  - who: pappu
+    mood: scared
+    position: center
+  physics:
+    heads:
+    - pappu
+    bodies:
+    - id: b4
+      item: key
+      x: 200
+      y: -60
+      at: 0.2s
+      v:
+      - 30
+      - 0
+      spin: -150
+    - id: b5
+      item: cup
+      x: 300
+      y: -100
+      at: 0.4s
+      v:
+      - 10
+      - 0
+      spin: 150
+    - id: b6
+      item: report-card
+      x: 400
+      y: -140
+      at: 0.6s
+      v:
+      - -10
+      - 0
+      spin: -150
+    - id: b7
+      item: book
+      x: 500
+      y: -180
+      at: 0.8s
+      v:
+      - -30
+      - 0
+      spin: 150
+  min_seconds: 2.2
+- id: p02
+  background: classroom
+  size: full
+  cast:
+  - who: pappu
+    mood: scared
+    position: center
+  physics:
+    heads:
+    - pappu
+    bodies:
+    - id: b8
+      item: ball
+      x: 200
+      y: -60
+      at: 0.2s
+      v:
+      - 30
+      - 0
+      spin: -150
+    - id: b9
+      item: chalk
+      x: 300
+      y: -100
+      at: 0.4s
+      v:
+      - 10
+      - 0
+      spin: 150
+    - id: b10
+      item: slipper
+      x: 400
+      y: -140
+      at: 0.6s
+      v:
+      - -10
+      - 0
+      spin: -150
+    - id: b11
+      item: box
+      x: 500
+      y: -180
+      at: 0.8s
+      v:
+      - -30
+      - 0
+      spin: 150
+  min_seconds: 2.2
+- id: p03
+  background: classroom
+  size: full
+  cast:
+  - who: pappu
+    mood: scared
+    position: center
+  physics:
+    heads:
+    - pappu
+    bodies:
+    - id: b12
+      item: brick
+      x: 200
+      y: -60
+      at: 0.2s
+      v:
+      - 30
+      - 0
+      spin: -150
+  min_seconds: 2.2
+- id: t01
+  background: home
+  size: full
+  cast:
+  - who: mummy
+    mood: angry
+    held: tiffin
+    position: left
+  physics:
+    bodies:
+    - id: s
+      item: slipper
+      from: mummy
+      at: 0.6s
+      v:
+      - 700
+      - -500
+      spin: 800
+  min_seconds: 2.0
+- id: 20_pappu
+  speaker: pappu
+  dialogue: Lo, pakdo isko.
+  background: classroom
+  size: two-shot
+  cast:
+  - who: pappu
+    mood: happy
+    held: phone
+  - who: bunty
+    mood: confused
+  action:
+  - give:
+      from: pappu
+      to: bunty
+      item: phone
+    at: 0.4s
+    dur: 1.1s
+  min_seconds: 2.2
+- id: 21_sir
+  speaker: sir
+  dialogue: Lo, pakdo isko.
+  background: home
+  size: medium
+  cast:
+  - who: sir
+    mood: happy
+    held: report-card
+  - who: bunty
+    mood: confused
+  action:
+  - give:
+      from: sir
+      to: bunty
+      item: report-card
+    at: 0.4s
+    dur: 1.1s
+  min_seconds: 2.2
+- id: 22_riya
+  speaker: riya
+  dialogue: Lo, pakdo isko.
+  background: office
+  size: full
+  cast:
+  - who: riya
+    mood: happy
+    held: note
+  - who: pappu
+    mood: confused
+  action:
+  - give:
+      from: riya
+      to: pappu
+      item: note
+    at: 0.4s
+    dur: 1.1s
+  min_seconds: 2.2
+- id: 23_dadi
+  speaker: dadi
+  dialogue: Lo, pakdo isko.
+  background: classroom
+  size: two-shot
+  cast:
+  - who: dadi
+    mood: happy
+    held: cup
+  - who: chintu
+    mood: confused
+  action:
+  - give:
+      from: dadi
+      to: chintu
+      item: cup
+    at: 0.4s
+    dur: 1.1s
+  min_seconds: 2.2
+- id: 24_mummy
+  speaker: mummy
+  dialogue: Lo, pakdo isko.
+  background: home
+  size: medium
+  cast:
+  - who: mummy
+    mood: happy
+    held: key
+  - who: chintu
+    mood: confused
+  action:
+  - give:
+      from: mummy
+      to: chintu
+      item: key
+    at: 0.4s
+    dur: 1.1s
+  min_seconds: 2.2
+- id: 25_principal
+  speaker: principal
+  dialogue: Lo, pakdo isko.
+  background: office
+  size: full
+  cast:
+  - who: principal
+    mood: happy
+    held: paper
+  - who: sir
+    mood: confused
+  action:
+  - give:
+      from: principal
+      to: sir
+      item: paper
+    at: 0.4s
+    dur: 1.1s
+  min_seconds: 2.2
+- id: h01
+  background: office
+  size: two-shot
+  cast:
+  - who: sir
+    mood: happy
+  - who: principal
+    mood: smug
+  action:
+  - handshake:
+    - sir
+    - principal
+    at: 0.3s
+    dur: 1.5s
+  min_seconds: 2.2
+- id: h02
+  background: home
+  size: full
+  cast:
+  - who: mummy
+    mood: happy
+  - who: chintu
+    mood: happy
+  action:
+  - hug:
+    - mummy
+    - chintu
+    at: 0.3s
+    dur: 1.4s
+  min_seconds: 2.2
+- id: h03
+  background: classroom
+  size: medium
+  cast:
+  - who: bunty
+    mood: idle
+    held: phone
+  action:
+  - sit: bunty
+    at: 0.2s
+  - stand: bunty
+    at: 1.4s
+  min_seconds: 2.6
+- id: h04
+  background: classroom
+  size: two-shot
+  cast:
+  - who: riya
+    mood: smug
+    held: note
+  - who: pappu
+    mood: confused
+  pass:
+    item: note
+    from: riya
+    to: pappu
+    at: 0.4s
+    dur: 1.0
+  min_seconds: 2.2

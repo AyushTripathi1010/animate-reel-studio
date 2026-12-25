@@ -369,6 +369,7 @@ Unknown top-level keys → W `S03` (ignored). A pack produces at most 24 reels a
 | `lines` | list | one of | — | 1-120 items (4.2) | spoken and silent shots via auto-shotting (4.4) |
 | `shots` | list | one of | — | 1-150 items (4.3) | episode `shots` |
 | `publish` | map | no | preset template | section 9 | `episodes/<ep>.publish.yaml` |
+| `engine_rev` | int | no | `2` | `1`, `2` (a key spelt close to it, `engin_rev`, `engine-rev`, `engine_revision`, is read as it: F `S03`; another value: W `S04`, `2` used) | episode `engine_rev`: every imported reel is a new reel and renders with the current engine rules (`2`); `1` keeps the rules of reels made before Stage 0 (EPISODE_FORMAT.md, Engine revisions). AIs need not write it |
 
 Neither `lines` nor `shots` → E `S01`. Both → `shots` used, `lines` ignored (F `S05`).
 
