@@ -435,6 +435,9 @@ def measure_episode(episode, root=ROOT, every=2, tel=None, durs=None):
     are measured; durations from its header), else a dry preview timing. -> report."""
     from . import render
     R = render.prepare(episode, root)
+    if isinstance(tel, dict) and tel.get("cuts"):
+        from . import cutplan
+        cutplan.apply_tel(R, tel)               # B1: the render's pieces, shot for shot
     if durs is None:
         if tel is not None:
             fps = tel["fps"]

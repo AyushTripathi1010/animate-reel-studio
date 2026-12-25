@@ -260,11 +260,12 @@ def camera_transform(c, cam, t, d, m, shot_index):
         c.translate(dx, dy)
 
 
-def camera_transform_v2(c, cam, t, d, m, shot_index, fps=30):
+def camera_transform_v2(c, cam, t, d, m, shot_index, fps=30, craft=None):
     """Format-2 staged shots (no size/angle): the S13 move curves of engine/camera.py about the legacy zoom centre
-    (W/2, 0.45 H). Pans keep the legacy 1.12 overscan. -> (z, dx, dy, sx, sy)."""
+    (W/2, 0.45 H). Pans keep the legacy 1.12 overscan. craft: S3 settings (camera.craft; craft_version 2 only: eased
+    slow moves and the idle drift; a staged shot has no face to aim at). -> (z, dx, dy, sx, sy)."""
     from . import camera
-    sp = camera.parse(cam)
+    sp = camera.with_craft(camera.parse(cam), craft)
     z, dx, dy, sx, sy = camera.state(sp, t, d, fps, m, shot_index)
     if sp["move"] in camera.PAN_MOVES:
         z *= 1.12
@@ -519,6 +520,9 @@ def build_scene(c, R, si, t, d, m, tel=None, info=None):
     shot = R["shots"][si]
     if not R.get("v2"):
         return _build_staged(c, R, si, t, d, m, tel)
+    if shot.get("_seg"):            # B1 cut planner (craft_version 2): a piece runs on its original shot's clock
+        from . import cutplan
+        t, d = cutplan.scene_time(shot, t, d)
     from . import framing, transitions
     mm = transitions.match_matrix(R, si)
     if mm is not None:
@@ -562,7 +566,9 @@ def _build_staged(c, R, si, t, d, m, tel=None):
     cam = view.get("camera", "static")
     mv_state = None
     if R.get("v2"):
-        mv_state = camera_transform_v2(c, cam, t, d, m, si, R["out"].fps if R.get("out") else 30)
+        from . import camera as camera_mod
+        mv_state = camera_transform_v2(c, cam, t, d, m, si, R["out"].fps if R.get("out") else 30,
+                                       camera_mod.craft(R, si))
     else:
         camera_transform(c, cam, t, d, m, si)
     bgname = view.get("background") or preset["backgrounds"].get("default", "gradient")
@@ -776,6 +782,9 @@ def draw_shot(c, R, si, t, d, m, tel=None):
         fn(c)
     if tel is not None:
         tel["layers"] = sorted({k for k, _, _ in layers})
+    if R["shots"][si].get("_seg"):      # B1: effects run on the original shot's clock too
+        from . import cutplan
+        t, d = cutplan.scene_time(R["shots"][si], t, d)
     draw_visual_effects(c, view.get("effects"), t, d, m, flat=bool(R.get("v2")))
     return view
 

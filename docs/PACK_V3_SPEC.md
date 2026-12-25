@@ -91,7 +91,7 @@ image slots), `pack_images.py` + `pack_image_worker.py` (images), `tools/export_
 | O3 | `PASTE_SHORT.md` (<= 30 KB) for chats with a small paste limit: the prompt core plus a one-line-per-field catalog. |
 | O4 | AIs never draw characters. Image protocol: `IMAGE <location>/<layer>: <prompt>` lines after the pack; one image per message on "next image". |
 | O5 | `music:` is `preset` (default) \| `none` \| `{instrument, volume}`. |
-| O6 | `ending: loop` is dropped (`resolve` \| `cliffhanger`); `ambience` is one of the catalog list (planned G11). |
+| O6 | `ending:` is `resolve` \| `cliffhanger` \| `loop` \| `sentence-loop` (IMPROVEMENTS S7 brought `loop` back as an engine feature, engine/loop_end.py); `ambience` is one of the catalog list (planned G11). |
 | O7 | Colour resolution: palette role -> catalog colour name -> hex -> default. |
 | O8 | Upgrades are applied by themselves where that is safe, and offered otherwise. Right after an import every upgrade the engine can already draw is applied (`pack_apply.settle_upgrades`: the pack's own new props and places exist only once it is written, so the plan had to use stand-ins), except for a place or prop of the pack that still has an empty picture slot: its stand-in stays until the **last** picture of that place / prop is uploaded (`POST /api/reels/{ep}/slots/drop` then applies its upgrades and returns them as `switched`). `GET /api/reels/{ep}/pack` reports those as `upgrades.for_pictures` (never as `ready`); the Pack pictures dialog offers **No image AI? Use this place now** (`POST /api/reels/{ep}/upgrades/apply` with `{only: [id]}`) to switch them at once. Whatever is left and ready (for example a G-stage feature that shipped later) shows on the Story card's From the pack row as **Review pack changes · N** (N = the changes as listed, one per kind of change); it lists each change in plain words (shots, from what to what) and **Apply these changes** applies all ready ones except places / props waiting for pictures. Pack pictures count in the render fingerprint (`pictures_sha`), so a new or replaced picture makes the video out of date. `slow-push` maps to `slow-zoom`. |
 | O9 | An unknown speaker id becomes an auto guest (W `R01g`): a new character with the default look and role Guest. |
@@ -363,7 +363,7 @@ Unknown top-level keys → W `S03` (ignored). A pack produces at most 24 reels a
 | `locations` | list[id] | no | locations used in lines/shots | catalog or pack location ids; first = default location | check + default |
 | `logline` | str | no | — | ≤ 300 | episode `description` |
 | `hook` | str | no | — | ≤ 200 | prepended to the direction notes as `Hook: ...` |
-| `ending` | str | no | `resolve` | `resolve`, `cliffhanger`, `loop` | `cliffhanger: true` for cliffhanger |
+| `ending` | str | no | `resolve` | `resolve`, `cliffhanger`, `loop`, `sentence-loop` | `cliffhanger: true` for cliffhanger; `loop: true` for loop; `loop: sentence` for sentence-loop (the last line runs on into the first); resolve writes nothing (a craft_version 2 reel then takes its genre's loop default) |
 | `next` | str | no | next part's key | a reel key of this pack | episode `next` = that reel's episode id |
 | `direction` | str | no | — | markdown ≤ 32 KB, no NUL, no code fences | `episodes/<ep>.direction.md` (reel notes, highest precedence) |
 | `music` | str/map | no | `preset` | `preset`, `none`, `{instrument, notes, step, volume}` (catalog `music.instruments`), or `music/<file>` (zip only) | episode `music` (`none` → `false`, `preset` → key omitted) |
@@ -1118,7 +1118,7 @@ Synonym tables (contract minimum; the build may add, never remove):
 
 | Path | Written when | Content |
 |---|---|---|
-| `episodes/<ep>.yaml` | each reel (twin: each language) | engine episode, `format: 2`, raw keys only (no `_` keys), `characters` = derived list |
+| `episodes/<ep>.yaml` | each reel (twin: each language) | engine episode, `format: 2`, `craft_version: 2` for a new reel (an existing reel keeps its own value or its absence: EPISODE_FORMAT.md "Craft version"), raw keys only (no `_` keys), `characters` = derived list |
 | `episodes/<ep>.reel.yaml` | each reel | CAST_SPEC sidecar (`version`, `domain`, `extras`, `created`) plus additive keys: `pack: {id, key, hash, imported, notes_hash}`, `twin: {group, languages}`, `line_meta: {<line id>: {lang, say, emotion}}`, `upgrades: [...]` |
 | `episodes/<ep>.direction.md` | reel has `direction` (or `hook`) | the notes (32 KB max) |
 | `episodes/<ep>.publish.yaml` | reel has `publish` | section 9 |

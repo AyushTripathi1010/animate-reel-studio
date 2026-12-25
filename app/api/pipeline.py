@@ -322,7 +322,11 @@ def _chars_sha(data: dict) -> str:
 
 def _preset_sha(data: dict) -> str | None:
     try:
-        return hash_obj(eng.rooted("presets", "load_preset")(data.get("genre")))[:16]
+        pre = eng.rooted("presets", "load_preset")(data.get("genre"))
+        # without craft_version 2 the S1 craft keys are never read: hash the preset as it was before them, so old
+        # reels keep their render fingerprint (an engine without render_view: the whole preset, as before S1)
+        view = getattr(eng.get("presets"), "render_view", None)
+        return hash_obj(view(pre, data) if view else pre)[:16]
     except Exception:  # noqa: BLE001
         return None
 

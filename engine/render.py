@@ -104,8 +104,12 @@ def prepare(episode, root=ROOT, fps=None, resolution=None):
         from . import clips as clips_mod
         clips_mod.resolve_episode(ep, spec.fps)       # Stage 0b: `do:` clip names, verb clips, clip fx / thrown items
         scroll_mod.resolve_episode(ep)      # G15: scroll text for the episode language
+        from . import loop_end
+        R["loop"] = loop_end.apply(ep, preset)  # S7 (craft_version 2): a loop's last shot takes shot 1's set-up
         R["loc_warnings"] = resolve_locations(ep, preset, compat.modern(R))
         R["rigs"] = {cid: rig.build(d) for cid, d in chars.items()}
+        from . import cutplan
+        cutplan.mark_reveals(R)     # B1 (craft_version 2, cut planner on): scrolls reveal whole written lines
         from . import eyeline
         eyeline.annotate(R)         # S7: scene geography (180-degree rule, off-screen eyelines, cut turns)
     return R
@@ -298,7 +302,7 @@ def build_audio(R, audio_dir, censor, tmp, levels=True):
     missing = [lid for lid in lines if audio.find_line_audio(audio_dir, lid) is None]
     if missing:
         raise MissingAudioError(missing, audio_dir)
-    clips, mouth_clips, durs = [], [], []
+    clips, mouth_clips, durs, voiced_s = [], [], [], []
     lip_lines = []
     for i, s in enumerate(shots):
         if s.get("speaker"):
@@ -316,9 +320,13 @@ def build_audio(R, audio_dir, censor, tmp, levels=True):
                 b = audio.style_line(b, styles.get(s.get("style", "normal")))
             clips.append(b); mouth_clips.append(a)
             durs.append(shot_length(s, preset, len(a) / SR, fps))
+            voiced_s.append(len(a) / SR)
         else:
             clips.append(np.zeros(1, np.float32)); mouth_clips.append(clips[-1])
             durs.append(shot_length(s, preset, fps=fps))
+            voiced_s.append(None)
+    from . import deadair
+    durs, dead = deadair.trim(R, durs, voiced_s, fps)    # S2 (craft_version 2 only): unmarked silence closed
     v2 = bool(R.get("v2"))
     from . import transitions as trn
     grid, snapped = None, []
@@ -351,7 +359,7 @@ def build_audio(R, audio_dir, censor, tmp, levels=True):
                 "loudness": snd["loudness"], "shifts": shifts, "events": events,
                 "quiet": [[round(a, 4), round(b, 4)] for a, b in snd["quiet"]],
                 "styles": {s["id"]: s.get("style", "normal") for s in shots if s.get("speaker")}, "lipsync": lip,
-                "stems": snd["stems"], "sound": snd["info"]}
+                "stems": snd["stems"], "sound": dict(snd["info"], deadair=dead) if dead else snd["info"]}
     mix = audio.Mix(total)
     pc = preset["pacing"]
     events = []
@@ -414,6 +422,8 @@ def build_audio(R, audio_dir, censor, tmp, levels=True):
     out_A = {"clips": mouth_clips, "durs": durs, "starts": starts, "total": total, "mix": out, "loudness": loud,
              "shifts": shifts, "events": events, "quiet": [[round(a, 4), round(b, 4)] for a, b in quiet],
              "styles": {s["id"]: s.get("style", "normal") for s in shots if s.get("speaker")}, "lipsync": lip}
+    if dead:
+        out_A["deadair"] = dead
     if cues:
         out_A["cues"] = cues
     if credits:
@@ -456,14 +466,18 @@ def _draw_full_frame(surf, R, si, t, d, m, frame_no, tel=None):
     if tel is not None:
         tel["_scale"], tel["_size"] = k, (surf.get_width(), surf.get_height())
     shot = R["shots"][si]
+    ts, ds = t, d
+    if shot.get("_seg"):          # B1 cut planner (craft_version 2): a piece runs on its original shot's clock
+        from . import cutplan
+        ts, ds = cutplan.scene_time(shot, t, d)
     if R.get("v2"):
         from . import screens
-        screens.frame(R, si, t, d)          # Stage 0d: phone / TV / photo screens read this frame's clock and cast
+        screens.frame(R, si, ts, ds)        # Stage 0d: phone / TV / photo screens read this frame's (shot) clock and cast
     view = shots_mod.draw_shot(c, R, si, t, d, m, tel)
     if R.get("v2"):
         from . import framing
-        framing.post_frame(surf, R, si, t, d)      # S5: keystone of low/high-angle shots
-    shots_mod.apply_lighting(surf, cairo.Context(surf), R["preset"]["lighting"], t, frame_no, view.get("effects"), d,
+        framing.post_frame(surf, R, si, ts, ds)      # S5: keystone of low/high-angle shots
+    shots_mod.apply_lighting(surf, cairo.Context(surf), R["preset"]["lighting"], ts, frame_no, view.get("effects"), ds,
                              flat=bool(R.get("v2")))
     if R.get("v2") and shot.get("grade"):
         from . import locations
@@ -475,7 +489,7 @@ def _draw_full_frame(surf, R, si, t, d, m, frame_no, tel=None):
         cc = cairo.Context(surf)
         if k != 1.0:
             cc.scale(k, k)
-        inserts.draw(cc, R, si, t, d)
+        inserts.draw(cc, R, si, ts, ds)     # B1: a piece of a cut shot shows its card on the shot's clock
     tr_in = shot.get("transition") if si > 0 else None
     tr_out = R["shots"][si + 1].get("transition") if si + 1 < len(R["shots"]) else None
     lead = float(shot.get("lead_in", 0))
@@ -500,7 +514,7 @@ def _draw_full_frame(surf, R, si, t, d, m, frame_no, tel=None):
     else:
         shots_mod.transition_overlay(surf, cairo.Context(surf), tr_in, tr_out, t, d, frame_no)
     cap = shot.get("captions", R["ep"].get("captions", False))
-    show_cap = bool(cap and shot.get("speaker") and t >= lead - .05)
+    show_cap = bool(cap and shot.get("speaker") and ts >= lead - .05)
     if show_cap:
         shots_mod.draw_caption(cairo.Context(surf), shot.get("caption") or shot.get("dialogue"), R["preset"]["captions"],
                                safe=bool(R.get("v2")))
@@ -519,13 +533,18 @@ def frame_plan(R, A):
     plan, done = [], 0
     for i, s in enumerate(R["shots"]):
         a = A["clips"][i]; peak = np.abs(a).max() + 1e-6
-        lead = float(s.get("lead_in", 0)) - (A.get("shifts") or [0.0] * len(R["shots"]))[i]
+        sg = s.get("_seg")          # B1 cut planner: a piece of a cut shot plays its line on the shot's clock
+        src = sg["i0"] if sg else i
+        lead = float(R["shots"][src].get("lead_in", 0)) - (A.get("shifts") or [0.0] * len(R["shots"]))[src]
         d = A["durs"][i]
-        L = lip.get(i) if s.get("speaker") else None
+        L = lip.get(src) if s.get("speaker") else None
         if L is not None:
             from . import lipsync
         for f in range(int(round(d * fps))):
             t = f / fps
+            if sg:
+                from . import cutplan
+                t = cutplan.scene_time(s, t, d)[0]
             if L is not None:
                 vis, op, sp = lipsync.at(L, t - lead, fps)
                 m = lipsync.Voice(op if vis is not None else 0.0, vis, sp,
@@ -533,6 +552,8 @@ def frame_plan(R, A):
                                   lipsync.jaw_at(L, t - lead, fps) if vis is not None else None)
             else:
                 m = mouth_level(a, peak, t, lead, fps) if s.get("speaker") else 0.0
+            if sg:
+                t = f / fps
             plan.append((i, t, d, m, done))
             done += 1
     return plan
@@ -573,8 +594,11 @@ def _draw_task(surf, R, task, want_tel, matte_every):
     return bytes(surf.get_data()), (_clean_record(rec, i, t, n) if rec is not None else None), mat
 
 
-def _worker_init(episode, root, fps, resolution, want_tel, matte_every=0, durs=None):
+def _worker_init(episode, root, fps, resolution, want_tel, matte_every=0, durs=None, cuts=None):
     R = prepare(episode, root, fps, resolution)
+    if cuts:
+        from . import cutplan
+        cutplan.apply(R, cuts, R["out"].fps)       # B1: the same pieces as the main process
     if durs is not None:
         R["_durs"] = list(durs)         # S14: the match cut measures its anchors at the real cut frames
     spec = R["out"]
@@ -689,6 +713,15 @@ def render_episode(episode, audio_dir, out_mp4, *, censor=True, progress=None, r
     with tempfile.TemporaryDirectory(prefix="reel_render_") as tmp:
         prog(0.02, "loading audio")
         A = build_audio(R, Path(audio_dir), censor, tmp, levels=levels)
+        cuts = None
+        if R.get("v2"):
+            from . import cutplan
+            cuts = cutplan.plan(R, A, spec.fps)     # B1 (craft_version 2): long shots cut at word boundaries
+            if cuts and cuts["shots"]:
+                cuts["map"] = cutplan.apply(R, cuts, spec.fps)
+                A = cutplan.remap_audio(A, cuts["map"], R, spec.fps)
+                if isinstance(A.get("sound"), dict):
+                    A["sound"] = dict(A["sound"], planned_cuts=cutplan.sound_record(cuts, A))
         R["_durs"] = list(A["durs"])
         extras_data = None
         if R.get("v2"):
@@ -702,8 +735,10 @@ def render_episode(episode, audio_dir, out_mp4, *, censor=True, progress=None, r
         if want_tel:
             tel_data = tel_mod.header(R, spec, A["durs"])
             tel_data["renderer_version"] = RENDERER_VERSION
+            if cuts is not None:
+                tel_data["cuts"] = cuts
             if R.get("v2"):
-                tel_data["audio_events"] = A.get("events") or []
+                tel_data["audio_events"] = A.get("events_cut", A.get("events")) or []
                 tel_data["audio_quiet"] = A.get("quiet") or []
                 if A.get("sound"):
                     from . import sound as sound_mod
@@ -729,7 +764,8 @@ def render_episode(episode, audio_dir, out_mp4, *, censor=True, progress=None, r
                 yield _draw_task(surf, R, task, want_tel, matte_every)
         if nw > 1:   # the matte pass runs in the workers too (it is drawn per frame like the picture)
             frames = _parallel_frames(plan, nw, (copy.deepcopy(episode) if isinstance(episode, dict) else episode,
-                                                 root, fps, resolution, want_tel, matte_every, list(A["durs"])),
+                                                 root, fps, resolution, want_tel, matte_every, list(A["durs"]))
+                                         + ((cuts,) if cuts and cuts.get("shots") else ()),
                                          serial, stats)
         else:
             frames = serial(plan)
@@ -787,8 +823,9 @@ def render_episode(episode, audio_dir, out_mp4, *, censor=True, progress=None, r
     cue_path, credit_path = sound_mod.write_cues(out_mp4, cues or [], credits or [], R["ep"].get("id") or "reel",
                                                  "clean" if censor else "uncensored", A["total"])
     prog(1.0, "done")
-    return {"duration": round(A["total"], 3), "shots": [round(d, 3) for d in A["durs"]], "out": str(out_mp4),
-            "starts": [round(x, 3) for x in A["starts"]], "render_seconds": round(time.time() - t_start, 2),
+    return {"duration": round(A["total"], 3), "shots": [round(d, 3) for d in A.get("orig_durs", A["durs"])],
+            "out": str(out_mp4), "starts": [round(x, 3) for x in A.get("orig_starts", A["starts"])],
+            "render_seconds": round(time.time() - t_start, 2),
             "styles": A["styles"], "loudness": A["loudness"], "width": spec.width, "height": spec.height,
             "fps": spec.fps, "format": 2 if spec.v2 else 1, "frames": nframes, "workers": nw,
             "serial_fallback": stats["serial_fallback"],
@@ -797,15 +834,19 @@ def render_episode(episode, audio_dir, out_mp4, *, censor=True, progress=None, r
             "stems": str(stems_dir) if stems_dir else None, "sound": str(sound_json) if sound_json else None,
             "extras": str(extras_path) if extras_path else None,
             "cues": str(cue_path) if cue_path else None, "credits": str(credit_path) if credit_path else None,
-            "cue_count": len(cues or [])}
+            "cue_count": len(cues or []),
+            **({"cut_shots": [round(d, 3) for d in A["durs"]]} if A.get("orig_durs") else {})}
 
 
 def preview_lengths(R):
     fps = R["out"].fps if R.get("out") else FPS
-    out = []
+    out, voiced = [], []
     for s in R["shots"]:
-        out.append(shot_length(s, R["preset"], estimate_voiced(s.get("dialogue", "")) if s.get("speaker") else None,
-                               fps))
+        v = estimate_voiced(s.get("dialogue", "")) if s.get("speaker") else None
+        out.append(shot_length(s, R["preset"], v, fps))
+        voiced.append(v)
+    from . import deadair
+    out = deadair.trim(R, out, voiced, fps)[0]        # S2 (craft_version 2 only)
     if R.get("v2"):
         from . import transitions
         out = transitions.retime(R, out, fps)

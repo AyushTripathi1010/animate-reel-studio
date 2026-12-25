@@ -306,9 +306,11 @@ def engine_capabilities(root: Path, voc) -> dict:
         p = presets.load_preset(g, root)
         pre[g] = {"description": p.get("description") or "", "pacing": p.get("pacing") or {},
                   "direction": p.get("direction") or {}, "sfx": sorted(p.get("sfx") or {}),
-                  "transitions": p.get("transitions"), "zoom_punch": p.get("zoom_punch")}
+                  "transitions": p.get("transitions"), "zoom_punch": p.get("zoom_punch"),
+                  "craft": {k: v for k, v in presets.craft_settings(p, {"craft_version": presets.CRAFT_VERSION})
+                            .items() if k != "version"}}
     return {
-        "format": 2, "resolution": "1080x1920", "fps": [24, 30, 60], "design_space": [720, 1280],
+        "format": 2, "craft_version": presets.CRAFT_VERSION, "resolution": "1080x1920", "fps": [24, 30, 60], "design_space": [720, 1280],
         "safe_box": {"px": [round(v * 1.5) for v in L.SAFE_DU], "du": [round(v, 1) for v in L.SAFE_DU]},
         "text_min_px": D["text_min_px"],
         "beats": list(schema.BEATS),
@@ -643,6 +645,13 @@ def engine_md(e: dict) -> list[str]:
          "- ambience: " + ls(e["sound"]["ambience"]) + "; surfaces: " + ls(e["sound"]["surfaces"])
          + "; impact materials: " + ls(e["sound"]["impact_materials"]),
          "- synth sfx: " + ls(e["sound"]["synth"]) + "; music instruments: " + ls(e["sound"]["instruments"]),
+         f"- craft version {e.get('craft_version', 1)}: the importer writes `craft_version: "
+         f"{e.get('craft_version', 1)}` on every NEW reel, which turns on the genre craft numbers (rhythm, hook, edit "
+         "budget, loop default, caption mode, craft); a pack never writes it and an existing reel keeps its own",
+         "- genre rhythm (avg/max shot, max gap, end tail, s) and loop default: " + "; ".join(
+             f"`{g}` ({p['craft']['rhythm']['avg_shot']}/{p['craft']['rhythm']['max_shot']}, "
+             f"{p['craft']['rhythm']['max_gap']}, {p['craft']['rhythm']['tail']}, loop {str(p['craft']['loop']).lower()})"
+             for g, p in e["presets"].items() if p.get("craft")),
          "- genre presets (direction keys): " + "; ".join(f"`{g}` ({', '.join(sorted(p['direction'])) or '-'})"
                                                         for g, p in e["presets"].items()),
          "- direction checklist: " + "; ".join(f"{c['label']}: {c['question']}" for c in e["direction"]["checklist"])]

@@ -250,6 +250,9 @@ cannot make images, print nothing after the code block.
 - 2D flat, full-body staging; faces and key action between 12% and 75% of the height, away from the right edge.
 - At most 6 characters on screen (4 is better). Hands and objects touch (give, hold, sit).
 - End on the peak and stop within 1 second; a cliffhanger is visible on screen.
+- Comedy, facts and kids reels loop by default (the last shot returns to shot 1's set-up). Write `ending: loop` to
+  ask for it in any genre, or `ending: sentence-loop` when the last line runs on into the first ("...aur isliye"
+  -> line 1: no full stop at its end). A cliffhanger part never loops.
 - Horror: slow dread, silence, then the scare. Motivation: struggle (cold, small) -> turn -> rise (warm, low angle).
   Sacred and historical figures are shown with respect.
 - No captions unless asked (or the domain wants them).
@@ -275,7 +278,7 @@ It comes at the very end of this message, after the catalog.
 
 ---
 
-# Catalog (short, version dabfb0)
+# Catalog (short, version b7f3c0)
 
 characters: arjun (Runner); bunty (Student); chanakya (Teacher); chintu (Kid); chudail (Ghost); dadi (Grandmother); mummy (Mother); narrator (Host); pappu (Student); principal (Principal); riya (Student); sir (Teacher); tommy (Dog)
 genres: comedy (sfx boing, boom, click, deflate, ding, heartbeat, phone-ping, pop, ring, sad-trombone, slam, soul-rise, swoosh-up, thud, whoosh); drama (sfx bell, ding, heartbeat, phone-ping, slam, sting, thud, whoosh); facts (sfx click, ding, pop, riser, swoosh-up, thud, whoosh); horror (sfx bell, boom, creak, ding, glitch, heartbeat, phone-ping, riser, slam, sting, thud, thunder, whisper, whoosh, wind); kids (sfx boing, ding, phone-ping, pop, slide-down, sparkle, thud, whoosh); motivational (sfx boom, ding, footsteps, heartbeat, impact, riser, sparkle, thud, whoosh); mythology (sfx bell, boom, conch, ding, sting, thud, whoosh); romance (sfx ding, heartbeat, phone-ping, pop, sparkle, thud, whoosh); thriller (sfx boom, ding, glitch, heartbeat, hit, phone-ping, riser, slam, thud, tick, whoosh)

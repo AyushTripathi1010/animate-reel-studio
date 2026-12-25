@@ -786,7 +786,7 @@ def _walks(out, shot, R, t, d, walk_off=None):
             continue
         P["f_rest"] = st["f"]
         if R.get("_walk_probe") is not None:      # G11: engine/sound.footfalls collects the plans (footstep sounds)
-            R["_walk_probe"].append((st["who"], st["i"], P))
+            R["_walk_probe"].append((st["who"], st["i"], P, (C, k, mark, spec, off, gap, glide)))
         S = walk_mod.state(P, t, C)
         dx = S["x"] - mark
         st["root"][0] += dx
@@ -1067,6 +1067,8 @@ def _pose_kw(st):
         kw["gesture"] = "scroll-read"
         kw["scroll"] = {"u": _sc.unroll(spec, st["t"], d_), "lines": entry.get("_scroll_lines") or [],
                         "line_t": _sc.line_time(spec, st["t"], d_), "hold": spec.get("hold", "chest")}
+        if spec.get("_by"):
+            kw["scroll"]["by"] = spec["_by"]     # B1: reveal written lines (cutplan.mark_reveals)
     if entry.get("pose") == "padmasana" or entry.get("lotus"):
         kw["lotus"] = True                   # G15: seated cross-legged on the ground
     if st.get("gt") is not None:

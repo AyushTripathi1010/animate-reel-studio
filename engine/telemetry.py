@@ -156,6 +156,10 @@ def header(R, spec, durs, starts=None):
                       "camera": cam if isinstance(cam, str) else (cam or {}).get("move", "static"),
                       "transition": s.get("transition"), "speaker": s.get("speaker"),
                       "zoom_punch": bool(s.get("zoom_punch", True))})
+        sg = s.get("_seg")
+        if sg:                                 # B1 cut planner: a piece of a cut shot
+            shots[-1].update(cut_of=sg["of"], piece=sg["k"], pieces=sg["n"], piece_kind=sg["kind"],
+                             piece_t0=round(float(sg["t0"]), 4))
         if s.get("beat") is not None:          # S17: story beat and planned time (checklist punchline / ending)
             shots[-1]["beat"] = s.get("beat")
         if s.get("time") is not None:
@@ -178,8 +182,15 @@ def header(R, spec, durs, starts=None):
             # S13/S14: the move's full spec and timing, the transition into the shot, the sound lead
             from . import camera as cam_mod, transitions as trn
             csp = cam_mod.parse(cam)
+            st = cam_mod.line_steps(R, s)
+            if st is not None:          # B1 (cut planner on): a line revealing page pushes in a step per line
+                csp = cam_mod.with_craft(csp, {"steps": st})
             shots[-1]["camera_spec"] = {k: v for k, v in csp.items() if v is not None}
-            shots[-1]["camera_timing"] = {k: round(float(v), 4) for k, v in cam_mod.timing(csp, d, fps).items()}
+            if sg:      # B1: a piece's move runs on the original shot's clock (times in the piece's own seconds)
+                shots[-1]["camera_timing"] = {k: round(float(v) - (float(sg["t0"]) if k in ("start", "end") else 0.0), 4) for k, v in
+                                              cam_mod.timing(csp, float(sg["D"]), fps).items()}
+            else:
+                shots[-1]["camera_timing"] = {k: round(float(v), 4) for k, v in cam_mod.timing(csp, d, fps).items()}
             shots[-1]["zoom_punch"] = s.get("zoom_punch") is True
             tin = trn.into(R, i)
             shots[-1]["transition"] = tin["type"] if tin else ("cut" if i else None)
@@ -201,6 +212,8 @@ def header(R, spec, durs, starts=None):
         extra["end"] = R["ep"].get("end")
     if R.get("v2") and R.get("rev") is not None:
         extra["engine_rev"] = R["rev"]          # engine/compat.py: the rules this reel was rendered with
+    if R.get("v2") and R.get("loop") is not None:
+        extra["loop"] = R["loop"]         # S7: the loop set-up the last shot took from shot 1 (craft_version 2)
     return {**extra, "version": VERSION, "renderer": "reel_studio.engine", "renderer_version": None,
             "format": int(ep.get("format", 1) or 1), "episode": ep["id"], "genre": ep.get("genre"),
             "width": spec.width, "height": spec.height, "fps": fps, "design": [W, H], "scale": spec.scale,

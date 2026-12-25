@@ -1,5 +1,33 @@
 # Reel pack kit changelog
 
+## v3.1 + craft version (2026-12-25; the pack format is unchanged)
+- Every NEW reel made from a pack gets `craft_version: 2` in its episode: the genre's craft numbers (rhythm, hook,
+  edit budget, loop default, caption mode, craft) apply to it. A pack never writes this key. Re-importing a pack over
+  an existing reel keeps that reel's own craft version, so an old reel keeps its exact look.
+- Catalog: the craft version and each genre's rhythm numbers and loop default (Engine section).
+- Mythology hook mood is `reverent`: a deity or revered character opens calm, serene or blessing, never shocked.
+- Dead-air trim for those reels: silence after a line that nothing asked for is closed to the genre's `max_gap`, and
+  the reel ends within the genre's `tail` after its last line or hit. Silent beats, reactions, `pause_before` beyond
+  the genre default and punchline pauses are kept, so write a pause where you want one. The direction checklist's
+  Ending line now includes the `rhythm` check.
+- Camera for those reels: slow pushes settle (moving on the cut, landing at rest) instead of creeping, a static camera
+  drifts a few pixels, short shots included (never on a scare or the shot before it), pushes zoom towards the face
+  and end with the eyes 30-40 % from the top (a tight shot is framed a little wider so the face stays in the safe
+  box), and no two shots in a row get the same kind of move by default (a second push becomes a gentle pull-out; a
+  camera your pack writes is kept as written).
+- Loop endings: `ending: loop` (the last shot returns to shot 1's set-up: size, angle, colour, and a camera that ends
+  on shot 1's opening framing) and `ending: sentence-loop` (the same, and the last line must run on into the first:
+  no full stop at its end) are read again. Comedy, facts and kids reels loop by default unless they are a cliffhanger
+  or end on black.
+- Cut planner for those reels: after the voices are timed, a shot longer than the genre's `max_shot` (comedy 3 s,
+  mythology 6 s) is cut at a word boundary of its line (a pause first) into the speaker's own set-up and the person
+  listening (a close-up or medium), or a punch-in one size tighter when nobody listens; a scroll page cuts to its
+  reader once its last line has been read. The voice, timing and acting run on unchanged across the cut. Shots with a
+  walk, a handshake / give / hug, physics, a scare or a match cut stay whole, and the checklist's `rhythm` item names
+  them. Short lines (about 2.5 s spoken) still cut best: write one idea per line. The cut goes to the person the line
+  names when that person is in the scene. Text comes a line at a time: a data card is cut on each item it reveals, a
+  long scroll reveals its lines one by one, and a page insert pushes in a little on every new line.
+
 ## v3.1 (2026-12-15, after two field tests; the pack format is unchanged)
 - Curly quotes (“ ” ‘ ’) that a chat or word processor put where YAML quotes belong are repaired before reading, also
   inside `[...]` lists and `{...}` maps (colours, assumptions, beep words no longer get lost).

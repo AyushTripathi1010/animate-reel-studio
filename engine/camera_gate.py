@@ -104,7 +104,10 @@ def main_moves(tel):
         dp = np.hypot(np.diff(mv[:, 1]), np.diff(mv[:, 2]))
         pr = _runs(dp > PAN_STEP)
         trk = sh.get("camera") == "track" and any((fr.get("cam") or {}).get("track") for fr in frs)
-        n = len(zr) + len(pr) + int(bool(trk))
+        nz = len(zr)
+        if (sh.get("camera_spec") or {}).get("steps") and nz > 1 and all(dz[a] > 0 for a, _b in zr):
+            nz = 1                  # B1 push per line: one push in, stepping on each revealed line
+        n = nz + len(pr) + int(bool(trk))
         out[sh["id"]] = {"zoom": [list(r) for r in zr], "pan": [list(r) for r in pr], "track": bool(trk), "n": n,
                          "camera": sh.get("camera"), "zoom_punch": bool(sh.get("zoom_punch"))}
     return out
@@ -132,6 +135,39 @@ def zoom_timing(tel):
         z, mv = _curves(frs)
         n = len(z)
         it = {"shot": sh["id"], "move": mvn}
+        if sp.get("steps"):
+            # B1 push per line: a step of the push on each line the page reveals (inside this shot or piece)
+            t0 = float(sh.get("piece_t0") or 0.0)
+            D = float(sh.get("camera_timing", {}).get("end", n / fps)) + t0 if sh.get("cut_of") is not None \
+                else n / fps
+            want = float(sp.get("amount") or 0.0) * (1 - cam_mod.STEP_CREEP) / max(1, int(sp["steps"]["n"]))
+            lz = np.log(z)
+            steps = []
+            for tj in cam_mod.step_times(sp["steps"], D):
+                a_, b_ = int(round((tj - t0) * fps)), int(round((tj - t0 + cam_mod.STEP_S) * fps))
+                if a_ < 0 or b_ > n - 1:
+                    continue            # the line is revealed outside this piece
+                steps.append({"t": round(tj, 3), "rise": round(float(lz[b_] - lz[a_]), 5)})
+            back = float(np.diff(lz).min()) if n > 1 else 0.0
+            it.update(amount=round(float(z.max() / z.min() - 1), 4), steps=steps, step_want=round(want * .5, 5),
+                      ok=bool(all(x["rise"] >= want * .5 for x in steps) and back > -1e-4),
+                      piece=sh.get("cut_of") is not None)
+            out.append(it)
+            continue
+        if sh.get("cut_of") is not None and mvn not in (None, "static"):
+            # B1 cut planner: this piece shows part of its shot's move (the move runs on the shot's clock). A slow
+            # move must still be moving through the piece; a timed move is judged in the piece that plays it whole
+            tm = sh.get("camera_timing") or {}
+            plen = n / fps
+            if mvn in cam_mod.SLOW_ZOOMS:
+                dz = np.abs(np.diff(np.log(z)))
+                spread = float((dz > 1e-7).mean()) if len(dz) else 0.0
+                it.update(amount=round(float(z.max() / z.min() - 1), 4), spread=round(spread, 3),
+                          ok=bool(spread >= PUSH_SPREAD), piece=True)
+                out.append(it)
+                continue
+            if tm and not (tm.get("start", 0) >= -1e-6 and tm.get("end", 0) <= plen + 1e-6):
+                continue                # the timed move plays (partly) outside this piece
         if mvn in ("punch-in", "snap-zoom-out"):
             hi, lo = float(z.max()), float(z.min())
             a = hi / lo - 1
@@ -476,9 +512,28 @@ def pixel_zoom(video, tel, frames=None):
 
 
 # ------------------------------------------------------------------ the whole gate
+def prepare_cut(episode, tel, audio_dir=None, root=ROOT):
+    """-> (R, A): the episode prepared as the render drew it. The audio (when audio_dir is given) is timed on the
+    episode's own shots first, as the render does; then the render's cut plan (telemetry `cuts`, B1) splits the
+    shots and the audio's per-shot lists into the pieces. A is None without audio_dir."""
+    from . import render, cutplan
+    R = render.prepare(episode, root)
+    A = None
+    if audio_dir is not None:
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            A = render.build_audio(R, Path(audio_dir), True, tmp)
+    cp = tel.get("cuts") if isinstance(tel, dict) else None
+    if cp and cp.get("shots"):
+        imap = cutplan.apply(R, cp, tel.get("fps"))       # B1: the render's pieces, shot for shot
+        if A is not None and imap:
+            A = cutplan.remap_audio(A, imap, R, tel.get("fps") or 30)
+    return R, A
+
+
 def measure(video, telemetry, episode=None, audio_dir=None, root=ROOT):
     """-> report {gates: {...}, pass} for a rendered format-2 video and its sidecar."""
-    from . import telemetry as tel_mod, render
+    from . import telemetry as tel_mod
     tel = tel_mod.load(telemetry) if isinstance(telemetry, (str, Path)) else telemetry
     rep = {"video": str(video)}
     mm = main_moves(tel)
@@ -489,7 +544,7 @@ def measure(video, telemetry, episode=None, audio_dir=None, root=ROOT):
     rep["transition_sfx"] = transition_sfx(tel)
     small = _gray_frames(video)
     audio = decode_audio(video)
-    R = render.prepare(episode, root) if episode is not None else None
+    R, A = prepare_cut(episode, tel, audio_dir, root) if episode is not None else (None, None)
     if R is not None:
         tel["_preset"] = R["preset"]
     rep["whips"] = whips(video, tel, small, audio)
@@ -498,10 +553,7 @@ def measure(video, telemetry, episode=None, audio_dir=None, root=ROOT):
     rep["pixel_zoom"] = pixel_zoom(video, tel, small)
     rep["wipes"] = wipes(R, tel) if R is not None else []
     clips = {}
-    if R is not None and audio_dir is not None:
-        import tempfile
-        with tempfile.TemporaryDirectory() as tmp:
-            A = render.build_audio(R, Path(audio_dir), True, tmp)
+    if A is not None:
         clips = {i: c for i, c in enumerate(A["clips"]) if R["shots"][i].get("speaker")}
     rep["sound_leads"] = sound_leads(video, tel, clips, small, audio)
     tel.pop("_preset", None)

@@ -257,6 +257,9 @@ cannot make images, print nothing after the code block.
 - 2D flat, full-body staging; faces and key action between 12% and 75% of the height, away from the right edge.
 - At most 6 characters on screen (4 is better). Hands and objects touch (give, hold, sit).
 - End on the peak and stop within 1 second; a cliffhanger is visible on screen.
+- Comedy, facts and kids reels loop by default (the last shot returns to shot 1's set-up). Write `ending: loop` to
+  ask for it in any genre, or `ending: sentence-loop` when the last line runs on into the first ("...aur isliye"
+  -> line 1: no full stop at its end). A cliffhanger part never loops.
 - Horror: slow dread, silence, then the scare. Motivation: struggle (cold, small) -> turn -> rise (warm, low angle).
   Sacred and historical figures are shown with respect.
 - No captions unless asked (or the domain wants them).
@@ -282,7 +285,7 @@ It comes at the very end of this message, after the catalog.
 
 ---
 
-# Reel Studio catalog (version dabfb0)
+# Reel Studio catalog (version b7f3c0)
 
 Use only these values. Anything else is replaced by the nearest value or dropped. Values marked *planned* are accepted and drawn with a fallback until that engine stage.
 
@@ -511,6 +514,8 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - sound events (automatic): `footstep` (every foot plant of a cast `walk:` (surface from the location floor)); `contact` (contact actions: contact-tap (give), contact-pat (hug), contact-plop (sit), contact-creak (chair)); `door-open` (a `door` prop whose `open` animates (creak)); `door-shut` (a `door` prop that closes (thud)); `phone-buzz` (a `phone` prop with `buzz:` (vibrate until that time)); `thunder` (a `lightning` prop flash); `hit` (a camera `shake` (and fx `pow` / `impact-star`)); `poof` (fx `dust-cloud`); `impact` (a physics body landing (sound by material)); `transition` (whip-pan whoosh, smash-cut hit (preset `direction.transition_sfx`)); `climax-hit` (the optional hit after the climax silence (`sound: {climax: {hit: ...}}`)); `sfx` (a written `sfx:` entry)
 - ambience: `classroom`, `office`, `home`, `street`, `metro`, `train`, `station`, `market`, `forest`, `jungle`, `temple`, `ashram`, `river`, `rain`, `night`, `wind`, `crowd`, `cafe`, `hospital`, `rooftop`, `drone`; surfaces: `wood`, `tile`, `metal`, `soft`, `carpet`; impact materials: `plastic`, `metal`, `wood`, `soft`, `clay`, `rubber`, `chalk`, `stone`
 - synth sfx: `tone`, `slide`, `thud`, `whoosh`, `noise`, `riser`, `chord`, `heartbeat`, `beep`, `bell`, `glitch`, `wind`, `sub-drop`, `hit`, `buzz`, `file`; music instruments: `pluck`, `piano`, `pad`, `drone`, `pulse`, `none`
+- craft version 2: the importer writes `craft_version: 2` on every NEW reel, which turns on the genre craft numbers (rhythm, hook, edit budget, loop default, caption mode, craft); a pack never writes it and an existing reel keeps its own
+- genre rhythm (avg/max shot, max gap, end tail, s) and loop default: `comedy` (2.2/3.0, 0.4, 0.8, loop true); `drama` (3.0/4.5, 0.8, 1.0, loop false); `facts` (2.5/3.5, 0.4, 0.8, loop true); `horror` (3.5/5.0, 1.5, 1.0, loop false); `kids` (2.5/3.5, 0.5, 0.8, loop true); `motivational` (3.5/5.0, 0.6, 1.0, loop false); `mythology` (4.0/6.0, 0.8, 1.0, loop false); `romance` (3.0/4.5, 0.8, 1.0, loop false); `thriller` (2.5/4.0, 0.8, 0.8, loop false)
 - genre presets (direction keys): `comedy` (light, mood_palette, rim_color); `drama` (mood_palette); `facts` (light, mood_palette, rim_color); `horror` (light, mood_palette, rim_color); `kids` (mood_palette); `motivational` (mood_palette); `mythology` (light, mood_palette, rim_color); `romance` (light, mood_palette, rim_color); `thriller` (mood_palette)
 - direction checklist: Frame 1: Does frame 1 stop a scroll with sound off?; Shots differ: Is every shot different from the one before?; Always moving: Any frame with nothing happening for more than 1 second?; Eyelines: Do characters look at each other correctly and keep their sides?; World: Are location, background life and foreground present?; Contact: Do hands and objects actually touch?; Emotion: Does emotion show without dialogue?; Punchline: Is the punchline or scare preceded by a pause and followed by a reaction?; Ending: Does the ending make the viewer want the next part?; Safe box: Faces, key action and text inside the platform safe box?; Text size: Readable text at least 56 px, no captions unless asked?; Sound: Voice loudest, a sound for every action, -14 LUFS?; Format: 1080x1920, H.264 High + AAC 48 kHz stereo?; Watched: Watched in full with sound, frame strip checked?
 

@@ -903,13 +903,13 @@ def _has_walk(shot):
     return isinstance(sp, dict) and any(any_walk(p.get("cast")) for p in sp.get("panes") or [])
 
 
-def footfalls(R, si, d):
-    """Every foot plant of the shot's walkers: [{t (shot s), who, i, foot, settle, shuffle}]. The walk plans come
-    from one probe scene per phase (nothing drawn), so the times are the walk model's own (engine/walk.py)."""
-    from . import walk as walk_mod
+def walk_plans(R, si, d):
+    """{(who, cast index): (plan, plan args)} of the shot's walkers at shot length d. The plans come from one probe
+    scene per phase (nothing drawn), so they are the walk model's own (engine/walk.py); the args
+    (C, k, mark, spec, off, gap, glide) re-plan the same walk at another length (engine/deadair.py)."""
     shot = R["shots"][si]
     if not R.get("v2") or not _has_walk(shot):
-        return []
+        return {}
     import cairo
     from . import shots as shots_mod, W, H
     from .anim import tsec
@@ -927,9 +927,18 @@ def footfalls(R, si, d):
             shots_mod.build_scene(cairo.Context(surf), R, si, t, d, 0.0, {"_scale": 1.0, "_size": (W, H)})
         finally:
             got = R.pop("_walk_probe", [])
-        for who, i, P in got:
+        for who, i, P, args in got:
             if P and abs(float(P.get("_d", d)) - d) < 1e-6:
-                plans[(who, i)] = P
+                plans[(who, i)] = (P, args)
+    return plans
+
+
+def footfalls(R, si, d):
+    """Every foot plant of the shot's walkers: [{t (shot s), who, i, foot, settle, shuffle}] (walk_plans)."""
+    from . import walk as walk_mod
+    plans = {key: P for key, (P, _) in walk_plans(R, si, d).items()}
+    if not plans:
+        return []
     out = []
     fps = R["out"].fps if R.get("out") else 30
     lo, hi = 1.0 / fps, d - .5 / fps         # a landing on the cut frame or after the last frame is never seen

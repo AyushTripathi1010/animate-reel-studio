@@ -132,6 +132,7 @@ def make_fake_engine(data_root: Path) -> dict[str, types.ModuleType]:
     presets.list_presets = lambda: sorted(store)
     presets.load_preset = lambda n: dict(store[n]) if n in store else (_ for _ in ()).throw(FileNotFoundError(n))
     presets.save_preset = lambda n, d: store.__setitem__(n, d)
+    presets.CRAFT_VERSION = 2               # IMPROVEMENTS.md S1: what New reel writes (the real engine's value)
 
     # ---- render
     render = types.ModuleType("engine.render")

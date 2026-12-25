@@ -417,6 +417,9 @@ def measure_episode(episode, root=None, durs=None, telemetry=None, pixel_every=6
         raise ValueError("eyeline gate needs a format-2 episode")
     durs = list(durs) if durs is not None else render.preview_lengths(R)
     tel = telemetry if telemetry is not None else dc.dry_telemetry(episode, root, durs)
+    if isinstance(tel, dict) and tel.get("cuts"):
+        from . import cutplan
+        cutplan.apply_tel(R, tel)               # B1: the render's pieces, shot for shot
     rep = measure(tel)
     rep["episode"] = R["ep"]["id"]
     if pixel_every:

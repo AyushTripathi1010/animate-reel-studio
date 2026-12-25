@@ -43,7 +43,7 @@ voice_hints:
   - "Breathe audibly between words; fear is in the pauses"
   - "Ghost lines: slow, flat, slightly drawn-out"
   - "Never laugh it off; stay scared until the cut"
-captions: {font: "Kohinoor Devanagari", latin_font: "Georgia", font_size: 50, color: "e8e8f0", outline: "000000",
+captions: {mode: line, font: "Kohinoor Devanagari", latin_font: "Georgia", font_size: 50, color: "e8e8f0", outline: "000000",
            outline_width: 8, position: bottom, box: null, uppercase: false}
 publish:
   hashtags: ["#horror", "#horrorstory", "#bhoot", "#hindihorror", "#animation", "#reels", "#scary"]
@@ -52,3 +52,14 @@ master: {drive: 1.2}
 # Engine v2 (format 2) look: cel-shadow light direction and the cold rim light on dark scenes
 direction: {light: top, rim_color: "b9c8ff",
             mood_palette: {background: "0e1424", main: "3a4a5e", accent: "b3202a"}}
+# Improvements (IMPROVEMENTS.md S1). Used ONLY by episodes with `craft_version: 2` (New reel and the pack importer
+# write it); older episodes ignore every number below and captions.mode, so they render exactly as before.
+# rhythm: shot length target / cap, longest gap between lines, longest end tail (seconds)
+rhythm: {avg_shot: 3.5, max_shot: 5.0, max_gap: 1.5, tail: 1.0}
+# hook: shot-1 length cap (s), minimum face mood, shot-1 camera move, default hook-card style
+hook: {max_len: 3.0, min_mood: any, camera: slow-push, text_style: warning}
+# edit_budget: zoom punches per second, freeze frames per reel, meme sound effects per reel
+edit_budget: {zoom_punch_per_s: 0.0, freeze_max: 0, meme_sfx: 0}
+loop: false
+# craft: overshoot and squash fractions, body on twos, idle camera drift (px at 1080 wide)
+craft: {overshoot: 0.0, squash: 0.0, on_twos: false, drift_px: 2}

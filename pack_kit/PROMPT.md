@@ -257,6 +257,9 @@ cannot make images, print nothing after the code block.
 - 2D flat, full-body staging; faces and key action between 12% and 75% of the height, away from the right edge.
 - At most 6 characters on screen (4 is better). Hands and objects touch (give, hold, sit).
 - End on the peak and stop within 1 second; a cliffhanger is visible on screen.
+- Comedy, facts and kids reels loop by default (the last shot returns to shot 1's set-up). Write `ending: loop` to
+  ask for it in any genre, or `ending: sentence-loop` when the last line runs on into the first ("...aur isliye"
+  -> line 1: no full stop at its end). A cliffhanger part never loops.
 - Horror: slow dread, silence, then the scare. Motivation: struggle (cold, small) -> turn -> rise (warm, low angle).
   Sacred and historical figures are shown with respect.
 - No captions unless asked (or the domain wants them).

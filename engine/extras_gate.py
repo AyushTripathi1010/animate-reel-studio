@@ -52,6 +52,9 @@ def _overlap_frac(face, box):
 
 # ------------------------------------------------------------------ inserts
 def check_inserts(tel, ex, root=None):
+    from . import cutplan
+    imap = ((tel.get("cuts") or {}).get("map")) if isinstance(tel, dict) else None
+    tel = cutplan.collapse_tel(tel)     # B1: a card cut over pieces is one card on the shot's clock
     safe = _safe_px(tel)
     shots = {s["index"]: s for s in tel["shots"]}
     by = {}
@@ -60,7 +63,7 @@ def check_inserts(tel, ex, root=None):
         if ins:
             by.setdefault(fr["s"], []).append((fr, ins))
     rows = []
-    bake = {r["shot"]: r for r in ex.get("inserts") or []}
+    bake = {(imap[r["shot"]] if imap and r["shot"] < len(imap) else r["shot"]): r for r in ex.get("inserts") or []}
     for si, recs in sorted(by.items()):
         n = recs[0][1]["n"]
         fis = [r[1]["fi"] for r in recs]

@@ -843,6 +843,88 @@ def _scaled_move(move, reach):
     return camera.scaled(move, reach)
 
 
+AIM_SKIP = ("wide", "full", "pov", "ecu", "insert")   # S3: a wide frames the room, a full the whole figure (its
+#   eyes sit near the top fifth of a 9:16 frame by nature), a POV its mask, an ECU / insert its detail: their pushes
+#   keep the solver's centre and rest frame (no eye line rule, no pull-back)
+AIM_BLEND = (1.0, .75, .5, .25)
+SEG_SAMPLE = .1                 # B1: a cut planner's piece is framed on its poses this often (s)
+AIM_EYE_MARGIN = .01            # S3: the aim lands the eye line this far inside EYE_BAND (a head bob stays in)
+AIM_PULL_STEP, AIM_PULL_MIN = .03, .85     # S3: the rest frame pulls back in these steps until the aim fits
+#   (at most 15 % wider, and only while the size band holds: a written close-up stays a close-up)
+AIM_REACH = (.8, .6, .4)        # S3: ... then (still short, at the size band's floor) the move is shortened
+
+
+def _aim_centre(cam, foc, sz, zr, pdx, pdy, sub_boxes, S):
+    """S3 (IMPROVEMENTS.md, craft_version 2): the zoom centre of a push (push-in, slow-push, slow-zoom, punch-in;
+    a pull-out starts there) aimed at the focus face instead of the solver's subject anchor Q. The x centre is the
+    focus faces' (a two-shot: both); the eye line is the subject's (focus[0]) and is aimed to end the move inside
+    camera.EYE_BAND (30-40 % from the top) less AIM_EYE_MARGIN: resting inside, it stays put; resting outside, it
+    moves towards the band. The centre stays inside the frame (a zoom in about an inside point never brings in what
+    the rest frame does not show), and it is blended back towards Q (75, 50, 25 %, then Q itself) when it would
+    leave a subject box less room inside the safe box than Q leaves it: the safe box wins over the eye line here.
+    cam.aim_eye records the planned end-of-move eye line (share of the frame height) of the centre used; when it
+    misses the band (a close-up's face top rests at the safe box's top, so the eyes cannot rise), _solve widens the
+    rest frame and then shortens the move until it lands (aim_miss). Worked out on screen (after the roll): a zoom
+    about q before the roll is the zoom about roll(q) after it, so the returned centre is taken back through the
+    roll (Q is the roll's centre).
+    -> (qx, qy) before the roll, or None (keep Q)."""
+    if abs(zr - 1) < 1e-6:
+        return None
+    rolled = rest_dyn(cam)
+    fs = foc if sz == "two-shot" else foc[:1]
+    U = None
+    ey = None
+    for f in fs:
+        M = then(cam.layer(f["lam"]), rolled)
+        fb = box_through(M, f["face"])
+        U = _union(U, fb)
+        if ey is None:                  # the eye line is the subject's (a two-shot's partner may stand taller)
+            if f.get("eyes"):
+                eb = box_through(M, f["eyes"])
+                ey = (eb[1] + eb[3]) / 2
+            else:
+                ey = fb[1] + .45 * (fb[3] - fb[1])
+    vx, vy, vw, vh = cam.vp
+    lo, hi = vy + (camera.EYE_BAND[0] + AIM_EYE_MARGIN) * vh, vy + (camera.EYE_BAND[1] - AIM_EYE_MARGIN) * vh
+    yt = min(max(ey, lo), hi)
+    qx = min(max((U[0] + U[2]) / 2, vx), vx + vw)
+    qy = min(max((yt - ey * zr) / (1 - zr), vy), vy + vh)
+
+    def worst(q):
+        out = 0.0
+        for b, lm in sub_boxes:
+            a = move_region(S, q, zr, pdx, pdy)
+            sb_ = box_through(then(cam.layer(lm), rolled), b)
+            if cam.keystone:
+                sb_ = keystone_box(sb_, cam.keystone[0], cam.keystone[1])
+            out = max(out, a[0] - sb_[0], a[1] - sb_[1], sb_[2] - a[2], sb_[3] - a[3])
+        return out
+    base = worst(cam.Q) + .5
+
+    def eye_end(q):
+        cam.aim_eye = (q[1] + zr * (ey - q[1]) - vy) / vh
+    for w in AIM_BLEND:
+        q = (cam.Q[0] + w * (qx - cam.Q[0]), cam.Q[1] + w * (qy - cam.Q[1]))
+        if worst(q) <= base:
+            eye_end(q)
+            if not cam.roll:
+                return q
+            inv = cairo.Matrix(*rolled)
+            inv.invert()
+            return inv.transform_point(*q)
+    eye_end(cam.Q)
+    return None
+
+
+def aim_miss(cam):
+    """S3: how far (share of the frame height) the planned end-of-move eye line of an aimed move lies outside the
+    aim band (EYE_BAND less AIM_EYE_MARGIN); 0.0 inside it or without an aim."""
+    e = getattr(cam, "aim_eye", None)
+    if e is None:
+        return 0.0
+    return max(0.0, camera.EYE_BAND[0] + AIM_EYE_MARGIN - e, e - (camera.EYE_BAND[1] - AIM_EYE_MARGIN))
+
+
 def _subject_box(sz, meas, part, detail_box):
     """The box the size frames (design, shifted): -> (box, kind)."""
     if detail_box is not None:
@@ -951,6 +1033,41 @@ def _eye_level_ok(cam, vp):
 
 
 def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=None, wide_pull=1.0, reach=1.0):
+    """One solve. S3 (an aimed move: craft_version 2 only): when the aim cannot land the subject's eye line in the
+    band at the end of the move (aim_miss), the rest frame is pulled back (AIM_PULL_STEP, down to AIM_PULL_MIN,
+    while the size band holds) and then, still short, the move is shortened (AIM_REACH, recorded as a move fit like
+    the band's own); the first solve in the band wins, otherwise the one nearest to it."""
+    cam = _solve_one(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask, owner, wide_pull, reach, 1.0)
+    miss = aim_miss(cam)
+    if miss <= 1e-4:
+        return cam
+    best, pull, ok_pull = (miss, cam), 1.0, 1.0
+    while pull - AIM_PULL_STEP >= AIM_PULL_MIN - 1e-9:
+        pull = round(pull - AIM_PULL_STEP, 4)
+        alt = _solve_one(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask, owner, wide_pull, reach, pull)
+        if alt.band_ok is False and cam.band_ok is not False:
+            break
+        ok_pull, m = pull, aim_miss(alt)
+        if m <= 1e-4:
+            return alt
+        if m < best[0] - 1e-4:
+            best = (m, alt)
+    if cam.has_reach:
+        for k in AIM_REACH:
+            alt = _solve_one(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask, owner, wide_pull, reach * k,
+                             ok_pull)
+            if alt.band_ok is False and cam.band_ok is not False:
+                continue
+            m = aim_miss(alt)
+            if m <= 1e-4:
+                return alt
+            if m < best[0] - 1e-4:
+                best = (m, alt)
+    return best[1]
+
+
+def _solve_one(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask, owner, wide_pull, reach, aim_pull):
+    """One solve at a move reach; aim_pull (S3, see _solve) scales the size's magnification down."""
     preset = R["preset"]
     sz, ang = sp["size"], sp["angle"]
     stand = stage2.stand_line(bgname, bgp)
@@ -1042,10 +1159,12 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
             detail_box = _shift_box(dd, shift_w)
     vx, vy, vw, vh = vp
     S = _safe_region(vp, mask)
-    if isinstance(shot.get("insert"), dict) and vw >= W - .5 and vh >= H - .5:
+    # S7 (craft loop): a loop's last shot keeps the room shot 1's card took, so it frames like frame 1
+    ins = shot.get("insert") if isinstance(shot.get("insert"), dict) else shot.get("_loop_room")
+    if isinstance(ins, dict) and vw >= W - .5 and vh >= H - .5:
         from . import inserts           # G12: faces and key action stay clear of the data insert's card
-        S = inserts.free_region(S, shot["insert"])
-    asked = _move_spec(shot)
+        S = inserts.free_region(S, ins)
+    asked = camera.with_craft(_move_spec(shot), sp.get("_craft"))      # S3 (craft_version 2 only)
     move = _scaled_move(asked, reach)
     zr, pdx, pdy = _move_reach(move)
     punch = None
@@ -1054,7 +1173,7 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
         punch = (float(zp.get("strength", 0)) * reach, float(zp.get("duration", .18)),
                  float(zp.get("drift", 0)) * reach)
         zr *= 1 + punch[0] + max(0.0, punch[2] * d)
-    zr_a, pdx_a, pdy_a = _move_reach(asked)
+    zr_a, pdx_a, pdy_a = camera.reach(asked, with_drift=False)    # S3: the idle drift is not a move to fit
     zp_ = (preset.get("zoom_punch", {}) or {}) if shot.get("zoom_punch") is True else {}
     has_reach = abs(zr_a - 1) > 1e-6 or bool(pdx_a or pdy_a) or bool(float(zp_.get("strength", 0) or 0) or
                                                                       float(zp_.get("drift", 0) or 0))
@@ -1304,6 +1423,8 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
             Mag = Mag_hi
             if soft_floor is not None:
                 soft_floor = min(soft_floor, Mag)
+    if aim_pull != 1.0:
+        Mag *= aim_pull                         # S3: the rest frame a little wider, so the aimed push fits
     # ---- iterate: dolly/zoom split, placement, safety, set bounds
     floor_fill = _floor_colour(R, bgname, si=None) if bg2.has(bgname) else None
     ext = bg2.extent(bgname)
@@ -1467,7 +1588,8 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
     _cull(cam, SH, focus_ids, owner, zr, pdx, pdy)
     if sz == "wide" and any(why != "pov-owner" for why in cam.cull_why.values()) and wide_pull > .3:
         # a wide shows the whole cast: pull the camera back instead of leaving anyone out
-        return _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask, owner, wide_pull * .92, reach)
+        return _solve_one(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask, owner, wide_pull * .92, reach,
+                          aim_pull)
     if sz == "ots":
         _place_ots(cam, SH, foc, view, owner)
     # horizon on screen (design units): the horizon is the line y = O.y before the roll; at rest, and its range
@@ -1497,18 +1619,22 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
             cam.move_fit["zoom_punch_share"] = round(reach, 4)
     cam.band_ok, cam.band_worst = band_eval(cam, SH, foc, zr, pdx, pdy)
     cam.Qz = None
+    cam.aim_eye = None
+    cam.aim_pull = aim_pull
     if move["move"] == "snap-zoom-out" and foc:
         # S13: a snap zoom out starts tight on the subject's face and opens up around it (only the rest frame is
         # solved; the tight start crops the rest of the frame on purpose)
         sb_ = box_through(then(cam.layer(foc[0]["lam"]), rest_dyn(cam)), foc[0]["face"])
         cam.Qz = ((sb_[0] + sb_[2]) / 2, (sb_[1] + sb_[3]) / 2)
+    elif move.get("aim") and foc and detail_box is None and sz not in AIM_SKIP:
+        cam.Qz = _aim_centre(cam, foc, sz, zr, pdx, pdy, sub_boxes, S)       # S3 (craft_version 2 only)
     clear_lines(cam, SH, owner)
     if cam.line_why == "no-room" and not sp.get("lens") and sz in LINE_ZOOM_SIZES and not is_track(shot):
         # G14: a dolly close-up grows the face faster than the far wall, so the wall's strong lines end up closer
         # together than a face's chin-and-neck band and no set cheat clears them. A long lens (zoom) keeps the
         # wall's proportions to the face, as a film crew shoots a close-up on a longer lens
-        alt = _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, dict(sp, lens="zoom"), mask, owner, wide_pull,
-                     reach)
+        alt = _solve_one(R, shot, view, d, vp, bgname, bgp, cast_rest, dict(sp, lens="zoom"), mask, owner,
+                         wide_pull, reach, aim_pull)
         if alt.line_why != "no-room" and alt.band_ok:
             return alt
     frame_pictures(cam, SH, owner, bgp, d)
@@ -2541,14 +2667,29 @@ def _pane_cam(R, si, d, shot, view, vp, j, maskinfo, bgname, bgp, style):
     for a in contact.actions(shot, d):
         if a["kind"] in ("sit", "stand") and 0.0 <= a["at"] < d:
             samples.update(round(min(d, a["at"] + a["dur"] * u), 4) for u in ACTION_LEAN_U)
+    cr = camera.craft(R, si)
+    if cr:
+        # S3 (craft_version 2): an eased move is ahead of a linear one after mid-shot (and the pose keeps moving),
+        # so the framing also measures the pose a quarter and three quarters in
+        samples.update((round(d * .25, 4), round(d * .75, 4)))
+    sg = shot.get("_seg")
+    if sg:          # B1 cut planner: a piece is framed on the poses of its own stretch of the shot's clock
+        a, dk = float(sg["t0"]), float(sg["d"])
+        samples = {round(a + u, 4) for u in (min(.35, dk * .5), dk * .25, dk * .5, dk * .75, max(0.0, dk - .15))}
+        # ... densely (every SEG_SAMPLE s): a piece starts mid-take, its acting is already moving at its first frame
+        samples.update(round(a + k * SEG_SAMPLE, 4) for k in range(int(dk / SEG_SAMPLE) + 1))
+        samples.update(round(a + x["at"] + x["dur"] * u, 4) for x in contact.actions(shot, d)
+                       if x["kind"] in ("sit", "stand") for u in ACTION_LEAN_U if a <= x["at"] + x["dur"] * u <= a + dk)
     # Stage 0c roster: an action clip (`do:`, a clip verb) swings the arms out and up between the sampled times (a
     # raised hand left the top of a full shot mid-swing): the framing measures the clip's whole span too
+    # (a cut-planner piece measures only the clip span inside its own stretch of the shot's clock)
+    w0, w1 = (float(sg["t0"]), min(d, float(sg["t0"]) + float(sg["d"]))) if sg else (0.0, d)
     try:
         from . import clips as clips_mod
         for inst in clips_mod.instances(shot, d, R["out"].fps if R.get("out") else None):
             if inst.get("e") is None:
                 continue
-            a0, a1 = max(0.0, inst["at"]), min(d, inst["at"] + inst["dur"])
+            a0, a1 = max(w0, inst["at"]), min(w1, inst["at"] + inst["dur"])
             n_ = int(min(CLIP_SAMPLES, max(2, math.ceil((a1 - a0) / CLIP_STEP))))
             samples.update(round(a0 + (a1 - a0) * j / n_, 4) for j in range(n_ + 1) if a1 > a0)
     except Exception:
@@ -2560,6 +2701,8 @@ def _pane_cam(R, si, d, shot, view, vp, j, maskinfo, bgname, bgp, style):
             if sp["size"] == "ots":
                 ms["back_box"] = back_box(st)
             rest[st["i"]] = _merge(rest[st["i"]], ms) if st["i"] in rest else ms
+    if cr:                              # S3 (craft_version 2 only): eased, drifting and aimed camera moves
+        sp = dict(sp, _craft=cr)
     cam = solve(R, shot, view, d, vp, bgname, bgp, rest, sp, mask, owner)
     cam.fps = R["out"].fps if R.get("out") else 30
     cache[key] = cam
@@ -2994,6 +3137,8 @@ def _telemetry(c, tel, R, shot, view, recs, t, d, layout):
     rec["focus"] = [list(cm.focus) for cm, _, _ in recs] if len(recs) > 1 else list(cam0.focus)
     if getattr(cam0, "move_fit", None):
         rec["move_fit"] = dict(cam0.move_fit)
+    if getattr(cam0, "aim_eye", None) is not None:      # S3 (craft_version 2 only): the aimed move's plan
+        rec["aim"] = {"eye": round(float(cam0.aim_eye), 4), "pull": cam0.aim_pull, "aimed": cam0.Qz is not None}
     rec["height"] = round(float(cam0.Rh), 4) if cam0.view != "top" else None
     def horizon(cm, pr):
         if cm.view == "top" or getattr(cm, "horizon", None) is None:

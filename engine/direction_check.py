@@ -20,7 +20,7 @@ import cairo
 import numpy as np
 
 from . import ROOT, W, H
-from . import output as output_mod, telemetry as tel_mod, metrics, framing
+from . import output as output_mod, telemetry as tel_mod, metrics, framing, presets as presets_mod, loop_end
 
 DEFAULT_DIRECTION = {
     "punch_share": 0.30,            # §5: punch-ins on at most this share of shots
@@ -69,7 +69,7 @@ CHECKLIST = [
     ("emotion", "Emotion", "Does emotion show without dialogue?", ["emotion", "lipsync"]),
     ("punchline", "Punchline", "Is the punchline or scare preceded by a pause and followed by a reaction?",
      ["punchline", "climax_silence"]),
-    ("ending", "Ending", "Does the ending make the viewer want the next part?", ["ending"]),
+    ("ending", "Ending", "Does the ending make the viewer want the next part?", ["ending", "rhythm"]),
     ("safe_box", "Safe box", "Faces, key action and text inside the platform safe box?",
      ["safe_zone_skill", "safe_zone_platform", "key_action_safe", "text_safe_box", "insert_faces",
       "arms_in_frame"]),
@@ -875,6 +875,11 @@ def check_shot_sizes(tel, ds):
         if fit:
             # the solver shortened the camera move to keep the band (framing.solve)
             it["move_fit"] = fit
+        aim = (frs[0].get("cam") or {}).get("aim")
+        if aim:
+            # S3 (craft_version 2): the aimed move's planned end-of-move eye line, the rest frame's pull and whether
+            # the zoom centre was aimed at the face (False: the safe box left it no room, the framing's centre kept)
+            it["aim"] = aim
         items.append(it)
     if not n_cam:
         return _item("shot_sizes", "Shot sizes meet their bands (S5)", "info", {"camera_shots": 0},
@@ -1392,9 +1397,9 @@ def _shot_span(tel, i):
     return sh["start_frame"] / _fps(tel), (sh["start_frame"] + sh["frames"]) / _fps(tel)
 
 
-def voice_windows(tel, ep, video=None):
+def voice_windows(tel, ep, video=None, preset=None):
     """-> [(t0, t1, shot index)] absolute seconds of every spoken line: the render's sound plan, else lead-in to
-    tail of each spoken shot (dry run)."""
+    tail of each spoken shot (dry run; a shot's own lead_in / tail, else the preset's pacing ones when given)."""
     if video:
         try:
             from . import sound as sound_mod
@@ -1410,8 +1415,9 @@ def voice_windows(tel, ep, video=None):
         if not tsh.get("speaker"):
             continue
         a, b = _shot_span(tel, i)
-        t0 = a + float(s.get("lead_in", .15) or 0)
-        t1 = max(t0, b - float(s.get("tail", .25) or 0))
+        pc = (preset or {}).get("pacing") or {}
+        t0 = a + float(s.get("lead_in", pc.get("lead_in", .15)) or 0)
+        t1 = max(t0, b - float(s.get("tail", pc.get("tail", .25)) or 0))
         out.append((t0, t1, i))
     return out
 
@@ -1553,11 +1559,13 @@ def check_punchline(tel, ep, ds, video=None):
                            f"reaction {it['reaction'] or 'none'}" for it in items), [it for it in items if not it["ok"]])
 
 
-def check_ending(tel, ep, ds, video=None):
+def check_ending(tel, ep, ds, video=None, preset=None):
     """§13 / §17: the reel ends on its peak (the last shot, or the last two when the last is the reaction, carries a
     climax / cliffhanger / punchline / scare / gag / fact / turn beat, or the episode marks `cliffhanger:`), stops
     within 1 s after the last event (voice end, sound onset), part 2+ opens with a recap of at most 2 s, and a
-    `loop: true` ending matches the first frame (SSIM >= 0.6)."""
+    looping ending matches the first frame (SSIM >= 0.6). S7: the loop is `loop: true` / `loop: sentence`, or with
+    craft_version 2 the preset's loop default (engine/loop_end.py); `loop: sentence` also needs the last line to
+    run on into the first (`loop_join`)."""
     title = "Ending on the peak, stops within 1 s, recap for part 2+, loop (skill §13)"
     n = len(tel["shots"])
     if not n:
@@ -1570,7 +1578,9 @@ def check_ending(tel, ep, ds, video=None):
     marked = any(beats) or bool(ep.get("cliffhanger")) or bool(clim)
     dur = len(tel["frames"]) / _fps(tel)
     lines = voice_windows(tel, ep, video)
-    evs = _sound_events(tel, ep, video)
+    # S2 (craft_version 2): the tail is measured from the last line or a later hit, not from any sound event
+    # (ambience, foley and transition whooshes no longer hide a long tail)
+    evs = _marks(tel, ep, video)[1] if presets_mod.craft_on(ep) else _sound_events(tel, ep, video)
     last = max([w[1] for w in lines] + [e for e in evs if e <= dur] + [0.0])
     fade = 0.0
     end = ep.get("end")
@@ -1598,18 +1608,163 @@ def check_ending(tel, ep, ds, video=None):
         bits.append(f"part {part}: recap {'ok' if recap else 'missing (first shot beat: recap, <= 2 s)'}")
         if not recap and st == "pass":
             st = "warn"
-    loop = None
-    if ep.get("loop") is True:
+    loop, join = None, None
+    lmode = loop_end.mode(ep, preset)
+    if lmode == "sentence":
+        join = loop_end.sentence_join(ep)
+        bits.append("sentence loop: " + ("the last line runs into line 1" if join["ok"] else join["why"]))
+        if not join["ok"]:
+            st = "fail"
+    setup = tel.get("loop") if isinstance(tel.get("loop"), dict) else None
+    if lmode and setup:
+        if setup.get("why"):
+            bits.append(f"loop set-up: {setup['why']}")
+        elif setup.get("changed") or setup.get("camera"):
+            bits.append("loop set-up: the last shot took shot 1's " +
+                        ", ".join(setup.get("changed", []) + (["camera"] if setup.get("camera") else [])))
+        if setup.get("note"):
+            bits.append(f"loop: {setup['note']}")
+    if lmode:
         if video:
             fr = list(metrics.iter_video_gray(video, size=(270, 480)))
             loop = round(float(metrics.ssim(fr[0].astype(np.float32), fr[-1].astype(np.float32))), 3) if fr else None
             bits.append(f"loop SSIM {loop}")
             if loop is None or loop < float(ds["loop_ssim"]):
                 st = "fail"
+                if setup is not None:      # S7: the engine matched the set-up; the rest is the script's
+                    bits.append("the last frame still differs from frame 1: end on shot 1's character, pose and "
+                                "framing, or set loop: false")
         else:
             bits.append("loop: not checked (no video)")
-    return _item("ending", title, st, {"peak": peak, "tail_s": round(tail, 2), "recap": recap, "loop_ssim": loop},
+    return _item("ending", title, st, {"peak": peak, "tail_s": round(tail, 2), "recap": recap, "loop_ssim": loop,
+                                       **({"loop": lmode} if lmode else {}),
+                                       **({"loop_join": join["ok"]} if join is not None else {})},
                  "; ".join(bits))
+
+
+HIT_KINDS = ("sfx", "climax-hit", "hit")
+
+
+def _marks(tel, ep, video=None):
+    """-> (quiet windows [(t0, t1)], hit onsets [s]) of a render: the sound plan, else from the episode (dry run:
+    smash-cut quiets and climax silences before their cuts; sfx at their times, climax hits on their cuts)."""
+    if video:
+        try:
+            from . import sound as sound_mod
+            if sound_mod.sound_path(video)[0].exists():
+                plan = sound_mod.load_plan(video)
+                return ([tuple(map(float, q)) for q in plan.get("quiet") or []],
+                        sorted(float(e["at"]) for e in plan.get("events") or []
+                               if e.get("kind") in HIT_KINDS and e.get("at") is not None))
+        except Exception:       # noqa: BLE001 - fall back to the episode
+            pass
+    from . import transitions as trn
+    quiet, hits = [], []
+    clim = _climax_shots(tel, ep)
+    shots = ep.get("shots") or []
+    for i in range(len(tel["shots"])):
+        s = shots[i] if i < len(shots) else {}
+        a, _b = _shot_span(tel, i)
+        q = trn.quiet_of(s)
+        if i in clim and i > 0:
+            c = (s.get("sound") or {}).get("climax") if isinstance(s.get("sound"), dict) else None
+            q = max(q, float(c.get("quiet", .7)) if isinstance(c, dict) and isinstance(c.get("quiet"), (int, float))
+                    else .7)
+            hits.append(a)
+        if q > 0 and i > 0:
+            quiet.append((max(0.0, a - q), a))
+    hits = sorted(set(hits) | set(_sound_events(tel, ep, None)))
+    return quiet, hits
+
+
+def _walk_plans(source, root, ep, spans):
+    """{shot index: walk plans at the rendered length} (deadair._walks) for the shots with a walk, so the measure
+    counts a walk's own time (arrival, turn, the hold before the cut) as scripted. {} when there is none or the
+    scene cannot be built."""
+    from . import deadair, render, sound as sound_mod
+    shots = ep.get("shots") or []
+    if source is None or not any(sound_mod._has_walk(s) for s in shots):
+        return {}
+    try:
+        import copy
+        R = render.prepare(copy.deepcopy(source) if isinstance(source, dict) else source, root)
+        out = {}
+        for k, (a, b) in enumerate(spans):
+            if k < len(R["shots"]):
+                w = deadair._walks(R, k, b - a)
+                if w:
+                    out[k] = w
+        return out
+    except Exception:          # noqa: BLE001 - measure without them
+        return {}
+
+
+def shot_lengths(tel):
+    """B1: the length (s) of every shot as cut (a cut shot's pieces count one by one) -> [(id, seconds)]."""
+    fps = _fps(tel)
+    return [(sh.get("id"), sh["frames"] / fps) for sh in tel["shots"]]
+
+
+def check_rhythm(tel, ep, ds, preset, video=None, source=None, root=ROOT, cut_tel=None):
+    """S2 (IMPROVEMENTS.md section 5 `rhythm`): with craft_version 2, the unmarked silence between two lines stays
+    within the genre's rhythm.max_gap and the reel stops within rhythm.tail after its last line or a later hit.
+    Silent shots, quiet windows (smash cut, climax), a line's pause beyond the default lead-in and an explicit shot
+    `tail:` are marked silence, not dead air. B1: no shot as cut (cut_tel: the telemetry with the cut planner's
+    pieces) is longer than rhythm.max_shot (fail; the planner's reason is named for a shot it left whole), and the
+    average shot is within rhythm.avg_shot (warn). Older episodes: the measures only (info)."""
+    from . import deadair
+    title = "Rhythm: shot lengths, no dead air between lines, short tail (improvements B1, S2)"
+    if not tel["shots"]:
+        return _item("rhythm", title, "not-checked", detail="no shots")
+    fps = _fps(tel)
+    total = len(tel["frames"]) / fps
+    lines = voice_windows(tel, ep, video, preset)
+    if not lines:
+        return _item("rhythm", title, "info", detail="no spoken lines")
+    quiet, hits = _marks(tel, ep, video)
+    spans = [_shot_span(tel, i) for i in range(len(tel["shots"]))]
+    fade = 0.0
+    end = ep.get("end")
+    if end == "fade-black" or (isinstance(end, dict) and end.get("type") == "fade-black"):
+        fade = float((end if isinstance(end, dict) else {}).get("out", .3) or .3)
+    m = deadair.measure(lines, spans, ep.get("shots") or [], preset, quiet, hits, total, fade, fps,
+                        _walk_plans(source, root, ep, spans))
+    rh = presets_mod.craft_settings(preset, ep)["rhythm"]
+    on = presets_mod.craft_on(ep)
+    tol = 1.0 / fps + 1e-3
+    ids = [sh.get("id") for sh in tel["shots"]]
+    bad = []
+    if rh.get("max_gap") is not None:
+        bad += [f"{ids[g['from']]} -> {ids[g['to']]}: {g['dead']:.2f} s dead air (gap {g['gap']:.2f} s) > "
+                f"max_gap {rh['max_gap']}" for g in m["gaps"] if g["dead"] > rh["max_gap"] + tol]
+    if rh.get("tail") is not None and m.get("tail") is not None and m["tail"] > rh["tail"] + tol:
+        bad.append(f"tail {m['tail']:.2f} s after the last line or hit > rhythm.tail {rh['tail']}")
+    ct = cut_tel if cut_tel is not None else tel
+    lens = shot_lengths(ct)
+    avg = sum(x for _i, x in lens) / len(lens) if lens else 0.0
+    longest = max(lens, key=lambda p: p[1]) if lens else (None, 0.0)
+    skipped = {r.get("id"): r.get("why") for r in ((ct.get("cuts") or {}).get("skipped") or [])}
+    warn = []
+    if rh.get("max_shot") is not None:
+        bad += [f"{sid}: {x:.2f} s shot > max_shot {rh['max_shot']}"
+                + (f" (not cut: {skipped[sid]})" if skipped.get(sid) else "")
+                for sid, x in lens if x > rh["max_shot"] + tol]
+    if rh.get("avg_shot") is not None and avg > rh["avg_shot"] + tol:
+        warn.append(f"average shot {avg:.2f} s > avg_shot {rh['avg_shot']}")
+    ncut = len(((ct.get("cuts") or {}).get("shots")) or [])
+    det = (f"shots average {avg:.2f} s, longest {longest[1]:.2f} s ({longest[0]})"
+           + (f", {ncut} shot(s) cut by the planner" if ncut else "")
+           + f"; longest dead air between lines {m['max_dead']:.2f} s, tail {m.get('tail', 0):.2f} s"
+           + (f" (genre max_gap {rh['max_gap']}, tail {rh['tail']}, avg_shot {rh.get('avg_shot')}, "
+              f"max_shot {rh.get('max_shot')})" if on else " (craft_version 2 not set: measured only)"))
+    rules = any(rh.get(k) is not None for k in ("max_gap", "tail", "max_shot", "avg_shot"))
+    st = ("fail" if bad else "warn" if warn else "pass") if on and rules else "info"
+    return _item("rhythm", title, st, {"max_dead_s": round(m["max_dead"], 3), "tail_s": m.get("tail"),
+                                       "max_gap": rh.get("max_gap"), "tail_max": rh.get("tail"),
+                                       "avg_shot_s": round(avg, 3), "max_shot_s": round(longest[1], 3),
+                                       "shots_as_cut": len(lens), "avg_shot": rh.get("avg_shot"),
+                                       "max_shot": rh.get("max_shot"), "cut_shots": ncut,
+                                       "gaps": m["gaps"]}, det, (bad + warn) if on else [])
 
 
 def check_frame1_subject(tel, ds):
@@ -1657,6 +1812,12 @@ def _texts(tel):
     return out
 
 
+def _off_frame(b, tel):
+    """True when box b (output px) lies wholly outside the frame: not on screen at all (B1: a close-up of a reader
+    frames the page out), so it is no on-screen text or key action."""
+    return b[2] <= 0 or b[3] <= 0 or b[0] >= tel["width"] or b[1] >= tel["height"]
+
+
 def check_text_safe_box(tel, ds):
     """PLATFORM_SPECS: every readable on-screen text (captions, insert cards, FX words, prop text) inside the safe
     box (x 65-950, y 269-1248 at 1080x1920) on every frame it shows, beyond safe_zone_frames frames."""
@@ -1668,7 +1829,7 @@ def check_text_safe_box(tel, ds):
     sb = tel.get("safe_box") or _zone_px(tel_mod.SAFE_BOX_FRAC, tel["width"], tel["height"])
     bad = []
     for (s, src, text), recs in sorted(tx.items(), key=lambda kv: (kv[0][0], kv[0][1], kv[0][2])):
-        out = [f for f, r in recs if _outside(r["box"], sb)]
+        out = [f for f, r in recs if _outside(r["box"], sb) and not _off_frame(r["box"], tel)]
         if len(out) > int(ds["safe_zone_frames"]):
             bad.append({"shot": tel["shots"][s]["id"], "src": src, "text": text, "frames": len(out),
                         "box": recs[len(recs) // 2][1]["box"]})
@@ -1716,6 +1877,8 @@ def check_key_action_safe(tel, ds):
             if o["holder"] in entering:
                 continue            # a walker carrying it on its way in or out (as the platform face check)
             n += 1
+            if _off_frame(o.get("key_box") or o["box"], tel):
+                continue            # B1: wholly off the frame (a close-up frames the item out): nothing to see
             if _outside(o.get("key_box") or o["box"], sb):      # G15: an open page's key action is its writing
                 counts.setdefault((fr["s"], f"{o['holder']}:{o['id']}"), []).append(fr["f"])
         ins = (fr.get("extras") or {}).get("insert")
@@ -1886,46 +2049,50 @@ def check(episode, video=None, telemetry=None, root=ROOT, audio_dir=None):
                 durs = render.build_audio(R, Path(audio_dir), False, tmp)["durs"]
         tel = dry_telemetry(episode, root, durs)
         source = "dry-run"
+    from . import cutplan
+    cut_tel = tel
+    tel = cutplan.collapse_tel(tel)     # B1: the episode's own shots (a cut shot's pieces merged) ...
     checks = [
         check_output_format(video, ep),
-        check_safe_zone_skill(tel, ds),
-        check_safe_zone_platform(tel, ds),
-        check_feet_on_floor(tel, ds),
-        check_feet_on_ground(tel, ds),
-        check_foot_slide(tel, ds),
-        check_walk(tel, ds),
-        check_head_turn(tel, ds),
-        check_eyelines(tel, ds),
-        check_contact(tel, ds),
-        check_acting(tel, ds),
-        check_emotion(tel, ds),
+        check_safe_zone_skill(cut_tel, ds),
+        check_safe_zone_platform(cut_tel, ds),
+        check_feet_on_floor(cut_tel, ds),
+        check_feet_on_ground(cut_tel, ds),
+        check_foot_slide(cut_tel, ds),
+        check_walk(cut_tel, ds),
+        check_head_turn(cut_tel, ds),
+        check_eyelines(cut_tel, ds),
+        check_contact(cut_tel, ds),
+        check_acting(cut_tel, ds),
+        check_emotion(cut_tel, ds),
         check_lipsync(tel, ds),
-        check_set_clear(tel, ds),
-        check_set_lines(tel, ds),
-        check_layers(tel, ds),
-        check_track(tel, ds),
-        check_limbs_attached(tel, ds),
-        check_limb_pops(tel, ds),
-        check_height_ratio(tel, ds),
-        check_shot_sizes(tel, ds),
-        check_cast_visibility(tel, ep),
-        check_angles(tel, ds),
-        check_neighbour_shots(tel, ds, video),
-        check_zoom_punch(tel, ds),
-        check_camera_moves(tel, ds),
-        check_transitions(tel, ds, video),
+        check_set_clear(cut_tel, ds),
+        check_set_lines(cut_tel, ds),
+        check_layers(cut_tel, ds),
+        check_track(cut_tel, ds),
+        check_limbs_attached(cut_tel, ds),
+        check_limb_pops(cut_tel, ds),
+        check_height_ratio(cut_tel, ds),
+        check_shot_sizes(cut_tel, ds),
+        check_cast_visibility(cut_tel, ep),
+        check_angles(cut_tel, ds),
+        check_neighbour_shots(cut_tel, ds, video),
+        check_zoom_punch(cut_tel, ds),
+        check_camera_moves(cut_tel, ds),
+        check_transitions(cut_tel, ds, video),
         check_captions(tel, ep),
         check_frame1_motion(video, ds),
-        check_frame1_subject(tel, ds),
-        check_still_windows(video, tel["fps"], ds),
+        check_frame1_subject(cut_tel, ds),
+        check_still_windows(video, cut_tel["fps"], ds),
         check_punchline(tel, ep, ds, video),
-        check_ending(tel, ep, ds, video),
-        check_key_action_safe(tel, ds),
-        check_insert_faces(tel, ds),
-        check_arms_in_frame(tel, ds),
-        check_prop_continuity(tel, ds),
-        check_text_safe_box(tel, ds),
-        check_text_size(tel, ds),
+        check_ending(tel, ep, ds, video, preset),
+        check_rhythm(tel, ep, ds, preset, video, episode, root, cut_tel),
+        check_key_action_safe(cut_tel, ds),
+        check_insert_faces(cut_tel, ds),
+        check_arms_in_frame(cut_tel, ds),
+        check_prop_continuity(cut_tel, ds),
+        check_text_safe_box(cut_tel, ds),
+        check_text_size(cut_tel, ds),
         check_loudness(video, ds),
         *sound_checks(video),
     ]

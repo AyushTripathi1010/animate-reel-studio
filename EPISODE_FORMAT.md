@@ -6,8 +6,10 @@ upload the voices, and it converts, lip-syncs and renders a **1080x1920, 30 fps*
 and YouTube Shorts. No code is ever run from an episode or a pack: it is data only. Reel packs written by an AI chat
 (`pack_kit/PROMPT.md`, docs/PACK_V3_SPEC.md) become episodes in this format.
 
-**Write `format: 2`** for every new episode. Format 1 (720x1280, 24 fps, the slot layouts of Part 1 and the old
-samples) still renders exactly as before; the sections marked *format 2* do not apply to it.
+**Write `format: 2` and `craft_version: 2`** for every new episode. Format 1 (720x1280, 24 fps, the slot layouts of
+Part 1 and the old samples) still renders exactly as before; the sections marked *format 2* do not apply to it.
+`craft_version: 2` turns on the craft improvements (see "Craft version"); without it an episode keeps the exact look
+it always had.
 
 ## How to write an episode
 
@@ -34,7 +36,7 @@ Rules of the video-direction skill, with the numbers the direction checker (`eng
 8. **Contact:** hands and objects touch exactly (`action:` verbs, `held:`); feet stay on the floor.
 9. **Acting:** every mood change is acted (anticipate, act, overshoot, settle); emotion shows without dialogue; listeners react with the mouth closed; nobody is ever frozen.
 10. **Sound:** the voice is loudest (others at least 6 LU under it), ambience per location, a sound for every visible action, silence before the biggest moment (`sound: {climax: true}`), master at -14 LUFS (true peak <= -1.5 dBTP).
-11. **Ending:** end on the peak (`cliffhanger`, `climax`, `punchline`, ...), then stop within 1 s of the last voice or sound. Part 2+ opens with a recap of at most 2 s (`beat: recap`). A `loop: true` ending must match frame 1 (SSIM >= 0.6).
+11. **Ending:** end on the peak (`cliffhanger`, `climax`, `punchline`, ...), then stop within 1 s of the last voice or sound. Part 2+ opens with a recap of at most 2 s (`beat: recap`). A looping ending (`loop: true` or `sentence`) must match frame 1 (SSIM >= 0.6); a sentence loop's last line also runs on into line 1.
 12. **Text:** captions are off by default (`captions: false`); any text on screen (a caption, an insert card, a `pow` word) is at least 56 px at 1080x1920 and inside the safe box.
 13. **Genre:** tone, swearing, colours, music, sfx and genre numbers come from the genre preset; never assume comedy. Original characters, music and art only; recorded sounds only from My sounds (copied ones become cues, never part of the video).
 <!-- RULES:END -->
@@ -71,7 +73,7 @@ prints every check. "Watched" is ticked by a person after watching the video wit
 | Contact | Do hands and objects actually touch? | `contact`, `feet_on_floor`, `feet_on_ground`, `foot_slide`, `walk`, `limbs_attached`, `limb_pops`, `height_ratio` |
 | Emotion | Does emotion show without dialogue? | `emotion`, `lipsync` |
 | Punchline | Is the punchline or scare preceded by a pause and followed by a reaction? | `punchline`, `climax_silence` |
-| Ending | Does the ending make the viewer want the next part? | `ending` |
+| Ending | Does the ending make the viewer want the next part? | `ending`, `rhythm` |
 | Safe box | Faces, key action and text inside the platform safe box? | `safe_zone_skill`, `safe_zone_platform`, `key_action_safe`, `text_safe_box`, `insert_faces`, `arms_in_frame` |
 | Text size | Readable text at least 56 px, no captions unless asked? | `text_size`, `captions` |
 | Sound | Voice loudest, a sound for every action, -14 LUFS? | `loudness`, `voice_loudest`, `action_sounds`, `ambience` |
@@ -87,7 +89,8 @@ prints every check. "Watched" is ticked by a person after watching the video wit
 - The audio for a line is `audio/<line_id>.wav` (or `.m4a` / `.mp3`). Audio is matched **by id, never by file order**.
 - A **silent shot** has `speaker: null` (or no speaker and no dialogue) and any id like `s07_reveal`. It needs no audio.
 - Shot length = `max(min_seconds, lead_in + voiced length + tail)`. Silent shots last `min_seconds`
-  (capped at the preset's `pacing.max_seconds`).
+  (capped at the preset's `pacing.max_seconds`). With `craft_version: 2` the dead-air trim may then shorten them
+  (see "Craft version").
 
 ## Line styles (normal / whisper / loud)
 
@@ -131,6 +134,7 @@ Only these folders and file types are used. Paths inside the YAML are **relative
 |---|---|---|
 | `format` | no | `1` (default: Part 1 and the samples, 720x1280 at 24 fps, look frozen) or `2` (new renderer path: 1080x1920 at 30 fps, platform encoder settings, per-frame telemetry for the direction checker) |
 | `renderer` | no | `legacy` or `v2`; `renderer: v2` is the same as `format: 2` |
+| `craft_version` | no | `2` = the craft improvements are on (genre rhythm, hook, edit budget, loop default, caption mode and craft numbers; see Craft version). Absent or `1` = the look every reel had before them. New reel and the reel-pack importer write `2` for new reels; never add it to an old reel unless you want its look to change |
 | `fps` | no | `24`, `30` or `60` (default 30 for format 2, 24 for format 1) |
 | `resolution` | no | `1080x1920` (default for format 2) or `720x1280` (default for format 1) |
 | `id` | yes | slug `[a-z0-9_-]`, e.g. `part2` (also the folder name for recordings) |
@@ -148,7 +152,7 @@ Only these folders and file types are used. Paths inside the YAML are **relative
 | `sound` | no | format 2: sound settings for the whole episode (see Sound, format 2): `{snap: [cuts, sfx], climax: 09_bunty, duck_db: 10, ambience: true, events: true, stems: true}` |
 | `cliffhanger` | no | text: the open question the reel ends on (also counts as an ending on the peak for the checklist) |
 | `next` | no | id of the next part |
-| `loop` | no | format 2: `true` = the last frame leads into the first (checked: SSIM of the two frames) |
+| `loop` | no | format 2: `true` = the last frame leads into the first (checked: SSIM of the two frames); `sentence` = the same, and the last line runs on into the first ("...aur isliye" -> line 1: checked, it must not end on `.` `!` `?` or a danda); `false` = no loop. Absent: no loop, or with `craft_version: 2` the genre's `loop` default (see Craft loop) |
 | `contacts` | no | format 2: how phones name people in this reel: `{mummy: {hinglish: Maa, hindi: "माँ", english: Mom}, boss_id: Boss, _by: {mummy: {pappu: Beta}}}` (default: the character's yaml `name`; see Screens and portraits) |
 | `engine_rev` | no | format 2: the engine revision the reel renders with. `2`: the current framing and holding rules (New reel and the pack importer write it for every new reel). `1`: the rules of reels made before Stage 0, so an older reel renders exactly as it did (bit for bit). Without the key a reel that uses Stage 0 syntax (per-hand `held`, newer items, `wear`, `do`, `marks`, `back`, clip verbs, screens, `contacts`, `bg: {tv, photo, place}`) renders at `2`, any other at `1`. See Engine revisions |
 | `background_people` | no | format 2: extras in the location for the whole episode (`{kind: students, count: 4}`; kinds `generic`, `office`, `students`, `commuters`, `devotees`) |
@@ -174,6 +178,113 @@ of older reels, so they apply only where the reel asks for them:
 
 Write `engine_rev: 2` to give an older reel the current rules, or `engine_rev: 1` to keep a reel that uses newer
 syntax on the old rules (its newer things still draw). Format 1 ignores the key.
+
+`engine_rev` and `craft_version` are independent: `engine_rev` keeps an older reel's framing and holding rules, `craft_version` turns the craft improvements below on. A reel with neither key renders exactly as it always did; New reel and the pack importer write both.
+
+## Craft version (improvements)
+
+`craft_version: 2` is the single opt-in key for every craft improvement (lab plan IMPROVEMENTS.md). The numbers live in
+the genre preset (`presets/<genre>.yaml`), so a new genre is one YAML file and an episode only names beats:
+
+| preset key | meaning (seconds unless noted) |
+|---|---|
+| `rhythm: {avg_shot, max_shot, max_gap, tail}` | shot length target and cap, longest silence between two lines, longest time after the last line or hit (`pacing.tail` stays the per-shot hold) |
+| `hook: {max_len, min_mood, camera, text_style}` | shot 1: length cap, face mood (`any`, `non-neutral`, `strong`, `reverent`: a deity or revered character may open calm, serene or blessing, never shocked; anyone else needs a non-neutral face), camera move, default hook-card style (`none`, `pov`, `question`, `stat`, `warning`) |
+| `edit_budget: {zoom_punch_per_s, freeze_max, meme_sfx}` | meme edits allowed: zoom punches per second, freeze frames per reel, meme sound effects per reel (`null` = no cap, `0` = none) |
+| `loop` | `true` / `false`: the episode's `loop` default when the episode has none (not for a cliffhanger or an `end: fade-black` episode; see Craft loop) |
+| `captions.mode` | `line` (one caption per line) or `words` (1-3 word groups; drawn as `line` until the words track is built) |
+| `craft: {overshoot, squash, on_twos, drift_px}` | overshoot and squash fractions, body on twos, idle camera drift in pixels (1080 wide) |
+
+An episode without `craft_version: 2` ignores every one of these numbers (the defaults are today's behaviour: no caps,
+no drift, `line` captions, no loop default), whatever the preset holds. The numbers each genre uses are listed under
+"Genre craft numbers" below. The improvements themselves arrive stage by stage; each reads these numbers.
+
+**Dead-air trim (`rhythm.max_gap`, `rhythm.tail`; engine/deadair.py).** With `craft_version: 2`, after the voices are
+loaded the engine shortens speaking shots whose hold after the line (the padding up to `min_seconds` plus the
+per-shot tail) leaves more than `max_gap` seconds of unmarked silence before the next line, and trims the end so the
+reel stops within `tail` seconds of the last line or a later hit (an sfx at a fixed `"0.8s"` time, a climax hit): the
+last speaking shot's hold goes first, then trailing silent shots from the last one back. Never trimmed (marked
+silence): silent shots between lines, a line's pause beyond the genre's default lead-in (`lead_in` / pack
+`pause_before`, the punchline pause), an explicit shot `tail:` (write `tail: 1.5` to keep a held silence after a
+line), smash-cut quiets, climax silences and the time a scripted action or reaction still plays. Floors: a speaking shot keeps its lead-in, its voice and 0.12 s; every
+shot keeps its absolute-timed content (`action`, `react`, `fx`, `sfx`, `phases`, walk `end` given in `"...s"`) plus
+0.1 s, with the lengths the engine fills in itself played out too (a handshake's own length, a give / hug / sit /
+stand without `dur`, a camera move's or shake's and an accent's default length, every acted mood change (a `react:`
+beat or a cast `mood` keyframe: its whole take, anticipation to settle, 0.53 s for most moods, 0.8 s for `sad` /
+`cry`, 1.4 s for the slow `suspicious` lean-in, from the last member of a react wave), a walk to a mark arriving and turning at its own pace; an action or
+reaction timed in `%` keeps a length where it still ends inside the shot); a
+trimmed silent shot keeps 0.6 s (1.0 s for `wide`, `full`, `two-shot`) and its incoming transition. Shots are never
+made longer. The direction check's `rhythm` item (in the Ending checklist line) fails a gap or tail over the genre
+numbers, and the `ending` item measures the tail from the last line or hit instead of any sound event.
+
+**Craft camera (`craft.drift_px`; engine/camera.py, engine/framing.py).** With `craft_version: 2` on a format-2
+episode: `push-in`, `slow-push`, `slow-zoom` and `pull-out` settle (a sine ease-out) instead of creeping linearly:
+already moving on the cut, landing at rest at the end of the shot. A `static` camera drifts by the genre's `drift_px`
+(pixels at 1080 wide, on slow 0.1-0.3 Hz curves; a shot too short for those curves to travel `drift_px` sideways gets
+one eased sweep of `drift_px` across the shot instead), except on a `beat: scare` shot and the shot before it, which
+keep a true lock-off. On a face-framed shot (not `wide`, `full`, `pov`, `ecu` or `insert`: a full shot frames the
+whole figure, whose eyes sit near the top fifth of a 9:16 frame, so its push keeps the framing's centre and rest
+frame) a push, a punch-in or a pull-out zooms about the focus face instead of the framing's subject point: the faces'
+centre stays put and the subject's eye line ends the move 30-40 % of the frame from the top (aimed 1 % inside that
+band; it moves towards the band when it rests outside it). The face never gets less room in the safe box than the
+framing's own centre gives it: when the safe box leaves the aim no room (a close-up's face top rests at the safe
+box's top, so its eyes cannot rise), the framing widens the rest frame a little (at most 15 %, inside the size band)
+and, at the band's floor, shortens the move (reported as a move fit); when it leaves the aimed centre no room at all,
+the move keeps the framing's centre and the widening and shortening alone land the eye line. The direction report's
+shot sizes list the aim of every such move (`aim`: planned end-of-move eye line, the rest frame's pull and whether
+the centre was aimed). No two shots in a row get the same kind of move by default (`push-in`, `slow-push` and
+`slow-zoom` count as one kind, the pans as another): a shot without `camera:` whose genre default move (for example
+horror's `slow-zoom`) repeats the previous shot's kind is a gentle `pull-out` (amount 0.06) instead (a repeated shake
+becomes a `punch-in`, any other repeat `static`), and the reel-pack auto-shotter applies the same rule to its own
+camera choices. A camera you (or the pack) write is never changed, nor its amount or timing.
+
+**Cut planner (`rhythm.max_shot`, `rhythm.avg_shot`; engine/cutplan.py).** With `craft_version: 2` on a format-2
+episode, after the voices are timed (and trimmed) a camera-framed speaking shot longer than the genre's `max_shot` is
+cut into pieces, each between 0.9 s and `max_shot` long, as few as fit, with lengths near `avg_shot`. The cuts sit on
+word boundaries of the line read from its lip-sync analysis: a pause inside the line first, then the line's end (a
+reaction cut 0.12 s after the last sound), then a closed-mouth gap between words, else the dialogue's word starts spread
+over the voiced line (a picture cut never cuts the sound); a boundary on the music beat scores higher when cuts snap to
+the beat. The pieces alternate the shot's own set-up with an alternate one: the **listener** (the character the line
+names, by id or a word of their sheet's `name` that no other character shares, in the shot or as seen in the nearest
+shot of the same place; else the scene's addressee in the shot, another member of the shot's cast, or the addressee
+taken from the nearest shot in the same place; a close-up, or a medium after a
+close-up or when they hold an item, the other of the two when the shot that follows the piece has its size at eye
+level; they look towards the speaker and act as a listener), else a **punch-in** on the
+same set-up one size tighter on the speaker (wide / full / two-shot -> medium, medium -> close-up, close-up -> ECU, never
+an ECU in mythology). The speaker holds the first half of the line on screen before a cut to the listener. A scroll page
+insert (`size: insert`, `focus: {who, part: item}`) cuts to a close-up of its reader once its last revealed line
+(`reveal: line`) has been read for 1.2 s, and back to the page on a line's reveal; a shot whose cast holds an open
+scroll cuts to the page insert. Text is revealed a line at a time: a long scroll shot without `reveal:` gets
+`reveal: line` (0.6-1.5 s apart, paced so the last line has been read within `max_shot`), a page insert that reveals lines pushes in a step per
+line (a slow push of at least 12 %, 8 % for a page held at the chest: 20 % of it creeps over the shot, the rest moves
+in a 0.45 s step on each line; a static page camera becomes this push), and a data card (`insert:`) is cut on every item it reveals (a timeline's events, a count's
+number and label, ...) wherever the pieces stay 0.9 s or longer, the card staying on screen in every piece; its
+alternate is a punch-in on the speaker (wide or two-shot -> full: below a card the people have the lower part of
+the frame, where a medium or close-up cannot reach its size band), else the listener as a full figure (a wide after a full shot). All pieces share the original shot's clock: the voice, lip sync, acting, mood keys and
+the shot's own camera move run on as one take, and only the picture cuts (as when an editor cuts between cameras of
+one take); the alternate pieces hold a static camera (with the genre's drift). The last piece of a looping episode's
+last shot is its own set-up. Never cut (the direction report's `rhythm` item names the reason): silent shots, staged
+shots without `size`, POV / OTS / split / insert / ECU shots, phases, physics or fx, walks, entrances and
+moves, contact actions, a tracking camera, a `beat: scare` shot, top views and the shots on either side of a match
+cut or an object wipe. The pieces exist only in the render (ids `<shot id>~2`, `~3`, ... in the telemetry; the file
+keeps your shots), the telemetry header's `cuts` block holds the plan, and `<video>.sound.json` lists them under
+`planned_cuts`. The `rhythm` check fails a shot (as cut) longer than `max_shot` and warns when the average shot is
+longer than `avg_shot`.
+
+**Craft loop (`loop`; engine/loop_end.py).** With `craft_version: 2` an episode without `loop:` takes its genre's
+`loop` (on for comedy, facts and kids), except a cliffhanger (`cliffhanger:` or a last shot with `beat: cliffhanger`)
+and an episode with `end: fade-black`: an explicit ending wins. With a loop on (the default or `loop: true` /
+`sentence`), a format-2 craft episode's last shot reuses shot 1's set-up when both are in the same location: shot 1's
+size (and type), angle and location state (`bg`), its colour (`grade`, `light`, `rim` and colour effects such as
+`tint`; sound effects stay), the room shot 1's data card (`insert:`) takes (the card is not drawn again, so the same
+figure lands where frame 1 shows it), and it ends on shot 1's opening framing: a last-shot push, punch-in or pan becomes a
+`pull-out` (by shot 1's push amount when shot 1 pushes in, else its own, else 0.06), and when shot 1 opens zoomed
+in (`pull-out`, `snap-zoom-out`) the last shot pushes in by that amount. The cast, lines and actions are never
+changed, and a last shot in another place keeps its own place (the direction report says why it was not matched,
+and names the characters when the last shot shows someone other than shot 1).
+Split, POV, OTS and insert-size shots and shots with `phases` are left as written. The change is made on the
+render's copy; the file keeps what you wrote, and `loop: false` turns it off. Write the last line about the
+character shot 1 shows for the best match (the `ending` check measures frame 1 against the last frame).
 
 ## Shot fields
 
@@ -1116,7 +1227,7 @@ Audio: Principal: "Aur Pappu... tumhari attendance kisne lagayi?" (Cold, from th
 <!-- SCHEMA:BEGIN (generated by tools/gen_format_doc.py) -->
 Every key the engine reads, set by set (any other key is reported as unknown):
 
-- **Episode (top level):** `background_people`, `captions`, `character_defs`, `characters`, `cliffhanger`, `contacts`, `created`, `description`, `end`, `engine_rev`, `format`, `fps`, `genre`, `id`, `language`, `loop`, `music`, `next`, `notes`, `part`, `publish`, `renderer`, `resolution`, `series`, `shots`, `sound`, `tags`, `target_seconds`, `title`, `updated`
+- **Episode (top level):** `background_people`, `captions`, `character_defs`, `characters`, `cliffhanger`, `contacts`, `craft_version`, `created`, `description`, `end`, `engine_rev`, `format`, `fps`, `genre`, `id`, `language`, `loop`, `music`, `next`, `notes`, `part`, `publish`, `renderer`, `resolution`, `series`, `shots`, `sound`, `tags`, `target_seconds`, `title`, `updated`
 - **Shot (`shots[]`):** `action`, `angle`, `background`, `background_people`, `beat`, `beep`, `bg`, `camera`, `caption`, `captions`, `cast`, `cross`, `cut`, `dialogue`, `direction`, `effects`, `focus`, `fx`, `grade`, `id`, `insert`, `lead_in`, `light`, `location`, `min_seconds`, `music`, `notes`, `over`, `pass`, `phases`, `physics`, `pov`, `props`, `react`, `rim`, `sfx`, `shotlist`, `size`, `sound`, `speaker`, `split`, `style`, `tail`, `time`, `transition`, `type`, `zoom_punch`
 - **Cast entry (`shots[].cast[]`):** `back`, `chair`, `crouch`, `do`, `enter`, `exit`, `facing`, `flip`, `floor`, `gesture`, `gesture_side`, `ground`, `held`, `hide`, `listen`, `look`, `lotus`, `marks`, `mood`, `move`, `opacity`, `pose`, `position`, `safe`, `scale`, `scroll`, `seated`, `shadow`, `show`, `still`, `talking`, `tilt`, `time_offset`, `walk`, `wear`, `weight`, `who`, `x`, `y`, `z`
 - **Group reaction (`react:`):** `at`, `except`, `gap`, `gesture`, `leader`, `mood`, `who`
@@ -1311,6 +1422,18 @@ Every key the engine reads, set by set (any other key is reported as unknown):
 - `mythology`: `light`, `mood_palette`, `rim_color`
 - `romance`: `light`, `mood_palette`, `rim_color`
 - `thriller`: `mood_palette`
+
+**Genre craft numbers (`presets/<genre>.yaml`; used only with `craft_version: 2`):**
+
+- `comedy`: rhythm {avg_shot 2.2, max_shot 3.0, max_gap 0.4, tail 0.8}; hook {max_len 2.0, min_mood non-neutral, camera punch-in, text_style pov}; edit_budget {zoom_punch_per_s 0.17, freeze_max 1, meme_sfx 4}; loop true; captions.mode words; craft {overshoot 0.12, squash 0.1, on_twos true, drift_px 3}
+- `drama`: rhythm {avg_shot 3.0, max_shot 4.5, max_gap 0.8, tail 1.0}; hook {max_len 2.5, min_mood non-neutral, camera slow-push, text_style question}; edit_budget {zoom_punch_per_s 0.05, freeze_max 0, meme_sfx 0}; loop false; captions.mode line; craft {overshoot 0.06, squash 0.03, on_twos false, drift_px 2}
+- `facts`: rhythm {avg_shot 2.5, max_shot 3.5, max_gap 0.4, tail 0.8}; hook {max_len 2.0, min_mood non-neutral, camera punch-in, text_style stat}; edit_budget {zoom_punch_per_s 0.12, freeze_max 1, meme_sfx 2}; loop true; captions.mode words; craft {overshoot 0.08, squash 0.06, on_twos false, drift_px 3}
+- `horror`: rhythm {avg_shot 3.5, max_shot 5.0, max_gap 1.5, tail 1.0}; hook {max_len 3.0, min_mood any, camera slow-push, text_style warning}; edit_budget {zoom_punch_per_s 0.0, freeze_max 0, meme_sfx 0}; loop false; captions.mode line; craft {overshoot 0.0, squash 0.0, on_twos false, drift_px 2}
+- `kids`: rhythm {avg_shot 2.5, max_shot 3.5, max_gap 0.5, tail 0.8}; hook {max_len 2.0, min_mood non-neutral, camera punch-in, text_style question}; edit_budget {zoom_punch_per_s 0.15, freeze_max 1, meme_sfx 3}; loop true; captions.mode words; craft {overshoot 0.12, squash 0.1, on_twos true, drift_px 3}
+- `motivational`: rhythm {avg_shot 3.5, max_shot 5.0, max_gap 0.6, tail 1.0}; hook {max_len 2.5, min_mood strong, camera slow-push, text_style question}; edit_budget {zoom_punch_per_s 0.1, freeze_max 0, meme_sfx 0}; loop false; captions.mode words; craft {overshoot 0.06, squash 0.04, on_twos false, drift_px 2}
+- `mythology`: rhythm {avg_shot 4.0, max_shot 6.0, max_gap 0.8, tail 1.0}; hook {max_len 3.0, min_mood reverent, camera slow-push, text_style none}; edit_budget {zoom_punch_per_s 0.0, freeze_max 0, meme_sfx 0}; loop false; captions.mode line; craft {overshoot 0.05, squash 0.0, on_twos false, drift_px 2}
+- `romance`: rhythm {avg_shot 3.0, max_shot 4.5, max_gap 0.8, tail 1.0}; hook {max_len 2.5, min_mood non-neutral, camera slow-push, text_style pov}; edit_budget {zoom_punch_per_s 0.08, freeze_max 1, meme_sfx 1}; loop false; captions.mode line; craft {overshoot 0.08, squash 0.04, on_twos false, drift_px 2}
+- `thriller`: rhythm {avg_shot 2.5, max_shot 4.0, max_gap 0.8, tail 0.8}; hook {max_len 2.0, min_mood strong, camera punch-in, text_style warning}; edit_budget {zoom_punch_per_s 0.1, freeze_max 1, meme_sfx 0}; loop false; captions.mode line; craft {overshoot 0.06, squash 0.04, on_twos false, drift_px 2}
 
 **Characters shipped in characters/:** `arjun`, `bunty`, `chanakya`, `chintu`, `chudail`, `dadi`, `mummy`, `narrator`, `pappu`, `principal`, `riya`, `sir`, `tommy`
 <!-- OPTIONS:END -->

@@ -25,9 +25,23 @@ direction check then counts it as a second move when the shot also has one).
 `state(spec, t, d, fps)` -> (zoom, pan dx, pan dy, shake dx, shake dy) is the single definition of every curve: the
 framing solver (engine/framing.py Cam.dyn), the staged path (engine/shots.py) and the gate (engine/camera_gate.py)
 all read it.
+
+S3 craft camera (IMPROVEMENTS.md S3), only for format-2 episodes with `craft_version: 2` (`craft(R, si)` is empty
+otherwise, and `with_craft` then returns the spec untouched, so every older reel keeps today's curves):
+- slow moves settle: push-in / slow-push / slow-zoom / pull-out run on a sine ease-out instead of a linear creep:
+  already moving on the cut (frame 1 of a hook moves), slowing down to land on the frame;
+- idle drift: a "static" camera breathes by the genre preset's `craft.drift_px` (1080-wide pixels) on two slow
+  sines per axis (0.11-0.29 Hz); a shot too short for the sines to travel drift_px sideways gets one eased sweep
+  of drift_px across the shot instead. It rides on the accent offset (sx, sy), so the camera gate never counts it
+  as a main move. It is off on a `beat: scare` shot and on the shot before one (a true lock-off before the scare);
+- aimed pushes: `aim` asks the framing solver (engine/framing.py) to zoom about the focus face, with the subject's
+  eye line ending the move at 30-40 % of the frame from the top (EYE_BAND; the solver widens the rest frame or
+  shortens the move when the safe box leaves no room). Not on a wide, full, POV, ECU or insert (framing.AIM_SKIP):
+  their pushes keep the framing's centre and rest frame.
 """
 import math
 import random
+import zlib
 
 from .anim import tsec
 
@@ -64,6 +78,18 @@ RANGES = {
 }
 KEYS = {"move", "amount", "at", "frames", "dur", "dir", "who", "follow_voice", "lens", "shake"}
 SHAKE_HZ = 13.0
+# S3 craft camera
+AIM_MOVES = ("push-in", "slow-push", "slow-zoom", "pull-out", "punch-in")
+EYE_BAND = (.30, .40)            # eye line, share of the frame height from the top, through an aimed push
+DRIFT_X = ((.7, .13), (.3, .29))  # (share of the amplitude, Hz) per sine
+DRIFT_Y = ((.4, .11), (.2, .23))  # vertical drift is 60 % of the horizontal
+DRIFT_SAMPLES = 64               # the sines' sideways travel inside a shot is checked on this many samples
+SCARE_BEATS = ("scare",)
+STEP_S = .45                     # s: B1 push per line: one eased step of the push on each revealed line ...
+STEP_CREEP = .2                  # ... over a creep of this share of the push across the whole shot ...
+STEP_AMOUNT = .12                # ... and a push of at least this much (the skill's slow push range tops at 12 %)
+STEP_AMOUNT_CHEST = .08          # ... a page held at the chest (the face just above it): the default slow push, so
+#                                  the wider start of the push keeps the reader's face out of the page insert
 
 
 def parse(cam):
@@ -127,6 +153,163 @@ def ease_in_out(p):
     return p * p * (3 - 2 * p)
 
 
+def settle(p):
+    """S3 sine ease-out: starts at pi/2 x the linear speed, lands at rest."""
+    return math.sin(math.pi * p / 2)
+
+
+def _slow(sp, k):
+    """The share of a slow zoom done at k (0..1 of the shot): linear (today), or the S3 settle curve."""
+    return settle(k) if sp.get("ease") == "settle" else k
+
+
+def family(move):
+    """S3: the move's kind for the no-repeat rule: the slow zoom-ins (push-in, slow-push, slow-zoom) are one creep,
+    the pans are one pan; any other move is its own kind."""
+    mv = move if isinstance(move, str) else parse(move)["move"]
+    if mv in ("push-in", "slow-push", "slow-zoom"):
+        return "push"
+    if mv in PAN_MOVES:
+        return "pan"
+    return mv
+
+
+# S3: the move a default takes instead of repeating the previous shot's kind: a second slow push pulls out (a gentle
+# reveal, still a move: a static wide after a push reads as a still second), a second shake punches in, anything
+# else holds still (static drifts)
+VARY = {"push": {"move": "pull-out", "amount": .06}, "shake": {"move": "punch-in"}}
+
+
+def vary(kind):
+    """S3: the camera value that replaces a default move repeating the previous shot's kind (see VARY)."""
+    return dict(VARY[kind]) if kind in VARY else "static"
+
+
+def craft(R, si):
+    """S3: the craft camera settings of shot si -> {} (today's camera) unless the episode is format 2 with
+    `craft_version: 2`; else {"ease": True, "aim": True, "drift": amplitude in design units, "seed": int}."""
+    from . import presets, W
+    ep = R.get("ep") or {}
+    if not R.get("v2") or not presets.craft_on(ep):
+        return {}
+    px = presets.craft_settings(R.get("preset") or {}, ep)["craft"].get("drift_px") or 0.0
+    shots = R.get("shots") or []
+    shot = shots[si] if 0 <= si < len(shots) else {}
+    nxt = shots[si + 1] if 0 <= si + 1 < len(shots) else {}
+    if shot.get("beat") in SCARE_BEATS or nxt.get("beat") in SCARE_BEATS:
+        px = 0.0                 # a true lock-off before the scare (contrast)
+    out = {"ease": True, "aim": True, "drift": round(float(px) * W / 1080.0, 5),
+           "seed": zlib.crc32(str(shot.get("id", si)).encode())}
+    st = line_steps(R, shot)
+    if st is not None:
+        out["steps"] = st
+    return out
+
+
+def line_steps(R, shot):
+    """B1 (cut planner on): a page insert whose scroll reveals its lines one by one pushes in a step per line ->
+    the reveal timing {at, open, dur, every, n} (engine/scroll.line_time), else None."""
+    from . import cutplan
+    if cutplan.settings(R) is None or not cutplan.is_page(shot):
+        return None
+    _j, e = cutplan.scroll_entry(shot)
+    sc = e["scroll"]
+    if str(sc.get("reveal", "")) != "line":
+        return None
+    from . import scroll
+    n = len(scroll.lines_for(sc, (R.get("ep") or {}).get("language")) or [])
+    if n < 2:
+        return None
+    out = {k: sc.get(k) for k in ("at", "open", "dur", "every") if sc.get(k) is not None}
+    out["n"] = n
+    out["push"] = STEP_AMOUNT if sc.get("hold") == "waist" else STEP_AMOUNT_CHEST
+    return out
+
+
+def _stepped(sp, t, d):
+    """B1 push per line: the share of a slow push done at t of a shot of d seconds whose page reveals its lines one
+    by one: STEP_CREEP of it creeps over the whole shot (the camera never stops), the rest moves in one eased step
+    of STEP_S seconds on each line's reveal."""
+    ts = step_times(sp["steps"], d)
+    k = t / d if d > 0 else 0.0
+    done = sum(ease_in_out(min(1.0, max(0.0, (t - tj) / STEP_S))) for tj in ts) / len(ts)
+    return STEP_CREEP * settle(min(1.0, max(0.0, k))) + (1 - STEP_CREEP) * done
+
+
+def step_times(steps, d):
+    """B1 push per line: the reveal time of every line (seconds on the shot's clock of d seconds)."""
+    from . import scroll
+    st = dict(steps)
+    n = int(st.pop("n"))
+    st.pop("push", None)
+    lt = scroll.line_time(dict(st, reveal="line"), 0.0, d)
+    return [-lt[0] + j * lt[1] for j in range(n)]
+
+
+def with_craft(sp, cr):
+    """The spec with the S3 craft keys for its move (ease, drift, aim); sp itself when cr is empty. B1: a line
+    revealing page insert (cr["steps"]) with a slow push in or a static camera pushes in a step per line."""
+    if not cr:
+        return sp
+    out = dict(sp)
+    mv = sp["move"]
+    if cr.get("steps") and mv in ("static", "push-in", "slow-push", "slow-zoom"):
+        if mv == "static":
+            out.update(move="slow-push")
+            mv = "slow-push"
+        out["amount"] = max(float(out.get("amount") or 0.0), float(cr["steps"].get("push", STEP_AMOUNT)))
+        out["steps"] = dict(cr["steps"])
+    if cr.get("ease") and mv in SLOW_ZOOMS:
+        out["ease"] = "settle"
+    if mv == "static" and cr.get("drift"):
+        out["drift"] = float(cr["drift"])
+        out["drift_seed"] = int(cr.get("seed", 0))
+    if cr.get("aim") and mv in AIM_MOVES:
+        out["aim"] = True
+    return out
+
+
+def _drift_sines(seed, t):
+    rng = random.Random(seed)
+    ph = [rng.uniform(0, 2 * math.pi) for _ in range(4)]
+    x = sum(w * math.sin(2 * math.pi * f * t + ph[i]) for i, (w, f) in enumerate(DRIFT_X))
+    y = sum(w * math.sin(2 * math.pi * f * t + ph[2 + i]) for i, (w, f) in enumerate(DRIFT_Y))
+    return x, y
+
+
+_SWEEP = {}
+
+
+def _drift_sweep(seed, d):
+    """-> None when the sines travel at least the amplitude sideways inside a shot of d seconds, else the sweep's
+    signs (x, y): one eased sweep of the whole amplitude across the shot (a short shot still drifts drift_px)."""
+    key = (seed, round(float(d), 4))
+    if key not in _SWEEP:
+        if len(_SWEEP) > 4096:
+            _SWEEP.clear()
+        xs = [_drift_sines(seed, d * i / (DRIFT_SAMPLES - 1))[0] for i in range(DRIFT_SAMPLES)]
+        rng = random.Random(seed ^ 0x5EED)
+        _SWEEP[key] = None if max(xs) - min(xs) >= 1.0 else (rng.choice((-1, 1)), rng.choice((-1, 1)))
+    return _SWEEP[key]
+
+
+def drift(sp, t, d=None):
+    """S3 idle drift offset (design units) at t of a shot of d seconds: two slow sines per axis with phases from
+    the shot's seed; when they would travel less than the amplitude sideways inside the shot (a short shot), one
+    eased (half-cosine) sweep instead: the amplitude sideways, 60 % of it vertically, centred on the rest frame."""
+    a = float(sp.get("drift") or 0.0)
+    if a <= 0:
+        return 0.0, 0.0
+    seed = int(sp.get("drift_seed", 0))
+    sw = _drift_sweep(seed, d) if d else None
+    if sw is not None:
+        u = min(1.0, max(0.0, t / d))
+        k = -.5 * math.cos(math.pi * u)
+        return a * sw[0] * k, .6 * a * sw[1] * k
+    x, y = _drift_sines(seed, t)
+    return a * x, a * y
+
+
 def timing(sp, d, fps):
     """-> dict of the move's resolved timing in seconds: start, end (the moving span), for the gate and telemetry."""
     mv = sp["move"]
@@ -169,9 +352,9 @@ def state(sp, t, d, fps=30, mvol=0.0, si=0):
     k = t / d if d > 0 else 0.0
     z, dx, dy, sx, sy = 1.0, 0.0, 0.0, 0.0, 0.0
     if mv in ("push-in", "slow-push", "slow-zoom"):
-        z = 1 + a * k
+        z = 1 + a * (_stepped(sp, t, d) if sp.get("steps") else _slow(sp, k))
     elif mv == "pull-out":
-        z = 1 + a * (1 - k)
+        z = 1 + a * (1 - _slow(sp, k))
     elif mv in ("punch-in", "snap-zoom-out"):
         tm = timing(sp, d, fps)
         n = tm["frames"]
@@ -200,10 +383,14 @@ def state(sp, t, d, fps=30, mvol=0.0, si=0):
         ex, ey = _shake(float(sk.get("amount", 10.0)), float(sk.get("dur", .3)), s0, t, si, fps, salt=1)
         sx += ex
         sy += ey
+    if sp.get("drift"):
+        ex, ey = drift(sp, t, d)
+        sx += ex
+        sy += ey
     return z, dx, dy, sx, sy
 
 
-def reach(sp):
+def reach(sp, with_drift=True):
     """-> (zoom reach, pan dx, pan dy) for the framing solver: the largest zoom and pan the move reaches about the
     camera's rest. A snap zoom out starts tight on purpose (only its rest frame is solved: zoom 1)."""
     mv = sp["move"]
@@ -220,6 +407,9 @@ def reach(sp):
     if sk:
         b = float(sk.get("amount", 10.0))
         dx, dy = dx + b * 1.3, dy + b * .8
+    dr = float(sp.get("drift") or 0.0)
+    if dr and with_drift:            # S3: the drift's largest offset (DRIFT_X / DRIFT_Y weights sum to 1 / 0.6)
+        dx, dy = dx + dr, dy + dr * .6
     return z, dx, dy
 
 

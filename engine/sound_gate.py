@@ -50,6 +50,9 @@ def load(video):
     from . import telemetry as tel_mod
     tp = tel_mod.sidecar_path(video)
     tel = tel_mod.load(tp) if tp.exists() else None
+    if tel is not None and tel.get("cuts"):
+        from . import cutplan
+        tel = cutplan.collapse_tel(tel)     # B1: the sound plan counts the episode's own shots
     return plan, stems, tel
 
 

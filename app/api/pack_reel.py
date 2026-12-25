@@ -17,6 +17,10 @@ TWO_PERSON = {"two-shot", "ots"}
 CYCLE = ["medium", "close-up", "two-shot", "wide"]
 REACT_GENRES_END = {"comedy", "drama", "kids", "romance"}
 FADE_GENRES = {"horror", "drama", "motivational"}
+# reel `ending:` values; S7: `loop` / `sentence-loop` write the episode's `loop: true` / `loop: sentence` (without one,
+# a craft_version 2 reel takes its genre's loop default unless it is a cliffhanger)
+ENDINGS = ("resolve", "cliffhanger", "loop", "sentence-loop")
+ENDING_LOOP = {"loop": True, "sentence-loop": "sentence"}
 POS_FRONT = ["left", "center", "right"]
 POS_BACK = ["back-left", "back", "back-right"]
 POSE_FALLBACK = {
@@ -58,6 +62,9 @@ class ReelPlan:
     background_people: list = field(default_factory=list)
     texts: dict = field(default_factory=dict)
     audio: dict = field(default_factory=dict)
+    # S3 (craft_version 2): lang -> {shot index: the planner's camera before the no-repeat rule changed it (None = no
+    # camera key)}; pack_apply puts these back when an existing reel keeps an older craft version
+    camera_was: dict = field(default_factory=dict)
 
 
 # ------------------------------------------------------------------ id resolution (R01, R28, O9, R24)
@@ -1690,9 +1697,10 @@ def norm_reel(raw: dict, key: str, src: str, ctx: Ctx, man: dict, taken: dict, i
     captions = as_bool(raw["captions"]) if "captions" in raw else (man.get("captions") or False)
     logline = as_text(raw.get("logline") or raw.get("description"), ctx, where, 300, "logline")
     hook = as_text(raw.get("hook"), ctx, where, 200, "hook")
-    ending = str(raw.get("ending") or "resolve").strip().lower()
-    if ending not in ("resolve", "cliffhanger"):
-        ctx.add("W", "S04", f"ending '{raw.get('ending')}' is not resolve or cliffhanger (resolve used)", where)
+    ending = str(raw.get("ending") or "resolve").strip().lower().replace("_", "-")
+    if ending not in ENDINGS:
+        ctx.add("W", "S04", f"ending '{raw.get('ending')}' is not {', '.join(ENDINGS[:-1])} or {ENDINGS[-1]} "
+                            "(resolve used)", where)
         ending = "resolve"
     direction = raw.get("direction") if isinstance(raw.get("direction"), str) else (
         raw.get("notes") if isinstance(raw.get("notes"), str) else None)
@@ -2125,6 +2133,39 @@ def pieces_names(L: dict) -> list:
             if pc.get("name")]
 
 
+# ------------------------------------------------------------------ S3 camera variety (craft_version 2)
+# IMPROVEMENTS.md S3: the auto-shotter never gives two shots in a row the same kind of camera move. Only the planner's
+# own default is changed (a camera the pack wrote is kept). The same rule as the engine's preset defaults
+# (engine/camera.VARY): a repeated slow zoom-in (a push) becomes a gentle pull-out, a repeated shake (two loud lines) a
+# punch-in, so the second hit still lands; any other repeat holds still (a craft_version 2 render drifts it).
+VARY_CAMERA = {"push": {"move": "pull-out", "amount": 0.06}, "shake": {"move": "punch-in"}}
+
+
+def camera_move(cam) -> str:
+    """The kind of a shot's camera move (name or {move: ...}; static when there is none): the slow zoom-ins
+    (push-in, slow-push, slow-zoom) are one kind, the pans another (engine/camera.family)."""
+    mv = str((cam.get("move") if isinstance(cam, dict) else cam) or "static")
+    if mv in ("push-in", "slow-push", "slow-zoom"):
+        return "push"
+    if mv in ("pan", "pan-left", "pan-right"):
+        return "pan"
+    return mv
+
+
+def vary_camera(p: dict, prev: dict | None) -> None:
+    """S3: when the planner's camera for shot p repeats the previous shot's move, change it (VARY_CAMERA, else
+    static) and keep the planner's choice in `_cam_was` (pack_apply restores it for a reel kept on craft 1)."""
+    mv = camera_move(p.get("camera"))
+    if mv == "static" or prev is None or camera_move(prev.get("camera")) != mv:
+        return
+    p["_cam_was"] = copy.deepcopy(p["camera"])
+    alt = VARY_CAMERA.get(mv)
+    if alt is None:
+        p.pop("camera")
+    else:
+        p["camera"] = copy.deepcopy(alt)
+
+
 # ------------------------------------------------------------------ lines mode (4.4 auto-shotting)
 def lines_mode(lines: list, ctx: Ctx, where: str, rc: dict) -> list:
     voc = ctx.voc
@@ -2400,6 +2441,8 @@ def lines_mode(lines: list, ctx: Ctx, where: str, rc: dict) -> list:
                 p["camera"] = "shake"
             elif genre in ("horror", "thriller") and spk and est_seconds(first_text(n["text"])) >= 3.0:
                 p["camera"] = {"move": "push-in", "amount": 0.06}
+            if "camera" in p and V.craft_version() >= 2:
+                vary_camera(p, prev_shot)
         if new_scene and idx > 0 and not est_inserted and "transition" not in p and genre in FADE_GENRES:
             p["transition"] = "fade-black"
         if n["punch"] and "lead_in" not in p:
@@ -2561,6 +2604,8 @@ def finish(plan: ReelPlan, protos: list, ctx: Ctx, rc: dict, man: dict, **kw):
         for k, p0 in enumerate(protos):
             p = copy.deepcopy(p0)
             sw = f"{plan.src} > shot {k + 1}"
+            if "_cam_was" in p:
+                plan.camera_was.setdefault(lang, {})[k] = p.pop("_cam_was")
             spk = p.get("speaker")
             if k in keep:
                 sid = keep[k]
@@ -2676,8 +2721,10 @@ def finish(plan: ReelPlan, protos: list, ctx: Ctx, rc: dict, man: dict, **kw):
         if not moves and lang == languages[0]:
             ctx.add("W", "D01", "shot 1 has no movement (static camera, nobody walking, no gesture): the hook needs "
                                 "movement on frame 1", f"{plan.src} > shot 1")
-        ep = {"format": 2, "id": plan.ids[lang], "title": plan.title + (f" · {lang.title()}" if len(languages) > 1
-                                                                        else ""),
+        # craft_version (S1): every improvement on for a reel made from a pack. pack_apply keeps an EXISTING reel's
+        # own value (or its absence) so re-importing over an old reel never changes its look.
+        ep = {"format": 2, "craft_version": V.craft_version(), "id": plan.ids[lang],
+              "title": plan.title + (f" · {lang.title()}" if len(languages) > 1 else ""),
               "genre": rc["genre"], "language": lang, "target_seconds": kw["target"], "captions": kw["captions"]}
         if man.get("series") and plan.part:
             ep["series"] = man["series"]["name"]
@@ -2686,6 +2733,8 @@ def finish(plan: ReelPlan, protos: list, ctx: Ctx, rc: dict, man: dict, **kw):
             ep["description"] = kw["logline"]
         if kw["ending"] == "cliffhanger":
             ep["cliffhanger"] = True
+        elif kw["ending"] in ENDING_LOOP:
+            ep["loop"] = ENDING_LOOP[kw["ending"]]     # S7: a visual loop, or a sentence loop (engine/loop_end.py)
         if kw["music"] is not None:
             ep["music"] = kw["music"]
         chars = []

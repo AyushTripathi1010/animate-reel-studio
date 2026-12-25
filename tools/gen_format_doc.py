@@ -166,6 +166,18 @@ def options_block():
         d = presets.load_preset(g, ROOT).get("direction") or {}
         out.append(f"- `{g}`: " + (", ".join(f"`{k}`" for k in sorted(d)) or "(engine defaults)"))
     out.append("")
+    out.append("**Genre craft numbers (`presets/<genre>.yaml`; used only with `craft_version: 2`):**")
+    out.append("")
+    for g in presets.list_presets(ROOT):
+        c = presets.craft_settings(presets.load_preset(g, ROOT), {"craft_version": presets.CRAFT_VERSION})
+
+        def fm(d):
+            return ", ".join(f"{k} {'null' if v is None else str(v).lower() if isinstance(v, bool) else v}"
+                             for k, v in d.items())
+        out.append(f"- `{g}`: rhythm {{{fm(c['rhythm'])}}}; hook {{{fm(c['hook'])}}}; edit_budget "
+                   f"{{{fm(c['edit_budget'])}}}; loop {str(c['loop']).lower()}; captions.mode {c['captions_mode']}; "
+                   f"craft {{{fm(c['craft'])}}}")
+    out.append("")
     out.append("**Characters shipped in characters/:** " + ", ".join(
         f"`{c}`" for c in __import__("engine.characters", fromlist=["x"]).list_characters(ROOT)))
     return "\n".join(out)
@@ -242,7 +254,8 @@ def rules_block():
         f"(true peak <= {D['true_peak']:g} dBTP).",
         f"11. **Ending:** end on the peak (`cliffhanger`, `climax`, `punchline`, ...), then stop within "
         f"{D['end_tail_s']:g} s of the last voice or sound. Part 2+ opens with a recap of at most {D['recap_max_s']:g}"
-        f" s (`beat: recap`). A `loop: true` ending must match frame 1 (SSIM >= {D['loop_ssim']:g}).",
+        f" s (`beat: recap`). A looping ending (`loop: true` or `sentence`) must match frame 1 (SSIM >= "
+        f"{D['loop_ssim']:g}); a sentence loop's last line also runs on into line 1.",
         f"12. **Text:** captions are off by default (`captions: false`); any text on screen (a caption, an insert "
         f"card, a `pow` word) is at least {D['text_min_px']:g} px at 1080x1920 and inside the safe box.",
         "13. **Genre:** tone, swearing, colours, music, sfx and genre numbers come from the genre preset; never "

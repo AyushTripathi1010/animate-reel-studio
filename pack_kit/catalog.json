@@ -1,6 +1,6 @@
 {
  "catalog": 1,
- "version": "dabfb0",
+ "version": "b7f3c0",
  "reelpack": 3,
  "limits": {
   "reels": 12,
@@ -2526,6 +2526,7 @@
  },
  "engine": {
   "format": 2,
+  "craft_version": 2,
   "resolution": "1080x1920",
   "fps": [
    24,
@@ -5041,6 +5042,33 @@
      "strength": 0.12,
      "duration": 0.18,
      "drift": 0.012
+    },
+    "craft": {
+     "rhythm": {
+      "avg_shot": 2.2,
+      "max_shot": 3.0,
+      "max_gap": 0.4,
+      "tail": 0.8
+     },
+     "hook": {
+      "max_len": 2.0,
+      "min_mood": "non-neutral",
+      "camera": "punch-in",
+      "text_style": "pov"
+     },
+     "edit_budget": {
+      "zoom_punch_per_s": 0.17,
+      "freeze_max": 1,
+      "meme_sfx": 4
+     },
+     "loop": true,
+     "craft": {
+      "overshoot": 0.12,
+      "squash": 0.1,
+      "on_twos": true,
+      "drift_px": 3
+     },
+     "captions_mode": "words"
     }
    },
    "drama": {
@@ -5079,6 +5107,33 @@
      "strength": 0.03,
      "duration": 0.3,
      "drift": 0.01
+    },
+    "craft": {
+     "rhythm": {
+      "avg_shot": 3.0,
+      "max_shot": 4.5,
+      "max_gap": 0.8,
+      "tail": 1.0
+     },
+     "hook": {
+      "max_len": 2.5,
+      "min_mood": "non-neutral",
+      "camera": "slow-push",
+      "text_style": "question"
+     },
+     "edit_budget": {
+      "zoom_punch_per_s": 0.05,
+      "freeze_max": 0,
+      "meme_sfx": 0
+     },
+     "loop": false,
+     "craft": {
+      "overshoot": 0.06,
+      "squash": 0.03,
+      "on_twos": false,
+      "drift_px": 2
+     },
+     "captions_mode": "line"
     }
    },
    "facts": {
@@ -5119,6 +5174,33 @@
      "strength": 0.06,
      "duration": 0.2,
      "drift": 0.01
+    },
+    "craft": {
+     "rhythm": {
+      "avg_shot": 2.5,
+      "max_shot": 3.5,
+      "max_gap": 0.4,
+      "tail": 0.8
+     },
+     "hook": {
+      "max_len": 2.0,
+      "min_mood": "non-neutral",
+      "camera": "punch-in",
+      "text_style": "stat"
+     },
+     "edit_budget": {
+      "zoom_punch_per_s": 0.12,
+      "freeze_max": 1,
+      "meme_sfx": 2
+     },
+     "loop": true,
+     "craft": {
+      "overshoot": 0.08,
+      "squash": 0.06,
+      "on_twos": false,
+      "drift_px": 3
+     },
+     "captions_mode": "words"
     }
    },
    "horror": {
@@ -5168,6 +5250,33 @@
      "strength": 0.04,
      "duration": 0.3,
      "drift": 0.02
+    },
+    "craft": {
+     "rhythm": {
+      "avg_shot": 3.5,
+      "max_shot": 5.0,
+      "max_gap": 1.5,
+      "tail": 1.0
+     },
+     "hook": {
+      "max_len": 3.0,
+      "min_mood": "any",
+      "camera": "slow-push",
+      "text_style": "warning"
+     },
+     "edit_budget": {
+      "zoom_punch_per_s": 0.0,
+      "freeze_max": 0,
+      "meme_sfx": 0
+     },
+     "loop": false,
+     "craft": {
+      "overshoot": 0.0,
+      "squash": 0.0,
+      "on_twos": false,
+      "drift_px": 2
+     },
+     "captions_mode": "line"
     }
    },
    "kids": {
@@ -5208,6 +5317,33 @@
      "strength": 0.1,
      "duration": 0.2,
      "drift": 0.01
+    },
+    "craft": {
+     "rhythm": {
+      "avg_shot": 2.5,
+      "max_shot": 3.5,
+      "max_gap": 0.5,
+      "tail": 0.8
+     },
+     "hook": {
+      "max_len": 2.0,
+      "min_mood": "non-neutral",
+      "camera": "punch-in",
+      "text_style": "question"
+     },
+     "edit_budget": {
+      "zoom_punch_per_s": 0.15,
+      "freeze_max": 1,
+      "meme_sfx": 3
+     },
+     "loop": true,
+     "craft": {
+      "overshoot": 0.12,
+      "squash": 0.1,
+      "on_twos": true,
+      "drift_px": 3
+     },
+     "captions_mode": "words"
     }
    },
    "motivational": {
@@ -5248,6 +5384,33 @@
      "strength": 0.1,
      "duration": 0.2,
      "drift": 0.015
+    },
+    "craft": {
+     "rhythm": {
+      "avg_shot": 3.5,
+      "max_shot": 5.0,
+      "max_gap": 0.6,
+      "tail": 1.0
+     },
+     "hook": {
+      "max_len": 2.5,
+      "min_mood": "strong",
+      "camera": "slow-push",
+      "text_style": "question"
+     },
+     "edit_budget": {
+      "zoom_punch_per_s": 0.1,
+      "freeze_max": 0,
+      "meme_sfx": 0
+     },
+     "loop": false,
+     "craft": {
+      "overshoot": 0.06,
+      "squash": 0.04,
+      "on_twos": false,
+      "drift_px": 2
+     },
+     "captions_mode": "words"
     }
    },
    "mythology": {
@@ -5288,6 +5451,33 @@
      "strength": 0.03,
      "duration": 0.3,
      "drift": 0.01
+    },
+    "craft": {
+     "rhythm": {
+      "avg_shot": 4.0,
+      "max_shot": 6.0,
+      "max_gap": 0.8,
+      "tail": 1.0
+     },
+     "hook": {
+      "max_len": 3.0,
+      "min_mood": "reverent",
+      "camera": "slow-push",
+      "text_style": "none"
+     },
+     "edit_budget": {
+      "zoom_punch_per_s": 0.0,
+      "freeze_max": 0,
+      "meme_sfx": 0
+     },
+     "loop": false,
+     "craft": {
+      "overshoot": 0.05,
+      "squash": 0.0,
+      "on_twos": false,
+      "drift_px": 2
+     },
+     "captions_mode": "line"
     }
    },
    "romance": {
@@ -5328,6 +5518,33 @@
      "strength": 0.05,
      "duration": 0.25,
      "drift": 0.01
+    },
+    "craft": {
+     "rhythm": {
+      "avg_shot": 3.0,
+      "max_shot": 4.5,
+      "max_gap": 0.8,
+      "tail": 1.0
+     },
+     "hook": {
+      "max_len": 2.5,
+      "min_mood": "non-neutral",
+      "camera": "slow-push",
+      "text_style": "pov"
+     },
+     "edit_budget": {
+      "zoom_punch_per_s": 0.08,
+      "freeze_max": 1,
+      "meme_sfx": 1
+     },
+     "loop": false,
+     "craft": {
+      "overshoot": 0.08,
+      "squash": 0.04,
+      "on_twos": false,
+      "drift_px": 2
+     },
+     "captions_mode": "line"
     }
    },
    "thriller": {
@@ -5371,6 +5588,33 @@
      "strength": 0.08,
      "duration": 0.15,
      "drift": 0.015
+    },
+    "craft": {
+     "rhythm": {
+      "avg_shot": 2.5,
+      "max_shot": 4.0,
+      "max_gap": 0.8,
+      "tail": 0.8
+     },
+     "hook": {
+      "max_len": 2.0,
+      "min_mood": "strong",
+      "camera": "punch-in",
+      "text_style": "warning"
+     },
+     "edit_budget": {
+      "zoom_punch_per_s": 0.1,
+      "freeze_max": 1,
+      "meme_sfx": 0
+     },
+     "loop": false,
+     "craft": {
+      "overshoot": 0.06,
+      "squash": 0.04,
+      "on_twos": false,
+      "drift_px": 2
+     },
+     "captions_mode": "line"
     }
    }
   },
@@ -5491,7 +5735,8 @@
      "label": "Ending",
      "question": "Does the ending make the viewer want the next part?",
      "checks": [
-      "ending"
+      "ending",
+      "rhythm"
      ]
     },
     {
@@ -5553,6 +5798,7 @@
     "characters",
     "cliffhanger",
     "contacts",
+    "craft_version",
     "created",
     "description",
     "end",
