@@ -516,7 +516,46 @@ def _floor_item_warns(e, cw, size, warns):
             warns.append(f"{cw}: the {it}{f' ({st})' if st else ''} stands on the floor, and a `size: {size}` "
                          f"frame ends above the knees (only its handle shows): use `size: full` or `size: wide` "
                          f"for this shot")
+        elif it and items_mod.hangs(it, p_) and e.get("gesture") in (None, "none"):
+            st = (p_ or {}).get("state")
+            warns.append(f"{cw}: the {it}{f' ({st})' if st else ''} hangs from the lowered hand at the hip, and a "
+                         f"`size: {size}` frame cuts it under the safe box (only its handle shows, if that): use "
+                         f"`size: full` or `size: wide` for this shot")
 
+
+def _size_fit_warns(e, cw, data, root, size, warns):
+    """Format 2 (engine_rev 2), a medium or a close-up: a held item with no room beside / under this character's
+    face inside the safe box (framing.medium_held_fits / closeup_held_fits: a kid's big head over short legs and a
+    newspaper, a tray carried at the belly, a broom; a close-up of a ruler hanging from the fist): the frame cuts
+    it. The warning names the closest size that shows it."""
+    from . import rig, framing
+    if e.get("who") in (data.get("character_defs") or {}) or e.get("gesture") not in (None, "none", "hold"):
+        return
+    h = e.get("held")
+    if items_mod.held_sides(h) is not None:
+        return                                  # one item per hand: the rig carries them its own way
+    names = [h] if isinstance(h, str) and h else ([h.get("item") or h.get("id")] if isinstance(h, dict) else [])
+    prm = items_mod.held_params(h)
+    its = []
+    for n in names:
+        it = items_mod.resolve_use(n, items_mod.held_all())[0] if isinstance(n, str) and n else None
+        p_ = items_mod.fix_state(it, prm.get(n)) if it else None
+        if it and not items_mod.reaches_floor(it, p_) and not items_mod.hangs(it, p_):
+            its.append((it, p_))                # (on the floor, hanging: _floor_item_warns)
+    if not its:
+        return
+    try:
+        C = rig.build(chars_mod.load_character(e["who"], root, search=_char_search(data)))
+    except Exception:
+        return
+    for it, p_ in its:
+        if size == "medium" and not framing.medium_held_fits(C, it, p_):
+            warns.append(f"{cw}: a `size: medium` of {e['who']} has no room for the {it} under the face inside "
+                         f"the safe box (the frame bottom cuts it): use `size: full` or `size: wide` for this shot")
+        elif size == "close-up" and not framing.closeup_held_fits(C, it, p_):
+            alt = "`size: medium`" if framing.medium_held_fits(C, it, p_) else "`size: full` or `size: wide`"
+            warns.append(f"{cw}: a `size: close-up` of {e['who']} has no room for the {it} beside the face inside "
+                         f"the safe box (the frame cuts it): use {alt} for this shot")
 
 def _check_held_screen(cw, item, spec, data, errs, warns, size):
     """Stage 0d: `held: {item: phone, screen: {...}}` (engine/screens.py)."""
@@ -680,6 +719,10 @@ def _check_cast(where, cast, data, root, errs, warns, char_ok, size=None):
                 _raise_fit_warns(e, cw, data, root, warns)
             if size and size not in items_mod.FLOOR_SIZES:
                 _floor_item_warns(e, cw, size, warns)
+            if size in ("medium", "close-up") and e.get("held") and e.get("gesture") != "fist":
+                from . import compat
+                if compat.rev(data) >= 2:       # (engine_rev 1 reels keep the old framing)
+                    _size_fit_warns(e, cw, data, root, size, warns)
         if "wear" in e:
             if not _is_v2(data):
                 errs.append(f"{cw}: 'wear' needs format 2")

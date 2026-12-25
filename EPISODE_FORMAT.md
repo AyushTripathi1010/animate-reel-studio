@@ -293,13 +293,26 @@ nearest item (`jhaadu` -> `broom`, `specs` -> `glasses`; the check names what it
   states"); with none given an item in a hand shows its first state (a book is closed, a chappal shows its sole, an
   umbrella is furled) and a placed or thrown one its plain look. A misspelt state is read as the nearest one (the
   check says so); an unknown one is dropped.
+- **Room for a held item (engine_rev 2).** A held item is measured as drawn: its registered box about the grip
+  (telemetry `objs[].box`; the mouth check reads it), and its key action (`key_box`: the safe box and the framing
+  keep it) is the grip end, from about three hand widths over the fist to one and a half under it (a tiffin's grip
+  and top tin, a broom's handle; a two-hand item: the part round its grips; a newspaper: the whole page). A medium
+  pulls back for it inside its band, the knees kept under the frame where the camera puts them (a kid's big head
+  over short legs may then lift its face to the top of the safe box); a close-up pulls back no further than its
+  band's lower edge on every frame (a mood change moves the head). Where a body has no room for an item (a kid's
+  medium and a newspaper, a tray at the belly, a broom; a close-up of a ruler hanging under the chin) the episode
+  check and the pack importer (S12) say so and name the size that shows it: "use `size: medium`" or "use `size:
+  full` or `size: wide`". A newspaper (`two_hand: {read: true}`) is held up to read: its top under the lower lip,
+  the fists at the page's side edges, the elbows down. `gesture: fist` with a strike item in a close-up raises it
+  off the side of the head and over the ear where the close-up has room (at the ear otherwise).
 - **Long things hang from the hand** (ruler, belan, lathi, frying pan, spatula, a closed umbrella, a kettle): held at
   one end, they hang below the grip, so at the chest they never cross the face. Items listed under "Items carried
   at the side" (`suitcase`, `umbrella`) keep the arm down with no gesture and with `hold`, `hold-up` or `texting`
   (those gestures are not used for them; the check says so): a suitcase hangs by its handle, `state: trolley`
   stands its wheels on the floor whatever the body's height (only a `size: full` or `wide` shows it: a medium or
   close-up ends above the knees and shows the handle alone, so the episode check and the pack importer say "use
-  `size: full` or `size: wide`"), and `state: open` (the umbrella's `lift:` state) holds
+  `size: full` or `size: wide`"; the same for a suitcase or a furled umbrella carried at the side: it hangs at the
+  hip, under a medium's safe box), and `state: open` (the umbrella's `lift:` state) holds
   the hand at the chest, the elbow down, at least a head's half-width out from the head: the shaft rises upright
   beside the head (in the front view and in both 3/4 turns, never across the side of the head; a kid's wide head
   too) and the canopy is over the head, tilted with the shaft. With one item per hand (`held: {right: {item:

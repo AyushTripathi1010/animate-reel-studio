@@ -5,6 +5,7 @@ summary: a spiral notebook (closed, or open with blank ruled lines); pair it wit
 sort: 308
 hold: [0, -.9]
 box: [-1.5, -2.1, 1.5, 2.1]
+state_box: {open: [-2.9, -2.0, 2.9, 2.1]}
 grips2: [[-1.6, .6], [1.6, .6]]
 states: [closed, open]
 params: {color: 3f7fd8}

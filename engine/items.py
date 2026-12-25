@@ -93,6 +93,8 @@ def _check(raw, e, warns):
         gr = th.get("grips") if isinstance(th.get("grips"), list) and len(th.get("grips")) == 2 else [[-1.4, 0], [1.4, 0]]
         e["two_hand"] = {"at": _pair(th.get("at"), (.2, .3)), "angle": float(th.get("angle", 0.0) or 0.0),
                          "grips": (_pair(gr[0], (-1.4, 0.0)), _pair(gr[1], (1.4, 0.0)))}
+        if th.get("read"):
+            e["two_hand"]["read"] = True      # held up at reading height, its top under the mouth (rig._read_lift)
     else:
         e["two_hand"] = None
     ph = raw.get("physics")
@@ -359,20 +361,13 @@ def lifted(item, params=None):
     return bool(e and e.get("carry") == "side" and e.get("lift") and look(e, params, True) in e["lift"])
 
 
-def reaches_floor(item, params=None):
-    """True: in this use the held item stands on the floor (a shape of its state is placed by the hand frame's
-    `hf`, the hand-to-floor distance: a trolley suitcase on its wheels). A medium or a close-up cuts the frame
-    between the hips and the knees, so only the hand's end of it shows: it needs `size: full` or `wide`."""
-    e = get(item)
-    if e is None or not e["holdable"] or "shapes" not in e["draw"]:
-        return False
-    st = look(e, params, True) or "default"
-
-    def uses_hf(v):
+def _state_uses(e, st, keys):
+    """True: a shape drawn in state st places itself by one of the hand-frame body variables in keys (hand_vars)."""
+    def uses(v):
         if isinstance(v, dict):
-            return "hf" in v or any(uses_hf(x) for x in v.values())
+            return any(k in v for k in keys) or any(uses(x) for x in v.values())
         if isinstance(v, (list, tuple)):
-            return any(uses_hf(x) for x in v)
+            return any(uses(x) for x in v)
         return False
 
     for sh in e["draw"]["shapes"]:
@@ -381,9 +376,38 @@ def reaches_floor(item, params=None):
             want = w["state"] if isinstance(w["state"], (list, tuple)) else [w["state"]]
             if st not in want:
                 continue
-        if uses_hf({k: v for k, v in sh.items() if k != "when"}):
+        if uses({k: v for k, v in sh.items() if k != "when"}):
             return True
     return False
+
+
+def reaches_floor(item, params=None):
+    """True: in this use the held item stands on the floor (a shape of its state is placed by the hand frame's
+    `hf`, the hand-to-floor distance: a trolley suitcase on its wheels). A medium or a close-up cuts the frame
+    between the hips and the knees, so only the hand's end of it shows: it needs `size: full` or `wide`."""
+    e = get(item)
+    if e is None or not e["holdable"] or "shapes" not in e["draw"]:
+        return False
+    return _state_uses(e, look(e, params, True) or "default", ("hf",))
+
+
+BODY_VARS = ("hu", "hx", "hb", "hf", "ha")
+
+
+def body_placed(item, params=None):
+    """True: in this use the held item is drawn by the holder's body (a shape placed by hand_vars' head or floor
+    distances: an open umbrella's canopy over the head, a trolley on the floor), so its `box` does not bound it."""
+    e = get(item)
+    if e is None or "shapes" not in e["draw"]:
+        return False
+    return _state_uses(e, look(e, params, True) or "default", BODY_VARS)
+
+
+def hangs(item, params=None):
+    """True: in this use the held item hangs from the lowered hand at the side (`carry: side`, not lifted, not on
+    the floor: a suitcase by its handle, a furled umbrella): it hangs past the hips, so a frame ending above the
+    knees cuts it."""
+    return carry_side(item) and not lifted(item, params) and not reaches_floor(item, params)
 
 
 FLOOR_SIZES = ("wide", "full")      # the shot sizes that show a held item standing on the floor
@@ -556,6 +580,61 @@ def draw_placed(c, item, x, y, scale=1.0, lw=None, params=None, t=0.0, pal=None,
     _draw_local(c, e, r, lw, params, t, roles_of(None, pal))
     c.restore()
     return True
+
+
+def draw_fitted(c, item, box, params=None, lw=None, pal=None, fill=.8, max_unit=None):
+    """An item drawn on its own, scaled to fill `fill` of box (x0, y0, x1, y1) and centred in it (a catalog sheet,
+    a library card): measured by its ink, so a worn item (drawn in a body-part frame a few hand radii across: an
+    earphone, a whistle) shows as big as a suitcase. max_unit caps px per unit (a tiny item is not blown up past
+    it). -> the unit used, or None if the item draws nothing."""
+    import cairo
+    from . import flat
+    e = get(item)
+    if e is None:
+        return None
+    r0 = 10.0
+    roles = roles_of(None, pal)
+    if lw is None:
+        lw = flat.ink_width(1.0)
+    bw, bh = box[2] - box[0], box[3] - box[1]
+    k, lw0 = 1.0, 1.0
+    for _ in range(2):
+        # measured with its strokes (a stroke-only item, glasses' frames, has no ink at line width 0) at the line
+        # width it will be drawn with, relative to the unit (two passes: the scale, then the strokes at it)
+        rs = cairo.RecordingSurface(cairo.CONTENT_COLOR_ALPHA, None)
+        _draw_local(cairo.Context(rs), e, r0, lw0, params, 0.0, {k_: "888888" for k_ in shapes.ROLE_KEYS})
+        x, y, w, h = rs.ink_extents()
+        if w <= 0 or h <= 0:
+            if not e["physics"]:
+                return None
+            w, h = e["physics"]["w"] * r0, e["physics"]["h"] * r0
+            x, y = -w / 2, -h / 2
+        k = min(bw * fill / w, bh * fill / h)
+        if max_unit is not None:
+            k = min(k, max_unit / r0)
+        lw0 = lw / k
+    r = r0 * k
+    c.save()
+    c.translate((box[0] + box[2]) / 2 - (x + w / 2) * k, (box[1] + box[3]) / 2 - (y + h / 2) * k)
+    if not _draw_ink_or_phys(c, e, r, lw, params, roles):
+        c.restore()
+        return None
+    c.restore()
+    return r
+
+
+def _draw_ink_or_phys(c, e, r, lw, params, roles):
+    """Draw an item about its origin; a physics-only body (debris: no drawing of its own) as its body."""
+    import cairo
+    rs = cairo.RecordingSurface(cairo.CONTENT_COLOR_ALPHA, None)
+    _draw_local(cairo.Context(rs), e, r, lw, params, 0.0, {k: "888888" for k in shapes.ROLE_KEYS})
+    if rs.ink_extents()[2] > 0:
+        _draw_local(c, e, r, lw, params, 0.0, roles)
+        return True
+    if e["physics"]:
+        ph = e["physics"]
+        return draw_phys(c, e["id"], r, ph["w"] * r, ph["h"] * r, lw, params)
+    return False
 
 
 _BASE = {}

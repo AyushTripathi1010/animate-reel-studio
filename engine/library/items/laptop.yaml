@@ -8,6 +8,7 @@ sort: 310
 hold: [0, -2.0]
 hold_up: false
 box: [-3.9, -4.3, 3.9, 1.4]
+state_box: {closed: [-3.7, -.2, 3.7, .85]}
 grips2: [[-3.6, .9], [3.6, .9]]
 two_hand: {at: [0, .5], angle: 0, grips: [[-3.55, .85], [3.55, .85]]}
 states: [open, closed]

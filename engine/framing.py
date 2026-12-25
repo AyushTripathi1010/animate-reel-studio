@@ -50,6 +50,7 @@ import cairo
 import numpy as np
 
 from . import W, H, rig, flat, bg2, stage2, camera, compat
+from . import items as items_mod
 from .anim import val, active
 from . import telemetry as tel_mod
 
@@ -124,6 +125,8 @@ CULL_NEAR = .5                    # a layer nearer than half the subject distanc
 FRAME_INSET = .02                 # medium: gesture hands stay this share of the width inside the frame edge
 MEDIUM_HANDS_FACE = .255          # ... unless the face would drop below this share of H (band .24-.38)
 MEDIUM_KNEE_MARGIN = 1.02         # ... or the knees would come within 2 % of the frame bottom
+MEDIUM_KNEE_HELD = .008           # engine_rev 2: a medium pulled back for a held item keeps the knees this share of H
+#                                   under the frame (measured through the camera, focus_shift)
 WIDE_FIG_REACH = .44              # wide: tallest figure's screen bounds at the move's full reach (band <= .45)
 INSERT_PAGE_ASPECT = .7           # G15: an insert item at least this wide for its height is framed as a page
 INSERT_SCREEN_FILL = .96          # Stage 0d: a phone held screen-out in an insert fills this share of the safe box
@@ -131,6 +134,7 @@ INSERT_PAGE_FRAME_W = .98        # G15: a page insert's page (rollers included) 
 INSERT_FACE_CLEAR = .02           # G15: a page insert keeps the reader's chin this share of H above the frame top
 KEY_GESTURES = ("point-up", "abhaya", "explain")   # G15: teaching gestures whose raised hand is key action
 BAND_MARGIN = .005                # the solver aims this far inside a size band (shares of H / W)
+CLOSE_HELD_BAND = .008           # engine_rev 2: a close-up's held-item pull-back stops this far inside the band
 CLOSE_HELD_PAD = .03             # a close-up keeps a held item this share of the face width inside the safe box
 SET_PULL = .9                     # Stage 0c: a set's edge pulls a medium / two-shot / close-up back at most this share
 HELD_PULL = .88                   # G14: a wide / full pulls back at most to this share to keep held objects safe
@@ -519,6 +523,86 @@ def _stage(R, shot, view, t, d, m, bgname, bgp, style=None, cam=None):
                              walk_off=(lambda st: walk_off(cam, st)) if cam is not None else None)
 
 
+CLOSE_FIT = .97                   # closeup_held_fits: the share of the safe box the face and the item may span
+MEDIUM_FIT = .975                 # medium_held_fits: the share of the room a held item may use (the sway, a mood change)
+
+
+def _held_pose_boxes(C, item, params, tight):
+    """(face box, [key-action boxes of what the hands hold], knee y, close-up band scale) of this body holding this
+    item at rest, by the current rules (engine_rev 2), in a medium (`tight` False: held up at the chest) or a
+    close-up (shown). The band scale is measure()["cu_k"]: a realistic figure showing the item keeps the cartoon
+    close-up's body framing (rig band_k_cu)."""
+    prev = compat._CUR[0]
+    compat._CUR[0] = compat.CURRENT
+    try:
+        two = items_mod.is_two_hand(item)
+        if tight:
+            gesture = None if two else "hold"
+        else:
+            gesture = None if two else ("hold-up" if rig.hold_up_ok(item, params) else "hold")
+        if not two and items_mod.carry_side(item) and not items_mod.lifted(item, params):
+            gesture = "none"
+        pose = rig.make_pose(C, item=item, gesture=gesture, carry_up=not tight, tight=tight,
+                             item_params={item: dict(params)} if params else None)
+        J = rig.solve(C, pose)
+        a = rig.anchors(C, J, pose)
+    finally:
+        compat._CUR[0] = prev
+    keys = a.get("held_key") or {}
+    bk = rig.face_band_k(C)
+    cu_k = bk if bk < 1.0 and (pose.get("shown") or pose.get("raised_tight")) else 1.0
+    return a["face"], [keys.get(i, b) for i, (_, b) in enumerate(a["held"])], \
+        (J["knee"]["R"][1] + J["knee"]["L"][1]) / 2, cu_k
+
+
+def closeup_held_fits(C, item, params=None):
+    """True: a close-up has room for this body's held item with its face inside the safe box, the face at the
+    close-up band's lower edge (the most a close-up pulls back for a held item): the item shown beside the chin
+    fits, a broom, a tray or a suitcase held below the frame does not (engine/schema.py warns: use medium / full)."""
+    if C.get("kind") != "human" or not item:
+        return True
+    if items_mod.hangs(item, params):
+        return False
+    fb, hbs, _k, cu_k = _held_pose_boxes(C, item, params, True)
+    if not hbs:
+        return True
+    U = fb
+    for b in hbs:
+        U = _union(U, b)
+    S = _safe_region((0.0, 0.0, float(W), float(H)))
+    mag = (face_band("close-up", C, cu_k)[0] + CLOSE_HELD_BAND) * H / max(1.0, fb[3] - fb[1])
+    return (U[3] - U[1]) * mag <= (S[3] - S[1]) * CLOSE_FIT and (U[2] - U[0]) * mag <= (S[2] - S[0]) * CLOSE_FIT
+
+
+def medium_held_fits(C, item, params=None):
+    """True: a medium (frame bottom between the hips and the knees) has room for this body's held item under its
+    face inside the safe box (engine_rev 2: the knees measured where the camera puts them, focus_shift). With the
+    face top at the safe box's top, the item's lowest key point at its bottom and the knees MEDIUM_KNEE_HELD under
+    the frame, the item's reach under the face top must be at most (safe height) / (frame to safe bottom) times the
+    knees' reach under it. False for a hanging item (a suitcase: its grip end is at the hip) and for a short body's
+    big head over a tall item (a kid's tiffin, a newspaper): engine/schema.py warns (use full or close-up)."""
+    if C.get("kind") != "human" or not item:
+        return True
+    if items_mod.hangs(item, params):
+        return False
+    fb, hbs, K, _cu = _held_pose_boxes(C, item, params, False)
+    if not hbs:
+        return True
+    F, B = fb[1], max(b[3] for b in hbs)
+    S = _safe_region((0.0, 0.0, float(W), float(H)))
+    room = (S[3] - S[1]) / (H * (1 + MEDIUM_KNEE_HELD) - S[3])
+    if B - F > MEDIUM_FIT * room * max(1e-6, K - B):
+        return False
+    # ... and across: at the least a medium may magnify (the knees under the frame with the face at the safe box's
+    # top, or the band's lower edge) the face and the item fit the safe box's width (a barbell held across)
+    mag = max((H * (1 + MEDIUM_KNEE_HELD) - S[1]) / max(1.0, K - F),
+              (face_band("medium", C)[0] + BAND_MARGIN) * H / max(1.0, fb[3] - fb[1]))
+    U = fb
+    for b in hbs:
+        U = _union(U, b)
+    return (U[2] - U[0]) * mag <= (S[2] - S[0]) * MEDIUM_FIT
+
+
 def walk_off(cam, st):
     """S6 `walk: {from: off-left}`: design x on the character's layer just past the frame's left and right edges
     (the camera at rest), plus half the figure and a margin, so the walker starts (or ends) fully off screen."""
@@ -553,7 +637,7 @@ def measure(st):
     hx_, hy_ = r["head"][0] - ox, r["head"][1] - oy
     fa = a["face"]
     out = {"face_min": (fa[2] - fa[0], fa[3] - fa[1]), "face": mv(a["face"]), "body": mv(a["body"]), "hands": [mv(h) for h in a["hands"]],
-           "held": [mv(b) for _, b in a["held"]], "crown": r["crown"] - oy, "ground": st["root"][1] - oy,
+           "held": [mv((a.get("held_key") or {}).get(i, b)) for i, (_, b) in enumerate(a["held"])], "crown": r["crown"] - oy, "ground": st["root"][1] - oy,
            "page_text": mv(a["page_text"]) if a.get("page_text") else None,
            "phone_screen": mv(a["phone_screen"]) if a.get("phone_screen") else None,
            "head": (hx_, hy_), "k": k, "lam": k / stage2.K0, "who": st["who"], "i": st["i"], "C": C,
@@ -1010,6 +1094,7 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
         Mag, anchor, target = 1.0, (W / 2, yh), (vx + vw / 2, vy + vh * .45)
         sub_boxes, soft_boxes, frame_boxes, held_boxes = [], [], [], []
         soft_floor = held_floor = None
+        held_knee = held_tight = None
         page_clear = False
     else:
         f = foc[0] if foc else None
@@ -1019,6 +1104,8 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
         frame_boxes = []
         held_boxes = []                         # G14: held objects (key action) kept in the safe box when that fits
         soft_floor = held_floor = None
+        held_knee = None                        # engine_rev 2 medium: (x, knee y, layer, old floor) (focus_shift)
+        held_tight = None                       # engine_rev 2 close-up: the held boxes without the sway pad
         page_clear = False                      # G15: a page insert whose reader's face is framed off the top
         if sz == "wide":
             allm = [SH[i] for i in sorted(SH) if SH[i]["who"] != owner]
@@ -1103,6 +1190,13 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
                 held_boxes = [(hb, f["lam"]) for hb in f["held"] + f.get("key_raised", [])]
                 held_floor = max((face_band("medium", f["C"])[0] + BAND_MARGIN) * vh / max(1.0, box_h(f["face"])),
                                  MEDIUM_KNEE_MARGIN * ((vy + vh) - (S[1] + vh * .02)) / max(1.0, f["knee"] - top))
+                if compat.modern(R) and f["C"].get("kind", "human") == "human":
+                    # engine_rev 2: the knees are checked where the camera puts them (focus_shift), not by a floor
+                    # that assumes the face at its target height: a short body (a kid's big head over short legs)
+                    # may lift its face to the safe box's top, the knees still under the frame (a low angle puts
+                    # them lower still). Without the held object, the old floor holds
+                    held_knee = (f["head"][0], f["knee"], f["lam"], held_floor)
+                    held_floor = (face_band("medium", f["C"])[0] + BAND_MARGIN) * vh / max(1.0, box_h(f["face"]))
             if sz == "medium" and (f["gesture_hands"] or f.get("arm_boxes")):
                 # a medium keeps a gesture's hands inside the frame (not the safe box: body language, not key
                 # action) when that fits without leaving the size band: pull back down to MEDIUM_HANDS_FACE at
@@ -1139,8 +1233,16 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
                 # (the measured poses miss a little of the body's sway: aim CLOSE_HELD_PAD of the face width inside)
                 pd_ = CLOSE_HELD_PAD * box_w(fb)
                 held_boxes = [((hb[0] - pd_, hb[1] - pd_, hb[2] + pd_, hb[3] + pd_), f["lam"]) for hb in f["held"]]
+                if compat.modern(R):
+                    held_tight = [(hb, f["lam"]) for hb in f["held"]]     # (the last try: no pad, below)
                 held_floor = (face_band("close-up", f["C"], f.get("cu_k", 1.0))[0] + BAND_MARGIN) * vh / \
                     max(1.0, box_h(fb))
+                if compat.modern(R) and f.get("face_min"):
+                    # engine_rev 2: the band's lower edge holds on every frame: against the smallest sampled face,
+                    # not the union of the shot's faces (a mood change moves the head: the union is taller, and
+                    # the pull-back for a held mic went past the band's edge), with CLOSE_HELD_BAND to spare
+                    held_floor = max(held_floor, (face_band("close-up", f["C"], f.get("cu_k", 1.0))[0] +
+                                                  CLOSE_HELD_BAND) * vh / max(1.0, f["face_min"][1]))
         else:                                   # ecu / insert
             sub_boxes_page = None
             sb, kind = _subject_box(sz, [f] if f is not None else [None], part, detail_box) if (f is not None or
@@ -1241,6 +1343,10 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
                 return None
             lo_x, hi_x = max(lo_x, allowed[0] - sb_[0]), min(hi_x, allowed[2] - sb_[2])
             lo_y, hi_y = max(lo_y, allowed[1] - sb_[1]), min(hi_y, allowed[3] - sb_[3])
+        if use_held[0] and held_knee is not None:
+            # the knees stay MEDIUM_KNEE_HELD of the frame height under its bottom edge wherever the shift puts them
+            ky = then(cam.layer(held_knee[2]), rolled).transform_point(held_knee[0], held_knee[1])[1]
+            lo_y = max(lo_y, vy + vh * (1 + MEDIUM_KNEE_HELD) - ky)
         if lo_x > hi_x + .5 or lo_y > hi_y + .5:
             return None
         if ranges:
@@ -1267,7 +1373,17 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
                 if Mag * .97 >= held_floor:
                     Mag *= .97                  # pull back (inside the band) until the held object is safe
                     continue
+                if (held_knee is not None or held_tight is not None) and Mag * .99 >= held_floor:
+                    Mag *= .99                  # (engine_rev 2: the last steps finer, to the band's edge)
+                    continue
+                if held_tight is not None:
+                    # engine_rev 2 close-up: at the band's edge, the held item without the sway pad (the sampled
+                    # poses' union already holds most of a mood change's sway) before the face decides alone
+                    held_boxes, held_tight = held_tight, None
+                    continue
                 use_held[0] = False             # it does not fit: the faces' safety decides alone
+                if held_knee is not None:
+                    Mag = max(Mag, held_knee[3])    # (the knees under the frame, by the medium's own floor)
                 continue
             Mag *= .96
             continue
@@ -2784,9 +2900,11 @@ def _telemetry(c, tel, R, shot, view, recs, t, d, layout):
                 if key is not None:
                     ch["key"] = tel_mod.box_r(bx(key))
             chars.append(ch)
-            for name, b in a["held"]:
+            for i_, (name, b) in enumerate(a["held"]):
                 objs.append({"id": name, "kind": "held", "box": tel_mod.box_r(bx(b)), "holder": st["who"],
                              "pane": st.get("pane", 0)})
+                if i_ in (a.get("held_key") or {}):
+                    objs[-1]["key_box"] = tel_mod.box_r(bx(a["held_key"][i_]))   # a hanging item's grip end
                 if name == "scroll" and a.get("page_text"):
                     # G15: the key action of an open page is its writing (key_action_safe checks this box)
                     objs[-1]["key_box"] = tel_mod.box_r(bx(a["page_text"]))

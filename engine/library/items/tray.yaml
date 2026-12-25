@@ -5,6 +5,7 @@ summary: "a steel serving tray carried in both hands with two glasses of chai (s
 sort: 312
 hold: [0, -.4]
 box: [-3.8, -1.9, 3.8, .7]
+state_box: {empty: [-3.9, -.15, 3.9, .75]}
 grips2: [[-3.7, .2], [3.7, .2]]
 two_hand: {at: [0, .66], angle: 0, grips: [[-3.6, .25], [3.6, .25]]}
 states: [tea, empty]

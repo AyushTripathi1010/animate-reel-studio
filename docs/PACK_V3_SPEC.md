@@ -996,7 +996,7 @@ The importer never lets an engine error through: any error left by `check_episod
 | S09 | F | id not in the id pattern | slugified, references rewritten |
 | S10 | E | hard limit exceeded (11.7) | names the limit |
 | S11 | W | soft limit (cast > 4 on screen, details not 2-4, > 5 hue families, > 15 hashtags) | — |
-| S12 | W | the engine says the shot size cannot show a held item: a raised strike item with no room in a close-up, an item standing on the floor (a trolley suitcase) in a medium or close-up | the engine's message: "use `size: medium`" / "use `size: full` or `size: wide`" |
+| S12 | W | the engine says the shot size cannot show a held item: a raised strike item with no room in a close-up, an item standing on the floor (a trolley suitcase) or hanging at the hip (a suitcase, a furled umbrella) in a medium or close-up, an item with no room under / beside this body's face in a medium or close-up (engine framing.medium_held_fits / closeup_held_fits: a kid and a newspaper, a tray, a broom) | the engine's message: "use `size: medium`" / "use `size: full` or `size: wide`" |
 | S99 | E | the engine validator still fails after fixes | engine message (importer bug) |
 | R01 | F/E | unknown character id: fuzzy ≥ 0.85 and unique among catalog + pack ids → F; else E | "unknown character 'pappuu': did you mean pappu? Or define it under characters/" |
 | R02 | F/W | unknown location id: a close spelling of a pack or catalog location first (`hotel_recepton` → `hotel_reception`, difflib ≥ 0.85), then keywords (`hotel`, `lobby`, `reception`, `front-desk` → `hotel_reception`) → F; else the pack's default location → W | — |
@@ -1881,7 +1881,11 @@ may carry besides `hold`, `box`, `states`, `carry: side` and `strike`: `lift: [<
 held at the chest in those states, the hand beside the head: the open umbrella), `place: {r}` (its size when
 placed: the reception bell reads at phone size), `state_hold: {<state>: [x, y]}` and `state_box: {<state>: [x0, y0,
 x1, y1]}` (a state gripped at another point or with another size: the open book is held at its lower edge, so the
-fist is on the spine, not on the pages; its box is the object the framing keeps in the safe box). Hand-frame variables in shapes: `hu`, `hx`, `hb`, `hf` and `ha`
+fist is on the spine, not on the pages; its box is the object the framing keeps in the safe box). Every `box` /
+`state_box` bounds the drawing it names (tests/test_engine_props_fit.py measures the ink): a plain hold reports the
+drawn item (telemetry `objs[].box`) and its grip end as the key action (`key_box`). `two_hand: {read: true}`: a page
+held up to read (the newspaper), its top under the lower lip, the fists at its side edges, the elbows down; its
+whole page is key action. Hand-frame variables in shapes: `hu`, `hx`, `hb`, `hf` and `ha`
 (the shaft's lean, radians; `rotate: {ha: .55}` tilts a canopy with it). The stethoscope's tubes are a light
 stroke over an ink outline, so they read on a dark suit and on a white coat.
 

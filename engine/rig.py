@@ -1039,14 +1039,22 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
             k_ = max(0.0, lift_)
             ty_ = gy0 + (rack_ - gy0) * min(1.0, k_) + (over_ - rack_) * max(0.0, k_ - 1.0)
             dy_ = dy_ * max(0.0, 1.0 - k_) + (ty_ - gy0)
+        if not lift_ and _compat.modern():
+            rl_ = _read_lift(C, J0, pose, item, _items.two_hand_geom(C, J0, item))
+            if rl_:
+                dy_ += rl_                   # a newspaper read at reading height (its top under the lower lip)
         g2 = _items.two_hand_geom(C, dict(J0, C=(J0["C"][0], J0["C"][1] + dy_)) if dy_ else J0, item)
         pose["two_hand"] = {"item": item, "origin": g2["origin"], "angle": g2["angle"], "dir": g2["dir"],
                             "r": g2["r"], "grips": g2["grips"]}
         if (item_params or {}).get(item):
             pose["two_hand"]["params"] = dict(item_params[item])
         gw_ = float((clip or {}).get("item_w", 1.0)) if C["kind"] == "human" else 1.0
+        # engine_rev 2: a page read in both hands (two_hand `read`) is held by its side edges with the elbows down
+        # at the sides (the free IK swung them out level with the shoulders, like wings)
+        read_ = bool(not lift_ and _compat.modern() and C["kind"] == "human" and
+                     ((_items.get(item) or {}).get("two_hand") or {}).get("read"))
         for s_, p_ in g2["grips"].items():
-            if (lift_ or gw_ < 1.0) and s_ not in hto:
+            if (lift_ or gw_ < 1.0 or read_) and s_ not in hto:
                 # a lifted bar: the elbows stay under the bar, front rack (never crossed in front of the chest); an
                 # item a clip hands over: the hands reach it from their own places by the clip's weight
                 h0 = hands[s_] if gw_ >= 1.0 else rest_hand(C, J0, s_, gt)    # (a held item's own gesture aside)
@@ -1305,6 +1313,30 @@ def shown_box(item, h, r, params=None):
     return b
 
 
+def item_held_box(item, h, r, params=None, rot=None):
+    """The box of a held item as draw_held draws it in a plain hold (engine_rev 2): its registry box about its grip
+    offset from the fist h, turned by rot (a clip's tip), with the fist itself. None: the item has no registered
+    box or its drawing is placed by the holder's body (items.body_placed: an open umbrella's canopy, a trolley):
+    the caller keeps its generic hand box."""
+    if not isinstance(item, str) or HOLD_OFF.get(item) is None or _items.body_placed(item, params):
+        return None
+    off = _items.hold_of(item, params) or HOLD_OFF[item]
+    bx = _items.box_of(item, params)
+    if bx is None:
+        return None
+    pts = [((off[0] + x) * r, (off[1] + y) * r) for x in (bx[0], bx[2]) for y in (bx[1], bx[3])]
+    if rot:
+        ca, sa = math.cos(rot), math.sin(rot)
+        pts = [(x * ca - y * sa, x * sa + y * ca) for x, y in pts]
+    pts += [(-r * HELD_FIST, -r * HELD_FIST), (r * HELD_FIST, r * HELD_FIST)]
+    return (h[0] + min(p[0] for p in pts), h[1] + min(p[1] for p in pts), h[0] + max(p[0] for p in pts),
+            h[1] + max(p[1] for p in pts))
+
+
+HELD_FIST = 1.2              # hand radii: the fist round the grip, part of a held item's box (item_held_box)
+KEY_UP, KEY_DOWN = 2.8, 1.4  # hand radii: a held item's key action (anchors held_key) from over to under the fist
+
+
 def _union_box(a, b):
     return (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
 
@@ -1327,6 +1359,36 @@ def _state_grip(C, pose, hands, held2, item, item_params):
             hands[s_] = (hands[s_][0] + dx, hands[s_][1] + dy)
 
 
+def _hold_up_lim(C, J, pose):
+    """The highest an item held up in front of the body may reach (y): a realistic figure's under its chin and its
+    shoulders, a cartoon body's under its lower lip (its big head overlaps its shoulders: a closed notebook, a
+    remote at the chin covered the mouth while the character talked)."""
+    ry = C["head_ry"]
+    if C.get("detail") == "high":
+        return max(J["head"][1] + ry * ((1.12 if C.get("beard") else 1.0) + HOLD_UP_CHIN),
+                   min(J["sh"]["R"][1], J["sh"]["L"][1]))
+    try:
+        my = _items.mouth_anchor(C, J, pose)[0][1]
+    except Exception:
+        my = J["head"][1] + ry * .58
+    return my + ry * HOLD_UP_MOUTH
+
+
+def _read_lift(C, J, pose, item, g2):
+    """A two-hand item read in front of the body (items two_hand `read`: a newspaper): held up at reading height,
+    its top under the chin / lower lip (_hold_up_lim) at the top of the carry bob, so it never covers the mouth and
+    a medium (frame cut above the knees) keeps the whole page in the safe box. -> the lift (y, negative up)."""
+    e = _items.get(item)
+    th = (e or {}).get("two_hand") or {}
+    if not th.get("read") or C.get("kind") != "human" or J.get("head") is None:
+        return 0.0
+    bx = e.get("box") or (-2.0, -2.0, 2.0, 2.0)
+    ca, sa = math.cos(g2["angle"]), math.sin(g2["angle"])
+    r = g2["r"]
+    top = min(g2["origin"][1] + (x * g2["dir"] * sa + y * ca) * r for x in (bx[0], bx[2]) for y in (bx[1], bx[3]))
+    return _hold_up_lim(C, J, pose) + C["torso"] * CARRY_BOB[0] - top
+
+
 def _hold_up_cap(C, J, pose, hands, held2, item, item_params):
     """A realistic figure's medium "hold-up" (the item at the upper chest): its big hand and item (an open book)
     covered the chin, the neck and the shoulders. The item's top stays HOLD_UP_CHIN head ry under the chin and
@@ -1342,19 +1404,9 @@ def _hold_up_cap(C, J, pose, hands, held2, item, item_params):
     bx = _items.box_of(it, prm) or (-1.0, -1.0, 1.0, 1.0)
     if off is None:
         return
-    r, ry = C["hand_r"], C["head_ry"]
+    r = C["hand_r"]
     top = hands[nk][1] + (off[1] + bx[1]) * r
-    if C.get("detail") == "high":
-        lim = max(J["head"][1] + ry * ((1.12 if C.get("beard") else 1.0) + HOLD_UP_CHIN),
-                  min(J["sh"]["R"][1], J["sh"]["L"][1]))
-    else:
-        # a cartoon body's big head overlaps its shoulders: the item's top stays under the lower lip (a closed
-        # notebook, a remote at the chin covered the mouth while the character talked)
-        try:
-            my = _items.mouth_anchor(C, J, pose)[0][1]
-        except Exception:
-            my = J["head"][1] + ry * .58
-        lim = my + ry * HOLD_UP_MOUTH
+    lim = _hold_up_lim(C, J, pose)
     low = J["C"][1] + C["torso"] * HOLD_UP_LOW - hands[nk][1]
     d = min(lim - top, low)
     if d > 0:
@@ -1454,49 +1506,64 @@ def _raise_strike(C, J, pose, hands, kinds, item, t, tight=False):
     if tight and J.get("head") is not None:
         head = J["head"]
         rx, ry, r = C["head_rx"], C["head_ry"], C["hand_r"]
-        hand = (head[0] + gs * rx * RAISE_TIGHT[0], head[1] + ry * RAISE_TIGHT[1])
-        lean = 0.0
-        if HOLD_OFF.get(it) is not None:
-            # clear of the face: the item's inner edge at least RAISE_CLEAR head half-widths out (a realistic
-            # figure's big hand and item would cover its small face)
-            rb = raised_box(it, hand, r, gs, True, lean)
-            inner = rb[0] - head[0] if gs > 0 else head[0] - rb[2]
-            if inner < rx * RAISE_CLEAR:
-                hand = (hand[0] + gs * (rx * RAISE_CLEAR - inner), hand[1])
-            # inside a close-up's safe box with the face: the face and the raised item span at most RAISE_ROOM
-            # face heights (more for a realistic figure: its close-up is looser, rig_record band_k_cu). A long
-            # item (a ruler, a belan) is held lower, the fist down to the chin, then leans out over the shoulder
-            ft = head[1] - ry * (1.0 + C["hair_top"])
-            fb = head[1] + ry * (1.12 if C.get("beard") else 1.0)
-            room = RAISE_ROOM / face_band_k(C) * (fb - ft)
-            # ... and leaning out never widens it past the safe box's width at that face size (9:16, less the same
-            # margin; a wide head may fill that width by itself: then no wider than upright)
-            room_w = room * RAISE_SAFE_W
-            pad = .03 * 2.24 * rx                   # framing CLOSE_HELD_PAD of the face width
-            hand0 = hand
-            for _ in range(40):
-                # the held box anchors() reports: the fist's box with the raised item (its shake margin)
+        tries = [(RAISE_CLEAR_OUT, RAISE_TIGHT_LEAN), ((RAISE_CLEAR_OUT + RAISE_CLEAR) / 2, RAISE_TIGHT_LEAN),
+                 (RAISE_CLEAR, 0.0)] if _compat.modern() and HOLD_OFF.get(it) is not None else [(RAISE_CLEAR, 0.0)]
+        for ti_, (clear_, lean0_) in enumerate(tries):
+            # engine_rev 2: first off the side of the head and up over the ear, raised to hit (the chappal pressed
+            # flat on the temple read as held to the ear at phone size), then, with no room for that, at the ear
+            # as before
+            hand = (head[0] + gs * rx * RAISE_TIGHT[0], head[1] + ry * RAISE_TIGHT[1])
+            lean = lean0_
+            if HOLD_OFF.get(it) is not None:
+                # clear of the face: the item's inner edge at least clear_ head half-widths out (a realistic
+                # figure's big hand and item would cover its small face)
                 rb = raised_box(it, hand, r, gs, True, lean)
-                top_, low_ = min(hand[1] - r * 2.8, rb[1] - r * .3) - pad, max(hand[1] + r * 1.4, rb[3]) + pad
-                over = (max(fb, low_) - min(ft, top_)) - room
-                wide = (max(head[0] + rx * 1.12, hand[0] + r * 1.2, rb[2]) + pad) - \
-                    (min(head[0] - rx * 1.12, hand[0] - r * 1.2, rb[0]) - pad)
-                if lean == 0.0:
-                    room_w = max(room_w, wide)
-                if over <= 0 and wide <= room_w:
-                    break
-                if wide > room_w:
-                    over = 1e9                       # leaning out past the safe width: it cannot fit
-                slack = fb - low_
-                if top_ < ft and slack > .5:
-                    hand = (hand[0], hand[1] + min(over, slack))
-                elif lean < RAISE_LEAN_MAX and over < 1e9:
-                    lean = min(RAISE_LEAN_MAX, lean + .05)
-                else:
-                    # too long for this body's close-up (a lathi; a realistic figure's ruler): it stays upright at
-                    # the ear and the frame cuts its top (engine/schema.py warns: use a medium)
-                    hand, lean = hand0, 0.0
-                    pose["raise_fit"] = False
+                inner = rb[0] - head[0] if gs > 0 else head[0] - rb[2]
+                if inner < rx * clear_:
+                    hand = (hand[0] + gs * (rx * clear_ - inner), hand[1])
+                # inside a close-up's safe box with the face: the face and the raised item span at most RAISE_ROOM
+                # face heights (more for a realistic figure: its close-up is looser, rig_record band_k_cu). A long
+                # item (a ruler, a belan) is held lower, the fist down to the chin, then leans out over the shoulder
+                ft = head[1] - ry * (1.0 + C["hair_top"])
+                fb = head[1] + ry * (1.12 if C.get("beard") else 1.0)
+                room = RAISE_ROOM / face_band_k(C) * (fb - ft)
+                # ... and leaning out never widens it past the safe box's width at that face size (9:16, less the same
+                # margin; a wide head may fill that width by itself: then no wider than upright)
+                room_w = room * RAISE_SAFE_W
+                pad = .03 * 2.24 * rx                   # framing CLOSE_HELD_PAD of the face width
+                hand0 = hand
+                fit_ = True
+                for _ in range(40):
+                    # the held box anchors() reports: the fist's box with the raised item (its shake margin)
+                    rb = raised_box(it, hand, r, gs, True, lean)
+                    top_, low_ = min(hand[1] - r * 2.8, rb[1] - r * .3) - pad, max(hand[1] + r * 1.4, rb[3]) + pad
+                    over = (max(fb, low_) - min(ft, top_)) - room
+                    wide = (max(head[0] + rx * 1.12, hand[0] + r * 1.2, rb[2]) + pad) - \
+                        (min(head[0] - rx * 1.12, hand[0] - r * 1.2, rb[0]) - pad)
+                    if lean == 0.0 and ti_ == len(tries) - 1:
+                        room_w = max(room_w, wide)       # (at the ear, as before: never past the safe width)
+                    if over <= 0 and wide <= room_w:
+                        if ti_ == 0 and len(tries) > 1:
+                            # raised to hit: up by the room left (over the ear, by the temple), at most
+                            # RAISE_TIGHT_UP head ry
+                            hand = (hand[0], hand[1] - min(-over, ry * RAISE_TIGHT_UP))
+                        break
+                    if wide > room_w:
+                        over = 1e9                       # leaning out past the safe width: it cannot fit
+                    slack = fb - low_
+                    if top_ < ft and slack > .5:
+                        hand = (hand[0], hand[1] + min(over, slack))
+                    elif lean < RAISE_LEAN_MAX and over < 1e9:
+                        lean = min(RAISE_LEAN_MAX, lean + .05)
+                    else:
+                        # too long for this body's close-up (a lathi; a realistic figure's ruler): it stays upright at
+                        # the ear and the frame cuts its top (engine/schema.py warns: use a medium)
+                        hand, lean = hand0, 0.0
+                        fit_ = False
+                        if ti_ == len(tries) - 1:
+                            pose["raise_fit"] = False
+                        break
+                if fit_:
                     break
         hands[fk] = (hand[0], hand[1] - 3 * abs(math.sin(t * 8)))
         pose["raised_tight"] = True
@@ -1665,6 +1732,10 @@ HOLD_SHOW_R = (.62, .45, .12) # ... a realistic figure's: the item's inner edge 
                               # elbow out from the shoulder (upper-arm lengths; _fold_arm)
 RAISE_FOLD = .45              # a realistic figure's close-up raise: the elbow out from the shoulder (upper-arm lengths)
 RAISE_TIGHT = (.86, .15)      # a close-up's raised strike item: the fist at the ear (head rx out, head ry down)
+RAISE_TIGHT_LEAN = .0         # engine_rev 2: ... first try: leaning this far (radians; a close-up's safe width has no
+#                               room to lean a raised item out beside a cartoon head: upright)
+RAISE_CLEAR_OUT = .9          # ... its inner edge this many head rx out from the head's centre (off the temple)
+RAISE_TIGHT_UP = .3           # ... and up by the room left, at most this many head ry (over the ear)
 RAISE_NEAR = .2               # ... a turned body's near hand raises it (depth difference of the shoulders)
 RAISE_CLEAR = .6              # ... its inner edge at least this many head rx out from the head's centre
 RAISE_ROOM = 1.24             # ... the face and the raised item's held box span at most this many face heights (a
@@ -4644,6 +4715,7 @@ def anchors(C, J, pose):
     xs = [p[0] for p in pts]
     ys = [p[1] for p in pts]
     held = []
+    held_key = {}                     # index in held -> its key-action box, where that is only part of the item
     phone = None
     for s_, item in list((pose.get("held") or {}).items()) + list((pose.get("ext_grip") or {}).items()):
         h = J["hand"][s_]
@@ -4651,13 +4723,28 @@ def anchors(C, J, pose):
         hb_ = (h[0] - r * 1.2, h[1] - r * 2.8, h[0] + r * 1.2, h[1] + r * 1.4)
         rz = (pose.get("raised") or {}).get(s_)
         prm_ = (pose.get("item_params") or {}).get(item)
+        kb_ = None
+        if _compat.modern() and not rz:
+            # engine_rev 2: the item as drawn (its registered box about its grip), not a fixed box round the fist
+            # (a tiffin hanging under the hand had its box over the holder's mouth, the tins under it outside)
+            ib_ = item_held_box(item, h, r, prm_, (pose.get("item_rot") or {}).get(s_))
+            if ib_ is not None:
+                # its key action (the safe box, framing) stays the grip end as before: the item from KEY_UP hand
+                # radii over the fist to KEY_DOWN under it (a tiffin's handle and top tin, a suitcase's handle,
+                # a broom's grip; the rest of a long or hanging item may reach past the frame)
+                kb_ = (ib_[0], max(ib_[1], h[1] - r * KEY_UP), ib_[2], min(ib_[3], h[1] + r * KEY_DOWN))
+                hb_ = ib_
+                if kb_ == hb_:
+                    kb_ = None
         e_ = _items.get(item) if isinstance(item, str) else None
         if e_ and e_["state_hold"].get(_items.look(e_, prm_, True) or "") and HOLD_OFF.get(item) is not None:
             # a state gripped at its edge (an open book held at its lower edge): the object itself, over the fist
+            kb_ = None
             hb_ = shown_box(item, h, r, prm_)
         if s_ in (pose.get("shown") or ()) and HOLD_OFF.get(item) is not None:
             # a close-up's item shown at the chin: the object itself is the key action (what shows above the fist;
             # the handle and the fist under it may meet the frame's lower band)
+            kb_ = None
             hb_ = shown_box(item, h, r, (pose.get("item_params") or {}).get(item))
         if rz and HOLD_OFF.get(item) is not None:
             rb = raised_box(item, h, r, rz, pose.get("raised_tight"), pose.get("raised_lean"))  # the raised item, a little
@@ -4670,7 +4757,10 @@ def anchors(C, J, pose):
             ox_, oy_ = h[0] + off[0] * r, h[1] + off[1] * r
             phone = (ox_ - r * .92, oy_ - r * 1.76, ox_ + r * .92, oy_ + r * 1.16)
             hb_ = _union_box(hb_, phone)
+            kb_ = _union_box(kb_, phone) if kb_ is not None else None
         held.append((item, hb_))
+        if kb_ is not None:
+            held_key[len(held) - 1] = kb_
     th = pose.get("two_hand")
     if th:
         # a two-hand item: its box (item registry) turned and placed like the drawing (framing keeps it in)
@@ -4680,8 +4770,15 @@ def anchors(C, J, pose):
         pts_ = [(th["origin"][0] + (x * th["dir"] * ca - y * sa) * th["r"],
                  th["origin"][1] + (x * th["dir"] * sa + y * ca) * th["r"])
                 for x in (bx[0], bx[2]) for y in (bx[1], bx[3])]
-        held.append((th["item"], (min(p[0] for p in pts_), min(p[1] for p in pts_),
-                                  max(p[0] for p in pts_), max(p[1] for p in pts_))))
+        tb_ = (min(p[0] for p in pts_), min(p[1] for p in pts_), max(p[0] for p in pts_), max(p[1] for p in pts_))
+        held.append((th["item"], tb_))
+        gys = [g[1] for g in (th.get("grips") or {}).values()]
+        if _compat.modern() and gys and not ((e or {}).get("two_hand") or {}).get("read"):
+            # engine_rev 2: its key action is the part between and round the two grips (a broom's or a bat's
+            # handle, a tray: the whole); a page read in both hands (`read`) is all key action
+            kb_ = (tb_[0], max(tb_[1], min(gys) - th["r"] * KEY_UP), tb_[2], min(tb_[3], max(gys) + th["r"] * KEY_DOWN))
+            if kb_ != tb_:
+                held_key[len(held) - 1] = kb_
     page = None
     if pose.get("scroll") is not None and pose.get("gesture") == "scroll-read":
         # G15: the open scroll's box at full width (framing and the safe box hold the whole page as it unrolls)
@@ -4696,6 +4793,10 @@ def anchors(C, J, pose):
         out["page_text"] = page
     if phone is not None:
         out["phone_screen"] = phone
+    if held_key:
+        # (scroll-read inserts its page first: the indices follow it)
+        sh_ = 1 if page is not None else 0
+        out["held_key"] = {i + sh_: b for i, b in held_key.items()}
     return out
 
 

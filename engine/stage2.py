@@ -1154,6 +1154,8 @@ def anchors_for(st):
     out = {"face": tr(a["face"]), "body": tr(a["body"]), "hands": [tr(b) for b in a["hands"]],
            "feet": [tr(b) for b in a["feet"]], "held": [(n, tr(b)) for n, b in a["held"]],
            "gesture": pose.get("gesture", "none"), "rig": rr}
+    if a.get("held_key"):
+        out["held_key"] = {i: tr(b) for i, b in a["held_key"].items()}   # a hanging item's grip end (key action)
     if a.get("page_text"):
         out["page_text"] = tr(a["page_text"])       # G15: an open page's written area (key action)
     if a.get("phone_screen"):

@@ -5,7 +5,7 @@ summary: a steel kettle carried by its top handle (pouring chai)
 sort: 314
 hold: [0, 1.9]
 hold_up: false
-box: [-2.4, -1.6, 2.0, 2.0]
+box: [-1.75, -2.35, 2.55, 1.85]
 grips2: [[-.5, -1.6], [.5, -1.6]]
 params: {color: c4c9d0, handle: 2a2a33}
 physics: {shape: box, w: 4.0, h: 3.6, density: 1.2, bounce: .25, friction: .6, material: metal, order: 40}

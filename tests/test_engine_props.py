@@ -485,8 +485,12 @@ def test_strike_raise_fits_the_frame(cid):
     C, pose, J = _fig(cid, item="slipper", gesture="fist", tight=True)
     s_ = next(k for k, v in pose["held"].items() if v == "slipper")
     assert pose.get("raised_tight")
-    # at the ear, the item clear of the face (RAISE_CLEAR: a realistic figure's big chappal is pushed out)
-    assert abs(J["hand"][s_][0] - J["head"][0]) < C["head_rx"] * (1.05 if C.get("detail") != "high" else 1.6), cid
+    # at the ear, the item clear of the face (RAISE_CLEAR: a realistic figure's big chappal is pushed out);
+    # engine_rev 2 first tries the item off the temple (RAISE_CLEAR_OUT), so the fist may sit that much further out
+    from engine import compat
+    out_ = (rig.RAISE_CLEAR_OUT - rig.RAISE_CLEAR) if compat.modern() else 0.0
+    assert abs(J["hand"][s_][0] - J["head"][0]) < C["head_rx"] * ((1.05 if C.get("detail") != "high" else 1.6)
+                                                                   + out_), cid
     rb = rig.raised_box("slipper", J["hand"][s_], C["hand_r"], pose["raised"][s_], True, pose.get("raised_lean"))
     inner = rb[0] - J["head"][0] if J["hand"][s_][0] > J["head"][0] else J["head"][0] - rb[2]
     assert inner >= C["head_rx"] * rig.RAISE_CLEAR - 1e-6, (cid, inner / C["head_rx"])

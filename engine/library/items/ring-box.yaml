@@ -5,6 +5,7 @@ summary: a small velvet ring box, closed or open with a ring inside (proposal on
 sort: 326
 hold: [0, -.7]
 box: [-1.0, -1.9, 1.0, .7]
+state_box: {closed: [-1.1, -.85, 1.1, .85]}
 grips2: [[-1.05, .3], [1.05, .3]]
 states: [closed, open]
 params: {color: b8243c, metal: e2b34a, gem: dff4ff}

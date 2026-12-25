@@ -723,9 +723,11 @@ def _scene_telemetry(c, tel, cam, punch, shown, view, t, d):
             if wr is not None:
                 chars[-1]["walk"] = wr
             chars[-1].update(stage2.look_record(st, M))
-            for name, b in a["held"]:
+            for i_, (name, b) in enumerate(a["held"]):
                 objs.append({"id": name, "kind": "held", "box": tel_mod.box_r(tel_mod.matrix_box(M, b)),
                              "holder": st["who"]})
+                if i_ in (a.get("held_key") or {}):
+                    objs[-1]["key_box"] = tel_mod.box_r(tel_mod.matrix_box(M, a["held_key"][i_]))
             continue
         F = st["F"]
         a = figures.figure_anchors(F, st["mood"], st["t"], st["gesture"], st["side"])
