@@ -1340,9 +1340,11 @@ def norm_sfx(v, ctx: Ctx, where: str, genre: str):
                                         "video", sw)
             else:
                 words = set(re.split(r"[^a-z0-9]+", n)) - {""}
-                ranked = sorted(mine, key=lambda sid: (-len(words & (set(mine[sid].get("tags") or [])
-                                                                    | set(re.split(r"[^a-z0-9]+", sid)))),
-                                                       -difflib.SequenceMatcher(None, n, sid).ratio()))[:5]
+                # only sounds that go INTO the video: a copied (cue-only) sound is never offered as a stand-in
+                bakeable = [sid for sid in mine if mine[sid].get("bake") != "never"]
+                ranked = sorted(bakeable, key=lambda sid: (-len(words & (set(mine[sid].get("tags") or [])
+                                                                        | set(re.split(r"[^a-z0-9]+", sid)))),
+                                                           -difflib.SequenceMatcher(None, n, sid).ratio()))[:5]
                 extra = f"; or a My sounds id such as {', '.join(ranked)}" if ranked else ""
                 ctx.add("W", "R03", f"sfx '{n}' is not available for {genre} (dropped): use one of "
                                     f"{', '.join(sorted(names))}{extra}", sw, frm=n)

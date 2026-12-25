@@ -1,5 +1,5 @@
 ---
-label: Domain name            # shown in the Studio (New reel, Reel card)
+label: Domain name            # shown in the Studio (New reel > Reel type, Story card)
 genre: comedy                 # default genre preset for a new reel (presets/<genre>.yaml) or null
 languages: [hinglish]         # two or more (e.g. [hindi, english]) = make every reel as twins
 ---

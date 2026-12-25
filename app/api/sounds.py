@@ -31,7 +31,8 @@ WARNING_TEXT = {
     "clipped": "Too loud (clipped): turn the phone down a little or move it back from the mic.",
     "quiet": "Very quiet: hold the phone closer or turn it up.",
     "long_input": "Only 10 min were loaded. Set 'Start at' to load another part.",
-    "too_short": "Very short: nothing was trimmed.",
+    "too_short": "Very short sound (the loud part is under 30 ms): nothing was trimmed.",
+    "steady": "Steady sound (no quiet start or end to cut): nothing was trimmed.",
     "duplicate_in_batch": "The same sound was in this upload twice: it was imported once.",
     "denoise_no_profile": "Noise reduction skipped: there is no quiet part to learn the noise from.",
     "gain_capped": "Volume capped so the sound does not clip.",
@@ -70,6 +71,78 @@ def sl():
     return eng.get("soundlib")
 
 
+STEADY_MIN_S = 1.0          # a sound this long with no quiet start or end is a bed / hum / drone, not a hit
+STEADY_SPREAD_DB = 12.0     # its loudest 0.1 s is at most this far above its median 0.1 s level
+STEADY_EDGE_DB = 6.0        # and its first and last 0.3 s are within this of its median level (not quiet)
+
+
+def is_steady(a) -> bool:
+    """True for a hum, a drone or an ambience bed: nothing at the start or end is quieter than the rest.
+
+    The engine's trim cuts everything below max(-60 dBFS, loudest - 45 dB, quietest 10 % + 8 dB), judged on
+    10 ms windows. On a level noise bed (pink, brown, rain, crowd) a few random 10 ms peaks poke above that line,
+    so the engine either keeps the whole bed and calls it "too short" (one peak) or silently cuts it down to the
+    stretch between two peaks. Both are wrong: such a sound has no quiet head or tail. Rules (either is enough):
+    - longer than 0.3 s and no 10 ms window above the trim line at all (a pure hum), or
+    - at least 1 s long and, measured in 0.1 s blocks (so single noise peaks average out), the loudest block is
+      within 12 dB of the median block (no hit standing out of a quiet room) and the first and last 0.3 s are
+      within 6 dB of the median (no quiet start or end)."""
+    import numpy as np
+    a = np.asarray(a, np.float32)
+    if len(a) < int(.3 * LIB_SR):          # under 0.3 s it really is a short sound
+        return False
+    db, _n = sl()._rms_windows(a, LIB_SR)
+    if len(db) < 2:
+        return False
+    thr = max(-60.0, float(db.max()) - 45.0, float(np.percentile(db, 10)) + 8.0)
+    if not bool((db > thr).any()):
+        return True
+    if len(a) < int(STEADY_MIN_S * LIB_SR):
+        return False
+    m = len(db) // 10
+    blk = 10 * np.log10((10 ** (db[:m * 10] / 10)).reshape(m, 10).mean(axis=1) + 1e-24)
+    med = float(np.median(blk))
+    if med <= -60.0 or float(blk.max()) - med > STEADY_SPREAD_DB:
+        return False
+    head, tail = float(np.median(blk[:3])), float(np.median(blk[-3:]))
+    return head >= med - STEADY_EDGE_DB and tail >= med - STEADY_EDGE_DB
+
+
+def relabel_trim(warns: list, a) -> list:
+    """Replace the engine's "too_short" by "steady" when the sound is long and level (what really happened)."""
+    if "too_short" in (warns or []) and a is not None and is_steady(a):
+        return ["steady" if w == "too_short" else w for w in warns]
+    return list(warns or [])
+
+
+def steady_trim(a, category: str, warns: list) -> tuple[float, float, list]:
+    """The trim the app suggests for a new upload -> (start, end, warnings). A steady sound keeps its whole
+    length and says so ("steady"); anything else gets the engine's suggestion."""
+    w = list(warns or [])
+    if a is not None and is_steady(a):
+        w = [x for x in w if x != "too_short"]
+        return 0.0, round(len(a) / LIB_SR, 3), list(dict.fromkeys(w + ["steady"]))
+    s, e = sl().suggest_trim(a, LIB_SR, category, w)
+    return float(s), float(e), w
+
+
+def process_edit(a, c, e: dict, category: str):
+    """The engine's process(), except that Auto trim never cuts a steady sound (a bed has no quiet start or end:
+    the engine would keep only the stretch between two random noise peaks). The edit keeps Auto trim on; the
+    report says "steady" instead."""
+    S = sl()
+    part = _edit_slice(a, c, e)
+    if e.get("auto_trim") and is_steady(part):
+        out, rep = S.process(a, {**e, "auto_trim": False}, category, LIB_SR, cleaned=c)
+        rep["edit"] = dict(rep.get("edit") or {}, auto_trim=True)
+        w = [x for x in (rep.get("warnings") or []) if x != "too_short"]
+        rep["warnings"] = list(dict.fromkeys(w + ["steady"]))
+        return out, rep
+    out, rep = S.process(a, e, category, LIB_SR, cleaned=c)
+    rep["warnings"] = relabel_trim(rep.get("warnings") or [], part)
+    return out, rep
+
+
 def root() -> Path:
     return settings.root
 
@@ -88,6 +161,45 @@ def check_sid(sid: str, builtin_ok: bool = True) -> str:
     if isinstance(sid, str) and (SOUND_ID_RE.match(sid) or (builtin_ok and BUILTIN_RE.match(sid))):
         return sid
     raise SoundError(400, f"Invalid sound id '{sid}'")
+
+
+def nearest_sound(q: str, genre: str | None = None, names: list[str] | None = None) -> dict | None:
+    """The closest My sounds / built-in sound to an unknown id or name -> {id, name} (or a built-in name of the
+    reel's genre: {name}). For "did you mean" in errors; None when nothing is close."""
+    import difflib
+    q = str(q or "").strip().lower()
+    if not q:
+        return None
+    S = sl()
+    cands: dict[str, dict] = {}
+    for n in names or []:
+        cands.setdefault(str(n).lower(), {"name": str(n)})
+    try:
+        for sid, e in S.index(root()).items():
+            nm = str(e.get("name") or sid)
+            for k in (sid, nm.lower(), re.sub(r"[^a-z0-9]+", "-", nm.lower()).strip("-")):
+                cands.setdefault(k, {"id": sid, "name": nm})
+        for b in S.builtins(root()):
+            if b["id"].split(".")[1] == "ambience":
+                continue
+            for k in (b["id"], b["id"].split(".")[-1], str(b.get("name") or "").lower()):
+                if k:
+                    cands.setdefault(k, {"id": b["id"], "name": str(b.get("name") or b["id"])})
+    except Exception:  # noqa: BLE001  (a hint must never turn a 404 into a 500)
+        pass
+    m = difflib.get_close_matches(q, list(cands), 1, 0.6)
+    return cands[m[0]] if m else None
+
+
+def unknown_sound(q: str, what: str = "Sound", genre: str | None = None, names: list[str] | None = None,
+                  status: int = 404) -> "SoundError":
+    """404 with "Did you mean ...?" (and a did_you_mean field) for an unknown sound id or name."""
+    near = nearest_sound(q, genre, names)
+    msg = f"{what} '{q}' not found"
+    if near:
+        label = f"'{near['id']}' ({near['name']})" if near.get("id") else f"'{near['name']}'"
+        msg += f". Did you mean {label}?"
+    return SoundError(status, msg, did_you_mean=near)
 
 
 def check_did(did: str) -> str:
@@ -115,16 +227,45 @@ def meta() -> dict:
 
 
 # ------------------------------------------------------------------ suggestions
+def taken_names() -> set[str]:
+    """Lower-case names already used in My sounds or suggested for a draft still waiting to be saved: a batch of
+    uploads must not all be called "Sound 5"."""
+    out = {str(e.get("name") or "").strip().lower() for e in sl().index(root()).values()}
+    d = drafts_dir()
+    if d.is_dir():
+        for mp in d.glob("*/meta.json"):
+            try:
+                m = json.loads(mp.read_text())
+            except (OSError, ValueError):
+                continue
+            out.add(str((m.get("suggest") or {}).get("name") or "").strip().lower())
+    out.discard("")
+    return out
+
+
+def unique_name(name: str, taken: set[str]) -> str:
+    """"Fahh shout" -> "Fahh shout 2" when the name is taken."""
+    if name.lower() not in taken:
+        return name
+    n = 2
+    while f"{name} {n}".lower() in taken:
+        n += 1
+    return f"{name} {n}"
+
+
 def suggest(original_name: str, duration: float) -> dict:
     S = sl()
     stem = Path(original_name or "sound").stem
     words = [w for w in re.split(r"[^a-zA-Z0-9]+", stem) if w]
     low = " ".join(words).lower()
+    taken = taken_names()
     if GENERIC_NAME.match(stem.strip()) or not re.search(r"[a-zA-Z]{3}", stem):
         n = sum(1 for _ in S.index(root())) + 1
+        while f"sound {n}" in taken:
+            n += 1
         name = f"Sound {n}"
     else:
-        name = " ".join(words)[:60].strip().capitalize() or "Sound"
+        name = unique_name(" ".join(words)[:60].strip().capitalize() or "Sound", taken)
     cat = "other"
     for pat, c in CATEGORY_WORDS:
         if re.search(pat, low):
@@ -199,7 +340,7 @@ def new_draft(res: dict, how: str, replace: str | None = None, edit: dict | None
     if suggest_over:
         sug.update(suggest_over)
     warns = list(res.get("warnings") or [])
-    s, e = S.suggest_trim(a, LIB_SR, sug["category"], warns)
+    s, e, warns = steady_trim(a, sug["category"], warns)
     sug["trim"] = [float(s), float(e)]
     m = {"draft_id": did, "created": time.time(), "how": how, "original_name": res.get("original_name"),
          "original_format": res.get("original_format"), "duration": res.get("duration"),
@@ -352,7 +493,7 @@ def preview(did: str, category: str, edit: dict | None) -> dict:
     if p.exists() and rp.exists():
         rep = json.loads(rp.read_text())
     else:
-        out, rep = S.process(a, e, category, LIB_SR, cleaned=c)
+        out, rep = process_edit(a, c, e, category)
         S.write_wav24(p, out)
         rep = {k: v for k, v in rep.items() if k != "edit"}
         rp.write_text(json.dumps(rep))
@@ -365,6 +506,14 @@ def preview(did: str, category: str, edit: dict | None) -> dict:
     _write_meta(did, m)
     return {"hash": h, "audio": f"/api/sounds/drafts/{did}/audio?variant=preview&h={h}", **rep,
             "messages": [WARNING_TEXT.get(w, w) for w in rep.get("warnings") or []]}
+
+
+def _edit_slice(a, c, e: dict):
+    """The part of the draft an edit keeps (before processing): what the engine's auto trim looked at."""
+    src = c if (e.get("use_cleaned") and c is not None) else a
+    st_ = int(round(max(0.0, float(e.get("start") or 0.0)) * LIB_SR))
+    en = e.get("end")
+    return src[st_:] if en is None else src[st_:int(round(float(en) * LIB_SR))]
 
 
 # ------------------------------------------------------------------ save / validation
@@ -534,7 +683,7 @@ def save(did: str, body: dict) -> dict:
             if len(lib) >= config.SOUND_LIBRARY_MAX:
                 raise SoundError(507, f"My sounds is full ({config.SOUND_LIBRARY_MAX} sounds). Delete some first.")
         sid = replace or S.make_id(fields["name"], rt, taken=set(lib))
-        out, rep = S.process(a, e, cat, LIB_SR, cleaned=c)
+        out, rep = process_edit(a, c, e, cat)
         ldir = S.lib_dir(rt)
         (ldir / "files").mkdir(parents=True, exist_ok=True)
         (ldir / "source").mkdir(parents=True, exist_ok=True)
@@ -682,11 +831,11 @@ def get_entry(sid: str) -> dict:
     if S.is_builtin(sid):
         b = next((x for x in S.builtins(root()) if x["id"] == sid), None)
         if b is None:
-            raise SoundError(404, f"Sound '{sid}' not found")
+            raise unknown_sound(sid)
         return b
     e = S.get(sid, root())
     if e is None:
-        raise SoundError(404, f"Sound '{sid}' not found")
+        raise unknown_sound(sid)
     return dict(e)
 
 
@@ -743,7 +892,7 @@ def patch(sid: str, body: dict) -> dict:
         doc = S.load_index(rt)
         e = doc["sounds"].get(sid)
         if e is None:
-            raise SoundError(404, f"Sound '{sid}' not found")
+            raise unknown_sound(sid)
         if "origin" in body and body["origin"] is not None:
             origin, oerr = build_origin(body["origin"], fields.get("name") or e.get("name"), e.get("origin"))
             errs += oerr
@@ -789,13 +938,53 @@ def _reprocess(e: dict, old_cat: str, rt: Path) -> None:
         edit["fade_out_ms"] = None
     if edit.get("use_cleaned") and c is None:
         edit["use_cleaned"] = False
-    out, rep = S.process(a, edit, e["category"], LIB_SR, cleaned=c)
+    out, rep = process_edit(a, c, edit, e["category"])
     tmp = ldir / "files" / f".{e['id']}.tmp.wav"
     S.write_wav24(tmp, out)
     tmp.replace(ldir / "files" / f"{e['id']}.wav")
     e.update(duration=rep["duration"], peak_dbfs=rep["peak_dbfs"], lufs_m_max=rep["lufs_m_max"],
              lufs_i=rep["lufs_i"], onset_ms=rep["onset_ms"], sha256=S.file_sha(ldir / "files" / f"{e['id']}.wav"),
              edit=dict(rep["edit"]))
+
+
+def _reedit_key(e: dict) -> str:
+    """What a re-edit draft was made from: the saved sound's file and its edit. When the sound is saved again
+    (from this draft or another one) the key changes and an old draft no longer counts as 'the open edit'."""
+    return hashlib.sha256(json.dumps([e.get("sha256"), e.get("content_sha"), e.get("edit")], sort_keys=True,
+                                     default=str).encode()).hexdigest()[:16]
+
+
+def _open_reedit(sid: str, e: dict) -> dict | None:
+    """The newest unfinished re-edit draft of this sound (made from its current version) -> meta, or None.
+    Identical untouched copies left by earlier presses of Edit sound are removed (they add nothing)."""
+    d = drafts_dir()
+    key = _reedit_key(e)
+    found = []
+    for p in d.iterdir() if d.is_dir() else []:
+        if not (p.is_dir() and DRAFT_RE.match(p.name)):
+            continue
+        try:
+            m = draft_meta(p.name)
+        except SoundError:
+            continue
+        if m.get("how") != "reedit" or m.get("replace") != sid:
+            continue
+        same = m.get("based_on") == key if m.get("based_on") else (
+            m.get("content_sha") == e.get("content_sha") and (m.get("edit") or None) == (e.get("edit") or None))
+        if same:
+            found.append(m)
+    if not found:
+        return None
+    found.sort(key=lambda x: -float(x.get("created") or 0))
+    touched = [m for m in found if (m.get("edit") or None) != (e.get("edit") or None)]
+    keep = touched[0] if touched else found[0]      # an edit in progress wins over an untouched copy
+    for m in found:
+        if m is not keep and (m.get("edit") or None) == (e.get("edit") or None):
+            shutil.rmtree(_draft_path(m["draft_id"]), ignore_errors=True)
+    if not keep.get("based_on"):
+        keep["based_on"] = key
+        _write_meta(keep["draft_id"], keep)
+    return keep
 
 
 def reedit(sid: str) -> dict:
@@ -807,6 +996,9 @@ def reedit(sid: str) -> dict:
     src = ldir / str(e.get("source") or "")
     if not e.get("source") or not src.exists():
         raise SoundError(409, "The original of this sound is missing, so it cannot be re-edited")
+    open_ = _open_reedit(sid, e)
+    if open_ is not None:              # Edit sound pressed again: carry on with the open edit, never stack copies
+        return {**draft_view(open_), "sound": open_.get("sound")}
     a, sr = S.read_wav(src)
     import numpy as np
     raw = (np.clip(a, -1, 32767 / 32768) * 32768).astype(np.int16).tobytes()
@@ -824,10 +1016,13 @@ def reedit(sid: str) -> dict:
     m = draft_meta(v["draft_id"])
     m["sound"] = {k: e.get(k) for k in ("name", "category", "tags", "genres", "description", "has_voice", "gain_db",
                                         "ai_catalog", "origin")}
+    m["based_on"] = _reedit_key(e)
     if e.get("edit"):
+        # the saved sound's own range: end None means "to the end of the original" (not the trim the app would
+        # suggest for a new upload), so Save without touching anything keeps the sound as it is
         m["suggest"]["trim"] = [float(e["edit"].get("start") or 0.0),
                                 float(e["edit"]["end"]) if e["edit"].get("end") is not None
-                                else m["suggest"]["trim"][1]]
+                                else float(res["duration"])]
     _write_meta(v["draft_id"], m)
     return {**draft_view(m), "sound": m["sound"]}
 
@@ -846,7 +1041,7 @@ def delete(sid: str, force: bool = False) -> dict:
         doc = S.load_index(rt)
         e = doc["sounds"].pop(sid, None)
         if e is None:
-            raise SoundError(404, f"Sound '{sid}' not found")
+            raise unknown_sound(sid)
         ldir = S.lib_dir(rt)
         t = ldir / "trash" / f"{sid}-{int(time.time())}"
         t.mkdir(parents=True, exist_ok=True)
@@ -856,7 +1051,11 @@ def delete(sid: str, force: bool = False) -> dict:
                 continue
             p = ldir / rel
             if p.exists():
-                shutil.move(str(p), str(t / Path(rel).name))
+                # keep the folder: files/<id>.wav and source/<id>.wav share a name, and one must not overwrite
+                # the other (that lost the original, so a restored sound could not be edited again)
+                dest = t / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(p), str(dest))
         S.write_index(rt, doc)
     _usage_cache.clear()
     return {"deleted": sid, "used_in": used}
@@ -868,6 +1067,37 @@ def _trash_dirs(sid: str) -> list[Path]:
         return []
     out = [p for p in d.iterdir() if p.is_dir() and re.fullmatch(re.escape(sid) + r"-\d+", p.name)]
     return sorted(out, key=lambda p: int(p.name.rsplit("-", 1)[1]), reverse=True)
+
+
+def trash() -> list[dict]:
+    """Deleted sounds that can still be restored (newest first, one row per id: the newest copy is the one
+    restore() brings back): [{id, name, deleted_at, days_left, used_in, can_restore}]. can_restore is False when a
+    sound with the same id exists again."""
+    S = sl()
+    rt = root()
+    d = S.lib_dir(rt) / "trash"
+    if not d.is_dir():
+        return []
+    live = set((S.load_index(rt).get("sounds") or {}).keys())
+    use = usage()
+    seen: dict[str, dict] = {}
+    for p in d.iterdir():
+        if not p.is_dir():
+            continue
+        sid, _, ts = p.name.rpartition("-")
+        if not sid or not ts.isdigit():
+            continue
+        try:
+            e = json.loads((p / "entry.json").read_text())
+        except (OSError, ValueError):
+            continue
+        t = int(ts)
+        if sid in seen and seen[sid]["deleted_at"] >= t:
+            continue
+        left = config.SOUND_TRASH_DAYS - (time.time() - t) / 86400
+        seen[sid] = {"id": sid, "name": e.get("name") or sid, "deleted_at": t, "days_left": max(0, int(left + .999)),
+                     "used_in": use.get(sid) or [], "can_restore": sid not in live}
+    return sorted(seen.values(), key=lambda r: -r["deleted_at"])
 
 
 def restore(sid: str) -> dict:
@@ -885,9 +1115,12 @@ def restore(sid: str) -> dict:
         e = json.loads((t / "entry.json").read_text())
         ldir = S.lib_dir(rt)
         for rel in (e.get("file"), e.get("source"), f"source/{sid}.cleaned.wav"):
-            if rel and (t / Path(rel).name).exists():
+            if not rel:
+                continue
+            got = t / rel if (t / rel).exists() else t / Path(rel).name     # (older trash: flat names)
+            if got.exists():
                 (ldir / rel).parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(t / Path(rel).name), str(ldir / rel))
+                shutil.move(str(got), str(ldir / rel))
         doc["sounds"][sid] = e
         S.write_index(rt, doc)
         shutil.rmtree(t, ignore_errors=True)
@@ -958,6 +1191,7 @@ def usage() -> dict[str, list[dict]]:
         except Exception:  # noqa: BLE001
             continue
         per: dict[str, list[str]] = {}
+        nums: dict[str, list[int]] = {}   # the same shots as numbers (Shot 4), for the owner
         for i, s in enumerate(data.get("shots") or []):
             if not isinstance(s, dict):
                 continue
@@ -972,8 +1206,10 @@ def usage() -> dict[str, list[dict]]:
                     shot = str(s.get("id") or f"{i + 1:02d}")
                     if shot not in per[sid]:
                         per[sid].append(shot)
+                        nums.setdefault(sid, []).append(i + 1)
         for sid, shots in per.items():
-            out.setdefault(sid, []).append({"ep": p.stem, "title": data.get("title") or p.stem, "shots": shots})
+            out.setdefault(sid, []).append({"ep": p.stem, "title": data.get("title") or p.stem, "shots": shots,
+                                            "shot_n": nums.get(sid) or []})
     with _usage_lock:
         _usage_cache.update(sig=key, v=out)
     return out
@@ -1003,6 +1239,12 @@ def _norm_sfx_list(v) -> list[dict]:
     return out
 
 
+def _builtin_label(bid: str) -> str | None:
+    """The Library's name of a built-in sound ('Heartbeat (horror)'), so This reel and Library use one name."""
+    S = sl()
+    return next((str(b.get("name")) for b in S.builtins(root()) if b.get("id") == bid and b.get("name")), None)
+
+
 def _sfx_row(i: int, x: dict, genre: str) -> dict:
     S = sl()
     sid = x.get("sound")
@@ -1011,7 +1253,7 @@ def _sfx_row(i: int, x: dict, genre: str) -> dict:
         kind, label, bake, url = "file", str(x["file"]), "yes", None
     elif sid is not None:
         if S.is_builtin(sid):
-            kind, label, bake = "sound", str(sid), "yes"
+            kind, label, bake = "sound", _builtin_label(sid) or str(sid), "yes"
             url = f"/api/sounds/{sid}/audio" if S.builtin_exists(sid, root()) else None
         else:
             e = lib.get(sid)
@@ -1031,9 +1273,20 @@ def _sfx_row(i: int, x: dict, genre: str) -> dict:
         bid = f"builtin.{genre}.{n}"
         url = f"/api/sounds/{bid}/audio" if S.builtin_exists(bid, root()) else (
             f"/api/sounds/builtin.synth.{n}/audio" if S.builtin_exists(f"builtin.synth.{n}", root()) else None)
+        if kind == "name":
+            label = _builtin_label(bid) or _builtin_label(f"builtin.synth.{n}") or label
     return {"i": i, "kind": kind, "sound": sid, "name": x.get("name"), "file": x.get("file"), "label": label,
             "at": x.get("at", 0), "gain_db": x.get("gain_db"), "gain": x.get("gain"), "repeat": x.get("repeat"),
             "bake": bake, "playable_url": url}
+
+
+def _char_name(cid) -> str:
+    """The character's name as every other screen shows it ('Sharma Sir' for id 'sir')."""
+    try:
+        c = store.load_character(str(cid))
+        return str((c or {}).get("name") or "").strip() or str(cid).replace("_", " ").title()
+    except Exception:  # noqa: BLE001
+        return str(cid).replace("_", " ").title()
 
 
 def episode_sfx(ep: str) -> dict:
@@ -1048,6 +1301,7 @@ def episode_sfx(ep: str) -> dict:
             if r["sound"] and not S.is_builtin(r["sound"]) and r["sound"] not in lib and r["sound"] not in missing:
                 missing.append(r["sound"])
         shots.append({"id": s.get("id"), "n": n + 1, "speaker": s.get("speaker"),
+                      "speaker_name": _char_name(s.get("speaker")) if s.get("speaker") else None,
                       "dialogue": s.get("dialogue") if isinstance(s.get("dialogue"), str) else
                       (next(iter(s["dialogue"].values()), "") if isinstance(s.get("dialogue"), dict) else ""),
                       "sfx": rows})
@@ -1095,9 +1349,14 @@ def add_sfx(ep: str, shot_id: str, body: dict) -> dict:
     if bool(sid) == bool(name):
         raise SoundError(400, "Give a sound id or a built-in name")
     if sid:
-        check_sid(str(sid))
+        try:
+            check_sid(str(sid))
+        except SoundError:
+            raise unknown_sound(str(sid), status=400)
         if S.is_builtin(sid):
-            if not S.builtin_exists(sid, root()) or sid.split(".")[1] == "ambience":
+            if not S.builtin_exists(sid, root()):
+                raise unknown_sound(sid, "Built-in sound")
+            if sid.split(".")[1] == "ambience":
                 raise SoundError(404, f"Built-in sound '{sid}' cannot be added to a shot")
             g, n = sid.split(".")[1:]
             entry = {"name": n} if g in (genre, "synth") else {"sound": sid}
@@ -1105,14 +1364,16 @@ def add_sfx(ep: str, shot_id: str, body: dict) -> dict:
         else:
             e = S.get(sid, root())
             if e is None:
-                raise SoundError(404, f"Sound '{sid}' not found")
+                raise unknown_sound(sid)
             entry = {"sound": sid}
             dflt = float(e.get("gain_db") or 0.0)
     else:
         n = str(name)
         known = set((eng.rooted("presets", "load_preset")(genre).get("sfx") or {})) | set(eng.get("audio").SFX_TYPES)
         if n not in known:
-            raise SoundError(404, f"'{n}' is not a built-in sound of {genre}")
+            near = nearest_sound(n, genre, sorted(known))
+            raise SoundError(404, f"'{n}' is not a built-in sound of {genre}" + (
+                f". Did you mean '{near.get('id') or near['name']}'?" if near else ""), did_you_mean=near)
         entry = {"name": n}
         dflt = 0.0
     entry["at"] = at
@@ -1164,6 +1425,36 @@ def remove_sfx(ep: str, shot_id: str, i: int, expect: dict) -> dict:
     sfx.pop(i)
     out = _save_shot(ep, raw, idx, sfx)
     return {"shot": shot_id, "sfx": [_sfx_row(j, x, genre) for j, x in enumerate(sfx)], **out}
+
+
+def drop_missing_sound(ep: str, sid: str) -> dict:
+    """Take a sound that is NOT in My sounds any more (deleted, maybe past its 30 days) out of every shot of a
+    reel: the other way back besides Restore sound. Works on the raw file, because the reel cannot be loaded while
+    it names a missing sound. A sound that exists is refused (remove it per shot in Sounds > This reel)."""
+    store.check_slug(ep, "episode id")
+    check_sid(sid, builtin_ok=False)
+    if sid in (sl().load_index(root()).get("sounds") or {}):
+        raise SoundError(409, "This sound is in My sounds: remove it from its shots in Sounds > This reel")
+    p = store.episode_file(ep)
+    if not p:
+        raise store.NotFound(f"Episode '{ep}' not found")
+    raw = store.read_raw_file(p)
+    n = 0
+    for s in raw.get("shots") or []:
+        if isinstance(s, dict) and isinstance(s.get("sfx"), list):
+            keep = [x for x in s["sfx"] if not (isinstance(x, dict) and x.get("sound") == sid)]
+            n += len(s["sfx"]) - len(keep)
+            if keep:
+                s["sfx"] = keep
+            else:
+                s.pop("sfx")
+    if not n:
+        raise SoundError(404, f"This reel does not use the sound '{sid}'")
+    from . import director
+    warnings = store.save_episode(raw, ep)
+    director.kick(ep)
+    _usage_cache.clear()
+    return {"episode": ep, "sound": sid, "removed": n, "warnings": warnings}
 
 
 def cues(ep: str, variant: str = "uncensored") -> dict:

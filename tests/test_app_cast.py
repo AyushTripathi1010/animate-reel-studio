@@ -244,7 +244,10 @@ def test_usage_lists_reels_and_converted(client):
     write_wav(client.root / "converted" / "ep1" / "01_bunty.wav")
     u = client.get("/api/characters/bunty/usage").json()
     assert u == {"locked": False, "reels": [{"id": "ep1", "title": "Test", "source": "speaks", "lines": 1,
-                                             "converted": 1}]}
+                                             "converted": 1, "autopilot": False}]}
+    from app.api import records                                   # the Unlock confirm names only these reels
+    records.update_state(lambda st: st.setdefault("autopilot", {}).__setitem__("ep1", {"on": True}))
+    assert client.get("/api/characters/bunty/usage").json()["reels"][0]["autopilot"] is True
     assert client.get("/api/characters/riya/usage").json()["reels"][0]["source"] == "added"
 
 

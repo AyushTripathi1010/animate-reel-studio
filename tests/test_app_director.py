@@ -164,7 +164,7 @@ def test_failure_memo_blocks_retry_until_retry(ready):
     assert d["status"] == "failed" and d["message"].startswith("Your Mac ran out of graphics memory")
     assert director.tick(t + 60) == []                 # no automatic retry
     p = c.get("/api/episodes/ep1/pipeline").json()
-    assert p["sections"]["process"]["state"] == "error" and p["next"]["text"] == "Some lines failed: try again"
+    assert p["sections"]["process"]["state"] == "error" and p["next"]["text"] == "Clean & voice failed on some lines: try again"
     fw.set("fail_convert", False)
     r = c.post("/api/episodes/ep1/pipeline/retry", json={"stage": "process"})
     assert r.status_code == 200 and len(r.json()["started"]) == 1

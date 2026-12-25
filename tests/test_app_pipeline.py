@@ -86,7 +86,7 @@ def test_setup_broken(client, monkeypatch):
 def test_voice_missing_then_unlocked_then_record(client, fake_workers):
     p, s = P(client)
     assert s["setup"] == "done" and s["episode"] == "done" and s["cast"] == "ready"
-    assert p["next"]["text"] == "Make a voice for Bunty"
+    assert p["next"]["text"] == "Pick a voice for Bunty"
     assert s["record"] == "ready" and s["process"] == "locked"
     write_wav(client.root / "voices" / "bunty.wav")
     write_wav(client.root / "voices" / "pappu.wav")              # the same file: two speakers share a voice
@@ -95,7 +95,7 @@ def test_voice_missing_then_unlocked_then_record(client, fake_workers):
     assert "Bunty and Pappu share a voice" in p["autopilot"]["blockers"]
     write_wav(client.root / "voices" / "pappu.wav", freq=330)
     p, s = P(client)
-    assert p["next"]["text"] == "Lock the voices" and "Bunty's voice is not locked" in p["autopilot"]["blockers"]
+    assert p["next"]["text"] == "Lock all voices" and "Bunty's voice is not locked" in p["autopilot"]["blockers"]
     lock_voices(client, "bunty", "pappu")
     p, s = P(client)
     assert s["cast"] == "done" and p["next"]["section"] == "record" and p["next"]["text"] == "Record line 1 of 2"
@@ -115,7 +115,7 @@ def test_part_recorded_and_warned_take(client, fake_workers):
     assert client.post("/api/episodes/ep1/recordings/02_pappu/keep").status_code == 200
     p, s = P(client)
     assert s["record"] == "done" and p["sections"]["process"]["lines"]["02_pappu"]["raw"] == "accepted"
-    assert p["next"]["section"] == "process" and p["next"]["text"] == "Clean + convert 2 lines"
+    assert p["next"]["section"] == "process" and p["next"]["text"] == "Clean & voice 2 lines"
 
 
 def test_all_fresh_then_render_then_publish(client, fake_workers):
@@ -124,7 +124,7 @@ def test_all_fresh_then_render_then_publish(client, fake_workers):
     lock_voices(client, "bunty", "pappu")
     make_fresh("ep1")
     p, s = P(client)
-    assert s["process"] == "done" and s["render"] == "ready" and p["next"]["text"] == "Make the video"
+    assert s["process"] == "done" and s["render"] == "ready" and p["next"]["text"] == "Make video"
     assert render_now("ep1", ["uncensored"])["status"] == "done"
     p, s = P(client)
     assert s["render"] == "done" and s["publish"] == "ready" and p["next"]["section"] == "publish"
@@ -220,7 +220,7 @@ def test_dialogue_changed_video_stale_lines_fresh(client, fake_workers):
     ep["shots"][1]["dialogue"] = "Chill maar."
     client.put("/api/episodes/ep1", json=ep)
     p, s = P(client)
-    assert s["process"] == "done" and s["render"] == "stale" and p["next"]["text"] == "Update the video"
+    assert s["process"] == "done" and s["render"] == "stale" and p["next"]["text"] == "Update video"
 
 
 def test_failed_line_is_error(client, fake_workers):

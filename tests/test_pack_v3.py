@@ -570,7 +570,18 @@ def test_api_check_apply_slots_undo(real_client, tmp_path):
     r = c.post(f"/api/reels/{ep}/slots/drop", files=[("files", ("bg.jpg", _img("JPEG")))],
                data={"slot": "railway_waiting_room/bg"})
     assert r.status_code == 200 and r.json()["filled"][0]["status"] == "filled"
+    # the pack's own location lives in <root>/locations/_user: once imported, the engine (searching the data root,
+    # as in a render) can draw it, but its front picture is still missing: the shots wait for it (for_pictures),
+    # nothing is offered for review and a plain Apply leaves them; {only: [place]} switches them now
+    ups = c.get(f"/api/reels/{ep}/pack").json()["upgrades"]
+    pics = ups["for_pictures"]
+    assert ups["ready"] == []
+    assert [u["shot_no"] for u in pics] == [1, 2, 3, 4, 5] and {u["wanted"] for u in pics} == {"railway_waiting_room"}
     assert c.post(f"/api/reels/{ep}/upgrades/apply").json()["applied"] == 0
+    assert c.post(f"/api/reels/{ep}/upgrades/apply", json={"only": ["railway_waiting_room"]}).json()["applied"] == 5
+    ups = c.get(f"/api/reels/{ep}/pack").json()["upgrades"]
+    assert ups["ready"] == [] and ups["for_pictures"] == []
+    assert c.post(f"/api/reels/{ep}/upgrades/apply", json={"only": ["Bad Id!"]}).status_code in (400, 422)
     assert c.get("/api/packs/station_wali").json()["episodes"] == [ep]
     assert c.post("/api/packs/station_wali/undo").json()["ok"]
     assert c.get(f"/api/episodes/{ep}").status_code == 404

@@ -57,6 +57,8 @@ class Stub:
                       "peaks_url": f"/api/sounds/drafts/{'d' * 16}/peaks", "sound": None}
         self.drafts = [self.draft]
         self.save_status = 201
+        self.trash: list[dict] = []
+        self.missing: list[str] = []
 
     def __call__(self, method, path, kw):
         u = urlsplit(path)
@@ -90,6 +92,13 @@ class Stub:
             return ok({"sound": {"id": "slap", "name": body.get("name")}, "warnings": [], "messages": []}, 201)
         if p.startswith("/api/sounds/drafts/") and method == "GET":
             return ok(self.draft)
+        if p == "/api/sounds/trash":
+            return ok({"trash": self.trash, "days": 30})
+        if p.endswith("/restore") and method == "POST":
+            sid = p.split("/")[3]
+            self.trash = [t for t in self.trash if t["id"] != sid]
+            self.missing = [m for m in self.missing if m != sid]
+            return ok({"id": sid})
         if p == "/api/sounds/chappal-hit" and method == "GET":
             return ok({**self.rows[0], "used_in": [{"ep": "demo", "title": "Class Group Disaster",
                                                     "shots": ["03"]}]})
@@ -98,7 +107,7 @@ class Stub:
         if p.startswith("/api/sounds/") and method == "PATCH":
             return ok({"sound": self.rows[0]})
         if p.endswith("/sfx") and method == "GET":
-            return ok({"genre": "comedy", "sounds_missing": [], "shots": [
+            return ok({"genre": "comedy", "sounds_missing": list(self.missing), "shots": [
                 {"id": "01", "n": 1, "speaker": "Pappu", "dialogue": "Arre yaar", "sfx": [
                     {"i": 0, "kind": "sound", "sound": "chappal-hit", "name": None, "file": None,
                      "label": "Chappal hit", "at": 0.2, "gain_db": -3.0, "bake": "yes",
@@ -180,7 +189,9 @@ def test_episode_card_button_opens_this_reel(snd):
     assert d["name"] == "sounds" and d["view"] == "reel" and d["ep"] == "demo"
     assert at.session_state["snd_view"] == "This reel"
     assert "snd_shot_01" in keys(at._tree)
-    assert '01 · Pappu: &quot;Arre yaar&quot;' in html(at) or '01 · Pappu: "Arre yaar"' in html(at)
+    h = html(at)
+    assert 'Shot 1 · Pappu: &quot;Arre yaar&quot;' in h or 'Shot 1 · Pappu: "Arre yaar"' in h
+    assert "snd-shot\">01 " not in h          # never the internal shot id
     # + Add sound -> Library with the shot preset
     button(at, "snd_addto_02").click().run()
     ok(at)
@@ -221,7 +232,7 @@ def test_delete_shows_used_in_and_forces(snd):
     ok(at)
     assert at.session_state["dialog"]["name"] == "sound_delete"
     h = html(at)
-    assert "Used in: Class Group Disaster (shots 03)" in h
+    assert "Used in: Class Group Disaster (shot 3)" in h and "03" not in h.split("Used in:")[1][:80]
     b = button(at, "snd_del_go")
     assert b.label == "Delete anyway"
     b.click().run()
@@ -296,7 +307,7 @@ def test_recorder_component_keeps_processing_off():
 def test_video_card_shows_the_cue_count(snd):
     at, _, stub = snd("done")
     ok(at)
-    assert "2 sounds to add in the app" in html(at)
+    assert "2 copied sounds to add in the Instagram or YouTube editor" in html(at)
     assert stub.find("GET", "/api/episodes/demo/cues")
 
 

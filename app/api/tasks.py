@@ -500,10 +500,13 @@ def render_job(ep_id: str, variants: list[str], audio: str = "converted", force:
                 outputs[v]["checklist"] = rep.get("summary")
             except Exception as e:  # noqa: BLE001
                 job.log(f"{v}: checklist not run: {type(e).__name__}: {e}")
-        msg = f"Video ready ({', '.join(made)})" if made else "Video already up to date"
+        # the owner's words: the "clean" file is the beeped version (step 4 "Clean & voice" is noise removal)
+        word = {"clean": "beeped"}
+        msg = f"Video ready ({', '.join(word.get(v, v) for v in made)})" if made else "Video already up to date"
         ncues = max([int((o.get("info") or {}).get("cue_count") or 0) for o in outputs.values()] or [0])
         if ncues:
-            msg += f" · {ncues} sound{'s' if ncues != 1 else ''} to add in the app"
+            msg += (f" · {ncues} copied sound{'s' if ncues != 1 else ''} to add in the Instagram or YouTube "
+                    "editor (Cue sheet)")
         return {"message": msg, "outputs": outputs}
     return run
 

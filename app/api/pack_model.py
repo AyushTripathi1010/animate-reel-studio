@@ -1139,8 +1139,9 @@ def norm_image(img: dict, layer: str, lid: str, ctx: Ctx, where: str) -> dict:
         out["alpha"] = False
     else:
         out["alpha"] = True
-        plain = re.sub(r"(#?00ff00|pure|flat|chroma|key|screen|background)\W*(#?00ff00|green)\b|green\W*(screen|"
-                       r"background|chroma)", " ", prompt.lower())
+        # "pure flat #00FF00 green", "#00FF00 green", "green screen": the key colour itself, not green things
+        plain = re.sub(r"(?:(?:#?00ff00|pure|flat|plain|solid|chroma|key|screen|background)\W*)+(?:#?00ff00|green)\b"
+                       r"|green\W*(screen|background|chroma)", " ", prompt.lower())
         green = re.search(r"\b(foliage|grass|green|leaf|leaves|tree|trees|jungle|forest|bush|bushes|plant|plants|"
                           r"vine|vines|moss|branch|branches)\b", plain)
         ch = V.canon_hex(img.get("chroma")) if img.get("chroma") else None

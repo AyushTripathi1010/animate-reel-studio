@@ -5,6 +5,7 @@ Pure reads + small records; the Director (director.py) acts on `decide()`. JSON 
 from __future__ import annotations
 
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -343,10 +344,48 @@ def _sounds_sha(data: dict) -> str | None:
         return None
 
 
+_PIC_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+
+
+def _pictures_sha(data: dict) -> str | None:
+    """The pack places and objects an episode uses (locations/_user/<id>.yaml + assets/locations/<id>/*.png,
+    props/_user/<id>.yaml + assets/props/<id>.png): a new or replaced pack picture makes the video out of date
+    (Update video). None for reels that use none, so their old render records (no such key) still match."""
+    words: set[str] = set()
+
+    def walk(x):
+        if isinstance(x, str):
+            if _PIC_ID.match(x):
+                words.add(x)
+        elif isinstance(x, dict):
+            for v in x.values():
+                walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+    walk(data.get("shots") or [])
+    root = Path(settings.root)
+    parts = []
+    for w in sorted(words):
+        for doc, files in ((root / "locations" / "_user" / f"{w}.yaml",
+                            sorted((root / "assets" / "locations" / w).glob("*.png"))),
+                           (root / "props" / "_user" / f"{w}.yaml", [root / "assets" / "props" / f"{w}.png"])):
+            if not doc.is_file():
+                continue
+            for f in [doc, *files]:
+                try:
+                    stt = f.stat()
+                    parts.append((str(f.relative_to(root)), stt.st_size, stt.st_mtime_ns))
+                except (OSError, ValueError):
+                    pass
+    return hash_obj(parts)[:16] if parts else None
+
+
 def render_expect(data: dict, audio: dict[str, str | None], audio_kind: str = "converted") -> dict:
     """{variant: fingerprint} for the variants this episode wants."""
     base = {"chars_sha": _chars_sha(data), "preset_sha": _preset_sha(data), "renderer_v": _renderer_v(),
-            "audio": dict(audio), "audio_kind": audio_kind, "sounds_sha": _sounds_sha(data)}
+            "audio": dict(audio), "audio_kind": audio_kind, "sounds_sha": _sounds_sha(data),
+            "pictures_sha": _pictures_sha(data)}
     out = {}
     for v in store.VARIANTS:
         ep_data = data if v == "clean" else _strip_beeps(data)
@@ -354,7 +393,16 @@ def render_expect(data: dict, audio: dict[str, str | None], audio_kind: str = "c
     return out
 
 
-RENDER_KEYS = ("episode_sha", "chars_sha", "preset_sha", "audio", "audio_kind", "renderer_v", "sounds_sha")
+def render_summary(variants: list[str]) -> str:
+    """'Up to date', or 'Up to date · uncensored + beeped' when there are two versions (one plain version is just
+    the video: calling it 'uncensored' made a reel with no beeped words sound censored somewhere)."""
+    if len(variants) < 2:
+        return "Up to date"
+    return "Up to date · " + " + ".join({"clean": "beeped"}.get(v, v) for v in variants)
+
+
+RENDER_KEYS = ("episode_sha", "chars_sha", "preset_sha", "audio", "audio_kind", "renderer_v", "sounds_sha",
+               "pictures_sha")
 
 
 def render_matches(rec: dict | None, exp: dict) -> bool:
@@ -418,6 +466,24 @@ def _reel_fields(ep: str, data: dict | None) -> dict:
         return {"domain": None, "domain_label": None, "has_notes": False, "brief": None}
 
 
+def _missing_sounds(ep: str, sids: list[str]) -> list[dict]:
+    """[{id, name, shots: [3], can_restore, days_left}] for the deleted sounds a reel still uses."""
+    if not sids:
+        return []
+    try:
+        from . import sounds
+        gone = {r["id"]: r for r in sounds.trash()}
+    except Exception:  # noqa: BLE001
+        gone = {}
+    out = []
+    for sid in sids:
+        r = gone.get(sid) or {}
+        shots = [n for u in r.get("used_in") or [] if u.get("ep") == ep for n in u.get("shot_n") or []]
+        out.append({"id": sid, "name": r.get("name") or sid, "shots": shots, "in_trash": bool(r),
+                    "can_restore": bool(r.get("can_restore")), "days_left": r.get("days_left")})
+    return out
+
+
 def analyse(ep: str | None, now: float | None = None, ctx: Ctx | None = None) -> dict:
     """Everything the cards and the Director need (internal shape; compute() turns it into the API JSON)."""
     now = time.time() if now is None else now
@@ -433,6 +499,15 @@ def analyse(ep: str | None, now: float | None = None, ctx: Ctx | None = None) ->
         except Exception as e:  # noqa: BLE001
             A["errors"] = [str(e).splitlines()[0]]
             A["exists"] = True
+            # a reel that only fails because it uses a deleted sound: keep its title and lines on screen (the
+            # Story card offers Restore sound); every later step stays locked as for any script problem
+            sids = store.missing_sound_ids(str(e))
+            if sids:
+                try:
+                    A["view"] = store.load_episode_without_sounds(ep, sids)
+                    A["missing_sounds"] = sids
+                except Exception:  # noqa: BLE001
+                    A.pop("view", None)
     data = A["data"]
     if data is not None:
         try:
@@ -659,14 +734,16 @@ def _sections(A: dict, lite: bool) -> dict:
                         "lines": 0, "errors": [], "summary": None, "domain": None, "domain_label": None,
                         "has_notes": False, "brief": None}
     else:
-        n = len(lines)
+        view = data if data is not None else A.get("view")
+        n = len(lines) if data is not None else len(store.spoken_shots(view)) if view else 0
         state = "error" if A["errors"] else ("ready" if n == 0 else "done")
-        title = (data or {}).get("title") or ep
-        S["episode"] = {"state": state, "id": ep, "title": title, "genre": (data or {}).get("genre"), "lines": n,
+        title = (view or {}).get("title") or ep
+        S["episode"] = {"state": state, "id": ep, "title": title, "genre": (view or {}).get("genre"), "lines": n,
                         "errors": A["errors"],
-                        "summary": f"{title} · {_plural(n, 'line')}" + (f" · {data.get('genre')}" if data and
-                                                                         data.get("genre") else ""),
-                        **_reel_fields(ep, data)}
+                        "missing_sounds": _missing_sounds(ep, A.get("missing_sounds") or []),
+                        "summary": f"{title} · {_plural(n, 'line')}" + (f" · {view.get('genre')}" if view and
+                                                                         view.get("genre") else ""),
+                        **_reel_fields(ep, view)}
     ep_done = S["episode"]["state"] == "done"
 
     # cast (only speakers count; with no lines yet the card is open so voices can be picked early)
@@ -723,7 +800,7 @@ def _sections(A: dict, lite: bool) -> dict:
     todo_p = [l for l in usable if l["clean"] != "fresh" or l["voice"] != "fresh"]
     if job:  # first: a running job always shows (with its Stop button), even if a card above is not done
         pstate = "running"
-    elif not cast_done or not usable and not fresh:
+    elif not usable and not fresh:
         pstate = "locked"
     elif failed:
         pstate = "error"
@@ -732,9 +809,15 @@ def _sections(A: dict, lite: bool) -> dict:
     elif todo_p:
         pstate = "waiting" if auto_p else ("stale" if any(l["voice"] == "stale" for l in todo_p) else "ready")
     elif any(l["raw"] in ("missing", "warn") for l in lines):
-        pstate = "waiting"
+        # every usable take is voiced; the rest waits for a take (or a Keep this take). With Autopilot off nothing
+        # starts by itself: the step waits for step 3, it is not "starting soon"
+        pstate = "waiting" if auto_p else "locked"
     else:
         pstate = "done"
+    if not cast_done and pstate not in ("running", "done"):
+        # work is waiting for the voices to be locked again. A finished step stays done: unlocking a voice
+        # changes nothing by itself, so the voiced lines and the video stay reachable.
+        pstate = "locked"
     left_conv = sum(1 for l in usable if l["voice"] != "fresh")
     left_clean = sum(1 for l in usable if l["clean"] != "fresh")
     eta = (int(left_conv * SECONDS_PER_CONVERT + left_clean * SECONDS_PER_CLEAN) or None) \
@@ -751,8 +834,8 @@ def _sections(A: dict, lite: bool) -> dict:
                     "error": (failed[0]["error"] or "Failed") if failed else None,
                     "lines": {l["id"]: {"raw": l["raw"], "clean": l["clean"], "voice": l["voice"],
                                         "error": l["error"], "style": l["style"], "voice_style": l["voice_style"],
-                                        "audio": _audio_tags(ep, l)}
-                              for l in lines},
+                                        "n": i, "speaker": l["speaker"], "audio": _audio_tags(ep, l)}
+                              for i, l in enumerate(lines, 1)},
                     "summary": f"{_plural(fresh, 'line')} in character voice" if pstate == "done" else None}
 
     # render
@@ -775,6 +858,9 @@ def _sections(A: dict, lite: bool) -> dict:
             vstate = "stale" if any(A["videos"][v]["exists"] for v in A["stale_variants"]) else "ready"
     else:
         vstate = "done"
+    if not cast_done and vstate not in ("running", "done", "locked"):
+        # cannot be made again until the voices are locked; an existing video stays watchable (out of date)
+        vstate = "stale" if any(A["videos"][v]["exists"] for v in A["variants"]) else "locked"
     vids = A["videos"]
     S["render"] = {"state": vstate, "auto": bool(ap["render"]), "job": rjob["id"] if rjob else None,
                    "progress": rjob.get("progress") if rjob else None, "message": rjob.get("message") if rjob else None,
@@ -782,7 +868,7 @@ def _sections(A: dict, lite: bool) -> dict:
                    "videos": vids, "wanted": A["variants"], "stale": A["stale_variants"], "changed": A["changed"],
                    "has_beeps": has_beeps(data) if data else False, "paused": vstate == "paused",
                    "error": rfailed.get("error") if rfailed_now else None,
-                   "summary": ("Up to date · " + " + ".join(A["variants"])) if vstate == "done" else None}
+                   "summary": render_summary(A["variants"]) if vstate == "done" else None}
 
     # publish
     pub = {"state": "ready" if vstate == "done" else "locked"}
@@ -826,8 +912,15 @@ def _next_text(name: str, S: dict) -> str:
         if not s.get("id"):
             return "New reel"
         if state == "error":
+            gone = s.get("missing_sounds") or []
+            if gone and any(g.get("can_restore") for g in gone):
+                return (f"Restore the deleted sound {gone[0]['name']}" if len(gone) == 1 else
+                        f"Restore {len(gone)} deleted sounds")
+            if gone:
+                return (f"Remove the deleted sound {gone[0]['name']} from this reel" if len(gone) == 1 else
+                        f"Remove {len(gone)} deleted sounds from this reel")
             return f"Fix the script ({_plural(len(s.get('errors') or []), 'problem')})"
-        return "Paste the script"
+        return "Paste a script"
     if name == "cast":
         chars = [c for c in s.get("chars") or [] if c.get("speaks", True)]
         if state == "error" and s.get("shared"):
@@ -838,8 +931,8 @@ def _next_text(name: str, S: dict) -> str:
             return f"Working: making {c['name']}'s voice" if c else "Working: making voices"
         c = next((c for c in chars if not c["has_voice"] and not c.get("job")), None)
         if c:
-            return f"Make a voice for {c['name']}"
-        return "Lock the voices"
+            return f"Pick a voice for {c['name']}"
+        return "Lock all voices"
     if name == "record":
         lid = s.get("next_line")
         i, n = s.get("next_index"), s.get("total")
@@ -851,20 +944,20 @@ def _next_text(name: str, S: dict) -> str:
         todo = s.get("todo") or 0
         if state == "running":
             eta = s.get("eta_s")
-            return "Working: cleaning + converting" + (f" (~{eta} s)" if eta else "")
+            return "Working: Clean & voice" + (f" (~{eta} s left)" if eta else "")
         if state == "waiting":
             if s.get("starts_in_s") is not None:
-                return f"Converting starts in {int(round(s['starts_in_s']))} s"
-            return "Waiting for takes"
+                return f"Clean & voice starts in {int(round(s['starts_in_s']))} s"
+            return "Clean & voice waits for the rest of the takes"
         if state == "error":
-            return "Some lines failed: try again"
+            return "Clean & voice failed on some lines: try again"
         if state == "paused":
-            return "Paused: resume cleaning + converting"
+            return "Paused: resume Clean & voice"
         if state == "stale":
             return f"Redo {_plural(s.get('todo_voice') or todo, 'changed line')}"
         if not s.get("todo_voice", todo):  # voices already fresh (e.g. converted before the clean step)
             return f"Clean {_plural(todo, 'take')}"
-        return f"Clean + convert {_plural(todo, 'line')}"
+        return f"Clean & voice {_plural(todo, 'line')}"
     if name == "render":
         if state == "running":
             return "Working: making the video"
@@ -876,12 +969,12 @@ def _next_text(name: str, S: dict) -> str:
             return "Paused: resume the video"
         if state == "stale":
             k = len(s.get("changed") or [])
-            return "Update the video" + (f" ({_plural(k, 'line')} changed)" if k else "")
-        return "Make the video"
+            return "Update video" + (f" ({_plural(k, 'line')} changed)" if k else "")
+        return "Make video"
     return "Download and post"
 
 
-SHORT_WARN = {"silent": "too quiet", "clipped": "too loud", "too_short": "too short", "too_long": "too long",
+SHORT_WARN = {"silent": "almost silent", "clipped": "too loud", "too_short": "too short", "too_long": "too long",
               "noisy": "mostly noise", "unreadable": "unreadable"}
 
 

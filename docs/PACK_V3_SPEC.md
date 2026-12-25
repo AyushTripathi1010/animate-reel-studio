@@ -52,7 +52,7 @@ image slots), `pack_images.py` + `pack_image_worker.py` (images), `tools/export_
 
 | # | Rule (final) |
 |---|---|
-| R1 | Chanakya before G15: the importer writes `character_defs: {chanakya: <stand-in v2 look from catalog parts>}` into every episode that uses him, records the upgrade "remove the stand-in when `characters/chanakya.yaml` exists" (`unset character_defs.chanakya`), never writes `characters/chanakya.yaml`, and the Reel card shows "chanakya: temporary look". Item I `R07`. |
+| R1 | Chanakya before G15: the importer writes `character_defs: {chanakya: <stand-in v2 look from catalog parts>}` into every episode that uses him, records the upgrade "remove the stand-in when `characters/chanakya.yaml` exists" (`unset character_defs.chanakya`), never writes `characters/chanakya.yaml`, and the Story card shows "Chanakya has a temporary look until the app can draw the one the pack asked for". Item I `R07`. |
 | R2 | All v3 per-reel data is stored in **`episodes/<ep>.pack.yaml`** (pack id, key, language, hash, twins, series, part, stand-ins, temporary looks, background people, line meta (`lang`, `say`), upgrades). The `reels.py` sidecar `<ep>.reel.yaml` keeps its schema (domain, extras). `.pack.yaml` is a store sidecar suffix and is deleted with the episode. |
 | R3 | Roster origin and guest flags live in `packs/<pack_id>/import.json` (characters created by the pack) and `roster/guests.yaml` (`{guests: {id: {pack, scope, auto}}}`); `roster/roster.yaml` keeps role + tags only. |
 | R4 | Publish keeps **caption and hashtags** only. `publish.title` becomes the caption's first line (blank line, then the caption). `cover`, `pinned_comment`, `credits` are ignored (I `S03`). |
@@ -93,7 +93,7 @@ image slots), `pack_images.py` + `pack_image_worker.py` (images), `tools/export_
 | O5 | `music:` is `preset` (default) \| `none` \| `{instrument, volume}`. |
 | O6 | `ending: loop` is dropped (`resolve` \| `cliffhanger`); `ambience` is one of the catalog list (planned G11). |
 | O7 | Colour resolution: palette role -> catalog colour name -> hex -> default. |
-| O8 | Upgrades are offered automatically: the Reel card shows "Upgrades ready" when the engine can draw a recorded upgrade (feature present and the trial episode adds no error or warning); one click applies all ready ones. `slow-push` maps to `slow-zoom`. |
+| O8 | Upgrades are applied by themselves where that is safe, and offered otherwise. Right after an import every upgrade the engine can already draw is applied (`pack_apply.settle_upgrades`: the pack's own new props and places exist only once it is written, so the plan had to use stand-ins), except for a place or prop of the pack that still has an empty picture slot: its stand-in stays until the **last** picture of that place / prop is uploaded (`POST /api/reels/{ep}/slots/drop` then applies its upgrades and returns them as `switched`). `GET /api/reels/{ep}/pack` reports those as `upgrades.for_pictures` (never as `ready`); the Pack pictures dialog offers **No image AI? Use this place now** (`POST /api/reels/{ep}/upgrades/apply` with `{only: [id]}`) to switch them at once. Whatever is left and ready (for example a G-stage feature that shipped later) shows on the Story card's From the pack row as **Review pack changes · N** (N = the changes as listed, one per kind of change); it lists each change in plain words (shots, from what to what) and **Apply these changes** applies all ready ones except places / props waiting for pictures. Pack pictures count in the render fingerprint (`pictures_sha`), so a new or replaced picture makes the video out of date. `slow-push` maps to `slow-zoom`. |
 | O9 | An unknown speaker id becomes an auto guest (W `R01g`): a new character with the default look and role Guest. |
 | O10 | Before G9 a pack location renders as its `fallback` (transport places fall back to `plain` tinted by the palette when no better match); the report says "drawn as X until G9". |
 | O11 | Updating an imported reel keeps takes: a take follows its line (same speaker + same text) to the new line id with a two-phase rename; takes of removed lines move to `raw/<ep>/.orphans/`. |
@@ -107,12 +107,13 @@ API (final, 127.0.0.1 only): `GET /api/pack-kit/{paste|short|prompt|catalog|fix_
 `POST /api/packs/check` (`{text, pending_id?, into?}`), `POST /api/packs/check-zip`, `GET /api/packs/pending/{id}`,
 `POST /api/packs/apply` (`{pending_id, mode: new|update, reels?, voices?}`), `POST /api/packs/{pack_id}/undo`,
 `GET /api/packs/{pack_id}`, `GET /api/reels/{ep}/pack`, `GET /api/reels/{ep}/slots`, `POST /api/reels/{ep}/slots/drop`
-(`files[]`, optional `slot`), `POST /api/reels/{ep}/upgrades/apply`. `POST /api/episodes/import-pack` forwards a v3
+(`files[]`, optional `slot`), `POST /api/reels/{ep}/upgrades/apply` (optional `{only: [place or prop id]}`). `POST /api/episodes/import-pack` forwards a v3
 zip to the checker (nothing written until Apply); v1 / v2 episode packs import as before. `API_VERSION` = 3.
 
-UI (final): New reel has two tabs, Blank and From AI (Copy prompt -> paste the answer -> Check -> result panel ->
-Apply). The Reel card has Paste pack (optionally "Into this reel"), Import pack (zip; a v3 zip shows the same result
-panel), an Images chip (slots with prompt, size and uploader; multi-file drop), "Upgrades ready" and the temporary
+UI (final): New reel has two tabs, Blank and From AI (Step 1 Copy the prompt -> Step 2 paste the answer, Check the
+pack -> Step 3 result panel -> Create the reel). The Story card has Paste AI pack and Import pack file; both fill THIS
+reel (`into` on `/api/packs/check`, `/api/packs/check-zip` and `new_id` on `/api/episodes/import-pack`; a v3 zip shows
+the same result panel, then Fill this reel with the pack), an Images chip (slots with prompt, size and uploader; multi-file drop), "Upgrades ready" and the temporary
 look note. The result panel shows the status, the counts, new characters with their proposed voices, new locations
 with their fallback, empty image slots, upgrades, a Details expander, Copy fix request, the pack-id choice on a
 clash, and Apply / Apply n of m.
@@ -283,7 +284,7 @@ any-name.zip                       (one wrapping folder is unwrapped, as today)
 
 | Situation | How |
 |---|---|
-| The AI can make images (ChatGPT, Gemini) | The user downloads them and either (a) uploads each onto its **slot** in the Studio (Reel card → Images), or (b) zips them as `images/<location_id>/<layer>.png` (an **image top-up zip**: a zip with only `images/` is matched to the open reel's pack and fills slots). |
+| The AI can make images (ChatGPT, Gemini) | The user downloads them and either (a) uploads each onto its **slot** in the Studio (Story card → Images), or (b) zips them as `images/<location_id>/<layer>.png` (an **image top-up zip**: a zip with only `images/` is matched to the open reel's pack and fills slots). |
 | Text-only AI | The pack still names every image with its exact prompt (section 6.6). Slots stay empty; the location renders from its stand-in pieces or its `fallback` (S8). |
 | AI gives URLs or base64 | Ignored (W `A06`). The Studio never downloads anything and never decodes base64 from a pack. |
 
@@ -1165,7 +1166,7 @@ sounds): a pack refers to library sounds by id; new sounds are added only in the
   * sidecar `domain`/`extras` are updated from the pack; the user's later edits win when they differ from the last
     import (same hash rule);
   * characters, locations, props: 12.2.
-* **Import into the open reel** (Reel card → Import pack / Paste pack, `new_id = ep`): the pack must resolve to
+* **Import into the open reel** (Story card → Import pack file / Paste AI pack, `new_id = ep`): the pack must resolve to
   exactly one reel (else the dialog asks which reel key); the reel's existing lines are replaced only with "Replace
   lines" ticked (CAST_SPEC 8.3), using the take-keeping rule above; the sidecar gets `pack:`.
 * A reel deleted by the user and the pack imported again → created fresh.
@@ -1181,14 +1182,14 @@ content changed (12.3). The dialog shows the attempt number.
 Every substitution caused by a **planned** value (and every fallback of a new location/prop) is recorded:
 `{reel, path: "shots[3].background", wanted: "metro_coach", used: "street", reason: "planned:G9"}` in the reel sidecar
 `upgrades` and in `import.json`. On each catalog change (live catalog version differs from the one in `import.json`)
-the Studio re-checks upgrades: those now ready are listed on the Reel card ("3 upgrades ready: metro_coach,
+the Studio re-checks upgrades: those now ready are listed on the Story card ("3 upgrades ready: metro_coach,
 hold-rail, ...") with one **Upgrade** button that rewrites the affected keys in the raw episode/character files (the
 user's later edits to those keys win: a key whose current value differs from `used` is skipped). Rendered videos are
 marked stale by the existing fingerprint.
 
 ### 12.6 Undo
 
-**Undo import** (Reel card menu, only for the last import of a pack): deletes every file in `import.json.created` whose
+**Undo import** (Story card menu, only for the last import of a pack): deletes every file in `import.json.created` whose
 sha256 is unchanged and restores `updated` files from `packs/<pack_id>/backup/`. Takes recorded after the import are
 moved to `raw/<ep>/.orphans/`, never deleted. Characters used by another reel are kept.
 
@@ -1262,16 +1263,16 @@ If you no longer have the pack in this chat, ask me to paste it.
 | 1 | Studio header → **+ New reel** → tab **From AI** → **Copy AI prompt** (or open `pack_kit/PASTE_INTO_AI.md`) | copies the live kit (optionally with the chosen domain + cast) | 2 |
 | 2 | Any AI chat | paste the kit, then the script or idea under `MY REEL:`; answer at most 3 questions if the AI asks | paste |
 | 3 | AI chat | press the message's **Copy** button (or copy the code block) | 1 |
-| 4 | Studio, same tab | paste into **Paste pack** → checked automatically (dry run) → result panel: `2 reels · 1 new character · 1 new location · 3 fixes · 1 warning · 0 errors` | paste |
+| 4 | Studio, same tab | paste into the **From AI** tab and press **Check the pack** → (dry run) → result panel: `2 reels · 1 new character · 1 new location · 3 fixes · 1 warning · 0 errors` | paste |
 | 5 | if errors | **Copy fix request** → paste into the same chat → copy the answer → paste again (merges as a patch) → repeat | 3 per round |
-| 6 | **Apply** | reels, characters, roster, voices (proposed), locations, slots are created; the first reel opens | 1 |
-| 7 | Reel card → **Images** (only when slots exist) | each slot shows the prompt (Copy) and size; drop the generated image, or skip (stand-in renders) | optional |
+| 6 | **Create the reel** (New reel) / **Fill this reel with the pack** (Story card) | reels, characters, roster, voices (proposed), locations, slots are created; the first reel opens | 1 |
+| 7 | Story card → **Images** (only when slots exist) | each slot shows the prompt (Copy) and size; drop the generated image, or skip (stand-in renders) | optional |
 | 8 | Voices card | new characters already have a proposed voice: listen, **Lock** | 1 per new character |
 | 9 | Record card | record the lines (existing flow; `say` guide and direction shown per line) | — |
 | 10 | Autopilot | clean, convert, render, direction check (existing) | 0-1 |
 | 11 | Post card | caption, hashtags, cover prefilled from the pack | — |
 
-A zip from the AI (or the user's zip with images) goes into the **Import pack** uploader in the same tab (step 4).
+A zip from the AI (or the user's zip with images) goes into the **Or upload a pack .zip** uploader in the same tab (step 4).
 
 ### 14.2 UI (fits the single-page arrow flow; no instruction paragraphs)
 
@@ -1280,9 +1281,9 @@ A zip from the AI (or the user's zip with images) goes into the **Import pack** 
   include warnings toggle).
 * Result panel: one line of counts; then collapsible lists Errors (red), Fixes, Warnings, Not available yet; each item
   one line.
-* Reel card: `Images` chip when the reel's locations have empty slots (`n empty`), opening a dialog with one row per
-  slot (preview, prompt `st.code` with copy, size, uploader); `Upgrades ready` chip (12.5); `Paste pack` next to
-  `Import pack` (into this reel).
+* Story card: `Images` chip when the reel's locations have empty slots (`n empty`), opening a dialog with one row per
+  slot (preview, prompt `st.code` with copy, size, uploader); `Upgrades ready` chip (12.5); `Paste AI pack` next to
+  `Import pack file` (into this reel).
 
 ### 14.3 API (new, all under the existing app, 127.0.0.1 only)
 
@@ -1504,7 +1505,7 @@ shots:
 ```
 
 Today (before G9): `location` → `background: street` (the fallback), `hold-rail` → `none`, `chair: seat` → `stool`;
-six upgrades recorded (I `R05`). After G9 the Reel card shows "Upgrades ready" and one click switches to the real coach.
+six upgrades recorded (I `R05`). After G9 the Story card shows "Review pack changes" and one click switches to the real coach.
 
 ### S4 New characters invented for the reel (office friends playing Uno)
 
@@ -1767,7 +1768,7 @@ locations/mars_base.yaml with pieces").
 ### S8 The AI cannot make images (text-only)
 
 Same as S6 but the bundle comes from a text-only chat. The `image.prompt` texts are in the pack; slots
-`railway_waiting_room/bg` and `/fg` are **empty** (I `A01`). The Reel card shows `Images · 2 empty`; each slot row has
+`railway_waiting_room/bg` and `/fg` are **empty** (I `A01`). The Story card shows `Images · 2 empty`; each slot row has
 the prompt (Copy), the size and an uploader. Until an image arrives the layer draws its stand-in pieces (after G9) or
 the location falls back to `abandoned-house` (before G9). Uploading later re-renders automatically (fingerprint).
 
