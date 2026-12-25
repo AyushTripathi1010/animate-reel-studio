@@ -711,11 +711,13 @@ def _scaled_move(move, reach):
     return camera.scaled(move, reach)
 
 
-AIM_SKIP = ("wide", "pov", "ecu", "insert")   # S3: a wide frames the room, a POV its mask, an ECU / insert its
-#                                               detail: their pushes keep the solver's centre (no eye line rule)
+AIM_SKIP = ("wide", "full", "pov", "ecu", "insert")   # S3: a wide frames the room, a full the whole figure (its
+#   eyes sit near the top fifth of a 9:16 frame by nature), a POV its mask, an ECU / insert its detail: their pushes
+#   keep the solver's centre and rest frame (no eye line rule, no pull-back)
 AIM_BLEND = (1.0, .75, .5, .25)
-AIM_EYE_MARGIN = .01            # S3: the aim lands the eye line this far inside EYE_BAND (an acted head bob stays in)
-AIM_PULL_STEP, AIM_PULL_MIN = .03, .79     # S3: the rest frame pulls back in these steps until the aim fits
+AIM_EYE_MARGIN = .01            # S3: the aim lands the eye line this far inside EYE_BAND (a head bob stays in)
+AIM_PULL_STEP, AIM_PULL_MIN = .03, .85     # S3: the rest frame pulls back in these steps until the aim fits
+#   (at most 15 % wider, and only while the size band holds: a written close-up stays a close-up)
 AIM_REACH = (.8, .6, .4)        # S3: ... then (still short, at the size band's floor) the move is shortened
 
 

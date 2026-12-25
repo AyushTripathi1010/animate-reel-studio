@@ -198,13 +198,17 @@ episode: `push-in`, `slow-push`, `slow-zoom` and `pull-out` settle (a sine ease-
 already moving on the cut, landing at rest at the end of the shot. A `static` camera drifts by the genre's `drift_px`
 (pixels at 1080 wide, on slow 0.1-0.3 Hz curves; a shot too short for those curves to travel `drift_px` sideways gets
 one eased sweep of `drift_px` across the shot instead), except on a `beat: scare` shot and the shot before it, which
-keep a true lock-off. On a face-framed shot (not `wide`, `pov`, `ecu` or `insert`) a push, a punch-in or a pull-out
-zooms about the focus face instead of the framing's subject point: the faces' centre stays put and the subject's eye
-line ends the move 30-40 % of the frame from the top (aimed 1 % inside that band; it moves towards the band when it
-rests outside it). The face never gets less room in the safe box than the framing's own centre gives it: when the
-safe box leaves the aim no room (a close-up's face top rests at the safe box's top, so its eyes cannot rise), the
-framing widens the rest frame a little (down to 79 %, inside the size band) and, at the band's floor, shortens the
-move (reported as a move fit). No two shots in a row get the same kind of move by default (`push-in`, `slow-push` and
+keep a true lock-off. On a face-framed shot (not `wide`, `full`, `pov`, `ecu` or `insert`: a full shot frames the
+whole figure, whose eyes sit near the top fifth of a 9:16 frame, so its push keeps the framing's centre and rest
+frame) a push, a punch-in or a pull-out zooms about the focus face instead of the framing's subject point: the faces'
+centre stays put and the subject's eye line ends the move 30-40 % of the frame from the top (aimed 1 % inside that
+band; it moves towards the band when it rests outside it). The face never gets less room in the safe box than the
+framing's own centre gives it: when the safe box leaves the aim no room (a close-up's face top rests at the safe
+box's top, so its eyes cannot rise), the framing widens the rest frame a little (at most 15 %, inside the size band)
+and, at the band's floor, shortens the move (reported as a move fit); when it leaves the aimed centre no room at all,
+the move keeps the framing's centre and the widening and shortening alone land the eye line. The direction report's
+shot sizes list the aim of every such move (`aim`: planned end-of-move eye line, the rest frame's pull and whether
+the centre was aimed). No two shots in a row get the same kind of move by default (`push-in`, `slow-push` and
 `slow-zoom` count as one kind, the pans as another): a shot without `camera:` whose genre default move (for example
 horror's `slow-zoom`) repeats the previous shot's kind is a gentle `pull-out` (amount 0.06) instead (a repeated shake
 becomes a `punch-in`, any other repeat `static`), and the reel-pack auto-shotter applies the same rule to its own

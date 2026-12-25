@@ -843,6 +843,11 @@ def check_shot_sizes(tel, ds):
         if fit:
             # the solver shortened the camera move to keep the band (framing.solve)
             it["move_fit"] = fit
+        aim = (frs[0].get("cam") or {}).get("aim")
+        if aim:
+            # S3 (craft_version 2): the aimed move's planned end-of-move eye line, the rest frame's pull and whether
+            # the zoom centre was aimed at the face (False: the safe box left it no room, the framing's centre kept)
+            it["aim"] = aim
         items.append(it)
     if not n_cam:
         return _item("shot_sizes", "Shot sizes meet their bands (S5)", "info", {"camera_shots": 0},

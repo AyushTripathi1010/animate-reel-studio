@@ -36,7 +36,8 @@ otherwise, and `with_craft` then returns the spec untouched, so every older reel
   as a main move. It is off on a `beat: scare` shot and on the shot before one (a true lock-off before the scare);
 - aimed pushes: `aim` asks the framing solver (engine/framing.py) to zoom about the focus face, with the subject's
   eye line ending the move at 30-40 % of the frame from the top (EYE_BAND; the solver widens the rest frame or
-  shortens the move when the safe box leaves no room).
+  shortens the move when the safe box leaves no room). Not on a wide, full, POV, ECU or insert (framing.AIM_SKIP):
+  their pushes keep the framing's centre and rest frame.
 """
 import math
 import random

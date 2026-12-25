@@ -152,17 +152,54 @@ AIM_ALLOW = {}      # (sample, shot id) -> reason: aimed moves allowed to end ou
 
 
 @pytest.mark.parametrize("stem", ["horror_short", "motivation_short", "comedy_test_scene", "kids_short",
-                                  "romance_short", "facts_short", "classroom_hook"])
+                                  "romance_short", "facts_short", "classroom_hook", "chanakya_twin_hi"])
 def test_aimed_moves_end_with_the_eye_line_in_the_band_and_the_face_safe(stem):
     ends = _aimed_ends(stem)
     assert ends, "the sample has aimed moves"
     for sid, size, eye, safe, aim in ends:
         assert size not in F.AIM_SKIP
         assert safe, (stem, sid)                            # the safe box always wins
+        assert F.AIM_PULL_MIN <= aim["pull"] <= 1.0, (stem, sid, aim)       # at most 15 % wider than written
         if (stem, sid) in AIM_ALLOW:
             continue
         assert eye is not None and .30 <= eye <= .40, (stem, sid, size, eye, aim)
         assert .30 <= aim["eye"] <= .40, (stem, sid, aim)
+
+
+def _first_frame_cams(stem):
+    """{shot id: camera telemetry of the first frame} of a key-on preview render of a v2 sample."""
+    import cairo
+    from engine import render
+    from pathlib import Path
+    src = Path(__file__).resolve().parents[1] / "samples" / "v2" / f"{stem}.yaml"
+    ep = yaml.safe_load(src.read_text(encoding="utf-8"))
+    ep["craft_version"] = 2
+    ep["_dir"] = str(src.parent)
+    R = render.prepare(ep)
+    spec = R["out"]
+    out = {}
+    for si, d in enumerate(render.preview_lengths(R)):
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, spec.width, spec.height)
+        tel = {}
+        render.draw_full_frame(surf, R, si, 0.0, d, .3, 0, tel)
+        out[R["shots"][si]["id"]] = tel.get("cam") or {}
+    return out
+
+
+def test_full_shot_pushes_keep_the_framing_centre_and_rest_frame(monkeypatch):
+    """A full shot frames the whole figure: its eyes sit near the top fifth of a 9:16 frame by nature, so its push
+    is not aimed (AIM_SKIP) and its rest frame is not pulled back to chase the eye line: it is solved exactly as
+    with no aim at all (chanakya_twin_hi 04 and 05 are written full slow-pushes; 02 is a static full shot)."""
+    on = _first_frame_cams("chanakya_twin_hi")
+    monkeypatch.setattr(F, "AIM_SKIP", tuple(F.SIZES))                  # every aim off
+    off = _first_frame_cams("chanakya_twin_hi")
+    pushes = [sid for sid, c in on.items() if c.get("size") == "full" and c.get("move") not in (None, "static")]
+    assert {"04_chanakya", "05_chanakya"} <= set(pushes)
+    for sid in pushes:
+        assert "aim" not in on[sid], (sid, on[sid].get("aim"))
+        for k in ("mag", "zoom", "mv", "move_fit"):
+            assert on[sid].get(k) == off[sid].get(k), (sid, k)
+    assert on["01_chanakya"]["aim"]["aimed"] and not off["01_chanakya"].get("aim")    # the close-up still aims
 
 
 def _cam(Q=(360.0, 700.0)):
@@ -285,3 +322,18 @@ def test_preset_default_move_never_repeats_with_the_key_only():
                                             {"id": "b", "size": "close-up"}])
     assert moves(ep) == ["slow-push", "pull-out"]
     assert C.family("pan-left") == C.family({"move": "pan"}) == "pan" and C.family("punch-in") == "punch-in"
+
+
+def test_direction_report_lists_the_aim_of_an_aimed_move(monkeypatch):
+    """The shot sizes check shows each aimed move's plan (eye line, pull, aimed): a move whose centre fell back to
+    the framing's (aimed False) and whose eye line the widening and shortening alone land reads as such."""
+    from engine import direction_check as DC
+    monkeypatch.setattr(DC, "size_metrics", lambda tel, sh, fr: (True, {}, {}))
+    aim = {"eye": .3949, "pull": .88, "aimed": False}
+    fit = {"move": "slow-zoom", "asked": .06, "used": .024, "share": .4}
+    tel = {"shots": [{"id": "a", "size": "close-up", "framing": "camera", "start_frame": 0, "frames": 2},
+                     {"id": "b", "size": "full", "framing": "camera", "start_frame": 2, "frames": 2}],
+           "frames": [{"cam": {"aim": aim, "move_fit": fit}}] * 2 + [{"cam": {}}] * 2}
+    items = DC.check_shot_sizes(tel, None)["items"]
+    assert items[0]["aim"] == aim and items[0]["move_fit"] == fit
+    assert "aim" not in items[1]
