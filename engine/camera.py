@@ -31,10 +31,12 @@ otherwise, and `with_craft` then returns the spec untouched, so every older reel
 - slow moves settle: push-in / slow-push / slow-zoom / pull-out run on a sine ease-out instead of a linear creep:
   already moving on the cut (frame 1 of a hook moves), slowing down to land on the frame;
 - idle drift: a "static" camera breathes by the genre preset's `craft.drift_px` (1080-wide pixels) on two slow
-  sines per axis (0.11-0.29 Hz). It rides on the accent offset (sx, sy), so the camera gate never counts it as a
-  main move. It is off on a `beat: scare` shot and on the shot before one (a true lock-off before the scare);
-- aimed pushes: `aim` asks the framing solver (engine/framing.py) to zoom about the focus face, with the eye line
-  kept at 30-40 % of the frame from the top (EYE_BAND).
+  sines per axis (0.11-0.29 Hz); a shot too short for the sines to travel drift_px sideways gets one eased sweep
+  of drift_px across the shot instead. It rides on the accent offset (sx, sy), so the camera gate never counts it
+  as a main move. It is off on a `beat: scare` shot and on the shot before one (a true lock-off before the scare);
+- aimed pushes: `aim` asks the framing solver (engine/framing.py) to zoom about the focus face, with the subject's
+  eye line ending the move at 30-40 % of the frame from the top (EYE_BAND; the solver widens the rest frame or
+  shortens the move when the safe box leaves no room).
 """
 import math
 import random
@@ -80,6 +82,7 @@ AIM_MOVES = ("push-in", "slow-push", "slow-zoom", "pull-out", "punch-in")
 EYE_BAND = (.30, .40)            # eye line, share of the frame height from the top, through an aimed push
 DRIFT_X = ((.7, .13), (.3, .29))  # (share of the amplitude, Hz) per sine
 DRIFT_Y = ((.4, .11), (.2, .23))  # vertical drift is 60 % of the horizontal
+DRIFT_SAMPLES = 64               # the sines' sideways travel inside a shot is checked on this many samples
 SCARE_BEATS = ("scare",)
 
 
@@ -209,15 +212,44 @@ def with_craft(sp, cr):
     return out
 
 
-def drift(sp, t):
-    """S3 idle drift offset (design units) at t: two slow sines per axis with phases from the shot's seed."""
-    a = float(sp.get("drift") or 0.0)
-    if a <= 0:
-        return 0.0, 0.0
-    rng = random.Random(int(sp.get("drift_seed", 0)))
+def _drift_sines(seed, t):
+    rng = random.Random(seed)
     ph = [rng.uniform(0, 2 * math.pi) for _ in range(4)]
     x = sum(w * math.sin(2 * math.pi * f * t + ph[i]) for i, (w, f) in enumerate(DRIFT_X))
     y = sum(w * math.sin(2 * math.pi * f * t + ph[2 + i]) for i, (w, f) in enumerate(DRIFT_Y))
+    return x, y
+
+
+_SWEEP = {}
+
+
+def _drift_sweep(seed, d):
+    """-> None when the sines travel at least the amplitude sideways inside a shot of d seconds, else the sweep's
+    signs (x, y): one eased sweep of the whole amplitude across the shot (a short shot still drifts drift_px)."""
+    key = (seed, round(float(d), 4))
+    if key not in _SWEEP:
+        if len(_SWEEP) > 4096:
+            _SWEEP.clear()
+        xs = [_drift_sines(seed, d * i / (DRIFT_SAMPLES - 1))[0] for i in range(DRIFT_SAMPLES)]
+        rng = random.Random(seed ^ 0x5EED)
+        _SWEEP[key] = None if max(xs) - min(xs) >= 1.0 else (rng.choice((-1, 1)), rng.choice((-1, 1)))
+    return _SWEEP[key]
+
+
+def drift(sp, t, d=None):
+    """S3 idle drift offset (design units) at t of a shot of d seconds: two slow sines per axis with phases from
+    the shot's seed; when they would travel less than the amplitude sideways inside the shot (a short shot), one
+    eased (half-cosine) sweep instead: the amplitude sideways, 60 % of it vertically, centred on the rest frame."""
+    a = float(sp.get("drift") or 0.0)
+    if a <= 0:
+        return 0.0, 0.0
+    seed = int(sp.get("drift_seed", 0))
+    sw = _drift_sweep(seed, d) if d else None
+    if sw is not None:
+        u = min(1.0, max(0.0, t / d))
+        k = -.5 * math.cos(math.pi * u)
+        return a * sw[0] * k, .6 * a * sw[1] * k
+    x, y = _drift_sines(seed, t)
     return a * x, a * y
 
 
@@ -295,7 +327,7 @@ def state(sp, t, d, fps=30, mvol=0.0, si=0):
         sx += ex
         sy += ey
     if sp.get("drift"):
-        ex, ey = drift(sp, t)
+        ex, ey = drift(sp, t, d)
         sx += ex
         sy += ey
     return z, dx, dy, sx, sy

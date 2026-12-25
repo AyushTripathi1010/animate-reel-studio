@@ -11,9 +11,10 @@
   the genre default and punchline pauses are kept, so write a pause where you want one. The direction checklist's
   Ending line now includes the `rhythm` check.
 - Camera for those reels: slow pushes settle (moving on the cut, landing at rest) instead of creeping, a static camera
-  drifts a few pixels (never on a scare or the shot before it), pushes zoom towards the face with the eyes kept
-  30-40 % from the top where the safe box allows, and no two shots in a row get the same kind of move by default (a
-  second push becomes a gentle pull-out; a camera your pack writes is kept as written).
+  drifts a few pixels, short shots included (never on a scare or the shot before it), pushes zoom towards the face
+  and end with the eyes 30-40 % from the top (a tight shot is framed a little wider so the face stays in the safe
+  box), and no two shots in a row get the same kind of move by default (a second push becomes a gentle pull-out; a
+  camera your pack writes is kept as written).
 
 ## v3.1 (2026-12-15, after two field tests; the pack format is unchanged)
 - Curly quotes (“ ” ‘ ’) that a chat or word processor put where YAML quotes belong are repaired before reading, also

@@ -195,17 +195,20 @@ numbers, and the `ending` item measures the tail from the last line or hit inste
 
 **Craft camera (`craft.drift_px`; engine/camera.py, engine/framing.py).** With `craft_version: 2` on a format-2
 episode: `push-in`, `slow-push`, `slow-zoom` and `pull-out` settle (a sine ease-out) instead of creeping linearly:
-already moving on the cut, landing at rest at the end of the shot. A `static` camera is never a dead lock-off: it drifts by the genre's
-`drift_px` (pixels at 1080 wide, on slow 0.1-0.3 Hz curves), except on a `beat: scare` shot and the shot before it,
-which keep a true lock-off. On a sized shot (not `wide` or `pov`) a push, a punch-in or a pull-out zooms about the
-focus face instead of the framing's subject point: the face's centre stays put and the eye line ends the move 30-40 %
-of the frame from the top (it moves towards that band when it rests outside it); the centre is eased back towards
-the framing's own when the face would otherwise have less room in the safe box. No two shots in a row get the same
-kind of move by default (`push-in`, `slow-push` and `slow-zoom` count as one kind, the pans as another): a shot
-without `camera:` whose genre default move (for example horror's `slow-zoom`) repeats the previous shot's kind is
-a gentle `pull-out` (amount 0.06) instead (a repeated shake becomes a `punch-in`, any other repeat `static`), and the
-reel-pack auto-shotter applies the same rule to its own camera choices. A camera you (or the pack) write is never
-changed, nor its amount or timing.
+already moving on the cut, landing at rest at the end of the shot. A `static` camera drifts by the genre's `drift_px`
+(pixels at 1080 wide, on slow 0.1-0.3 Hz curves; a shot too short for those curves to travel `drift_px` sideways gets
+one eased sweep of `drift_px` across the shot instead), except on a `beat: scare` shot and the shot before it, which
+keep a true lock-off. On a face-framed shot (not `wide`, `pov`, `ecu` or `insert`) a push, a punch-in or a pull-out
+zooms about the focus face instead of the framing's subject point: the faces' centre stays put and the subject's eye
+line ends the move 30-40 % of the frame from the top (aimed 1 % inside that band; it moves towards the band when it
+rests outside it). The face never gets less room in the safe box than the framing's own centre gives it: when the
+safe box leaves the aim no room (a close-up's face top rests at the safe box's top, so its eyes cannot rise), the
+framing widens the rest frame a little (down to 79 %, inside the size band) and, at the band's floor, shortens the
+move (reported as a move fit). No two shots in a row get the same kind of move by default (`push-in`, `slow-push` and
+`slow-zoom` count as one kind, the pans as another): a shot without `camera:` whose genre default move (for example
+horror's `slow-zoom`) repeats the previous shot's kind is a gentle `pull-out` (amount 0.06) instead (a repeated shake
+becomes a `punch-in`, any other repeat `static`), and the reel-pack auto-shotter applies the same rule to its own
+camera choices. A camera you (or the pack) write is never changed, nor its amount or timing.
 
 ## Shot fields
 
