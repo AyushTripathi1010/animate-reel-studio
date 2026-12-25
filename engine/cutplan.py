@@ -48,6 +48,8 @@ LINE_END_PAD = 0.12      # s: the reaction cut comes this long after the line's 
 BEAT_WIN = 0.08          # s: a boundary this close to a beat counts as on the beat
 SCORE = {"reveal": 4.0, "read": 4.0, "pause": 3.0, "line_end": 2.5, "closed": 1.0, "text": 0.3, "beat": 1.0,
          "item": 4.0, "phase": 3.0}
+CLIP_PAD = 0.25          # s: a cast `do:` clip is shown whole by one piece of the speaker's own set-up, this margin
+                         # included (a loop clip: its first cycle)
 READ_S = 1.2             # s: a revealed scroll line stays on the page this long before a cut to the reader
 ITEM_BONUS = 10.0        # a data card's item reveal: every reveal that fits is a cut (one item, one cut) ...
 OTHER_MALUS = 6.0        # ... and a word boundary is a cut there only when a piece would be too long without it
@@ -59,7 +61,8 @@ CARD_SIZE = "full"       # half to the people, where a medium or a close-up cann
 NO_ECU_GENRES = ("mythology",)
 NO_SPLIT_SIZES = ("pov", "ots", "split", "ecu", "insert")
 LISTENER_KEYS = ("who", "held", "seated", "chair", "pose", "lotus", "scale", "crouch", "floor", "ground", "position",
-                 "mood")
+                 "mood", "_held_sides", "_held_params", "wear", "_worn")     # (engine/items.resolve_episode: per-hand
+                                                                             # held items and worn items)
 DROP_ALT = ("action", "pass", "insert", "pov", "over", "split", "phases", "zoom_punch", "angle", "focus", "camera",
             "transition")
 
@@ -86,6 +89,58 @@ def _moving_cast(shot):
         if isinstance(e, dict) and any(e.get(k) for k in ("walk", "enter", "exit", "move")):
             return True
     return False
+
+
+def held_items(e):
+    """-> {item} the cast entry e has in hand: `held` and the per-hand items (e['_held_sides'], engine/items.py)."""
+    out = set()
+    if not isinstance(e, dict):
+        return out
+    if e.get("held"):
+        out.add(str(e["held"]))
+    hs = e.get("_held_sides")
+    if isinstance(hs, dict):
+        out |= {str(v) for v in hs.values() if v}
+    return out
+
+
+def _drop_held(out, here, all_=False):
+    """Take out of cast entry `out` every held item in `here` (all of them when all_), per hand included."""
+    if out.get("held") is not None and (all_ or str(out["held"]) in here):
+        out.pop("held")
+    hs = out.get("_held_sides")
+    if isinstance(hs, dict):
+        keep = {k: v for k, v in hs.items() if not all_ and str(v) not in here}
+        if keep:
+            out["_held_sides"] = keep
+        else:
+            out.pop("_held_sides")
+    hp = out.get("_held_params")
+    if isinstance(hp, dict):
+        left = held_items(out)
+        keep = {k: v for k, v in hp.items() if k in left}
+        if keep:
+            out["_held_params"] = keep
+        else:
+            out.pop("_held_params")
+
+
+def clip_spans(shot, d, fps=None):
+    """-> [(t0, t1)] shot-clock spans (s) the cast's `do:` clips play in, CLIP_PAD added (a loop clip: its first
+    cycle). The cut planner shows each one whole in one piece of the shot's own set-up."""
+    if not any(isinstance(e, dict) and e.get("do") for e in shot.get("cast") or []):
+        return []
+    from . import clips
+    out = []
+    for inst in clips.instances(dict(shot), d, fps):   # (a copy: the shot's own clip cache stays as it was)
+        if inst["n"] >= 100:
+            continue                    # a shot's `action:` verb (why_not leaves those shots whole)
+        a = float(inst["at"])
+        b = a + (min(inst["dur"], inst["cycle"]) if inst["kind"] == "loop" else inst["dur"])
+        a, b = max(0.0, a - CLIP_PAD), min(float(d), b + CLIP_PAD)
+        if b > a:
+            out.append((a, b))
+    return out
 
 
 def scroll_entry(shot):
@@ -265,7 +320,7 @@ def _listener(R, i):
 def _seen(R, i, a):
     """-> (a, cast entry) of character a as seen in the nearest shot of shot i's place, else (None, None)."""
     shot = R["shots"][i]
-    held_here = {str(e.get("held")) for e in shot.get("cast") or [] if isinstance(e, dict) and e.get("held")}
+    held_here = set().union(*[held_items(e) for e in shot.get("cast") or []])
     bg = shot.get("background")
     shots = R["shots"]
     order = [j for k in range(1, len(shots)) for j in (i - k, i + k) if 0 <= j < len(shots)]
@@ -276,9 +331,8 @@ def _seen(R, i, a):
             if isinstance(e, dict) and e.get("who") == a and not e.get("hide"):
                 out = {k: copy.deepcopy(v) for k, v in e.items() if k in LISTENER_KEYS}
                 out.pop("position", None)
-                if out.get("held") is not None and (str(out["held"]) in held_here or shots[j].get("action")
-                                                    or shots[j].get("pass")):
-                    out.pop("held")             # the item is in someone else's hand here (or changes hands there)
+                # an item in someone else's hand here (or that changes hands there) stays out of the listener's
+                _drop_held(out, held_here, all_=bool(shots[j].get("action") or shots[j].get("pass")))
                 m = out.get("mood")
                 if isinstance(m, list):         # keyframes of another shot: its last mood
                     last = m[-1] if m else None
@@ -427,11 +481,12 @@ def candidates(R, A, i, d, fps, beats=None):
     return sorted(best.values(), key=lambda c: (c[0], -c[1]))
 
 
-def choose(cands, d, mx, avg, fps, odd=False, min_first=0.0, prefer=()):
+def choose(cands, d, mx, avg, fps, odd=False, min_first=0.0, prefer=(), keep=()):
     """Fewest pieces of d seconds, each within [SEG_MIN, mx], cutting only at candidate times; among those, the
     highest total score less the pieces' distance from avg. odd: the number of pieces must be odd. min_first: the
     first cut comes no earlier (s). prefer: candidate kinds that are cuts whenever they fit (a data card's item
-    reveals: one cut per item); then the piece count is the best-scoring one, not the fewest.
+    reveals: one cut per item); then the piece count is the best-scoring one, not the fewest. keep: (t0, t1) spans
+    (s) that one piece of the shot's own set-up (an even piece) shows whole (clip_spans).
     -> [(t, kind)] or None when no choice fits."""
     F = int(round(d * fps))
     pts = [(0, 0.0, "start", None)]
@@ -442,6 +497,7 @@ def choose(cands, d, mx, avg, fps, odd=False, min_first=0.0, prefer=()):
             pts.append((f, sc, c[2], c[3] if len(c) > 3 else None))
     pts.append((F, 0.0, "end", None))
     lo, hi = SEG_MIN * fps - 1e-6, mx * fps + 1e-6
+    kf = [(math.floor(a * fps + 1e-6), math.ceil(b * fps - 1e-6)) for a, b in keep]
     n = len(pts)
     # best[j][m] = (score, prev) reaching point j with m pieces
     INF = -1e18
@@ -455,7 +511,10 @@ def choose(cands, d, mx, avg, fps, odd=False, min_first=0.0, prefer=()):
                 continue
             if p == 0 and j != n - 1 and fj < min_first * fps - 1e-6:
                 continue
+            fp = pts[p][0]
             for m, (sc, _prev) in best[p].items():
+                if kf and any(fp < b and fj > a and (fp > a or fj < b or m % 2) for a, b in kf):
+                    continue            # a clip would be cut, or would play in the other set-up's piece
                 par = pts[j][3]
                 if par is not None and j != n - 1 and (m + 1) % 2 != par:
                     continue            # this cut point leads into the other kind of piece
@@ -516,22 +575,27 @@ def plan(R, A, fps):
         cuts = None
         vs = voiced_span(R, A, i)
         card = data_card(R["shots"][i]) is not None
+        keep = clip_spans(R["shots"][i], d, fps)     # a cast `do:` clip plays whole in one own piece
         if card:                            # one cut per item the card reveals, wherever the lengths allow
-            cuts = choose(cands, d, mx, avg, fps, odd=last_loop, prefer=("item", "phase"))
+            cuts = choose(cands, d, mx, avg, fps, odd=last_loop, prefer=("item", "phase"), keep=keep)
         if cuts is None and alts[0] == "listener" and vs is not None:
             # the speaker holds the first half of the line on screen before the cut to the listener
-            cuts = choose(cands, d, mx, avg, fps, odd=last_loop, min_first=(vs[0] + vs[1]) / 2)
+            cuts = choose(cands, d, mx, avg, fps, odd=last_loop, min_first=(vs[0] + vs[1]) / 2,
+                          keep=keep)
         if cuts is None:
-            cuts = choose(cands, d, mx, avg, fps, odd=last_loop)
+            cuts = choose(cands, d, mx, avg, fps, odd=last_loop, keep=keep)
         if cuts is None:          # no boundary set fits the cap: even cuts
             even = [(round(d * k / n * fps) / fps, 0.0, "even") for n in (math.ceil(d / mx),)
                     for k in range(1, n)]
-            cuts = choose(cands + even, d, mx, avg, fps, odd=last_loop)
+            even += [(round(t * fps) / fps, 0.0, "clip_edge") for sp in keep for t in sp]   # (cut beside a clip)
+            cuts = choose(cands + even, d, mx, avg, fps, odd=last_loop, keep=keep)
         if cuts is None:
             R["shots"][i] = shot0
             out["skipped"].append({"shot": i, "id": R["shots"][i]["id"], "d": round(d, 4),
-                                   "why": "no cut points fit max_shot with pieces of at least "
-                                          f"{SEG_MIN} s"})
+                                   "why": ("a do: clip plays across every cut that fits max_shot" if keep and
+                                           choose(cands + even, d, mx, avg, fps, odd=last_loop) is not None else
+                                           "no cut points fit max_shot with pieces of at least "
+                                           f"{SEG_MIN} s")})
             continue
         n = len(cuts) + 1
         kinds = ["own"]
@@ -568,14 +632,15 @@ def _piece(R, i, kind, k, t0, dk, D, n):
         s["cast"] = [e]
         from . import framing
         own = framing.spec(shot)["size"]
-        s["size"] = "medium" if own in ("close-up", "ecu") or e.get("held") else "close-up"
+        s["size"] = "medium" if own in ("close-up", "ecu") or held_items(e) else "close-up"
         if card is not None:                # under the card: the listener's full figure (a wide after a full shot:
             s["size"] = "wide" if own == CARD_SIZE else CARD_SIZE      # the next shot differs in size)
         elif k == n - 1 and i + 1 < len(R["shots"]):
             # the piece's cut into the next shot changes size or angle too (skill §3, neighbour_shots)
             nx = R["shots"][i + 1]
             if framing.is_camera(nx) and framing.spec(nx)["size"] == s["size"] and framing.angle_of(nx)[0] == "eye":
-                s["size"] = "medium" if s["size"] == "close-up" else "close-up"
+                # (a listener with something in hand goes wider, never tighter: the hand and the item stay in)
+                s["size"] = "medium" if s["size"] == "close-up" else "full" if held_items(e) else "close-up"
         s["focus"] = who
         s["camera"] = "static"
         s["transition"] = "cut"
