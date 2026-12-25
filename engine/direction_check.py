@@ -441,12 +441,15 @@ def _redrawn_locations(tel):
     return sorted(k for k, d in used.items() if d and d.get("kind") != "legacy")
 
 
+PLACED_SEEN = .6        # a placed item counts as in the picture when this share of it shows
+PLACED_FRAMES = .5      # ... on at least this share of its shot's frames
 LAYER_WIDE = {"wide", "extreme-wide", "full", "ews", "ws", "fs", "medium-wide", "mws"}
 
 
 def check_layers(tel, ds):
     """S12/S15 (G9): every shot on a library location has a drawn bg layer, its background life visibly changes at
-    least once in every second of the shot, and its must_show pieces are in the frame in wide / full shots. Unknown
+    least once in every second of the shot, its must_show pieces are in the frame in wide / full shots, and every item
+    the shot set on the location (telemetry objs kind 'placed') is in the picture on most of its frames. Unknown
     location / piece / life / prop ids and fg pieces over the face safe box are warnings (fallbacks were drawn)."""
     title = "Location, background life and foreground present"
     info = (tel.get("locations") or {})
@@ -495,6 +498,19 @@ def check_layers(tel, ds):
                     miss.append(nm)
             if miss:
                 st = "fail"; notes.append("must_show out of frame: " + ", ".join(miss))
+        # Props stage: an item the shot set on the location (the bell on the counter) is in the picture: at least
+        # PLACED_SEEN of it inside the frame, clear of the fg layer and of the faces, on most of the shot's frames
+        seen = {}
+        for fr in by_shot.get(sh["index"], []):
+            for o in fr.get("objs") or ():
+                if o.get("kind") == "placed":
+                    seen.setdefault((o["id"], o.get("on")), []).append(float(o.get("seen", 1.0)) >= PLACED_SEEN)
+        lost = [(k_, v) for k_, v in seen.items() if sum(v) < PLACED_FRAMES * len(v)]
+        if lost:
+            st = "fail"
+            notes.append("placed item not in the picture (off the frame or behind the foreground / a face): " +
+                         ", ".join(f"{i_}{' on the ' + on if on else ''} (seen on {sum(v)}/{len(v)} frames)"
+                                   for (i_, on), v in lost))
         if d.get("warnings") and st == "ok":
             st = "warn"
         notes += [f"warning: {w}" for w in (d.get("warnings") or [])[:3]]

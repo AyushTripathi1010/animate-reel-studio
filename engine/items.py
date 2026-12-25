@@ -582,6 +582,30 @@ def draw_placed(c, item, x, y, scale=1.0, lw=None, params=None, t=0.0, pal=None,
     return True
 
 
+_PBOX = {}
+
+
+def placed_box(item, x, y, scale=1.0, params=None, flip=False):
+    """Design box (x0, y0, x1, y1) of a placed item drawn standing on (x, y): draw_placed's own ink, measured once
+    per item / scale / params / flip on a recording surface. None for an unknown item. (engine/locations
+    .placed_items: the camera keeps a shot's placed items in the picture; telemetry reports them.)"""
+    import json
+    key = (item, round(float(scale or 1.0), 4), json.dumps(params, sort_keys=True, default=str) if params else "",
+           bool(flip))
+    b = _PBOX.get(key)
+    if b is None:
+        import cairo
+        rs = cairo.RecordingSurface(cairo.CONTENT_COLOR_ALPHA, None)
+        if not draw_placed(cairo.Context(rs), item, 0.0, 0.0, scale, None, params, 0.0, None, flip):
+            return None
+        x0, y0, w, h = rs.ink_extents()
+        b = (x0, y0, x0 + w, y0 + h)
+        if len(_PBOX) > 512:
+            _PBOX.clear()
+        _PBOX[key] = b
+    return (b[0] + x, b[1] + y, b[2] + x, b[3] + y)
+
+
 def draw_fitted(c, item, box, params=None, lw=None, pal=None, fill=.8, max_unit=None):
     """An item drawn on its own, scaled to fill `fill` of box (x0, y0, x1, y1) and centred in it (a catalog sheet,
     a library card): measured by its ink, so a worn item (drawn in a body-part frame a few hand radii across: an

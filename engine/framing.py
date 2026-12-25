@@ -1512,6 +1512,7 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
         if alt.line_why != "no-room" and alt.band_ok:
             return alt
     frame_pictures(cam, SH, owner, bgp, d)
+    frame_placed(cam, SH, owner, bgp, zr, pdx, pdy)
     clear_set(cam, SH, owner, bgp, d)
     cam.track = None
     if is_track(shot):
@@ -1902,6 +1903,188 @@ def frame_pictures(cam, SH, owner, bgp, d):
     cam.pic_shift = best
     cam.pic_why = "panned" if best_k[0] < 1e-6 else "covered"
     bgp["shift"] = best                              # the set pieces cleared next (fans) see the same pan
+
+
+PLACE_EDGE = .02           # a placed item (the bell on the counter) keeps this share of the width inside the side edges
+PLACE_PAD = .02            # ... this share of the height inside the safe box's top and bottom (when it cheats)
+PLACE_CHEAT = .6           # ... and the set may be cheated up / down by at most this share of the frame height for it
+PLACE_STEP = 2.0           # cheat search step (screen design units)
+PLACE_FACE_PAD = .04       # a face hides a placed item behind it with this share of the face's height around it
+PLACE_SIZES = ("wide", "full", "medium", "two-shot", "close-up")     # sizes that show the set around the cast
+
+
+def _placed_seen(b, rects, ells, n=16):
+    """Share of box b that no rectangle of `rects` and no ellipse (cx, cy, rx, ry) of `ells` hides (n x n/2 grid)."""
+    rs = [c_ for c_ in rects if _meets(b, c_)]
+    es = [e for e in ells if e[0] + e[2] > b[0] and e[0] - e[2] < b[2] and e[1] + e[3] > b[1] and e[1] - e[3] < b[3]]
+    if not rs and not es:
+        return 1.0
+    m = max(2, n // 2)
+    seen = 0
+    for i in range(n):
+        x = b[0] + (i + .5) * (b[2] - b[0]) / n
+        for j in range(m):
+            y = b[1] + (j + .5) * (b[3] - b[1]) / m
+            if any(c_[0] <= x <= c_[2] and c_[1] <= y <= c_[3] for c_ in rs):
+                continue
+            if any(((x - e[0]) / max(e[2], 1e-6)) ** 2 + ((y - e[1]) / max(e[3], 1e-6)) ** 2 <= 1.0 for e in es):
+                continue
+            seen += 1
+    return seen / (n * m)
+
+
+def frame_placed(cam, SH, owner, bgp, zr=1.0, pdx=0.0, pdy=0.0):
+    """Props stage: the items a shot sets on the location (`props: [{name: reception-bell, surface: counter}]`:
+    locations.placed_items) are asked for, so the shot shows them. A low or high angle moves the set against the
+    cast (the counter behind a medium's subject rises off the frame top at a high angle, sinks behind the blurred
+    fg plant at a low one). When an item is not wholly in the picture (inside the side edges, between the safe box's
+    top and bottom through the camera move, clear of the fg layer and of every face) and no figure has its feet in
+    the frame, the camera cheats the whole set (wall and floor together, as clear_lines does) up or down by the
+    smallest amount, up to PLACE_CHEAT of the frame height, that shows every item, keeping the frame on the drawn
+    set and (when it can) strong set lines off big faces; failing that, the cheat that hides the least. cam.placed:
+    the items (telemetry objs kind 'placed'); cam.place_why: None (no items), 'clear', 'cheated', 'partial',
+    'feet-visible' or 'no-room' (the direction check's layers item then reports the item not in the picture)."""
+    from . import locations as locs
+    cam.placed, cam.place_why = [], None
+    if not locs.has(cam.bg) or cam.view != "front":
+        return
+    s0 = bgp.get("shift", 0) if isinstance(bgp, dict) else 0
+    if not isinstance(s0, (int, float)) or isinstance(s0, bool):
+        s0 = 0.0
+    cam.placed = [dict(r, shift=float(s0)) for r in locs.placed_items(cam.bg, bgp)]
+    if not cam.placed or cam.size not in PLACE_SIZES or cam.detail:
+        return
+    vx, vy, vw, vh = cam.vp
+    rolled = rest_dyn(cam)
+    figs = [(fb, fig) for (fb, fig), i in zip(_set_figures(cam, SH, owner), _set_figure_ids(cam, SH, owner))
+            if not (cam.fg and i in cam.fg)]
+    S = cam.S
+    ex0, ex1 = vx + PLACE_EDGE * vw, vx + vw * (1 - PLACE_EDGE)
+    # where an item may stand, in order of preference: inside the safe box with PLACE_PAD to spare, inside it, in
+    # the frame (above the safe box: under the platform's top bar, still drawn); through the camera move
+    targets = [move_region(T_, cam.Q, zr, pdx, pdy) for T_ in (
+        (ex0, S[1] + PLACE_PAD * vh, ex1, S[3] - PLACE_PAD * vh), (ex0, S[1], ex1, S[3]),
+        (ex0, vy + PLACE_PAD * vh, ex1, vy + vh * (1 - PLACE_PAD)))]
+    ells = [((fb[0] + fb[2]) / 2, (fb[1] + fb[3]) / 2, (fb[2] - fb[0]) / 2 + PLACE_FACE_PAD * (fb[3] - fb[1]),
+             (fb[3] - fb[1]) / 2 + PLACE_FACE_PAD * (fb[3] - fb[1])) for fb, _ in figs]
+    covers = []
+    if locs.has_fg(cam.bg, cam.size, bgp) and vw >= W - .5 and vh >= H - .5:
+        for b in locs.fg_boxes(cam.bg):
+            covers.append(keystone_box(b, *cam.keystone) if cam.keystone else b)
+    full_w = then(cam.layer(cam.lam_w, cam.shift_w), rolled)
+
+    def scr(r, dy_s):
+        b = r["box"]
+        dx = r["k"] * r["shift"]
+        sb_ = box_through(full_w, (b[0] + dx, b[1], b[2] + dx, b[3]))
+        sb_ = (sb_[0], sb_[1] + dy_s, sb_[2], sb_[3] + dy_s)
+        return keystone_box(sb_, *cam.keystone) if cam.keystone else sb_
+
+    def side_out(s_):
+        """Share of the items' widths past the side edges (through the camera move) with the set panned to s_."""
+        out = 0.0
+        for r in cam.placed:
+            sb = scr(dict(r, shift=s_), 0.0)
+            out += 1.0 - max(0.0, min(sb[2], targets[1][2]) - max(sb[0], targets[1][0])) / max(1e-6, sb[2] - sb[0])
+        return out
+    # an item past a side edge (a desk at the set's far end, out of a medium's narrower view): the camera pans the
+    # whole set (its `shift`, as frame_pictures does: the item stays on its piece) by the least that brings every
+    # item in; a static `shift` the shot gives moves at most PIC_PAN, an animated one or a pan for a picture is kept
+    cam.place_pan = None
+    if side_out(float(s0)) > 1e-3 and getattr(cam, "pic_shift", None) is None and isinstance(bgp, dict) and \
+            isinstance(bgp.get("shift", 0), (int, float)) and not isinstance(bgp.get("shift", 0), bool):
+        lo, hi = (s0 - PIC_PAN, s0 + PIC_PAN) if "shift" in bgp else PIC_SHIFT
+        cands_s = sorted({round(lo + k_ * PIC_STEP, 3) for k_ in range(int((hi - lo) / PIC_STEP) + 1)},
+                         key=lambda v: (abs(v - s0), v))
+        best_s, best_o = float(s0), side_out(float(s0))
+        for s_ in cands_s:
+            o_ = side_out(s_)
+            if o_ < best_o - 1e-6:
+                best_s, best_o = s_, o_
+            if o_ < 1e-3:
+                break
+        if best_s != s0:
+            bgp["shift"] = best_s                    # drawn with this pan (the set pieces cleared next see it too)
+            cam.place_pan = best_s
+            for r in cam.placed:
+                r["shift"] = best_s
+    if any(scr(r, 0.0)[2] <= targets[1][0] or scr(r, 0.0)[0] >= targets[1][2] for r in cam.placed):
+        cam.place_why = "off-side"                   # no pan brings it in (the direction check and schema say so)
+        return
+    costs = {}
+
+    def cost(dy_s, ti):
+        """Hidden share summed over the items: outside target ti's band, and behind the fg layer or a face (a
+        face is its head's ellipse). An item past a side edge is not the cheat's to fix (a set moved up or down
+        does not bring it in: engine/locations.surface_problem warns): only its part inside is measured."""
+        if (dy_s, ti) in costs:
+            return costs[(dy_s, ti)]
+        T = targets[ti]
+        out = 0.0
+        for r in cam.placed:
+            sb = scr(r, dy_s)
+            h = max(1e-6, sb[3] - sb[1])
+            iy = max(0.0, min(sb[3], T[3]) - max(sb[1], T[1])) / h
+            x0, x1 = max(sb[0], T[0]), min(sb[2], T[2])
+            if x1 <= x0:
+                continue
+            out += 1.0 - iy * _placed_seen((x0, sb[1], x1, sb[3]), covers, ells)
+        costs[(dy_s, ti)] = out
+        return out
+    if cost(0.0, 1) < 1e-3:
+        cam.place_why = "clear"
+        return
+    if any(fig[3] < vy + vh * (1 + LINE_FEET_MARGIN) and fig[2] > vx and fig[0] < vx + vw for _, fig in figs):
+        cam.place_why = "feet-visible"          # the set cannot move under a figure standing on its floor
+        return
+    faces = [fb for fb, _ in figs if vx <= (fb[0] + fb[2]) / 2 <= vx + vw and vy <= (fb[1] + fb[3]) / 2 <= vy + vh]
+    bands = {pad: line_bands(faces, vh, pad) for pad in (LINE_RETRY_PAD, LINE_SOLVE_PAD)}
+    lines = getattr(cam, "lines", None) or []
+
+    def line_hit(dy_s, pad=LINE_SOLVE_PAD):
+        for b0, b1, fb in bands[pad]:
+            xc = (fb[0] + fb[2]) / 2
+            for ln in lines:
+                ya, yb = sorted((_line_y(full_w, ln["y0"], xc) + dy_s, _line_y(full_w, ln["y1"], xc) + dy_s))
+                if vy <= yb and ya <= vy + vh and yb > b0 and ya < b1:
+                    return True
+        return False
+    n = int(PLACE_CHEAT * vh / PLACE_STEP)
+    cands = [0.0] + sorted({k_ * PLACE_STEP * sg for k_ in range(1, n + 1) for sg in (1.0, -1.0)},
+                           key=lambda v: (abs(v), v))
+    mw = cam.m(cam.lam_w) * math.hypot(rolled.xx, rolled.yx)
+    sw0, sd0 = cam.shift_w, getattr(cam, "set_dy", 0.0) or 0.0
+    hit0 = line_hit(0.0)            # a tangent clear_lines already left in (feet visible, no room)
+
+    def try_(dy_s):
+        if not dy_s:
+            return True
+        dyw = dy_s / max(mw, 1e-6)
+        cam.shift_w, cam.set_dy = sw0 + dyw, sd0 + dyw
+        if _set_violation(cam, rolled) is None:
+            return True
+        cam.shift_w, cam.set_dy = sw0, sd0
+        return False
+
+    def done(dy, why):
+        cam.place_why = why
+        if dy and not hit0 and line_hit(dy):
+            cam.line_why = "no-room"            # left in for the item, reported as a known tangent
+    # the strong set lines stay off big faces (clear_lines, with the wider margin first: the acting moves the face)
+    # unless no target can be met without a tangent: the item is asked for, so the line is then left in
+    tiers = [(ti, pad) for ti in (0, 1) for pad in (LINE_RETRY_PAD, LINE_SOLVE_PAD, None)] + \
+        [(2, pad) for pad in (LINE_RETRY_PAD, LINE_SOLVE_PAD, None)]
+    for ti, pad in tiers:
+        for dy in cands:
+            if cost(dy, ti) < 1e-3 and (pad is None or not line_hit(dy, pad)) and try_(dy):
+                done(dy, "clear" if not dy else "cheated")
+                return
+    c0 = cost(0.0, 2)
+    best = min(cands, key=lambda v: (round(cost(v, 2), 2), abs(v)))
+    if cost(best, 2) < c0 - .05 and try_(best):
+        done(best, "partial")
+        return
+    cam.place_why = "no-room"
 
 
 def clear_set(cam, SH, owner, bgp, d):
@@ -2615,6 +2798,7 @@ def _pane_layers(R, si, t, d, m, shot, view, vp, j, cam, bgname, bgp, style):
                                                               then(subj, dyn), clip)))
     from . import locations as locs
     loc_rec = None
+    fgM = None
     if locs.has(bgname):
         # G9: the location's foreground layer (desk edge, pole, branch): in front of the cast, blurred, screen
         # anchored with depth parallax on camera moves; never in inserts, ECUs, POVs, OTS or split panes
@@ -2631,7 +2815,7 @@ def _pane_layers(R, si, t, d, m, shot, view, vp, j, cam, bgname, bgp, style):
         loc_rec = {"id": locs.get(bgname)["id"], "wall_M": wall_M, "life": locs.life_state(bgname, t)}
     return out, shown, {"dyn": dyn, "subj": then(subj, dyn), "absent": absent, "wall_M": wall_M,
                         "mv": cam.move_state(t, d, m, si),
-                        "floor_M": floor_M, "tdx": tdx, "loc": loc_rec, "grip": grip_rec}
+                        "floor_M": floor_M, "tdx": tdx, "loc": loc_rec, "grip": grip_rec, "fg_M": fgM}
 
 
 def view_extent(cam, vp, d, m=0.0, si=0, n=9):
@@ -2849,9 +3033,10 @@ def _telemetry(c, tel, R, shot, view, recs, t, d, layout):
                 boxes[nm] = tel_mod.box_r(tel_mod.matrix_box(WM, b))
         tel["loc"] = {"id": lr["id"], "life": lr["life"], "boxes": boxes, "must_show": list(L_["must_show"]) if L_ else []}
     chars, objs = [], []
-    for cam, shown, prec in recs:
+    for j_, (cam, shown, prec) in enumerate(recs):
         vx, vy, vw, vh = cam.vp
         frame_px = (vx * k, vy * k, (vx + vw) * k, (vy + vh) * k)
+        n_chars = len(chars)
         for st in shown:
             if cam.view == "top":
                 from . import topview
@@ -2932,6 +3117,29 @@ def _telemetry(c, tel, R, shot, view, recs, t, d, layout):
                 if name == "scroll" and a.get("page_text"):
                     # G15: the key action of an open page is its writing (key_action_safe checks this box)
                     objs[-1]["key_box"] = tel_mod.box_r(bx(a["page_text"]))
+        if getattr(cam, "placed", None) and cam.view != "top" and prec.get("wall_M") is not None:
+            # Props stage: the items the shot set on the location (frame_placed), where they are drawn, and the
+            # share of each in the picture: inside the frame, clear of the fg layer and of every face
+            Mw = then(prec["wall_M"], base)
+            ells = [((f_[0] + f_[2]) / 2, (f_[1] + f_[3]) / 2, (f_[2] - f_[0]) / 2, (f_[3] - f_[1]) / 2)
+                    for f_ in (c_.get("face") for c_ in chars[n_chars:]) if f_]
+            covers = []
+            if prec.get("fg_M") is not None:
+                from . import locations as locs
+                Mf = then(prec["fg_M"], base)
+                covers += [_ks_px(tel_mod.matrix_box(Mf, b), cam, k) for b in locs.fg_boxes(cam.bg)]
+            for r in cam.placed:
+                b, dx = r["box"], r["k"] * r["shift"]
+                pb = _ks_px(tel_mod.matrix_box(Mw, (b[0] + dx, b[1], b[2] + dx, b[3])), cam, k)
+                ix = max(0.0, min(pb[2], frame_px[2]) - max(pb[0], frame_px[0]))
+                iy = max(0.0, min(pb[3], frame_px[3]) - max(pb[1], frame_px[1]))
+                area = max(1e-6, (pb[2] - pb[0]) * (pb[3] - pb[1]))
+                seen = ix * iy / area * _placed_seen((max(pb[0], frame_px[0]), max(pb[1], frame_px[1]),
+                                                      min(pb[2], frame_px[2]), min(pb[3], frame_px[3])),
+                                                     covers, ells) if ix * iy > 0 else 0.0
+                objs.append({"id": r["id"], "kind": "placed", "on": r["on"], "box": tel_mod.box_r(pb),
+                             "holder": None, "pane": j_, "seen": round(float(seen), 3),
+                             "why": getattr(cam, "place_why", None)})
         if cam.detail and cam.view != "top":
             dd = bg2.detail_box(cam.bg, cam.detail)
             if dd is not None:

@@ -382,7 +382,16 @@ nearest item (`jhaadu` -> `broom`, `specs` -> `glasses`; the check names what it
   `{name: reception-bell, surface: counter}` in the office stands on the desk; the `hotel_reception` location has
   a real front-desk counter, the `counter` piece with `kind: reception`, for the bell); with no surface at all the item is
   not drawn and the check says so, and a surface off the 720-wide frame (the building entrance's security desk)
-  is said too (seen only when the camera pans there). `props: [{name: matka, x: 600, y: 1000, scale: 1.2}]` stands it on the floor at a
+  is said too (seen only when the camera pans there). An item the shot sets is asked for, so the camera keeps it
+  in the picture: when a low or high angle moves the set against the cast (a medium's counter rising off the frame
+  top at a high angle, sinking behind the blurred fg plant at a low one) or a face covers it, the camera cheats the
+  whole set up or down (no figure's feet in the frame), and pans it sideways when the piece is past a side edge
+  of a narrower shot, by the least that shows the item inside the safe box (strong set lines kept off big faces
+  when that can be done; otherwise the line is left in and reported as a known tangent). A full or wide at a low /
+  high angle (feet in the frame: the set cannot move) or a cheat past its limit can still lose it: the check then
+  warns ("the reception-bell on the reception is not in the picture ...: use `size: ...` or `angle: eye`"), from a
+  dry run framed exactly as the render, and the direction check's `layers` item fails it (telemetry `objs` kind
+  `placed`: its box and `seen`, the share in the frame and clear of the fg layer and faces). `props: [{name: matka, x: 600, y: 1000, scale: 1.2}]` stands it on the floor at a
   design point. A location can do the same with a top-level `place: [{item, surface, at}]` or a piece
   `{piece: item, params: {item: matka, scale: 1}}`. (`surface:` is used, not `on:`: in a prop `on:` already means
   the character a prop is attached to.)

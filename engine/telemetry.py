@@ -33,7 +33,10 @@ Per-frame record (boxes are [x0, y0, x1, y1] in output pixels, rounded to 0.1 px
                 L (design units per step), planted: [R, L], foot_x: [R, L] design x of the ankles, wpx, and in a
                 track shot floor_gap: [R, L] screen x of each ankle's ground point through the character's layer
                 minus through the floor layer (constant while the foot is planted: it keeps its place on the floor)}}],
-     "objs": [{"id", "kind": "prop"|"held", "box", "holder": who|null}],
+     "objs": [{"id", "kind": "prop"|"held"|"placed", "box", "holder": who|null}],
+             (Props stage: "placed" = an item the shot set on the location, also "on" (its surface piece or null),
+             "seen" (share of its box in the frame, clear of the fg layer and the faces) and "why" (framing
+             .frame_placed: clear / cheated / partial / feet-visible / off-side / no-room)),
      "set": [{"id", "kind": "fan"|"lota", "avoid": "face"|"figure", "pane", "box" (screen px), "cheat" (design units
              the camera moved it sideways for this shot), "hidden": true + "why" (left out of the shot)}]
              (format-2 camera shots on a redrawn location, S7: set pieces the camera keeps clear of faces / figures),

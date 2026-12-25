@@ -612,6 +612,88 @@ _FRAME_WARN = re.compile(r"frame (cuts|ends)|under the safe box|clear of .* head
 PROBE_CACHE_MAX = 64
 
 
+def _dry_run(sub, root, idx):
+    """(telemetry, direction settings) of a dry run of shots idx of episode `sub` (engine/direction_check
+    .dry_telemetry), leaving the process's render context as it was."""
+    from . import compat, locations, direction_check as dc
+    saved = (dict(locations._CTX), compat._CUR[0])       # a check leaves the process's render context as it was
+    _PROBE["depth"] += 1
+    try:
+        tel = dc.dry_telemetry({k: v for k, v in sub.items() if k != "_probe"}, root, only=set(idx))
+    finally:
+        _PROBE["depth"] -= 1
+        locations._CTX.clear()
+        locations._CTX.update(saved[0])
+        compat._CUR[0] = saved[1]
+    try:
+        preset = presets_mod.load_preset(sub.get("genre", "comedy"), root)
+    except Exception:
+        preset = {}
+    return tel, dc.direction_settings(preset)
+
+
+def _placed_shots(raw):
+    """Indexes of the shots that set an item on the location (`props: [{name: <item>, surface: ...}]` or
+    `bg: {place: [...]}`)."""
+    out = []
+    for i, s in enumerate(raw):
+        if not isinstance(s, dict):
+            continue
+        hs = [s] + [ph for ph in s.get("phases") or [] if isinstance(ph, dict)]
+        if any(isinstance(p, dict) and p.get("surface") and p.get("name") not in props_mod.NAMES
+               and items_mod.resolve(p.get("name"))[0] is not None
+               for h in hs for p in (h.get("props") if isinstance(h.get("props"), list) else [])) or \
+                any(isinstance(h.get("bg"), dict) and h["bg"].get("place") for h in hs):
+            out.append(i)
+    return out
+
+
+def _placed_warns(data, root, warns):
+    """Props stage: an item a shot sets on the location (the bell on the counter) that the framed shot does not
+    show (off the frame, behind the blurred foreground or a face, on most of its frames). The camera cheats the set
+    to show it (engine/framing.frame_placed), but not under a figure whose feet are in the frame (a full / wide at
+    a high or low angle), nor past its limits: the shots are framed in a dry run exactly as the render frames them,
+    so the warning comes when, and only when, the direction check's layers item would report the item."""
+    if _PROBE["depth"] or not _is_v2(data):
+        return
+    raw = data.get("shots") or []
+    idx = _placed_shots(raw)
+    if not idx:
+        return
+    sub = {k: copy.deepcopy(v) for k, v in data.items() if k != "shots" and not str(k).startswith("_")}
+    if data.get("_dir"):
+        sub["_dir"] = data["_dir"]
+    sub["shots"] = copy.deepcopy(raw)
+    sub["_probe"] = ["placed"] + sorted(idx)
+    key = json.dumps(sub, sort_keys=True, default=str) + "|" + str(root)
+    lost = _PROBE["cache"].get(key)
+    if lost is None:
+        from . import direction_check as dc
+        try:
+            tel, _ds = _dry_run(sub, root, idx)
+        except Exception:      # a check must never break loading (the render's direction check still reports it)
+            return
+        seen = {}
+        for fr in tel["frames"]:
+            for o in fr.get("objs") or ():
+                if o.get("kind") == "placed":
+                    seen.setdefault((fr["s"], o["id"], o.get("on")), []).append(
+                        float(o.get("seen", 1.0)) >= dc.PLACED_SEEN)
+        lost = sorted(k_ for k_, v in seen.items() if sum(v) < dc.PLACED_FRAMES * len(v))
+        if len(_PROBE["cache"]) >= PROBE_CACHE_MAX:
+            _PROBE["cache"].pop(next(iter(_PROBE["cache"])))
+        _PROBE["cache"][key] = lost
+    for i, it, on in lost:
+        s = raw[i]
+        sz, ang = s.get("size") or "medium", s.get("angle")
+        ang = ang.get("type") if isinstance(ang, dict) else ang
+        alt = "`size: medium`" if sz in ("wide", "full") else "`size: full`"
+        warns.append(f"shot {i + 1} ({s.get('id')}): the {it}{' on the ' + on if on else ''} is not in the picture "
+                     f"(at size {sz}{', angle ' + str(ang) if ang else ''} it falls off the frame or behind the "
+                     f"foreground): use {alt}" + (" or `angle: eye`" if ang in ("low", "high") else "") +
+                     " for this shot")
+
+
 def _held_probe(data, root, idx, size=None):
     """A dry run (engine/direction_check.dry_telemetry: the scene code, no pixels) of these shots alone, each as
     written (or at `size`) -> {shot index: {(holder, item)}}: the held objects whose key action leaves the safe box
@@ -632,21 +714,8 @@ def _held_probe(data, root, idx, size=None):
     hit = _PROBE["cache"].get(key)
     if hit is not None:
         return hit
-    from . import compat, locations
-    saved = (dict(locations._CTX), compat._CUR[0])       # a check leaves the process's render context as it was
-    _PROBE["depth"] += 1
-    try:
-        tel = dc.dry_telemetry({k: v for k, v in sub.items() if k != "_probe"}, root, only=set(idx))
-    finally:
-        _PROBE["depth"] -= 1
-        locations._CTX.clear()
-        locations._CTX.update(saved[0])
-        compat._CUR[0] = saved[1]
-    try:
-        preset = presets_mod.load_preset(sub.get("genre", "comedy"), root)
-    except Exception:
-        preset = {}
-    rep = dc.check_key_action_safe(tel, dc.direction_settings(preset))
+    tel, ds = _dry_run(sub, root, idx)
+    rep = dc.check_key_action_safe(tel, ds)
     pos = {shots[i]["id"]: i for i in idx}
     out = {}
     for it in rep.get("items") or []:
@@ -1389,6 +1458,8 @@ def check_episode(data, root=ROOT, probe=True):
             pass
     if probe and not errs and _is_v2(data) and compat.rev(data) >= 2:
         _held_fit_warns(data, root, warns)
+    if probe and not errs and _is_v2(data):
+        _placed_warns(data, root, warns)
     return errs, warns
 
 

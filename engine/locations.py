@@ -763,6 +763,39 @@ def surface_problem(loc_id, on, item=None):
     return ""
 
 
+def placed_items(name, bgp=None):
+    """The items a shot sets in this location (`bg: {place: [...]}`, and `props: [{name: <item>, surface: <piece>}]`,
+    which engine/items.resolve_episode moves there) -> [{id, on (the surface piece's name, None on the floor),
+    box (wall-layer design units at shift 0, as draw_set draws it), k (the share of the shot's `shift` the item
+    moves with: its piece's parallax)}]. Items the location itself places are its dressing, not listed. An item
+    whose surface is missing or hidden by the shot is not drawn and not listed (engine/schema warns). The camera
+    keeps the listed items in the picture (engine/framing.frame_placed); telemetry reports them (objs kind
+    'placed')."""
+    from . import items as items_mod
+    loc = get(name)
+    p = bgp if isinstance(bgp, dict) else {}
+    if loc is None or not p.get("place"):
+        return []
+    hide = set(p.get("hide") or [])
+    out = []
+    for r in place_list(p.get("place")):
+        if r["on"] is not None:
+            pc, _how = surface_piece(loc, r["on"])
+            if pc is None or pc.get("name") in hide or pc.get("base") in hide or pc["piece"] in hide:
+                continue
+            x, y = pc["x"] + r["at"] * pc["w"] / 2 + r["dx"], P.surface_y(pc) + r["dy"]
+            k = _piece_dx(dict(pc, name=None), None, 1.0)
+            on = pc.get("base") or pc.get("name") or pc["piece"]
+        else:
+            x = r["x"] + r["dx"]
+            y = (_num(r["y"], loc["stand"], -2000, 3000) if r["y"] is not None else loc["stand"]) + r["dy"]
+            k, on = .6, None
+        b = items_mod.placed_box(r["item"], x, y, r["scale"], r["params"], r["flip"])
+        if b is not None:
+            out.append({"id": r["item"], "on": on, "box": b, "k": k})
+    return out
+
+
 def _placed_on(c, pc, q, places, K):
     """Items placed on this surface piece, drawn in its own transform (parallax and camera cheats included)."""
     from . import items as items_mod
