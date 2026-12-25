@@ -711,6 +711,61 @@ def _scaled_move(move, reach):
     return camera.scaled(move, reach)
 
 
+AIM_SKIP = ("wide", "pov")      # S3: a wide frames the room, a POV its mask: their pushes keep the solver's centre
+AIM_BLEND = (1.0, .75, .5, .25)
+
+
+def _aim_centre(cam, foc, sz, zr, pdx, pdy, sub_boxes, S):
+    """S3 (IMPROVEMENTS.md, craft_version 2): the zoom centre of a push (push-in, slow-push, slow-zoom, punch-in;
+    a pull-out starts there) aimed at the focus face instead of the solver's subject anchor Q. The face's centre x
+    stays put and the eye line ends the move inside camera.EYE_BAND of the frame (30-40 % from the top): resting
+    inside the band it stays put, resting outside it moves towards the band, never away. The centre stays inside
+    the frame (a zoom in about an inside point never brings in what the rest frame does not show), and it is
+    blended back towards Q (75, 50, 25 %) when that would leave a subject box less room inside the safe box than
+    the solver's own centre leaves it. Worked out on screen (after the roll): a zoom about q before the roll is the
+    zoom about roll(q) after it, so the returned centre is taken back through the roll (Q is the roll's centre).
+    -> (qx, qy) before the roll, or None (keep Q)."""
+    if abs(zr - 1) < 1e-6:
+        return None
+    rolled = rest_dyn(cam)
+    fs = foc if sz == "two-shot" else foc[:1]
+    U = None
+    eys = []
+    for f in fs:
+        M = then(cam.layer(f["lam"]), rolled)
+        fb = box_through(M, f["face"])
+        U = _union(U, fb)
+        if f.get("eyes"):
+            eb = box_through(M, f["eyes"])
+            eys.append((eb[1] + eb[3]) / 2)
+    ey = sum(eys) / len(eys) if eys else U[1] + .45 * (U[3] - U[1])
+    vx, vy, vw, vh = cam.vp
+    lo, hi = vy + camera.EYE_BAND[0] * vh, vy + camera.EYE_BAND[1] * vh
+    yt = min(max(ey, lo), hi)
+    qx = min(max((U[0] + U[2]) / 2, vx), vx + vw)
+    qy = min(max((yt - ey * zr) / (1 - zr), vy), vy + vh)
+
+    def worst(q):
+        out = 0.0
+        for b, lm in sub_boxes:
+            a = move_region(S, q, zr, pdx, pdy)
+            sb_ = box_through(then(cam.layer(lm), rolled), b)
+            if cam.keystone:
+                sb_ = keystone_box(sb_, cam.keystone[0], cam.keystone[1])
+            out = max(out, a[0] - sb_[0], a[1] - sb_[1], sb_[2] - a[2], sb_[3] - a[3])
+        return out
+    base = worst(cam.Q) + .5
+    for w in AIM_BLEND:
+        q = (cam.Q[0] + w * (qx - cam.Q[0]), cam.Q[1] + w * (qy - cam.Q[1]))
+        if worst(q) <= base:
+            if not cam.roll:
+                return q
+            inv = cairo.Matrix(*rolled)
+            inv.invert()
+            return inv.transform_point(*q)
+    return None
+
+
 def _subject_box(sz, meas, part, detail_box):
     """The box the size frames (design, shifted): -> (box, kind)."""
     if detail_box is not None:
@@ -899,7 +954,7 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
     if isinstance(shot.get("insert"), dict) and vw >= W - .5 and vh >= H - .5:
         from . import inserts           # G12: faces and key action stay clear of the data insert's card
         S = inserts.free_region(S, shot["insert"])
-    asked = _move_spec(shot)
+    asked = camera.with_craft(_move_spec(shot), sp.get("_craft"))      # S3 (craft_version 2 only)
     move = _scaled_move(asked, reach)
     zr, pdx, pdy = _move_reach(move)
     punch = None
@@ -908,7 +963,7 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
         punch = (float(zp.get("strength", 0)) * reach, float(zp.get("duration", .18)),
                  float(zp.get("drift", 0)) * reach)
         zr *= 1 + punch[0] + max(0.0, punch[2] * d)
-    zr_a, pdx_a, pdy_a = _move_reach(asked)
+    zr_a, pdx_a, pdy_a = camera.reach(asked, with_drift=False)    # S3: the idle drift is not a move to fit
     zp_ = (preset.get("zoom_punch", {}) or {}) if shot.get("zoom_punch") is True else {}
     has_reach = abs(zr_a - 1) > 1e-6 or bool(pdx_a or pdy_a) or bool(float(zp_.get("strength", 0) or 0) or
                                                                       float(zp_.get("drift", 0) or 0))
@@ -1263,6 +1318,8 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
         # solved; the tight start crops the rest of the frame on purpose)
         sb_ = box_through(then(cam.layer(foc[0]["lam"]), rest_dyn(cam)), foc[0]["face"])
         cam.Qz = ((sb_[0] + sb_[2]) / 2, (sb_[1] + sb_[3]) / 2)
+    elif move.get("aim") and foc and detail_box is None and sz not in AIM_SKIP:
+        cam.Qz = _aim_centre(cam, foc, sz, zr, pdx, pdy, sub_boxes, S)       # S3 (craft_version 2 only)
     clear_lines(cam, SH, owner)
     if cam.line_why == "no-room" and not sp.get("lens") and sz in LINE_ZOOM_SIZES and not is_track(shot):
         # G14: a dolly close-up grows the face faster than the far wall, so the wall's strong lines end up closer
@@ -2026,6 +2083,11 @@ def _pane_cam(R, si, d, shot, view, vp, j, maskinfo, bgname, bgp, style):
     for a in contact.actions(shot, d):
         if a["kind"] in ("sit", "stand") and 0.0 <= a["at"] < d:
             samples.update(round(min(d, a["at"] + a["dur"] * u), 4) for u in ACTION_LEAN_U)
+    cr = camera.craft(R, si)
+    if cr:
+        # S3 (craft_version 2): an eased move is ahead of a linear one after mid-shot (and the pose keeps moving),
+        # so the framing also measures the pose a quarter and three quarters in
+        samples.update((round(d * .25, 4), round(d * .75, 4)))
     samples = sorted(samples)
     for ts in samples:
         for st in _stage(R, shot, view, ts, d, .3 if shot.get("speaker") else 0.0, bgname, bgp, style):
@@ -2033,6 +2095,8 @@ def _pane_cam(R, si, d, shot, view, vp, j, maskinfo, bgname, bgp, style):
             if sp["size"] == "ots":
                 ms["back_box"] = back_box(st)
             rest[st["i"]] = _merge(rest[st["i"]], ms) if st["i"] in rest else ms
+    if cr:                              # S3 (craft_version 2 only): eased, drifting and aimed camera moves
+        sp = dict(sp, _craft=cr)
     cam = solve(R, shot, view, d, vp, bgname, bgp, rest, sp, mask, owner)
     cam.fps = R["out"].fps if R.get("out") else 30
     cache[key] = cam

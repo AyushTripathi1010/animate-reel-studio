@@ -193,6 +193,20 @@ trimmed silent shot keeps 0.6 s (1.0 s for `wide`, `full`, `two-shot`) and its i
 made longer. The direction check's `rhythm` item (in the Ending checklist line) fails a gap or tail over the genre
 numbers, and the `ending` item measures the tail from the last line or hit instead of any sound event.
 
+**Craft camera (`craft.drift_px`; engine/camera.py, engine/framing.py).** With `craft_version: 2` on a format-2
+episode: `push-in`, `slow-push`, `slow-zoom` and `pull-out` settle (a sine ease-out) instead of creeping linearly:
+already moving on the cut, landing at rest at the end of the shot. A `static` camera is never a dead lock-off: it drifts by the genre's
+`drift_px` (pixels at 1080 wide, on slow 0.1-0.3 Hz curves), except on a `beat: scare` shot and the shot before it,
+which keep a true lock-off. On a sized shot (not `wide` or `pov`) a push, a punch-in or a pull-out zooms about the
+focus face instead of the framing's subject point: the face's centre stays put and the eye line ends the move 30-40 %
+of the frame from the top (it moves towards that band when it rests outside it); the centre is eased back towards
+the framing's own when the face would otherwise have less room in the safe box. No two shots in a row get the same
+kind of move by default (`push-in`, `slow-push` and `slow-zoom` count as one kind, the pans as another): a shot
+without `camera:` whose genre default move (for example horror's `slow-zoom`) repeats the previous shot's kind is
+a gentle `pull-out` (amount 0.06) instead (a repeated shake becomes a `punch-in`, any other repeat `static`), and the
+reel-pack auto-shotter applies the same rule to its own camera choices. A camera you (or the pack) write is never
+changed, nor its amount or timing.
+
 ## Shot fields
 
 | field | meaning |

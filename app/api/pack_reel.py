@@ -58,6 +58,9 @@ class ReelPlan:
     background_people: list = field(default_factory=list)
     texts: dict = field(default_factory=dict)
     audio: dict = field(default_factory=dict)
+    # S3 (craft_version 2): lang -> {shot index: the planner's camera before the no-repeat rule changed it (None = no
+    # camera key)}; pack_apply puts these back when an existing reel keeps an older craft version
+    camera_was: dict = field(default_factory=dict)
 
 
 # ------------------------------------------------------------------ id resolution (R01, R28, O9, R24)
@@ -1234,6 +1237,39 @@ def pieces_names(L: dict) -> list:
             if pc.get("name")]
 
 
+# ------------------------------------------------------------------ S3 camera variety (craft_version 2)
+# IMPROVEMENTS.md S3: the auto-shotter never gives two shots in a row the same kind of camera move. Only the planner's
+# own default is changed (a camera the pack wrote is kept). The same rule as the engine's preset defaults
+# (engine/camera.VARY): a repeated slow zoom-in (a push) becomes a gentle pull-out, a repeated shake (two loud lines) a
+# punch-in, so the second hit still lands; any other repeat holds still (a craft_version 2 render drifts it).
+VARY_CAMERA = {"push": {"move": "pull-out", "amount": 0.06}, "shake": {"move": "punch-in"}}
+
+
+def camera_move(cam) -> str:
+    """The kind of a shot's camera move (name or {move: ...}; static when there is none): the slow zoom-ins
+    (push-in, slow-push, slow-zoom) are one kind, the pans another (engine/camera.family)."""
+    mv = str((cam.get("move") if isinstance(cam, dict) else cam) or "static")
+    if mv in ("push-in", "slow-push", "slow-zoom"):
+        return "push"
+    if mv in ("pan", "pan-left", "pan-right"):
+        return "pan"
+    return mv
+
+
+def vary_camera(p: dict, prev: dict | None) -> None:
+    """S3: when the planner's camera for shot p repeats the previous shot's move, change it (VARY_CAMERA, else
+    static) and keep the planner's choice in `_cam_was` (pack_apply restores it for a reel kept on craft 1)."""
+    mv = camera_move(p.get("camera"))
+    if mv == "static" or prev is None or camera_move(prev.get("camera")) != mv:
+        return
+    p["_cam_was"] = copy.deepcopy(p["camera"])
+    alt = VARY_CAMERA.get(mv)
+    if alt is None:
+        p.pop("camera")
+    else:
+        p["camera"] = copy.deepcopy(alt)
+
+
 # ------------------------------------------------------------------ lines mode (4.4 auto-shotting)
 def lines_mode(lines: list, ctx: Ctx, where: str, rc: dict) -> list:
     voc = ctx.voc
@@ -1489,6 +1525,8 @@ def lines_mode(lines: list, ctx: Ctx, where: str, rc: dict) -> list:
                 p["camera"] = "shake"
             elif genre in ("horror", "thriller") and spk and est_seconds(first_text(n["text"])) >= 3.0:
                 p["camera"] = {"move": "push-in", "amount": 0.06}
+            if "camera" in p and V.craft_version() >= 2:
+                vary_camera(p, prev_shot)
         if new_scene and idx > 0 and not est_inserted and "transition" not in p and genre in FADE_GENRES:
             p["transition"] = "fade-black"
         if n["punch"] and "lead_in" not in p:
@@ -1649,6 +1687,8 @@ def finish(plan: ReelPlan, protos: list, ctx: Ctx, rc: dict, man: dict, **kw):
         for k, p0 in enumerate(protos):
             p = copy.deepcopy(p0)
             sw = f"{plan.src} > shot {k + 1}"
+            if "_cam_was" in p:
+                plan.camera_was.setdefault(lang, {})[k] = p.pop("_cam_was")
             spk = p.get("speaker")
             if k in keep:
                 sid = keep[k]

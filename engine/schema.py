@@ -364,6 +364,12 @@ def normalize_shots(data, preset=None):
             s.setdefault("type", sd.get("type", "close-up"))
             if not s.get("background"):
                 s["background"] = (preset["backgrounds"].get("by_type") or {}).get(s["type"]) or preset["backgrounds"].get("default", "gradient")
+            if "camera" not in s and shots and _is_v2(data) and presets_mod.craft_on(data):
+                # S3 (craft_version 2): the preset's default move never repeats the previous shot's kind of move (a run
+                # of default slow zooms reads as one long creep): camera.VARY gives the other move
+                dmv = camera_mod.family(camera_mod.parse(sd.get("camera", "static"))["move"])
+                if dmv != "static" and camera_mod.family(shots[-1].get("camera")) == dmv:
+                    s["camera"] = camera_mod.vary(dmv)
             s.setdefault("camera", sd.get("camera", "static"))
             if _is_v2(data):
                 # S14: a hard cut is the format-2 default (skill §6); a preset may set direction: {transition: ...}
