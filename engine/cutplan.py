@@ -478,6 +478,19 @@ def choose(cands, d, mx, avg, fps, odd=False, min_first=0.0, prefer=()):
 
 
 # ------------------------------------------------------------------ plan
+def hook_cap(R, mx):
+    """B2: the longest first piece of shot 1 when the episode's genre caps the hook (`hook.max_len`), else mx. A data
+    card's shot keeps the planner's own cuts (one per item it reveals; more cuts there only repeat the card)."""
+    from . import hook
+    hs = hook.settings(R.get("ep"), R.get("preset"))
+    if R.get("shots") and data_card(R["shots"][0]) is not None:
+        return mx
+    ml = (hs or {}).get("max_len")
+    if isinstance(ml, (int, float)) and not isinstance(ml, bool) and ml >= 2 * SEG_MIN:
+        return min(mx, float(ml))
+    return mx
+
+
 def plan(R, A, fps):
     """-> {"max_shot", "avg_shot", "shots": [{shot, id, d, cuts: [s], kinds: [..], why: [..]}], "skipped": [...]}
     or None when the planner does not run for this render."""
@@ -494,7 +507,10 @@ def plan(R, A, fps):
     out = {"version": 1, "max_shot": mx, "avg_shot": avg, "shots": [], "skipped": []}
     starts = A.get("starts") or []
     shot_orig = list(R["shots"])
+    cap0 = hook_cap(R, mx)
     for i, d in enumerate(A["durs"]):
+        mx = cap0 if i == 0 else S["max_shot"]      # B2: a hook's shot 1 is cut within hook.max_len
+        avg = min(S["avg_shot"], mx)
         why = why_not(R, i, d, mx)
         if d <= mx + 1e-6:
             continue

@@ -1018,6 +1018,11 @@ def _solve_one(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask, owner, wi
     if isinstance(ins, dict) and vw >= W - .5 and vh >= H - .5:
         from . import inserts           # G12: faces and key action stay clear of the data insert's card
         S = inserts.free_region(S, ins)
+    if isinstance(shot.get("_hook_room"), (list, tuple)) and vw >= W - .5 and vh >= H - .5 and \
+            sz != "wide":
+        from . import hook              # B2 (craft_version 2): faces start below the hook's text card (a wide or full
+        #                                 shot keeps its figure framing: its faces sit lower than the card anyway)
+        S = hook.room(S, shot["_hook_room"])
     asked = camera.with_craft(_move_spec(shot), sp.get("_craft"))      # S3 (craft_version 2 only)
     move = _scaled_move(asked, reach)
     zr, pdx, pdy = _move_reach(move)

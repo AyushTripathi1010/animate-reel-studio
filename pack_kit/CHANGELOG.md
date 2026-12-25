@@ -27,6 +27,14 @@
   them. Short lines (about 2.5 s spoken) still cut best: write one idea per line. The cut goes to the person the line
   names when that person is in the scene. Text comes a line at a time: a data card is cut on each item it reveals, a
   long scroll reveals its lines one by one, and a page insert pushes in a little on every new line.
+- Hook for those reels: a reel's `hook:` may now be a mapping `{note, text, style, cold_open}`. `text` (90
+  characters at most) is drawn as a big card in the top of the safe box for up to 2.5 s from frame 0, in the style
+  `pov`, `question`, `stat`, `warning` or `none` (default: the genre's); `cold_open: <shot number>` plays that shot
+  first; `note` stays a direction note (a plain string hook is still a note only). Shot 1 also gets the genre's hook
+  defaults where the pack leaves them unset: a close-up, the genre's hook camera (a punch-in at 0.15 s), a non-neutral
+  face for the speaker (never for a revered character) already moving on frame 1, and a count-up on shot 1 lands in
+  9 frames. Keep line 1 short: the checklist's hook item wants text or voice by 0.5 s and shot 1 within the genre's
+  hook length (comedy 2 s).
 
 ## v3.1 (2026-12-15, after two field tests; the pack format is unchanged)
 - Curly quotes (“ ” ‘ ’) that a chat or word processor put where YAML quotes belong are repaired before reading, also

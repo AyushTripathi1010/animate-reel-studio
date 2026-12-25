@@ -44,8 +44,8 @@ direction: {mood_palette: {background: "101820", main: "2f6f7e", accent: "f2a93b
 # write it); older episodes ignore every number below and captions.mode, so they render exactly as before.
 # rhythm: shot length target / cap, longest gap between lines, longest end tail (seconds)
 rhythm: {avg_shot: 2.5, max_shot: 4.0, max_gap: 0.8, tail: 0.8}
-# hook: shot-1 length cap (s), minimum face mood, shot-1 camera move, default hook-card style
-hook: {max_len: 2.0, min_mood: strong, camera: punch-in, text_style: warning}
+# hook: shot-1 length cap (s), minimum face mood, shot-1 camera move, default hook-card style, default shot-1 mood
+hook: {max_len: 2.0, min_mood: strong, camera: punch-in, text_style: warning, mood: scared}
 # edit_budget: zoom punches per second, freeze frames per reel, meme sound effects per reel
 edit_budget: {zoom_punch_per_s: 0.1, freeze_max: 1, meme_sfx: 0}
 loop: false

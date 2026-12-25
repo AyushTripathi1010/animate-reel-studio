@@ -41,7 +41,7 @@ def test_old_episodes_get_todays_behaviour_for_every_genre():
 def test_today_defaults_are_off():
     d = P.CRAFT_DEFAULTS
     assert all(v is None for v in d["rhythm"].values()) and all(v is None for v in d["edit_budget"].values())
-    assert d["hook"] == {"max_len": None, "min_mood": "any", "camera": None, "text_style": "none"}
+    assert d["hook"] == {"max_len": None, "min_mood": "any", "camera": None, "text_style": "none", "mood": None}
     assert d["loop"] is False and d["craft"] == {"overshoot": None, "squash": None, "on_twos": False, "drift_px": 0.0}
     assert P.DEFAULT_PRESET["captions"]["mode"] == "line"
     # a user preset without any craft key: even craft_version 2 gives today's behaviour

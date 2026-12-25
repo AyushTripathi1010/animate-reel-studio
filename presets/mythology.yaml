@@ -42,10 +42,10 @@ direction: {light: upper-right, rim_color: "ffe2a8",
 # write it); older episodes ignore every number below and captions.mode, so they render exactly as before.
 # rhythm: shot length target / cap, longest gap between lines, longest end tail (seconds)
 rhythm: {avg_shot: 4.0, max_shot: 6.0, max_gap: 0.8, tail: 1.0}
-# hook: shot-1 length cap (s), minimum face mood, shot-1 camera move, default hook-card style. min_mood reverent:
+# hook: shot-1 length cap (s), minimum face mood, shot-1 camera move, default hook-card style, default shot-1 mood. min_mood reverent:
 # a deity or revered character opens calm, serene or blessing (never shocked or meme-faced, sensitivity rule F9);
 # any other character needs a non-neutral face.
-hook: {max_len: 3.0, min_mood: reverent, camera: slow-push, text_style: none}
+hook: {max_len: 3.0, min_mood: reverent, camera: slow-push, text_style: none, mood: determined}
 # edit_budget: zoom punches per second, freeze frames per reel, meme sound effects per reel
 edit_budget: {zoom_punch_per_s: 0.0, freeze_max: 0, meme_sfx: 0}
 loop: false

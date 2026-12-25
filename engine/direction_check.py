@@ -47,14 +47,14 @@ DEFAULT_DIRECTION = {
 }
 PUNCH_BEATS = ("punchline", "scare")
 PEAK_BEATS = ("climax", "cliffhanger", "punchline", "scare", "gag", "fact", "turn")
-READABLE_TEXT = ("caption", "insert", "fx", "prop")
+READABLE_TEXT = ("caption", "insert", "fx", "prop", "hook")
 
 # §17 items that later stages automate (id, question, stage); S17 automated the last two
 PENDING = []
 MANUAL = [("watched", "Watch the full video with sound, then check the frame strip (a person must tick this)")]
 # The skill's §17 checklist (plus the platform items) as the Studio shows it: (id, short label, question, check ids)
 CHECKLIST = [
-    ("frame1", "Frame 1", "Does frame 1 stop a scroll with sound off?", ["frame1_motion", "frame1_subject"]),
+    ("frame1", "Frame 1", "Does frame 1 stop a scroll with sound off?", ["frame1_motion", "frame1_subject", "hook"]),
     ("shots_differ", "Shots differ", "Is every shot different from the one before?",
      ["neighbour_shots", "shot_sizes", "angles", "zoom_punch", "camera_moves", "transitions"]),
     ("always_moving", "Always moving", "Any frame with nothing happening for more than 1 second?",
@@ -1767,6 +1767,102 @@ def check_frame1_subject(tel, ds):
                  f"{ds['frame1_face']:.0%} or an object >= {ds['frame1_object']:.0%})")
 
 
+def check_hook(tel, cut_tel, ep, ds, preset, video=None, root=ROOT):
+    """B2 (craft_version 2, replaces the frame-1 pixel-difference test): shot 1 as cut within the genre's
+    hook.max_len, the focus face's mood meets hook.min_mood, a face at least 25 % of the frame height (or a data card
+    or object of frame1_object), readable text or speech by 0.5 s, and a count-up's final value on screen by 0.5 s."""
+    from . import hook as hook_mod, inserts
+    title = "Hook: shot 1 short, strong face, text or voice and numbers by 0.5 s (B2)"
+    if not cut_tel["shots"] or not cut_tel["frames"]:
+        return _item("hook", title, "not-checked", detail="no shots")
+    hs = hook_mod.settings(ep, preset) or {}
+    fps = _fps(cut_tel)
+    by = hook_mod.BY_S
+    W_, H_ = float(cut_tel["width"]), float(cut_tel["height"])
+    len0 = cut_tel["shots"][0]["frames"] / fps
+    max_len = hs.get("max_len")
+    has_texts = any("texts" in fr for fr in cut_tel["frames"])
+    t_text = None
+    for fr in cut_tel["frames"]:
+        if fr["f"] / fps > by + 1e-6:
+            break
+        if any(tx.get("src") in READABLE_TEXT for tx in fr.get("texts") or []):
+            t_text = fr["f"] / fps
+            break
+    t_voice = min([w[0] for w in voice_windows(tel, ep, video)], default=None)
+    fr0 = cut_tel["frames"][0]
+    face, obj = 0.0, 0.0
+    for c in fr0.get("chars", []):
+        if c.get("opacity", 1) <= .05 or c.get("offscreen") or c.get("back"):
+            continue
+        f = c.get("face")
+        if f:
+            face = max(face, (min(f[3], H_) - max(f[1], 0)) / H_)
+    ins = (fr0.get("extras") or {}).get("insert")
+    if ins:
+        b = ins["box"]
+        obj = (b[2] - b[0]) * (b[3] - b[1]) / (W_ * H_)
+    s0 = (ep.get("shots") or [{}])[0]
+    fi = hook_mod.focus_index(s0)
+    who = s0["cast"][fi].get("who") if fi is not None else None
+    mood = next((c.get("mood") for c in fr0.get("chars", []) if c.get("id") == who), None) if who else None
+    rev = False
+    if who:
+        try:
+            from . import characters as chars_mod
+            rev = hook_mod.revered(who, {who: (ep.get("character_defs") or {}).get(who) or
+                                         chars_mod.load_character(who, root)}, ep)
+        except Exception:       # noqa: BLE001 - an unknown character is not revered
+            rev = False
+    min_mood = hs.get("min_mood") or "any"
+    mood_ok = mood is None or hook_mod.mood_ok(mood, min_mood, rev)
+    spec = s0.get("insert") if isinstance(s0.get("insert"), dict) else None
+    t_num = final = None
+    if spec and spec.get("kind") == "count_up" and "to" in spec:
+        final = (str(spec.get("prefix", "")) + inserts.fmt_num(float(spec["to"]), int(spec.get("decimals", 0)),
+                                                               spec.get("grouping", "indian"))
+                 + str(spec.get("suffix", ""))).strip()
+        if has_texts:
+            for fr in cut_tel["frames"]:
+                if fr["s"] != 0:
+                    break
+                if any(tx.get("src") == "insert" and str(tx.get("text", "")).strip() == final[:40]
+                       for tx in fr.get("texts") or []):
+                    t_num = fr["f"] / fps
+                    break
+        else:               # dry run: the card's own timing (the hook lands a count-up in LAND_FRAMES frames)
+            sp = dict(spec)
+            sp.setdefault("land", max(1, int(round(hook_mod.LAND_FRAMES * fps / 30.0))))
+            f0, n = inserts.window(sp, len0, fps)
+            B = inserts.beats(sp, n)
+            t_num = (f0 + B[0] + B[1] - 1) / fps
+    t_first = min([x for x in (t_text, t_voice) if x is not None], default=None)
+    fails, warns = [], []
+    if t_first is None or t_first > by + 1e-6:
+        fails.append(f"no readable text or voice by {by} s (first voice at "
+                     f"{'-' if t_voice is None else f'{t_voice:.2f} s'})")
+    if face < hook_mod.FACE_MIN and obj < float(ds["frame1_object"]):
+        fails.append(f"frame 1's biggest face is {face:.0%} of the height (need {hook_mod.FACE_MIN:.0%}, or a data "
+                     f"card of {float(ds['frame1_object']):.0%})")
+    if final is not None and (t_num is None or t_num > by + 1e-6):
+        fails.append(f"the count-up shows its final value {final} at "
+                     f"{'never in shot 1' if t_num is None else f'{t_num:.2f} s'} (need by {by} s)")
+    if isinstance(max_len, (int, float)) and len0 > float(max_len) + .5 / fps:
+        warns.append(f"shot 1 is {len0:.2f} s on screen (genre hook.max_len {max_len} s): shorten line 1")
+    if not mood_ok:
+        warns.append(f"{who}'s face on frame 1 is {mood} (genre hook.min_mood {min_mood})")
+    st = "fail" if fails else "warn" if warns else "pass"
+    val = {"shot1_s": round(len0, 3), "max_len": max_len, "face_h": round(face, 3), "object": round(obj, 3),
+           "text_s": None if t_text is None else round(t_text, 3),
+           "voice_s": None if t_voice is None else round(t_voice, 3), "mood": mood, "min_mood": min_mood,
+           "number_s": None if t_num is None else round(t_num, 3), "number": final}
+    det = (f"shot 1 {len0:.2f} s (max {max_len}); face {face:.0%} of the height; first text "
+           f"{'-' if t_text is None else f'{t_text:.2f} s'}, voice {'-' if t_voice is None else f'{t_voice:.2f} s'}; "
+           f"mood {mood} ({min_mood})" + (f"; count-up final at {'-' if t_num is None else f'{t_num:.2f} s'}"
+                                          if final is not None else ""))
+    return _item("hook", title, st, val, det, fails + warns)
+
+
 def _texts(tel):
     if not any("texts" in fr for fr in tel["frames"]):
         return None
@@ -2017,7 +2113,9 @@ def check(episode, video=None, telemetry=None, root=ROOT, audio_dir=None):
                 durs = render.build_audio(R, Path(audio_dir), False, tmp)["durs"]
         tel = dry_telemetry(episode, root, durs)
         source = "dry-run"
-    from . import cutplan
+    from . import cutplan, hook as hook_mod
+    hook_mod.reorder(ep)                # B2 (craft_version 2): a cold open plays its shot first, as rendered
+    hooked = hook_mod.on(ep)
     cut_tel = tel
     tel = cutplan.collapse_tel(tel)     # B1: the episode's own shots (a cut shot's pieces merged) ...
     checks = [
@@ -2049,7 +2147,8 @@ def check(episode, video=None, telemetry=None, root=ROOT, audio_dir=None):
         check_camera_moves(cut_tel, ds),
         check_transitions(cut_tel, ds, video),
         check_captions(tel, ep),
-        check_frame1_motion(video, ds),
+        # B2: a craft episode's hook check replaces the frame-1 pixel-difference test
+        check_hook(tel, cut_tel, ep, ds, preset, video, root) if hooked else check_frame1_motion(video, ds),
         check_frame1_subject(cut_tel, ds),
         check_still_windows(video, cut_tel["fps"], ds),
         check_punchline(tel, ep, ds, video),

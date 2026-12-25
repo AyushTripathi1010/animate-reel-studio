@@ -227,6 +227,9 @@ cannot make images, print nothing after the code block.
 - Comedy, facts and kids reels loop by default (the last shot returns to shot 1's set-up). Write `ending: loop` to
   ask for it in any genre, or `ending: sentence-loop` when the last line runs on into the first ("...aur isliye"
   -> line 1: no full stop at its end). A cliffhanger part never loops.
+- Hook text card (optional): `hook: {text: "POV: ...", style: pov}` in a reel file draws a big card on frame 1 for
+  up to 2.5 s (`style`: `pov`, `question`, `stat`, `warning` or `none`; 90 characters at most; `note:` keeps a
+  direction note). `cold_open: <shot number>` plays that shot first. Keep line 1 short: text or voice by 0.5 s.
 - Horror: slow dread, silence, then the scare. Motivation: struggle (cold, small) -> turn -> rise (warm, low angle).
   Sacred and historical figures are shown with respect.
 - No captions unless asked (or the domain wants them).
@@ -252,7 +255,7 @@ It comes at the very end of this message, after the catalog.
 
 ---
 
-# Catalog (short, version 7749d9)
+# Catalog (short, version 67759e)
 
 characters: arjun (Runner); bunty (Student); chanakya (Teacher); chintu (Kid); chudail (Ghost); dadi (Grandmother); mummy (Mother); narrator (Host); pappu (Student); principal (Principal); riya (Student); sir (Teacher); tommy (Dog)
 genres: comedy (sfx boing, boom, click, deflate, ding, heartbeat, phone-ping, pop, ring, sad-trombone, slam, soul-rise, swoosh-up, thud, whoosh); drama (sfx bell, ding, heartbeat, phone-ping, slam, sting, thud, whoosh); facts (sfx click, ding, pop, riser, swoosh-up, thud, whoosh); horror (sfx bell, boom, creak, ding, glitch, heartbeat, phone-ping, riser, slam, sting, thud, thunder, whisper, whoosh, wind); kids (sfx boing, ding, phone-ping, pop, slide-down, sparkle, thud, whoosh); motivational (sfx boom, ding, footsteps, heartbeat, impact, riser, sparkle, thud, whoosh); mythology (sfx bell, boom, conch, ding, sting, thud, whoosh); romance (sfx ding, heartbeat, phone-ping, pop, sparkle, thud, whoosh); thriller (sfx boom, ding, glitch, heartbeat, hit, phone-ping, riser, slam, thud, tick, whoosh)

@@ -234,6 +234,9 @@ cannot make images, print nothing after the code block.
 - Comedy, facts and kids reels loop by default (the last shot returns to shot 1's set-up). Write `ending: loop` to
   ask for it in any genre, or `ending: sentence-loop` when the last line runs on into the first ("...aur isliye"
   -> line 1: no full stop at its end). A cliffhanger part never loops.
+- Hook text card (optional): `hook: {text: "POV: ...", style: pov}` in a reel file draws a big card on frame 1 for
+  up to 2.5 s (`style`: `pov`, `question`, `stat`, `warning` or `none`; 90 characters at most; `note:` keeps a
+  direction note). `cold_open: <shot number>` plays that shot first. Keep line 1 short: text or voice by 0.5 s.
 - Horror: slow dread, silence, then the scare. Motivation: struggle (cold, small) -> turn -> rise (warm, low angle).
   Sacred and historical figures are shown with respect.
 - No captions unless asked (or the domain wants them).
@@ -259,7 +262,7 @@ It comes at the very end of this message, after the catalog.
 
 ---
 
-# Reel Studio catalog (version 7749d9)
+# Reel Studio catalog (version 67759e)
 
 Use only these values. Anything else is replaced by the nearest value or dropped. Values marked *planned* are accepted and drawn with a fallback until that engine stage.
 

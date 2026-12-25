@@ -134,6 +134,9 @@ def apply(ep, preset):
         if isinstance(first.get("insert"), dict) and not isinstance(last.get("insert"), dict):
             last["_loop_room"] = first["insert"]      # framing.py: frame around shot 1's card room (no card drawn)
             rep["changed"].append("card room")
+        if first.get("_hook_room") and not last.get("_hook_room"):
+            last["_hook_room"] = list(first["_hook_room"])   # B2: the room shot 1's hook card took (no card drawn)
+            rep["changed"].append("hook card room")
         cam = _return_camera(first, last)
         if cam is not None:
             rep["camera"] = {"was": last.get("camera"), "now": cam}

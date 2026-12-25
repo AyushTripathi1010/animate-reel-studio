@@ -30,7 +30,7 @@ _LOUD_RE = re.compile(r"\b(shout(s|ed|ing)?|scream(s|ed|ing)?|yell(s|ed|ing)?|lo
 EPISODE_KEYS = {"format", "id", "title", "series", "part", "genre", "language", "target_seconds", "captions",
                 "characters", "character_defs", "shots", "music", "description", "notes", "publish", "created",
                 "updated", "tags", "cliffhanger", "next", "fps", "resolution", "renderer", "background_people",
-                "end", "sound", "loop", "craft_version"}
+                "end", "sound", "loop", "craft_version", "hook"}
 SHOT_KEYS = {"id", "speaker", "dialogue", "direction", "type", "background", "bg", "cast", "camera", "transition",
              "min_seconds", "lead_in", "tail", "sfx", "beep", "props", "effects", "music", "phases", "captions",
              "zoom_punch", "notes", "caption", "style", "pass", "light", "rim",
@@ -370,7 +370,12 @@ def normalize_shots(data, preset=None):
                 dmv = camera_mod.family(camera_mod.parse(sd.get("camera", "static"))["move"])
                 if dmv != "static" and camera_mod.family(shots[-1].get("camera")) == dmv:
                     s["camera"] = camera_mod.vary(dmv)
+            cam_auto = "camera" not in s and _is_v2(data) and presets_mod.craft_on(data)
             s.setdefault("camera", sd.get("camera", "static"))
+            if cam_auto:
+                # B2 (craft_version 2): the camera was not given, so a hook's shot 1 may take the genre's hook move
+                # (engine/hook.py); private, dump_episode drops it
+                s["_camera_auto"] = copy.deepcopy(s["camera"])
             if _is_v2(data):
                 # S14: a hard cut is the format-2 default (skill §6); a preset may set direction: {transition: ...}
                 dr = preset.get("direction") if isinstance(preset.get("direction"), dict) else {}
@@ -772,6 +777,9 @@ def check_episode(data, root=ROOT):
         if end == "fade-black" or (isinstance(end, dict) and end.get("type") == "fade-black"):
             warns.append("episode: loop with end: fade-black cannot match frame 1 (drop one of them)")
     _check_craft(data, preset, genre, errs, warns)
+    from . import hook as hook_mod          # B2: the episode's hook block (text card, style, cold open)
+    hook_mod.check_block(data, data.get("shots") if isinstance(data.get("shots"), list) else [], errs, warns,
+                         _is_v2(data), presets_mod.craft_on(data))
     if "captions" in data and not isinstance(data["captions"], bool):
         errs.append("episode: captions must be true or false")
     if data.get("end") is not None:

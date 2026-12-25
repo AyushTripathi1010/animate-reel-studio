@@ -1,4 +1,4 @@
-# Reel Studio catalog (version 7749d9)
+# Reel Studio catalog (version 67759e)
 
 Use only these values. Anything else is replaced by the nearest value or dropped. Values marked *planned* are accepted and drawn with a fallback until that engine stage.
 

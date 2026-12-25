@@ -63,8 +63,9 @@ CRAFT_DEFAULTS = {
     # same as pacing.tail, which is the per-shot hold after a line.
     "rhythm": {"avg_shot": None, "max_shot": None, "max_gap": None, "tail": None},
     # shot 1 (B2): max_len seconds, min_mood (any / non-neutral / strong / reverent), camera (a camera move for shot 1, e.g.
-    # punch-in), text_style (none / pov / question / stat / warning: the default hook card style)
-    "hook": {"max_len": None, "min_mood": "any", "camera": None, "text_style": "none"},
+    # punch-in), text_style (none / pov / question / stat / warning: the default hook card style), mood (the face
+    # a shot-1 focus character with no mood or a neutral one gets; engine/hook.py)
+    "hook": {"max_len": None, "min_mood": "any", "camera": None, "text_style": "none", "mood": None},
     # meme edit-grammar budget (S6): zoom punches per second of reel, freeze frames per reel, meme sound effects
     # per reel (null = no cap; 0 = none allowed)
     "edit_budget": {"zoom_punch_per_s": None, "freeze_max": None, "meme_sfx": None},
@@ -96,9 +97,9 @@ def craft_on(episode, version=2) -> bool:
 CRAFT_PRESET_KEYS = CRAFT_BLOCKS + ("loop",)     # top-level preset keys S1 added (plus captions.mode)
 # Craft engine level: bump it whenever an improvement item changes how a craft_version 2 episode renders (S2 dead-air
 # trim = 2, S3 craft camera = 3, S7 loop set-up = 4, B1 cut planner = 5, B1 named listener and text a line at a
-# time = 6). It is part of a craft episode's render fingerprint (render_view), so its videos are marked out of date
+# time = 6, B2 hook block = 7). It is part of a craft episode's render fingerprint (render_view), so its videos are marked out of date
 # and re-rendered with the improvement; episodes without the key never see it.
-CRAFT_ENGINE = 6
+CRAFT_ENGINE = 7
 
 
 def render_view(preset, episode):
@@ -149,6 +150,11 @@ def _num(v, lo, hi, allow_none=True):
     return isinstance(v, (int, float)) and not isinstance(v, bool) and lo <= v <= hi
 
 
+def _face_moods():
+    from . import figures, rig
+    return set(figures.MOODS) | set(rig.EXPR) | set(rig.MOOD_ALIAS)
+
+
 def check_craft(preset) -> list:
     """Errors in a preset's craft blocks, each starting with '<block>.<key>:' (empty = fine). Unknown keys inside
     a block are reported too, so a typo never silently does nothing."""
@@ -162,7 +168,8 @@ def check_craft(preset) -> list:
                  "min_mood": (lambda v: v in HOOK_MOODS, "one of " + ", ".join(HOOK_MOODS)),
                  "camera": (lambda v: v is None or (isinstance(v, str) and 0 < len(v) <= 40),
                             "a camera move name or null"),
-                 "text_style": (lambda v: v in HOOK_TEXT_STYLES, "one of " + ", ".join(HOOK_TEXT_STYLES))},
+                 "text_style": (lambda v: v in HOOK_TEXT_STYLES, "one of " + ", ".join(HOOK_TEXT_STYLES)),
+                 "mood": (lambda v: v is None or v in _face_moods(), "a mood name or null")},
         "edit_budget": {"zoom_punch_per_s": (lambda v: _num(v, 0.0, 5.0), "a number 0-5 or null"),
                         "freeze_max": (lambda v: v is None or (isinstance(v, int) and not isinstance(v, bool)
                                                                and 0 <= v <= 50), "a whole number 0-50 or null"),

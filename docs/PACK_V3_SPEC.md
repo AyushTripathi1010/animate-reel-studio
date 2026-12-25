@@ -361,7 +361,7 @@ Unknown top-level keys → W `S03` (ignored). A pack produces at most 24 reels a
 | `extras` | list[id] | no | `[]` | ids, ≤ 8 | sidecar `extras` (characters added without lines) |
 | `locations` | list[id] | no | locations used in lines/shots | catalog or pack location ids; first = default location | check + default |
 | `logline` | str | no | — | ≤ 300 | episode `description` |
-| `hook` | str | no | — | ≤ 200 | prepended to the direction notes as `Hook: ...` |
+| `hook` | str/map | no | — | str ≤ 200, or `{note, text, style, cold_open}`: `text` ≤ 90 (or `{<lang>: text}` for twins), `style` `pov`/`question`/`stat`/`warning`/`none`, `cold_open` a shot number (1 = first) | a str (or `note`) is prepended to the direction notes as `Hook: ...`; `text`/`style`/`cold_open` become the episode's `hook:` block (craft_version 2 reels: a text card in the top of the safe box for up to 2.5 s, and the cold-open shot played first) |
 | `ending` | str | no | `resolve` | `resolve`, `cliffhanger`, `loop`, `sentence-loop` | `cliffhanger: true` for cliffhanger; `loop: true` for loop; `loop: sentence` for sentence-loop (the last line runs on into the first); resolve writes nothing (a craft_version 2 reel then takes its genre's loop default) |
 | `next` | str | no | next part's key | a reel key of this pack | episode `next` = that reel's episode id |
 | `direction` | str | no | — | markdown ≤ 32 KB, no NUL, no code fences | `episodes/<ep>.direction.md` (reel notes, highest precedence) |

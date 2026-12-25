@@ -1,6 +1,6 @@
 {
  "catalog": 1,
- "version": "7749d9",
+ "version": "67759e",
  "reelpack": 3,
  "limits": {
   "reels": 12,
@@ -3011,6 +3011,7 @@
     "items",
     "kind",
     "label",
+    "land",
     "max",
     "notes",
     "palette",
@@ -3297,7 +3298,8 @@
       "max_len": 2.0,
       "min_mood": "non-neutral",
       "camera": "punch-in",
-      "text_style": "pov"
+      "text_style": "pov",
+      "mood": "shocked"
      },
      "edit_budget": {
       "zoom_punch_per_s": 0.17,
@@ -3362,7 +3364,8 @@
       "max_len": 2.5,
       "min_mood": "non-neutral",
       "camera": "slow-push",
-      "text_style": "question"
+      "text_style": "question",
+      "mood": "sad"
      },
      "edit_budget": {
       "zoom_punch_per_s": 0.05,
@@ -3429,7 +3432,8 @@
       "max_len": 2.0,
       "min_mood": "non-neutral",
       "camera": "punch-in",
-      "text_style": "stat"
+      "text_style": "stat",
+      "mood": "shocked"
      },
      "edit_budget": {
       "zoom_punch_per_s": 0.12,
@@ -3505,7 +3509,8 @@
       "max_len": 3.0,
       "min_mood": "any",
       "camera": "slow-push",
-      "text_style": "warning"
+      "text_style": "warning",
+      "mood": null
      },
      "edit_budget": {
       "zoom_punch_per_s": 0.0,
@@ -3572,7 +3577,8 @@
       "max_len": 2.0,
       "min_mood": "non-neutral",
       "camera": "punch-in",
-      "text_style": "question"
+      "text_style": "question",
+      "mood": "happy"
      },
      "edit_budget": {
       "zoom_punch_per_s": 0.15,
@@ -3639,7 +3645,8 @@
       "max_len": 2.5,
       "min_mood": "strong",
       "camera": "slow-push",
-      "text_style": "question"
+      "text_style": "question",
+      "mood": "determined"
      },
      "edit_budget": {
       "zoom_punch_per_s": 0.1,
@@ -3706,7 +3713,8 @@
       "max_len": 3.0,
       "min_mood": "reverent",
       "camera": "slow-push",
-      "text_style": "none"
+      "text_style": "none",
+      "mood": "determined"
      },
      "edit_budget": {
       "zoom_punch_per_s": 0.0,
@@ -3773,7 +3781,8 @@
       "max_len": 2.5,
       "min_mood": "non-neutral",
       "camera": "slow-push",
-      "text_style": "pov"
+      "text_style": "pov",
+      "mood": "love"
      },
      "edit_budget": {
       "zoom_punch_per_s": 0.08,
@@ -3843,7 +3852,8 @@
       "max_len": 2.0,
       "min_mood": "strong",
       "camera": "punch-in",
-      "text_style": "warning"
+      "text_style": "warning",
+      "mood": "scared"
      },
      "edit_budget": {
       "zoom_punch_per_s": 0.1,
@@ -3893,7 +3903,8 @@
      "question": "Does frame 1 stop a scroll with sound off?",
      "checks": [
       "frame1_motion",
-      "frame1_subject"
+      "frame1_subject",
+      "hook"
      ]
     },
     {
@@ -4047,6 +4058,7 @@
     "format",
     "fps",
     "genre",
+    "hook",
     "id",
     "language",
     "loop",

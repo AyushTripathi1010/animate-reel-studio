@@ -1,0 +1,255 @@
+"""IMPROVEMENTS.md B2: the hook block (text card, style, cold open), shot-1 hook defaults, count-up hook mode and the
+hook check. Everything is off without `craft_version: 2` (format 2)."""
+from __future__ import annotations
+
+import copy
+import os
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from pack_fixtures import real_client, real_root  # noqa: E402,F401
+
+from engine import acting, cutplan, direction_check as dc, hook as HK, inserts, presets as P, render, schema  # noqa: E402,E501
+from engine.shots import SAFE_DESIGN  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+SAMPLE = ROOT / "samples" / "v2" / "comedy_test_scene.yaml"
+FACTS = ROOT / "samples" / "v2" / "facts_short.yaml"
+
+
+def _ep(craft=True, src=SAMPLE, **top):
+    e = yaml.safe_load(src.read_text(encoding="utf-8"))
+    if craft:
+        e["craft_version"] = 2
+    e.update(top)
+    return e
+
+
+# ------------------------------------------------------------------ gate and schema
+def test_block_needs_format_2_and_craft():
+    assert HK.block(_ep(craft=False, hook={"text": "x"})) is None
+    assert HK.block(dict(_ep(hook={"text": "x"}), format=1)) is None
+    b = HK.block(_ep(hook="  POV:   a  b "))
+    assert b == {"text": "POV: a b", "style": None, "cold_open": None, "hold": HK.HOLD_MAX}
+    assert HK.block(_ep(hook={"text": "x", "hold": 9}))["hold"] == HK.HOLD_MAX
+
+
+def test_schema_checks_the_hook_block():
+    errs, warns = schema.check_episode(_ep(hook={"text": "Kya?", "style": "pov", "cold_open": "04_bunty"}))
+    assert not errs and not [w for w in warns if "hook" in w]
+    errs, warns = schema.check_episode(_ep(hook={"style": "meme", "cold_open": "zz", "hold": 4, "size": 2}))
+    assert any("hook.style" in e for e in errs) and any("hook.cold_open 'zz'" in e for e in errs)
+    assert any("hook.hold" in e for e in errs) and any("hook.size" in w for w in warns)
+    _e, warns = schema.check_episode(_ep(craft=False, hook={"text": "x"}))
+    assert any("needs craft_version: 2" in w for w in warns)
+    errs, _w = schema.check_episode(_ep(hook=5))
+    assert any("hook must be" in e for e in errs)
+
+
+def test_old_reel_with_a_hook_block_renders_as_before():
+    R0 = render.prepare(_ep(craft=False))
+    R1 = render.prepare(_ep(craft=False, hook={"text": "x", "cold_open": 4}))
+    assert R1["hook"] is None
+    assert [s["id"] for s in R1["shots"]] == [s["id"] for s in R0["shots"]]
+    assert R1["shots"][0] == R0["shots"][0]
+    assert "_camera_auto" not in schema.normalize_episode(_ep(craft=False))["shots"][1]
+
+
+# ------------------------------------------------------------------ cold open
+@pytest.mark.parametrize("co", ["04_bunty", 4])
+def test_cold_open_moves_the_shot_first_once(co):
+    ep = schema.normalize_episode(_ep(hook={"cold_open": co}))
+    want = ["04_bunty", "01_pappu", "02_bunty", "03_pappu", "05_pappu", "s06_bunty"]
+    assert HK.reorder(ep)["id"] == "04_bunty"
+    assert [s["id"] for s in ep["shots"]] == want
+    HK.reorder(ep)                                   # idempotent (the checker may order a rendered copy again)
+    assert [s["id"] for s in ep["shots"]] == want
+    R = render.prepare(_ep(hook={"cold_open": co}))
+    assert [s["id"] for s in R["shots"]] == want and R["hook"]["cold_open"]["from"] == 3
+
+
+# ------------------------------------------------------------------ shot-1 defaults
+def test_shot_one_defaults_only_where_unset():
+    e = _ep()
+    del e["shots"][0]["camera"], e["shots"][0]["size"]
+    e["shots"][0]["cast"] = [{"who": "pappu", "held": "phone"}]
+    R = render.prepare(e)
+    s0 = R["shots"][0]
+    assert s0["camera"] == {"move": "punch-in", "at": HK.PUNCH_AT}
+    assert s0["size"] == "close-up"
+    assert s0["cast"][0]["mood"] == "shocked" and s0["cast"][0]["_preroll"]
+    assert R["hook"]["auto"]["mood"] == {"who": "pappu", "mood": "shocked"}
+    # written values win: the sample's own camera, size and mood stay
+    R = render.prepare(_ep())
+    s0 = R["shots"][0]
+    assert s0["camera"] == {"move": "push-in", "amount": .08} and s0["size"] == "medium"
+    assert s0["cast"][0]["mood"] == "scared" and "mood" not in R["hook"]["auto"]
+
+
+def test_neutral_mood_is_replaced_but_not_for_a_revered_character_or_min_mood_any():
+    e = _ep()
+    e["shots"][0]["cast"][0]["mood"] = "idle"
+    e["shots"][0].pop("sfx")
+    assert render.prepare(e)["shots"][0]["cast"][0]["mood"] == "shocked"
+    e["character_defs"] = {"pappu": dict(yaml.safe_load((ROOT / "characters" / "pappu.yaml").read_text()),
+                                         revered=True)}
+    s = render.prepare(e)["shots"][0]
+    assert s["cast"][0]["mood"] == "idle" and "_preroll" not in s["cast"][0]
+    h = _ep(genre="horror")
+    h["shots"][0]["cast"][0]["mood"] = "idle"
+    h["shots"][0].pop("sfx")                         # 'ring' is a comedy sound recipe
+    assert render.prepare(h)["shots"][0]["cast"][0]["mood"] == "idle"
+
+
+def test_mood_classes():
+    assert HK.mood_ok("idle", "any") and not HK.mood_ok("idle", "non-neutral")
+    assert HK.mood_ok("smug", "non-neutral") and not HK.mood_ok("smug", "strong") and HK.mood_ok("angry", "strong")
+    assert HK.mood_ok("calm", "reverent", is_revered=True) and not HK.mood_ok("shocked", "reverent", True)
+    assert not HK.mood_ok("calm", "reverent", is_revered=False)
+
+
+def test_first_action_is_mid_move_on_frame_zero():
+    R = render.prepare(_ep())
+    s0 = R["shots"][0]
+    keys = acting.schedule(s0, 2.0, 30.0)[0]
+    assert keys[0][1] == "idle" and keys[1][0] < 0 and keys[1][1] == "scared"
+    st = [{"C": {"kind": "human", "seed": 2}, "entry": s0["cast"][0], "i": 0, "who": "pappu", "mood": "scared",
+           "t": 0.0}]
+    acting.apply(st, s0, 0.0, 2.0, R)
+    w = st[0]["act_from"]["w"]
+    assert 0.2 < w < 1.2 and st[0]["act_info"]["moving"]
+    # without the key nothing starts before the shot
+    R0 = render.prepare(_ep(craft=False))
+    assert 0 not in acting.schedule(R0["shots"][0], 2.0, 30.0)
+
+
+# ------------------------------------------------------------------ count-up hook mode
+def test_count_up_lands_in_nine_frames():
+    spec = {"kind": "count_up", "to": 8.3, "title": "t", "land": 9}
+    B = inserts.beats(spec, 90)
+    assert sum(B) == 90 and B[0] + B[1] - 1 == 9
+    old = inserts.beats({"kind": "count_up", "to": 8.3, "title": "t"}, 90)
+    assert old[0] + old[1] > 50                     # the old pacing: the count fills half the shot
+    R = render.prepare(_ep(src=FACTS))
+    assert R["shots"][0]["insert"]["land"] == 9
+    assert R["shots"][0]["camera"] == "static"          # a full shot keeps its camera (a punch-in cuts the feet)
+    R0 = render.prepare(_ep(craft=False, src=FACTS))
+    assert "land" not in R0["shots"][0]["insert"]
+    errs = []
+    inserts.check("s", {"kind": "count_up", "to": 3, "land": 2}, True, errs, [])
+    assert any("land" in e for e in errs)
+    errs = []
+    inserts.check("s", {"kind": "count_up", "to": 3, "land": 9}, True, errs, [])
+    assert not errs
+
+
+# ------------------------------------------------------------------ the text card
+def test_card_layout_stays_in_the_safe_box_and_is_readable():
+    for style in HK.STYLES:
+        c = HK.layout("POV: tumhara dost hi tumhari proxy hai aur woh bhi bina bataye class mein", style)
+        x0, y0, x1, y1 = c["box"]
+        assert SAFE_DESIGN[0] <= x0 < x1 <= SAFE_DESIGN[2] and SAFE_DESIGN[1] <= y0 < y1 <= SAFE_DESIGN[3]
+        assert len(c["lines"]) <= HK.LINES_MAX and c["fs"] * 1.5 * .8 >= 46     # >= 56 px font size at 1080
+
+
+def test_card_shows_on_shot_one_only_for_its_hold():
+    R = render.prepare(_ep(hook={"text": "Papa ka call!", "hold": 1.0}, loop=False))
+    assert R["shots"][0]["_hook_room"] == list(R["hook"]["card"]["box"])
+    assert HK.card_state(R, 0, 0.0, 2.0, 0)[0] == 1.0
+    assert HK.card_state(R, 0, 0.9, 2.0, 27)[0] < 1.0
+    assert HK.card_state(R, 0, 1.2, 2.0, 36) is None
+    assert HK.card_state(R, 1, 0.0, 2.0, 1) is None
+    # a looping reel (comedy's default): the card fades in, so the loop's cut back to frame 1 stays seamless, and
+    # the last shot keeps the room the card took
+    R = render.prepare(_ep(hook={"text": "Papa ka call!"}))
+    assert R["loop"] and not R["loop"]["why"]
+    assert HK.card_state(R, 0, 0.0, 2.0, 0)[0] == 0.0 and HK.card_state(R, 0, 0.1, 2.0, 3)[0] == .75
+    assert R["shots"][-1]["_hook_room"] == R["shots"][0]["_hook_room"]
+    # a data card on shot 1 is the hook's text: no second card (schema warns)
+    e = _ep(src=FACTS, hook={"text": "8.3 minute"})
+    R = render.prepare(e)
+    assert R["hook"]["card"] is None and "skipped" in R["hook"]["auto"]["card"]
+    assert any("hook.text is not drawn" in w for w in schema.check_episode(e)[1])
+    del e["shots"][0]["insert"]
+    R = render.prepare(e)
+    assert R["hook"]["card"]["style"] == "stat" and not any("not drawn" in w for w in schema.check_episode(e)[1])
+
+
+def test_card_draws_and_logs_readable_text():
+    import cairo
+    from engine import textlog
+    R = render.prepare(_ep(hook={"text": "Papa ka call!", "style": "warning"}, loop=False))
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1080, 1920)
+    tel = {}
+    textlog.start()
+    HK.draw(surf, R, 0, 0.0, 2.0, 0, tel)
+    texts = textlog.stop()
+    assert tel["hook"]["style"] == "warning" and texts and texts[0]["src"] == "hook" and texts[0]["px"] >= 56
+
+
+# ------------------------------------------------------------------ cut planner and check
+def test_cut_planner_caps_shot_one_at_the_hook_length():
+    R = render.prepare(_ep())
+    assert cutplan.hook_cap(R, 3.0) == 2.0
+    assert cutplan.hook_cap(render.prepare(_ep(craft=False)), 3.0) == 3.0
+    assert cutplan.hook_cap(render.prepare(_ep(src=FACTS)), 3.5) == 3.5     # a data card keeps its cut per item
+
+
+def test_hook_check_replaces_frame1_motion_only_with_craft():
+    rep = dc.check(_ep(hook={"text": "Papa ka call!"}))
+    ids = [c["id"] for c in rep["checks"]]
+    assert "hook" in ids and "frame1_motion" not in ids
+    h = next(c for c in rep["checks"] if c["id"] == "hook")
+    assert h["value"]["voice_s"] is not None and h["value"]["min_mood"] == "non-neutral"
+    old = dc.check(_ep(craft=False))
+    ids = [c["id"] for c in old["checks"]]
+    assert "frame1_motion" in ids and "hook" not in ids
+
+
+def test_hook_check_measures_the_count_up_on_a_dry_run():
+    rep = dc.check(_ep(src=FACTS))
+    h = next(c for c in rep["checks"] if c["id"] == "hook")
+    assert h["value"]["number"] == "8.3 मिनट" or h["value"]["number"].startswith("8.3")
+    assert h["value"]["number_s"] <= HK.BY_S
+
+
+# ------------------------------------------------------------------ presets and the pack importer
+def test_preset_hook_mood_is_checked():
+    assert not P.check_craft({"hook": {"mood": "shocked"}})
+    assert P.check_craft({"hook": {"mood": "meme-face"}})
+    assert P.craft_settings(P.load_preset("comedy"), {"craft_version": 2})["hook"]["mood"] == "shocked"
+    assert P.craft_settings(P.load_preset("comedy"), {})["hook"]["mood"] is None
+
+
+LINES = ("lines:\n  - {speaker: bunty, text: \"Pappu, phone de!\", emotion: shocked}\n"
+         "  - {speaker: pappu, text: \"Kya bakwas hai yeh, dikha mujhe abhi!\", emotion: shocked}\n")
+
+
+def _mini(reel_id, hook):
+    return ("%% REELPACK BEGIN v3 %%\n%% FILE: pack.yaml %%\nreelpack: 3\npack_id: hook_pack_" + reel_id +
+            "\ntitle: \"Mini\"\ngenre: comedy\nlanguage: hinglish\nreels: [main]\n%% FILE: reels/main.yaml %%\n"
+            f"key: main\nid: {reel_id}\nhook: {hook}\n" + LINES + "\n%% REELPACK END %%\n")
+
+
+@pytest.mark.parametrize("hook,want", [
+    ('{note: "Open on the phone", text: "POV: phone gaya", style: pov, cold_open: 2}',
+     {"text": "POV: phone gaya", "style": "pov", "cold_open": 1}),
+    ('"Open on the phone"', None),
+])
+def test_pack_hook_writes_the_block(real_root, hook, want):
+    from app.api import pack_apply, pack_v3
+    rid = "hook_" + ("block" if want else "note")
+    rep = pack_v3.submit_text(_mini(rid, hook))
+    ep = pack_apply.apply(rep["pending_id"])["episodes"][0]
+    d = yaml.safe_load((real_root / "episodes" / f"{ep}.yaml").read_text())
+    if want is None:
+        assert "hook" not in d
+    else:
+        assert d["hook"]["text"] == want["text"] and d["hook"]["style"] == want["style"]
+        assert d["hook"]["cold_open"] == d["shots"][want["cold_open"]]["id"]
+        assert not schema.check_episode(d, real_root)[0]

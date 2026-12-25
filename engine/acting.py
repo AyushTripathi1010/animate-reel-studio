@@ -165,6 +165,19 @@ def _cast_keys(e, d, fps):
     return ks
 
 
+def _preroll(e, ks):
+    """B2 hook (cast `_preroll`, engine/hook.py): the opening mood starts before frame 0, blending in from idle
+    with no gesture, so frame 0 is caught in the middle of the move."""
+    if ks is None:
+        m = e.get("mood")
+        ks = [[0.0, m if isinstance(m, str) and m else "idle", None, None]]
+    if len(ks) > 1 and ks[1][0] <= 1e-9:
+        return ks
+    from . import hook
+    ks[0][0] = -hook.preroll_s(ks[0][1])
+    return [[-1e3, "idle", "none", None]] + ks
+
+
 def _who_list(r, cast):
     who = r.get("who", "all")
     ids = [c.get("who") for c in cast]
@@ -186,6 +199,8 @@ def schedule(shot, d, fps):
     keys = {}
     for i, e in enumerate(cast):
         ks = _cast_keys(e, d, fps)
+        if e.get("_preroll"):
+            ks = _preroll(e, ks)
         if ks:
             keys[i] = ks
     react = shot.get("react") or []

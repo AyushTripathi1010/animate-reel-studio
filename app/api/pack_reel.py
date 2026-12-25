@@ -834,7 +834,12 @@ def norm_reel(raw: dict, key: str, src: str, ctx: Ctx, man: dict, taken: dict, i
     target = asked or V.GENRE_SECONDS.get(genre, 35)
     captions = as_bool(raw["captions"]) if "captions" in raw else (man.get("captions") or False)
     logline = as_text(raw.get("logline") or raw.get("description"), ctx, where, 300, "logline")
-    hook = as_text(raw.get("hook"), ctx, where, 200, "hook")
+    hook_card = None
+    if isinstance(raw.get("hook"), dict):       # B2: {note, text, style, cold_open}: the note plus the hook block
+        hook = as_text(raw["hook"].get("note"), ctx, where, 200, "hook.note")
+        hook_card = norm_hook(raw["hook"], ctx, where)
+    else:
+        hook = as_text(raw.get("hook"), ctx, where, 200, "hook")
     ending = str(raw.get("ending") or "resolve").strip().lower().replace("_", "-")
     if ending not in ENDINGS:
         ctx.add("W", "S04", f"ending '{raw.get('ending')}' is not {', '.join(ENDINGS[:-1])} or {ENDINGS[-1]} "
@@ -901,10 +906,48 @@ def norm_reel(raw: dict, key: str, src: str, ctx: Ctx, man: dict, taken: dict, i
         plan.error = True
         return plan
     finish(plan, protos, ctx, rc, man, target=target, asked=asked, captions=captions, logline=logline, hook=hook,
+           hook_card=hook_card,
            ending=ending, direction=direction, music=music, publish=raw.get("publish"))
     if raw.get("audio"):
         plan.audio = {}
     return plan
+
+
+HOOK_KEYS = ("note", "text", "style", "cold_open")
+HOOK_STYLES = ("pov", "question", "stat", "warning", "none")
+
+
+def norm_hook(v: dict, ctx: Ctx, where: str):
+    """B2: a reel's `hook:` mapping -> {text (str or {lang: str}), style, cold_open (1-based shot number)} or None.
+    The importer writes it as the episode's `hook:` block (craft_version 2 reels only)."""
+    for k in v:
+        if k not in HOOK_KEYS:
+            ctx.add("W", "S03", f"hook.{k}: unknown key (ignored). Allowed: {', '.join(HOOK_KEYS)}", where)
+    out = {}
+    t = v.get("text")
+    if isinstance(t, str) and t.strip():
+        out["text"] = " ".join(t.split())[:90]
+    elif isinstance(t, dict):
+        tt = {str(k): " ".join(str(x).split())[:90] for k, x in t.items() if isinstance(x, str) and x.strip()}
+        if tt:
+            out["text"] = tt
+    elif t is not None:
+        ctx.add("W", "S03", "hook.text must be text (ignored)", where)
+    st = v.get("style")
+    if st is not None:
+        st = str(st).strip().lower()
+        if st in HOOK_STYLES:
+            out["style"] = st
+        else:
+            ctx.add("W", "S03", f"hook.style '{v.get('style')}' is not {', '.join(HOOK_STYLES)} (the genre's style "
+                                "is used)", where)
+    co = v.get("cold_open")
+    if co is not None:
+        if isinstance(co, int) and not isinstance(co, bool) and co >= 1:
+            out["cold_open"] = co
+        else:
+            ctx.add("W", "S03", "hook.cold_open must be a shot number (1 = the first shot; ignored)", where)
+    return out or None
 
 
 def norm_music(v, ctx: Ctx, where: str):
@@ -1818,6 +1861,24 @@ def finish(plan: ReelPlan, protos: list, ctx: Ctx, rc: dict, man: dict, **kw):
             ep["loop"] = ENDING_LOOP[kw["ending"]]     # S7: a visual loop, or a sentence loop (engine/loop_end.py)
         if kw["music"] is not None:
             ep["music"] = kw["music"]
+        hc = kw.get("hook_card")
+        if hc and V.craft_version() >= 2:
+            # B2: the hook block (text card, style, cold open); the engine reads it only with craft_version 2
+            hb = {}
+            t = hc.get("text")
+            t = t.get(lang) or next(iter(t.values())) if isinstance(t, dict) else t
+            if t:
+                hb["text"] = t
+            if hc.get("style"):
+                hb["style"] = hc["style"]
+            co = hc.get("cold_open")
+            if co is not None:
+                if co <= len(shots):
+                    hb["cold_open"] = shots[co - 1]["id"]
+                elif lang == languages[0]:
+                    ctx.add("W", "S03", f"hook.cold_open {co}: the reel has {len(shots)} shots (ignored)", plan.src)
+            if hb:
+                ep["hook"] = hb
         chars = []
         for s in shots:
             for w in [s.get("speaker")] + [c["who"] for c in s.get("cast") or []]:

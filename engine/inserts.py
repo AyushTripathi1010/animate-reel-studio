@@ -35,7 +35,7 @@ BOXES = ["top", "middle", "bottom", "full"]
 RENDERERS = ["auto", "manim", "native"]
 INSERT_KEYS = {"kind", "title", "box", "start", "end", "renderer", "palette", "card", "font", "bars", "unit", "max",
                "decimals", "grouping", "from", "to", "prefix", "suffix", "label", "items", "shape", "caption",
-               "events", "notes", "source"}
+               "events", "notes", "source", "land"}
 VERSION = 1
 MANIM_PIN = "0.22"
 FONT = "Kohinoor Devanagari"
@@ -123,6 +123,14 @@ def n_items(spec):
 def beats(spec, n):
     """Frame counts of the template's phases (they sum to n). Shared by both renderers."""
     k = spec.get("kind")
+    land = spec.get("land")
+    if k == "count_up" and isinstance(land, int) and not isinstance(land, bool) and land > 0:
+        # B2 hook mode: the title is on screen from the first frame (a one-frame title phase), the number counts from
+        # the second and lands on its final value `land` frames in, pops over 4 frames and holds
+        bt = min(1, n)
+        bc = min(land, n - bt)
+        bp = min(4, n - bt - bc)
+        return [bt, bc, bp, n - bt - bc - bp]
     t = .16 if spec.get("title") else .06
     m = max(1, n_items(spec))
     if k == "bar_chart":
@@ -638,5 +646,8 @@ def check(where, spec, v2, errs, warns):
                 errs.append(f"{where}: insert count_up {key} must be a number")
         if "to" not in spec:
             errs.append(f"{where}: insert count_up needs to: <number>")
+        ld = spec.get("land")
+        if ld is not None and (isinstance(ld, bool) or not isinstance(ld, int) or not 4 <= ld <= 60):
+            errs.append(f"{where}: insert count_up land must be a whole number of frames, 4-60")
     if spec.get("grouping") is not None and spec["grouping"] not in ("indian", "western", "plain"):
         errs.append(f"{where}: insert grouping must be indian, western or plain")

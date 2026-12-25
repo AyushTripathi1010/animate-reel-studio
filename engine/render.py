@@ -97,6 +97,8 @@ def prepare(episode, root=ROOT, fps=None, resolution=None):
         R["v2"] = True
         from . import scroll as scroll_mod
         scroll_mod.resolve_episode(ep)      # G15: scroll text for the episode language
+        from . import hook
+        hook.prepare(R)             # B2 (craft_version 2): cold open, shot-1 hook defaults, the hook card
         from . import loop_end
         R["loop"] = loop_end.apply(ep, preset)  # S7 (craft_version 2): a loop's last shot takes shot 1's set-up
         R["loc_warnings"] = resolve_locations(ep, preset)
@@ -505,6 +507,9 @@ def _draw_full_frame(surf, R, si, t, d, m, frame_no, tel=None):
     if show_cap:
         shots_mod.draw_caption(cairo.Context(surf), shot.get("caption") or shot.get("dialogue"), R["preset"]["captions"],
                                safe=bool(R.get("v2")))
+    if R.get("hook") and R["hook"].get("card"):
+        from . import hook
+        hook.draw(surf, R, si, t, d, frame_no, tel)     # B2 (craft_version 2): the hook's text card
     if tel is not None:
         tel["tr"] = [tr_in, tr_out]
         tel["caption"] = show_cap
