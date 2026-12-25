@@ -286,9 +286,12 @@ white card with a `?` badge), `stat` (a yellow card, numbers in red), `warning` 
 and a warning sign), `none` (a plain dark card). `cold_open: <shot id>` plays that shot first (a flash-forward);
 the rest keep their order. Every change is made on the render's copy; the file keeps what you wrote. The direction
 check's `hook` item (it replaces the frame-1 pixel-difference test for these episodes) fails when there is no
-readable text or voice by 0.5 s, the biggest face on frame 1 is under 25 % of the frame height (a data card of 15 %
-also counts), or a count-up on shot 1 shows its final value after 0.5 s; it warns when shot 1 (as cut) is longer
-than `hook.max_len` or the focus face misses `hook.min_mood`.
+readable text or voice by 0.5 s, the biggest face on frame 1 is under 25 % of the frame height (a striking object
+of 15 % of the frame also counts: an ECU or insert, a held object or a data card, measured as `frame1_subject`
+does), or a count-up on shot 1 shows its final value after 0.5 s; it warns when shot 1 (as cut) is longer than
+`hook.max_len` or the focus face misses `hook.min_mood` (a deity or revered face is judged, and named, as the
+reverence rules draw it: shocked as stern, angry as raudra, cry as sad). A preroll that raises the arms into an
+authored gesture overshoots it by at most about 7 degrees, so a rising hand never sweeps over the head.
 
 ## Shot fields
 

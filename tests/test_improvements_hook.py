@@ -291,6 +291,69 @@ def test_hook_check_measures_the_count_up_on_a_dry_run():
     assert h["value"]["number_s"] <= HK.BY_S
 
 
+def test_hook_check_counts_an_insert_object_as_frame1_does():
+    """I6 verify 2: an ECU / insert opener (skill §15: the thumb on SEND) is a striking object on frame 1. The hook
+    check measures face and object exactly as frame1_subject does, so it fails only on the late voice."""
+    rep = dc.check(_ep(src=ROOT / "samples" / "v2" / "classroom_hook.yaml"))
+    h = next(c for c in rep["checks"] if c["id"] == "hook")
+    f1 = next(c for c in rep["checks"] if c["id"] == "frame1_subject")
+    assert h["value"]["object"] == f1["value"]["object"] >= 0.15
+    assert h["value"]["face_h"] == f1["value"]["face_h"] < HK.FACE_MIN
+    assert h["status"] == "fail" and len(h["items"]) == 1 and "voice" in h["items"][0]
+    # the shared measure: a key box, a held object and the data card all count, clipped to the frame
+    fr = {"chars": [{"face": [0, 100, 50, 200], "key": [-100, 0, 360, 640]}],
+          "objs": [{"box": [0, 0, 100, 100]}], "extras": {}}
+    face, obj = dc._frame1_sizes(fr, 720.0, 1280.0)
+    assert face == pytest.approx(100 / 1280) and obj == pytest.approx(360 * 640 / (720 * 1280))
+    assert dc._frame1_sizes({"chars": [{"back": True, "face": [0, 0, 9, 900]}]}, 720.0, 1280.0) == (0.0, 0.0)
+
+
+def test_revered_hook_mood_warning_names_the_drawn_face(monkeypatch):
+    """A revered focus face asked for shocked / angry / cry is drawn as stern / raudra / sad (reverence rules): the
+    warning names both and the mood class is judged on the drawn face."""
+    assert [HK.drawn_mood(m, True) for m in ("shocked", "angry", "cry", "calm", "shock")] == \
+        ["stern", "raudra", "sad", "calm", "stern"]
+    assert HK.drawn_mood("shocked", False) == "shocked"
+    monkeypatch.setattr(HK, "revered", lambda *a, **k: True)
+    e = _ep(hook={"text": "Papa ka call!"})
+    c0 = e["shots"][0]["cast"][0]
+    c0["mood"] = "shocked"
+    h = next(c for c in dc.check(e)["checks"] if c["id"] == "hook")
+    assert h["value"]["mood"] == "shocked" and h["value"]["drawn_mood"] == "stern"
+    assert any("draw as stern" in it and "revered" in it for it in h["items"])
+
+
+def test_preroll_rise_caps_the_arm_overshoot():
+    """I6 verify 2: a hook preroll rising into an authored point-up overshot 20 % of a ~150-degree swing and put
+    the hand over the crown on frames 2-6. With the preroll's arm cap the overshoot is at most ARM_OVER_RAD."""
+    import math
+    from engine import rig
+    from engine.characters import load_character
+    C = rig.build(load_character("pappu", ROOT))
+    kw = dict(f=0.0, ht=0.0, mood="happy", gesture="point-up", t=.1)
+    JB = rig.solve(C, rig.make_pose(C, **kw))
+    act = dict(mood="idle", gesture="none", emo=None)
+    prof = acting.profile("happy")
+    cap = (HK.ARM_OVER_RAD, prof["a"], prof["o"])
+    over = {}
+    for name, c in (("free", None), ("capped", cap)):
+        J = rig.solve(C, rig.make_pose(C, act=dict(act, w=1.0 + prof["o"], arm_cap=c), **kw))
+        over[name] = max(abs(math.atan2(J["elbow"][s][1] - J["sh"][s][1], J["elbow"][s][0] - J["sh"][s][0]) -
+                             math.atan2(JB["elbow"][s][1] - JB["sh"][s][1], JB["elbow"][s][0] - JB["sh"][s][0]))
+                         for s in "RL")
+    assert over["free"] > 3 * HK.ARM_OVER_RAD and over["capped"] <= HK.ARM_OVER_RAD + 1e-3
+    # the preroll's act carries the cap only when it rises into an authored gesture
+    e = _ep()
+    c0 = e["shots"][0]["cast"][0]
+    c0["gesture"], c0["mood"] = "point-up", "happy"
+    R = render.prepare(e)
+    s0 = R["shots"][0]
+    st = [{"C": {"kind": "human", "seed": 2}, "entry": s0["cast"][0], "i": 0, "who": "pappu", "mood": "happy",
+           "gesture": "point-up", "t": 0.0}]
+    acting.apply(st, s0, 0.0, 2.0, R)
+    assert st[0]["act_from"]["arm_cap"][0] == HK.ARM_OVER_RAD and "keep_gesture" not in st[0]["act_from"]
+
+
 # ------------------------------------------------------------------ presets and the pack importer
 def test_preset_hook_mood_is_checked():
     assert not P.check_craft({"hook": {"mood": "shocked"}})

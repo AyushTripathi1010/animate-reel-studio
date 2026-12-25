@@ -430,7 +430,7 @@ def make_pose(C, act=None, **kw):
         if act.get("keep_arms"):
             _keep_arms(C, pB, p)        # B2 hook preroll: the arms already hold this pose, the body blends in
         else:
-            _blend_elbows(C, pA, pB, p, w)
+            _blend_elbows(C, pA, pB, p, w, act.get("arm_cap"))
         clear = kw.get("clear")
         if clear and p.get("gesture") not in NO_CLEAR:
             # the arcing arms keep clear of the neighbours on the way too (each end pose was already cleared)
@@ -488,12 +488,16 @@ def _keep_arms(C, pB, p):
     p["bend"] = {}
 
 
-def _blend_elbows(C, pA, pB, p, w):
+def _blend_elbows(C, pA, pB, p, w, cap=None):
     """S10: the arms of an acting blend move by rotation (forward kinematics), not by a straight hand path: the
     upper arm turns from its angle in pose A to its angle in pose B and the forearm bends from A's elbow angle to
     B's, both with the same weight w (anticipation and overshoot included). The hand travels on an arc, an arm
     that changes bend side passes through straight on the way, and the elbow never jumps. A swing of more than
-    ~140 degrees turns outward (away from the body), never across the chest."""
+    ~140 degrees turns outward (away from the body), never across the chest.
+
+    cap (B2 hook preroll, craft_version 2 only) = (radians, anticipation depth a, overshoot o): the arm's
+    anticipation and overshoot are scaled so the biggest joint swings at most that angle past either end (a big
+    rise keeps the profile's timing but not its 20 % overshoot of 150 degrees)."""
     JA, JB, J = solve(C, pA), solve(C, pB), solve(C, p)
     up, fo = C["upper"], C["fore"]
     hint, hands = {}, dict(p["hands"])
@@ -525,6 +529,12 @@ def _blend_elbows(C, pA, pB, p, w):
             if best is None or ln < best * .9:
                 best, lead = (ln if best is None else min(best, ln)), ld
         v1, v2 = _lead_w(w, lead)
+        if cap and not 0.0 <= w <= 1.0:
+            peak = cap[2] if w > 1.0 else cap[1]
+            big = max(abs(d1), abs(d2))
+            if peak > 0 and big * peak > cap[0]:
+                k_ = cap[0] / (big * peak)
+                v1 = v2 = 1.0 + (w - 1.0) * k_ if w > 1.0 else w * k_
         u1 = a1 + d1 * v1
         u2 = a2 + d2 * v2
         # G15: the drawn bone lengths of the two ends (a swivelled or foreshortened arm draws them shorter), so the

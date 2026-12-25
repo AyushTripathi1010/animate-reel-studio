@@ -1021,6 +1021,8 @@ def _pose_kw(st):
         if af.get("keep_gesture"):          # B2 hook preroll: the arms keep this pose, only the mood blends in
             kw["act"]["gesture"] = rig._gesture_of(st["C"], kw["mood"], kw["gesture"])
             kw["act"]["keep_arms"] = True
+        elif af.get("arm_cap"):             # B2 hook preroll into an authored gesture: the arm overshoot is capped
+            kw["act"]["arm_cap"] = af["arm_cap"]
     for k in ("crouch", "weight", "stance_crouch"):
         if st.get(k) is not None:
             kw[k] = st[k]

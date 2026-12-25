@@ -467,6 +467,12 @@ def apply(out, shot, t, d, R):
                 # B2 hook preroll with no authored gesture: the arms already hold the opening mood's own pose (a
                 # blend from idle's arms swings the far elbow through the body), the face and body are mid-move
                 st["act_from"]["keep_gesture"] = True
+            elif prev[0] <= PREROLL_T + 1e-6:
+                # B2 hook preroll into an authored gesture: the arms rise into it with the move, but their overshoot
+                # is an angle, not a share of the swing (a 150-degree rise into point-up overshot by 20 % carries
+                # the hand over the crown on frames 2-6 of the reel)
+                from . import hook
+                st["act_from"]["arm_cap"] = (hook.ARM_OVER_RAD, float(prof["a"]), float(prof["o"]))
         if human and st.get("look_changes"):
             # a turn (a new look target, a cut turn): the emotion's forward lean straightens up before it, waits
             # for the head and body to come round and then settles back in (leaning while the body swings through

@@ -50,12 +50,18 @@ HOLD_MIN = 0.5
 PUNCH_AT = 0.15          # s: a hook's punch-in lands this early (camera.DEFAULTS has 0.3 s)
 LAND_FRAMES = 9          # frames at 30 fps a hook count-up takes to reach its final value (8-10)
 BY_S = 0.5               # check: hook text or speech, and a count-up's final value, by this time
+ARM_OVER_RAD = 0.12      # rad (~7 degrees): the most a hook preroll's rising arm swings past its gesture (and back)
 FACE_MIN = 0.25          # check: shot 1's biggest face at least this share of the frame height
 # moods: neutral (needs replacing on a hook), strong (min_mood: strong), and what a revered character may show
 NEUTRAL = ("idle", "neutral", "calm", "gentle", "meditative", "")
 STRONG = ("angry", "scared", "shocked", "shock", "cry", "laugh", "determined", "evil", "happy", "grin")
 REVERED_OK = ("idle", "neutral", "calm", "gentle", "smile", "meditative", "serene", "blessing", "knowing", "stern",
               "determined", "happy", "love", "sad", "raudra", "prasanna")
+# what a deity or revered face shows for a mood outside REVERED_OK (the mythology track's reverence.MOOD_MAP for
+# both levels; drawn_mood uses that module when it is present, this copy only names the face in the hook check)
+REVERED_DRAWN = {"angry": "raudra", "evil": "raudra", "laugh": "prasanna", "cry": "sad", "smug": "knowing",
+                 "secretive": "knowing", "love": "gentle", "embarrassed": "gentle", "shocked": "stern",
+                 "scared": "stern", "suspicious": "stern", "confused": "calm", "dead": "meditative"}
 FALLBACK_MOOD = {"non-neutral": "happy", "strong": "determined", "reverent": "determined"}
 REVERED_KEYS = ("revered", "deity", "sacred")
 REVERENCE_LEVELS = ("deity", "revered")     # the `reverence:` levels that count as revered
@@ -236,6 +242,20 @@ def mood_ok(mood, min_mood, is_revered=False):
     if min_mood == "strong":
         return m in STRONG
     return m not in NEUTRAL
+
+
+def drawn_mood(mood, is_revered=False):
+    """The face a shot-1 mood is drawn as: itself, or for a deity / revered character the reverence face for it
+    (shocked -> stern, angry -> raudra, cry -> sad; sensitivity rules F9 and B3)."""
+    if not is_revered or not isinstance(mood, str):
+        return mood
+    try:
+        from . import reverence
+        return reverence.map_mood("revered", mood)
+    except ImportError:         # the reverence layer is not on this branch: the same table
+        from . import rig
+        m = rig.MOOD_ALIAS.get(mood, mood)
+        return m if m in REVERED_OK else REVERED_DRAWN.get(m, "calm")
 
 
 def focus_index(shot):

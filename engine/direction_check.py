@@ -1735,14 +1735,9 @@ def check_rhythm(tel, ep, ds, preset, video=None, source=None, root=ROOT, cut_te
                                        "gaps": m["gaps"]}, det, (bad + warn) if on else [])
 
 
-def check_frame1_subject(tel, ds):
-    """§2: frame 1 shows a face at least 18 % of the height, or a framed object / insert card at least 15 % of the
-    frame (an ECU / insert key, a held object, the data card)."""
-    title = "Frame 1 shows a big face or a striking object (skill §2)"
-    if not tel["frames"]:
-        return _item("frame1_subject", title, "not-checked", detail="no frames")
-    fr = tel["frames"][0]
-    W_, H_ = float(tel["width"]), float(tel["height"])
+def _frame1_sizes(fr, W_, H_):
+    """(biggest visible face as a share of the height, biggest striking object as a share of the frame) on one
+    telemetry frame: an object is a character's ECU / insert key box, a framed or held object, or the data card."""
     face = 0.0
     obj = 0.0
     for c in fr.get("chars", []):
@@ -1761,6 +1756,16 @@ def check_frame1_subject(tel, ds):
     if ins:
         b = ins["box"]
         obj = max(obj, (b[2] - b[0]) * (b[3] - b[1]) / (W_ * H_))
+    return face, obj
+
+
+def check_frame1_subject(tel, ds):
+    """§2: frame 1 shows a face at least 18 % of the height, or a framed object / insert card at least 15 % of the
+    frame (an ECU / insert key, a held object, the data card)."""
+    title = "Frame 1 shows a big face or a striking object (skill §2)"
+    if not tel["frames"]:
+        return _item("frame1_subject", title, "not-checked", detail="no frames")
+    face, obj = _frame1_sizes(tel["frames"][0], float(tel["width"]), float(tel["height"]))
     ok = face >= float(ds["frame1_face"]) or obj >= float(ds["frame1_object"])
     return _item("frame1_subject", title, "pass" if ok else "warn", {"face_h": round(face, 3), "object": round(obj, 3)},
                  f"biggest face {face:.0%} of the height, biggest object {obj:.0%} of the frame (need a face >= "
@@ -1769,8 +1774,9 @@ def check_frame1_subject(tel, ds):
 
 def check_hook(tel, cut_tel, ep, ds, preset, video=None, root=ROOT):
     """B2 (craft_version 2, replaces the frame-1 pixel-difference test): shot 1 as cut within the genre's
-    hook.max_len, the focus face's mood meets hook.min_mood, a face at least 25 % of the frame height (or a data card
-    or object of frame1_object), readable text or speech by 0.5 s, and a count-up's final value on screen by 0.5 s."""
+    hook.max_len, the focus face's mood meets hook.min_mood, a face at least 25 % of the frame height (or an insert key,
+    held object or data card of frame1_object, measured as frame1_subject does), readable text or speech by 0.5 s,
+    and a count-up's final value on screen by 0.5 s."""
     from . import hook as hook_mod, inserts
     title = "Hook: shot 1 short, strong face, text or voice and numbers by 0.5 s (B2)"
     if not cut_tel["shots"] or not cut_tel["frames"]:
@@ -1791,17 +1797,7 @@ def check_hook(tel, cut_tel, ep, ds, preset, video=None, root=ROOT):
             break
     t_voice = min([w[0] for w in voice_windows(tel, ep, video)], default=None)
     fr0 = cut_tel["frames"][0]
-    face, obj = 0.0, 0.0
-    for c in fr0.get("chars", []):
-        if c.get("opacity", 1) <= .05 or c.get("offscreen") or c.get("back"):
-            continue
-        f = c.get("face")
-        if f:
-            face = max(face, (min(f[3], H_) - max(f[1], 0)) / H_)
-    ins = (fr0.get("extras") or {}).get("insert")
-    if ins:
-        b = ins["box"]
-        obj = (b[2] - b[0]) * (b[3] - b[1]) / (W_ * H_)
+    face, obj = _frame1_sizes(fr0, W_, H_)      # the same face / object measure as frame1_subject (skill §2)
     s0 = (ep.get("shots") or [{}])[0]
     fi = hook_mod.focus_index(s0)
     who = s0["cast"][fi].get("who") if fi is not None else None
@@ -1815,7 +1811,8 @@ def check_hook(tel, cut_tel, ep, ds, preset, video=None, root=ROOT):
         except Exception:       # noqa: BLE001 - an unknown character is not revered
             rev = False
     min_mood = hs.get("min_mood") or "any"
-    mood_ok = mood is None or hook_mod.mood_ok(mood, min_mood, rev)
+    drawn = hook_mod.drawn_mood(mood, rev)
+    mood_ok = mood is None or hook_mod.mood_ok(drawn, min_mood, rev)
     spec = s0.get("insert") if isinstance(s0.get("insert"), dict) else None
     t_num = final = None
     if spec and spec.get("kind") == "count_up" and "to" in spec:
@@ -1842,21 +1839,27 @@ def check_hook(tel, cut_tel, ep, ds, preset, video=None, root=ROOT):
         fails.append(f"no readable text or voice by {by} s (first voice at "
                      f"{'-' if t_voice is None else f'{t_voice:.2f} s'})")
     if face < hook_mod.FACE_MIN and obj < float(ds["frame1_object"]):
-        fails.append(f"frame 1's biggest face is {face:.0%} of the height (need {hook_mod.FACE_MIN:.0%}, or a data "
-                     f"card of {float(ds['frame1_object']):.0%})")
+        fails.append(f"frame 1's biggest face is {face:.0%} of the height and its biggest object "
+                     f"{obj:.0%} of the frame (need a face of {hook_mod.FACE_MIN:.0%}, or an insert, held object or "
+                     f"data card of {float(ds['frame1_object']):.0%})")
     if final is not None and (t_num is None or t_num > by + 1e-6):
         fails.append(f"the count-up shows its final value {final} at "
                      f"{'never in shot 1' if t_num is None else f'{t_num:.2f} s'} (need by {by} s)")
     if isinstance(max_len, (int, float)) and len0 > float(max_len) + .5 / fps:
         warns.append(f"shot 1 is {len0:.2f} s on screen (genre hook.max_len {max_len} s): shorten line 1")
-    if not mood_ok:
-        warns.append(f"{who}'s face on frame 1 is {mood} (genre hook.min_mood {min_mood})")
+    if rev and mood is not None and drawn != mood:
+        warns.append(f"{who} is revered: shot 1 asks for {mood}, which the reverence rules draw as {drawn} "
+                     f"(sensitivity F9): write {drawn} in shot 1")
+    elif not mood_ok:
+        warns.append(f"{who}'s face on frame 1 is {drawn} (genre hook.min_mood {min_mood})")
     st = "fail" if fails else "warn" if warns else "pass"
     val = {"shot1_s": round(len0, 3), "max_len": max_len, "face_h": round(face, 3), "object": round(obj, 3),
            "text_s": None if t_text is None else round(t_text, 3),
-           "voice_s": None if t_voice is None else round(t_voice, 3), "mood": mood, "min_mood": min_mood,
+           "voice_s": None if t_voice is None else round(t_voice, 3), "mood": mood, "drawn_mood": drawn,
+           "min_mood": min_mood,
            "number_s": None if t_num is None else round(t_num, 3), "number": final}
-    det = (f"shot 1 {len0:.2f} s (max {max_len}); face {face:.0%} of the height; first text "
+    det = (f"shot 1 {len0:.2f} s (max {max_len}); face {face:.0%} of the height, object {obj:.0%} of the frame; "
+           f"first text "
            f"{'-' if t_text is None else f'{t_text:.2f} s'}, voice {'-' if t_voice is None else f'{t_voice:.2f} s'}; "
            f"mood {mood} ({min_mood})" + (f"; count-up final at {'-' if t_num is None else f'{t_num:.2f} s'}"
                                           if final is not None else ""))
