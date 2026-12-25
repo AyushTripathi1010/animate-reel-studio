@@ -132,6 +132,20 @@ def zoom_timing(tel):
         z, mv = _curves(frs)
         n = len(z)
         it = {"shot": sh["id"], "move": mvn}
+        if sh.get("cut_of") is not None and mvn not in (None, "static"):
+            # B1 cut planner: this piece shows part of its shot's move (the move runs on the shot's clock). A slow
+            # move must still be moving through the piece; a timed move is judged in the piece that plays it whole
+            tm = sh.get("camera_timing") or {}
+            plen = n / fps
+            if mvn in cam_mod.SLOW_ZOOMS:
+                dz = np.abs(np.diff(np.log(z)))
+                spread = float((dz > 1e-7).mean()) if len(dz) else 0.0
+                it.update(amount=round(float(z.max() / z.min() - 1), 4), spread=round(spread, 3),
+                          ok=bool(spread >= PUSH_SPREAD), piece=True)
+                out.append(it)
+                continue
+            if tm and not (tm.get("start", 0) >= -1e-6 and tm.get("end", 0) <= plen + 1e-6):
+                continue                # the timed move plays (partly) outside this piece
         if mvn in ("punch-in", "snap-zoom-out"):
             hi, lo = float(z.max()), float(z.min())
             a = hi / lo - 1
@@ -490,6 +504,9 @@ def measure(video, telemetry, episode=None, audio_dir=None, root=ROOT):
     small = _gray_frames(video)
     audio = decode_audio(video)
     R = render.prepare(episode, root) if episode is not None else None
+    if R is not None and tel.get("cuts"):
+        from . import cutplan
+        cutplan.apply_tel(R, tel)               # B1: the render's pieces, shot for shot
     if R is not None:
         tel["_preset"] = R["preset"]
     rep["whips"] = whips(video, tel, small, audio)

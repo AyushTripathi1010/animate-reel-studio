@@ -460,6 +460,9 @@ def measure_episode(episode, root=None, durs=None, telemetry=None, every=1):
         raise ValueError("walk gate needs a format-2 episode")
     durs = list(durs) if durs is not None else render.preview_lengths(R)
     tel = telemetry if telemetry is not None else dc.dry_telemetry(episode, root, durs)
+    if isinstance(tel, dict) and tel.get("cuts"):
+        from . import cutplan
+        cutplan.apply_tel(R, tel)               # B1: the render's pieces, shot for shot
     fps = R["out"].fps
     rep = {"episode": R["ep"]["id"], "foot_slide": foot_slide(tel), "bob": bob(tel), "phase": phase(tel),
            "track_hold": track_hold(tel), "parallax": parallax(tel), "footsteps": footsteps(tel),

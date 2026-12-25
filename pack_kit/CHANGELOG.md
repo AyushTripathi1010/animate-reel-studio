@@ -19,6 +19,12 @@
   on shot 1's opening framing) and `ending: sentence-loop` (the same, and the last line must run on into the first:
   no full stop at its end) are read again. Comedy, facts and kids reels loop by default unless they are a cliffhanger
   or end on black.
+- Cut planner for those reels: after the voices are timed, a shot longer than the genre's `max_shot` (comedy 3 s,
+  mythology 6 s) is cut at a word boundary of its line (a pause first) into the speaker's own set-up and the person
+  listening (a close-up or medium), or a punch-in one size tighter when nobody listens; a scroll page cuts to its
+  reader once its last line has been read. The voice, timing and acting run on unchanged across the cut. Shots with a
+  walk, a handshake / give / hug, a data card, physics, a scare or a match cut stay whole, and the checklist's `rhythm`
+  item names them. Short lines (about 2.5 s spoken) still cut best: write one idea per line.
 
 ## v3.1 (2026-12-15, after two field tests; the pack format is unchanged)
 - Curly quotes (“ ” ‘ ’) that a chat or word processor put where YAML quotes belong are repaired before reading, also

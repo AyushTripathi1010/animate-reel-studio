@@ -1667,13 +1667,21 @@ def _walk_plans(source, root, ep, spans):
         return {}
 
 
-def check_rhythm(tel, ep, ds, preset, video=None, source=None, root=ROOT):
+def shot_lengths(tel):
+    """B1: the length (s) of every shot as cut (a cut shot's pieces count one by one) -> [(id, seconds)]."""
+    fps = _fps(tel)
+    return [(sh.get("id"), sh["frames"] / fps) for sh in tel["shots"]]
+
+
+def check_rhythm(tel, ep, ds, preset, video=None, source=None, root=ROOT, cut_tel=None):
     """S2 (IMPROVEMENTS.md section 5 `rhythm`): with craft_version 2, the unmarked silence between two lines stays
     within the genre's rhythm.max_gap and the reel stops within rhythm.tail after its last line or a later hit.
     Silent shots, quiet windows (smash cut, climax), a line's pause beyond the default lead-in and an explicit shot
-    `tail:` are marked silence, not dead air. Older episodes: the measures only (info)."""
+    `tail:` are marked silence, not dead air. B1: no shot as cut (cut_tel: the telemetry with the cut planner's
+    pieces) is longer than rhythm.max_shot (fail; the planner's reason is named for a shot it left whole), and the
+    average shot is within rhythm.avg_shot (warn). Older episodes: the measures only (info)."""
     from . import deadair
-    title = "Rhythm: no dead air between lines, short tail (improvements S2)"
+    title = "Rhythm: shot lengths, no dead air between lines, short tail (improvements B1, S2)"
     if not tel["shots"]:
         return _item("rhythm", title, "not-checked", detail="no shots")
     fps = _fps(tel)
@@ -1699,12 +1707,32 @@ def check_rhythm(tel, ep, ds, preset, video=None, source=None, root=ROOT):
                 f"max_gap {rh['max_gap']}" for g in m["gaps"] if g["dead"] > rh["max_gap"] + tol]
     if rh.get("tail") is not None and m.get("tail") is not None and m["tail"] > rh["tail"] + tol:
         bad.append(f"tail {m['tail']:.2f} s after the last line or hit > rhythm.tail {rh['tail']}")
-    det = (f"longest dead air between lines {m['max_dead']:.2f} s, tail {m.get('tail', 0):.2f} s"
-           + (f" (genre max_gap {rh['max_gap']}, tail {rh['tail']})" if on else " (craft_version 2 not set: measured only)"))
-    st = ("fail" if bad else "pass") if on and (rh.get("max_gap") is not None or rh.get("tail") is not None) else "info"
+    ct = cut_tel if cut_tel is not None else tel
+    lens = shot_lengths(ct)
+    avg = sum(x for _i, x in lens) / len(lens) if lens else 0.0
+    longest = max(lens, key=lambda p: p[1]) if lens else (None, 0.0)
+    skipped = {r.get("id"): r.get("why") for r in ((ct.get("cuts") or {}).get("skipped") or [])}
+    warn = []
+    if rh.get("max_shot") is not None:
+        bad += [f"{sid}: {x:.2f} s shot > max_shot {rh['max_shot']}"
+                + (f" (not cut: {skipped[sid]})" if skipped.get(sid) else "")
+                for sid, x in lens if x > rh["max_shot"] + tol]
+    if rh.get("avg_shot") is not None and avg > rh["avg_shot"] + tol:
+        warn.append(f"average shot {avg:.2f} s > avg_shot {rh['avg_shot']}")
+    ncut = len(((ct.get("cuts") or {}).get("shots")) or [])
+    det = (f"shots average {avg:.2f} s, longest {longest[1]:.2f} s ({longest[0]})"
+           + (f", {ncut} shot(s) cut by the planner" if ncut else "")
+           + f"; longest dead air between lines {m['max_dead']:.2f} s, tail {m.get('tail', 0):.2f} s"
+           + (f" (genre max_gap {rh['max_gap']}, tail {rh['tail']}, avg_shot {rh.get('avg_shot')}, "
+              f"max_shot {rh.get('max_shot')})" if on else " (craft_version 2 not set: measured only)"))
+    rules = any(rh.get(k) is not None for k in ("max_gap", "tail", "max_shot", "avg_shot"))
+    st = ("fail" if bad else "warn" if warn else "pass") if on and rules else "info"
     return _item("rhythm", title, st, {"max_dead_s": round(m["max_dead"], 3), "tail_s": m.get("tail"),
                                        "max_gap": rh.get("max_gap"), "tail_max": rh.get("tail"),
-                                       "gaps": m["gaps"]}, det, bad if on else [])
+                                       "avg_shot_s": round(avg, 3), "max_shot_s": round(longest[1], 3),
+                                       "shots_as_cut": len(lens), "avg_shot": rh.get("avg_shot"),
+                                       "max_shot": rh.get("max_shot"), "cut_shots": ncut,
+                                       "gaps": m["gaps"]}, det, (bad + warn) if on else [])
 
 
 def check_frame1_subject(tel, ds):
@@ -1752,6 +1780,12 @@ def _texts(tel):
     return out
 
 
+def _off_frame(b, tel):
+    """True when box b (output px) lies wholly outside the frame: not on screen at all (B1: a close-up of a reader
+    frames the page out), so it is no on-screen text or key action."""
+    return b[2] <= 0 or b[3] <= 0 or b[0] >= tel["width"] or b[1] >= tel["height"]
+
+
 def check_text_safe_box(tel, ds):
     """PLATFORM_SPECS: every readable on-screen text (captions, insert cards, FX words, prop text) inside the safe
     box (x 65-950, y 269-1248 at 1080x1920) on every frame it shows, beyond safe_zone_frames frames."""
@@ -1763,7 +1797,7 @@ def check_text_safe_box(tel, ds):
     sb = tel.get("safe_box") or _zone_px(tel_mod.SAFE_BOX_FRAC, tel["width"], tel["height"])
     bad = []
     for (s, src, text), recs in sorted(tx.items(), key=lambda kv: (kv[0][0], kv[0][1], kv[0][2])):
-        out = [f for f, r in recs if _outside(r["box"], sb)]
+        out = [f for f, r in recs if _outside(r["box"], sb) and not _off_frame(r["box"], tel)]
         if len(out) > int(ds["safe_zone_frames"]):
             bad.append({"shot": tel["shots"][s]["id"], "src": src, "text": text, "frames": len(out),
                         "box": recs[len(recs) // 2][1]["box"]})
@@ -1811,6 +1845,8 @@ def check_key_action_safe(tel, ds):
             if o["holder"] in entering:
                 continue            # a walker carrying it on its way in or out (as the platform face check)
             n += 1
+            if _off_frame(o.get("key_box") or o["box"], tel):
+                continue            # B1: wholly off the frame (a close-up frames the item out): nothing to see
             if _outside(o.get("key_box") or o["box"], sb):      # G15: an open page's key action is its writing
                 counts.setdefault((fr["s"], f"{o['holder']}:{o['id']}"), []).append(fr["f"])
         ins = (fr.get("extras") or {}).get("insert")
@@ -1981,47 +2017,50 @@ def check(episode, video=None, telemetry=None, root=ROOT, audio_dir=None):
                 durs = render.build_audio(R, Path(audio_dir), False, tmp)["durs"]
         tel = dry_telemetry(episode, root, durs)
         source = "dry-run"
+    from . import cutplan
+    cut_tel = tel
+    tel = cutplan.collapse_tel(tel)     # B1: the episode's own shots (a cut shot's pieces merged) ...
     checks = [
         check_output_format(video, ep),
-        check_safe_zone_skill(tel, ds),
-        check_safe_zone_platform(tel, ds),
-        check_feet_on_floor(tel, ds),
-        check_feet_on_ground(tel, ds),
-        check_foot_slide(tel, ds),
-        check_walk(tel, ds),
-        check_head_turn(tel, ds),
-        check_eyelines(tel, ds),
-        check_contact(tel, ds),
-        check_acting(tel, ds),
-        check_emotion(tel, ds),
+        check_safe_zone_skill(cut_tel, ds),
+        check_safe_zone_platform(cut_tel, ds),
+        check_feet_on_floor(cut_tel, ds),
+        check_feet_on_ground(cut_tel, ds),
+        check_foot_slide(cut_tel, ds),
+        check_walk(cut_tel, ds),
+        check_head_turn(cut_tel, ds),
+        check_eyelines(cut_tel, ds),
+        check_contact(cut_tel, ds),
+        check_acting(cut_tel, ds),
+        check_emotion(cut_tel, ds),
         check_lipsync(tel, ds),
-        check_set_clear(tel, ds),
-        check_set_lines(tel, ds),
-        check_layers(tel, ds),
-        check_track(tel, ds),
-        check_limbs_attached(tel, ds),
-        check_limb_pops(tel, ds),
-        check_height_ratio(tel, ds),
-        check_shot_sizes(tel, ds),
-        check_cast_visibility(tel, ep),
-        check_angles(tel, ds),
-        check_neighbour_shots(tel, ds, video),
-        check_zoom_punch(tel, ds),
-        check_camera_moves(tel, ds),
-        check_transitions(tel, ds, video),
+        check_set_clear(cut_tel, ds),
+        check_set_lines(cut_tel, ds),
+        check_layers(cut_tel, ds),
+        check_track(cut_tel, ds),
+        check_limbs_attached(cut_tel, ds),
+        check_limb_pops(cut_tel, ds),
+        check_height_ratio(cut_tel, ds),
+        check_shot_sizes(cut_tel, ds),
+        check_cast_visibility(cut_tel, ep),
+        check_angles(cut_tel, ds),
+        check_neighbour_shots(cut_tel, ds, video),
+        check_zoom_punch(cut_tel, ds),
+        check_camera_moves(cut_tel, ds),
+        check_transitions(cut_tel, ds, video),
         check_captions(tel, ep),
         check_frame1_motion(video, ds),
-        check_frame1_subject(tel, ds),
-        check_still_windows(video, tel["fps"], ds),
+        check_frame1_subject(cut_tel, ds),
+        check_still_windows(video, cut_tel["fps"], ds),
         check_punchline(tel, ep, ds, video),
         check_ending(tel, ep, ds, video, preset),
-        check_rhythm(tel, ep, ds, preset, video, episode, root),
-        check_key_action_safe(tel, ds),
-        check_insert_faces(tel, ds),
-        check_arms_in_frame(tel, ds),
-        check_prop_continuity(tel, ds),
-        check_text_safe_box(tel, ds),
-        check_text_size(tel, ds),
+        check_rhythm(tel, ep, ds, preset, video, episode, root, cut_tel),
+        check_key_action_safe(cut_tel, ds),
+        check_insert_faces(cut_tel, ds),
+        check_arms_in_frame(cut_tel, ds),
+        check_prop_continuity(cut_tel, ds),
+        check_text_safe_box(cut_tel, ds),
+        check_text_size(cut_tel, ds),
         check_loudness(video, ds),
         *sound_checks(video),
     ]

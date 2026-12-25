@@ -520,6 +520,9 @@ def build_scene(c, R, si, t, d, m, tel=None, info=None):
     shot = R["shots"][si]
     if not R.get("v2"):
         return _build_staged(c, R, si, t, d, m, tel)
+    if shot.get("_seg"):            # B1 cut planner (craft_version 2): a piece runs on its original shot's clock
+        from . import cutplan
+        t, d = cutplan.scene_time(shot, t, d)
     from . import framing, transitions
     mm = transitions.match_matrix(R, si)
     if mm is not None:
@@ -777,6 +780,9 @@ def draw_shot(c, R, si, t, d, m, tel=None):
         fn(c)
     if tel is not None:
         tel["layers"] = sorted({k for k, _, _ in layers})
+    if R["shots"][si].get("_seg"):      # B1: effects run on the original shot's clock too
+        from . import cutplan
+        t, d = cutplan.scene_time(R["shots"][si], t, d)
     draw_visual_effects(c, view.get("effects"), t, d, m, flat=bool(R.get("v2")))
     return view
 

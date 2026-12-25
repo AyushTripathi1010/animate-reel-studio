@@ -149,7 +149,8 @@ def annotate(R):
                         warn.append(f"shot {si + 1} ({shot.get('id', '?')}): {wa} and {wb} swap sides against the "
                                     f"scene (180-degree rule); add `cross: true` if the crossing is meant")
         order = [w for w, i in sorted(first.items(), key=lambda p: (xs[p[1]], p[1]))]
-        if not shot.get("split"):
+        alt = isinstance(shot.get("_seg"), dict) and shot["_seg"].get("kind") != "own"
+        if not shot.get("split") and not alt:      # B1: a cut planner's alternate piece keeps the scene's order
             seq = _merge(seq, order, cross)
         infos.append({"scene": scene, "seq_in": seq_in, "seq": list(seq), "perm": perm, "cross": cross,
                       "speaker": shot.get("speaker"), "cast": list(first), "warn": warn, "bg": bg})

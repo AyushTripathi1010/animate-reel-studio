@@ -95,9 +95,9 @@ def craft_on(episode, version=2) -> bool:
 
 CRAFT_PRESET_KEYS = CRAFT_BLOCKS + ("loop",)     # top-level preset keys S1 added (plus captions.mode)
 # Craft engine level: bump it whenever an improvement item changes how a craft_version 2 episode renders (S2 dead-air
-# trim = 2, S3 craft camera = 3, S7 loop set-up = 4). It is part of a craft episode's render fingerprint (render_view), so its videos are
+# trim = 2, S3 craft camera = 3, S7 loop set-up = 4, B1 cut planner = 5). It is part of a craft episode's render fingerprint (render_view), so its videos are
 # marked out of date and re-rendered with the improvement; episodes without the key never see it.
-CRAFT_ENGINE = 4
+CRAFT_ENGINE = 5
 
 
 def render_view(preset, episode):

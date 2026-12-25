@@ -214,6 +214,30 @@ horror's `slow-zoom`) repeats the previous shot's kind is a gentle `pull-out` (a
 becomes a `punch-in`, any other repeat `static`), and the reel-pack auto-shotter applies the same rule to its own
 camera choices. A camera you (or the pack) write is never changed, nor its amount or timing.
 
+**Cut planner (`rhythm.max_shot`, `rhythm.avg_shot`; engine/cutplan.py).** With `craft_version: 2` on a format-2
+episode, after the voices are timed (and trimmed) a camera-framed speaking shot longer than the genre's `max_shot` is
+cut into pieces, each between 0.9 s and `max_shot` long, as few as fit, with lengths near `avg_shot`. The cuts sit on
+word boundaries of the line read from its lip-sync analysis: a pause inside the line first, then the line's end (a
+reaction cut 0.12 s after the last sound), then a closed-mouth gap between words, else the dialogue's word starts spread
+over the voiced line (a picture cut never cuts the sound); a boundary on the music beat scores higher when cuts snap to
+the beat. The pieces alternate the shot's own set-up with an alternate one: the **listener** (another member of the
+shot's cast, else the scene's addressee taken from the nearest shot in the same place; a close-up, or a medium after a
+close-up or when they hold an item; they look towards the speaker and act as a listener), else a **punch-in** on the
+same set-up one size tighter on the speaker (wide / full / two-shot -> medium, medium -> close-up, close-up -> ECU, never
+an ECU in mythology). The speaker holds the first half of the line on screen before a cut to the listener. A scroll page
+insert (`size: insert`, `focus: {who, part: item}`) cuts to a close-up of its reader once its last revealed line
+(`reveal: line`) has been read for 1.2 s, and back to the page on a line's reveal; a shot whose cast holds an open
+scroll cuts to the page insert. All pieces share the original shot's clock: the voice, lip sync, acting, mood keys and
+the shot's own camera move run on as one take, and only the picture cuts (as when an editor cuts between cameras of
+one take); the alternate pieces hold a static camera (with the genre's drift). The last piece of a looping episode's
+last shot is its own set-up. Never cut (the direction report's `rhythm` item names the reason): silent shots, staged
+shots without `size`, POV / OTS / split / insert / ECU shots, phases, data cards, physics or fx, walks, entrances and
+moves, contact actions, a tracking camera, a `beat: scare` shot, top views and the shots on either side of a match
+cut or an object wipe. The pieces exist only in the render (ids `<shot id>~2`, `~3`, ... in the telemetry; the file
+keeps your shots), the telemetry header's `cuts` block holds the plan, and `<video>.sound.json` lists them under
+`planned_cuts`. The `rhythm` check fails a shot (as cut) longer than `max_shot` and warns when the average shot is
+longer than `avg_shot`.
+
 **Craft loop (`loop`; engine/loop_end.py).** With `craft_version: 2` an episode without `loop:` takes its genre's
 `loop` (on for comedy, facts and kids), except a cliffhanger (`cliffhanger:` or a last shot with `beat: cliffhanger`)
 and an episode with `end: fade-black`: an explicit ending wins. With a loop on (the default or `loop: true` /

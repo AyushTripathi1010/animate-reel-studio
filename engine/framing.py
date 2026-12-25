@@ -715,6 +715,7 @@ AIM_SKIP = ("wide", "full", "pov", "ecu", "insert")   # S3: a wide frames the ro
 #   eyes sit near the top fifth of a 9:16 frame by nature), a POV its mask, an ECU / insert its detail: their pushes
 #   keep the solver's centre and rest frame (no eye line rule, no pull-back)
 AIM_BLEND = (1.0, .75, .5, .25)
+SEG_SAMPLE = .1                 # B1: a cut planner's piece is framed on its poses this often (s)
 AIM_EYE_MARGIN = .01            # S3: the aim lands the eye line this far inside EYE_BAND (a head bob stays in)
 AIM_PULL_STEP, AIM_PULL_MIN = .03, .85     # S3: the rest frame pulls back in these steps until the aim fits
 #   (at most 15 % wider, and only while the size band holds: a written close-up stays a close-up)
@@ -2156,6 +2157,14 @@ def _pane_cam(R, si, d, shot, view, vp, j, maskinfo, bgname, bgp, style):
         # S3 (craft_version 2): an eased move is ahead of a linear one after mid-shot (and the pose keeps moving),
         # so the framing also measures the pose a quarter and three quarters in
         samples.update((round(d * .25, 4), round(d * .75, 4)))
+    sg = shot.get("_seg")
+    if sg:          # B1 cut planner: a piece is framed on the poses of its own stretch of the shot's clock
+        a, dk = float(sg["t0"]), float(sg["d"])
+        samples = {round(a + u, 4) for u in (min(.35, dk * .5), dk * .25, dk * .5, dk * .75, max(0.0, dk - .15))}
+        # ... densely (every SEG_SAMPLE s): a piece starts mid-take, its acting is already moving at its first frame
+        samples.update(round(a + k * SEG_SAMPLE, 4) for k in range(int(dk / SEG_SAMPLE) + 1))
+        samples.update(round(a + x["at"] + x["dur"] * u, 4) for x in contact.actions(shot, d)
+                       if x["kind"] in ("sit", "stand") for u in ACTION_LEAN_U if a <= x["at"] + x["dur"] * u <= a + dk)
     samples = sorted(samples)
     for ts in samples:
         for st in _stage(R, shot, view, ts, d, .3 if shot.get("speaker") else 0.0, bgname, bgp, style):
