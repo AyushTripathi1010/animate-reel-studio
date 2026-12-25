@@ -165,9 +165,15 @@ def _cast_keys(e, d, fps):
     return ks
 
 
+PREROLL_T = -1e3          # B2: the time of the preroll's idle key (long before the shot)
+
+
 def _preroll(e, ks):
-    """B2 hook (cast `_preroll`, engine/hook.py): the opening mood starts before frame 0, blending in from idle
-    with no gesture, so frame 0 is caught in the middle of the move."""
+    """B2 hook (cast `_preroll`, engine/hook.py): the opening mood starts before frame 0, blending in from idle, so
+    frame 0 is caught in the middle of the move. The opening gesture is the one the author wrote (the first key's
+    own, else the cast entry's `gesture:`), written into the first key so no later lookback can lose it; when there
+    is one, the arms rise into it from no gesture with the same blend. Without an authored gesture the preroll key
+    carries none either: the mood's own body pose (and any held item or shot-type pose) is left alone."""
     if ks is None:
         m = e.get("mood")
         ks = [[0.0, m if isinstance(m, str) and m else "idle", None, None]]
@@ -175,7 +181,9 @@ def _preroll(e, ks):
         return ks
     from . import hook
     ks[0][0] = -hook.preroll_s(ks[0][1])
-    return [[-1e3, "idle", "none", None]] + ks
+    g = ks[0][2] or (e.get("gesture") if isinstance(e.get("gesture"), str) and e.get("gesture") else None)
+    ks[0][2] = g
+    return [[PREROLL_T, "idle", "none" if g and g != "none" else None, None]] + ks
 
 
 def _who_list(r, cast):
@@ -455,6 +463,10 @@ def apply(out, shot, t, d, R):
             pe["weight"] = emo["weight"]
             st["act_from"] = dict(mood=pm, gesture=pg if pg else (e.get("gesture") if "gesture" in e else None),
                                   given=bool(pg) or ("gesture" in e), emo=pe, w=curve(tau, prof))
+            if prev[0] <= PREROLL_T + 1e-6 and not prev[2]:
+                # B2 hook preroll with no authored gesture: the arms already hold the opening mood's own pose (a
+                # blend from idle's arms swings the far elbow through the body), the face and body are mid-move
+                st["act_from"]["keep_gesture"] = True
         if human and st.get("look_changes"):
             # a turn (a new look target, a cut turn): the emotion's forward lean straightens up before it, waits
             # for the head and body to come round and then settles back in (leaning while the body swings through

@@ -427,7 +427,10 @@ def make_pose(C, act=None, **kw):
     pB = _make_pose(C, **kwB)
     p = blend_pose(pA, pB, w)
     if C["kind"] == "human":
-        _blend_elbows(C, pA, pB, p, w)
+        if act.get("keep_arms"):
+            _keep_arms(C, pB, p)        # B2 hook preroll: the arms already hold this pose, the body blends in
+        else:
+            _blend_elbows(C, pA, pB, p, w)
         clear = kw.get("clear")
         if clear and p.get("gesture") not in NO_CLEAR:
             # the arcing arms keep clear of the neighbours on the way too (each end pose was already cleared)
@@ -468,6 +471,21 @@ def _lead_w(w, lead):
         return w, w
     a, b = w * (2 - w), w * w
     return (a, b) if lead > 0 else (b, a)
+
+
+def _keep_arms(C, pB, p):
+    """B2 hook preroll (act `keep_arms`, craft_version 2 only): the arms hold pose B's upper-arm and forearm exactly
+    (their world angles and drawn lengths) on the blended body's shoulders; only the body, head and face blend."""
+    JB, J = solve(C, pB), solve(C, p)
+    hands, hint = dict(p["hands"]), {}
+    for s_ in "RL":
+        sh = J["sh"][s_]
+        E = (sh[0] + JB["elbow"][s_][0] - JB["sh"][s_][0], sh[1] + JB["elbow"][s_][1] - JB["sh"][s_][1])
+        hands[s_] = (E[0] + JB["hand"][s_][0] - JB["elbow"][s_][0], E[1] + JB["hand"][s_][1] - JB["elbow"][s_][1])
+        hint[s_] = E
+    p["hands"] = hands
+    p["elbow_at"] = hint
+    p["bend"] = {}
 
 
 def _blend_elbows(C, pA, pB, p, w):

@@ -21,7 +21,7 @@ What it does (render.prepare, on the render's own copy of the episode, never on 
     the feet off, an insert / ECU / POV / split frames its detail as it is); a punch-in lands at 0.15 s (`PUNCH_AT`)
     instead of 0.3 s;
   - mood: a focus character (the speaker, else the first in the cast) with no mood or a neutral one gets
-    `hook.mood`. A revered character (`revered: true` / `deity: true` in its character file) is never given a mood:
+    `hook.mood`. A revered character (`reverence: deity` or `revered` in its character file) is never given a mood:
     calm is right for a deity on frame 1 (sensitivity rules F9), and `min_mood: any` gives no mood either;
   - mid-move on frame 0: the focus character's opening mood (and the gesture that comes with it) starts before the
     shot, so frame 0 lands in the middle of the move (`engine/acting.py`, cast `_preroll`).
@@ -38,6 +38,7 @@ What it does (render.prepare, on the render's own copy of the episode, never on 
 """
 import copy
 import math
+from pathlib import Path
 
 from . import W, H
 
@@ -54,9 +55,10 @@ FACE_MIN = 0.25          # check: shot 1's biggest face at least this share of t
 NEUTRAL = ("idle", "neutral", "calm", "gentle", "meditative", "")
 STRONG = ("angry", "scared", "shocked", "shock", "cry", "laugh", "determined", "evil", "happy", "grin")
 REVERED_OK = ("idle", "neutral", "calm", "gentle", "smile", "meditative", "serene", "blessing", "knowing", "stern",
-              "determined", "happy", "love")
+              "determined", "happy", "love", "sad", "raudra", "prasanna")
 FALLBACK_MOOD = {"non-neutral": "happy", "strong": "determined", "reverent": "determined"}
 REVERED_KEYS = ("revered", "deity", "sacred")
+REVERENCE_LEVELS = ("deity", "revered")     # the `reverence:` levels that count as revered
 CAMERA_SIZES = ("close-up", "medium", "two-shot", "ots")     # sizes that take the genre's hook camera
 
 # card layout (design px of 720x1280)
@@ -185,20 +187,43 @@ def reorder(ep):
 
 
 # ------------------------------------------------------------------ characters
-def revered(cid, chars=None, ep=None):
-    """A deity or revered character (its character file says `revered: true`, `deity: true` or `sacred: true`, or
-    `tags` holds one of those words). Never given a mood by the hook."""
+def revered(cid, chars=None, ep=None, root=None):
+    """A deity or revered character, never given a mood by the hook. The project's one flag is
+    `reverence: deity | revered | antagonist | none` (lab sensitivity rules 1.1; mythology bases such as devi carry it):
+    `deity` and `revered` count, `antagonist` and `none` do not. A character that `extends:` a parent without its own
+    flag inherits the parent's (looked up in characters/ and characters/bases/, a few levels deep). The older spellings
+    `revered: true`, `deity: true`, `sacred: true` or one of those words in `tags` also count."""
     d = None
     if isinstance(chars, dict):
         d = chars.get(cid)
     if d is None and isinstance(ep, dict):
         d = (ep.get("character_defs") or {}).get(cid)
-    if not isinstance(d, dict):
-        return False
-    if any(d.get(k) is True for k in REVERED_KEYS):
-        return True
-    tags = d.get("tags") or []
-    return isinstance(tags, list) and any(str(t).lower() in REVERED_KEYS for t in tags)
+    seen = set()
+    while isinstance(d, dict) and len(seen) < 6:
+        lv = d.get("reverence")
+        if isinstance(lv, str) and lv.strip():
+            return lv.strip().lower() in REVERENCE_LEVELS
+        if any(d.get(k) is True for k in REVERED_KEYS):
+            return True
+        tags = d.get("tags") or []
+        if isinstance(tags, list) and any(str(t).lower() in REVERED_KEYS for t in tags):
+            return True
+        par = d.get("extends")
+        if not isinstance(par, str) or not par or par in seen:
+            return False
+        seen.add(par)
+        d = _parent(par, root)
+    return False
+
+
+def _parent(pid, root=None):
+    """A parent character's file (characters/<id>.yaml, else characters/bases/<id>.yaml), or None."""
+    from . import characters as chars_mod
+    base = root or chars_mod.ROOT
+    try:
+        return chars_mod.load_character(pid, base, [Path(base) / "characters" / "bases"])
+    except Exception:       # noqa: BLE001 - a missing or broken parent is not revered
+        return None
 
 
 def mood_ok(mood, min_mood, is_revered=False):
@@ -206,8 +231,8 @@ def mood_ok(mood, min_mood, is_revered=False):
     m = str(mood or "idle")
     if min_mood in (None, "any"):
         return True
-    if min_mood == "reverent" and is_revered:
-        return m in REVERED_OK
+    if is_revered:
+        return m in REVERED_OK      # calm is right for a deity on frame 1 (sensitivity F9), whatever the genre asks
     if min_mood == "strong":
         return m in STRONG
     return m not in NEUTRAL
@@ -273,7 +298,7 @@ def prepare(R):
     if fi is not None:
         e = s0["cast"][fi]
         who = e.get("who")
-        rev = revered(who, R.get("chars"), ep)
+        rev = revered(who, R.get("chars"), ep, R.get("root"))
         mm = hs.get("min_mood") or "any"
         m0 = _first_mood(e)
         want = hs.get("mood") or FALLBACK_MOOD.get(mm)

@@ -240,6 +240,26 @@ def test_a_data_card_is_cut_on_every_item_it_reveals():
     assert s["insert"] == R["shots"][j]["insert"] and s["size"] == "wide" and s["cast"][0]["who"] == "chintu"
 
 
+def test_a_listener_under_a_card_is_never_a_held_still_wide():
+    """I6 fix: under a data card the listener is a small full figure and the landed card is still, so a piece of 1 s
+    or more pulls out gently (a push-in when the next shot pulls out); a short piece, or a shot with its own move,
+    keeps the static camera."""
+    R = render.prepare(_sample("v2/facts_short.yaml"), ROOT)
+    j = next(k for k, s in enumerate(R["shots"]) if s["id"] == "01_narrator")
+    s = C._piece(R, j, "listener", 1, 2.2, 2.0, 4.2, 2)
+    assert s["camera"] == {"move": "pull-out", "amount": C.CARD_LISTEN_MOVE}
+    assert C._piece(R, j, "listener", 1, 3.3, 0.9, 4.2, 2)["camera"] == "static"
+    R["shots"][j + 1]["camera"] = {"move": "pull-out", "amount": .06}
+    assert C._piece(R, j, "listener", 1, 2.2, 2.0, 4.2, 2)["camera"]["move"] == "push-in"
+    R["shots"][j]["camera"] = {"move": "slow-push", "amount": .08}
+    assert C._piece(R, j, "listener", 1, 2.2, 2.0, 4.2, 2)["camera"] == "static"
+    # without a card the listener piece is a close-up and holds still as before
+    R = render.prepare(_ep(), ROOT)
+    cp = C.plan(R, _audio(R), FPS)
+    C.apply(R, cp, FPS)
+    assert all(p["camera"] == "static" for p in R["shots"] if (p.get("_seg") or {}).get("kind") == "listener")
+
+
 def test_a_piece_frame_maps_to_the_shot_frame_exactly():
     R = render.prepare(_ep(), ROOT)
     cp = C.plan(R, _audio(R), FPS)

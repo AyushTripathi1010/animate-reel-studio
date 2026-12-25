@@ -32,8 +32,8 @@
   `pov`, `question`, `stat`, `warning` or `none` (default: the genre's); `cold_open: <shot number>` plays that shot
   first; `note` stays a direction note (a plain string hook is still a note only). Shot 1 also gets the genre's hook
   defaults where the pack leaves them unset: a close-up, the genre's hook camera (a punch-in at 0.15 s), a non-neutral
-  face for the speaker (never for a revered character) already moving on frame 1, and a count-up on shot 1 lands in
-  9 frames. Keep line 1 short: the checklist's hook item wants text or voice by 0.5 s and shot 1 within the genre's
+  face for the speaker (never for a character whose file says `reverence: deity` or `revered`) already moving on frame
+  1, the gesture you wrote for it kept and rising into place, and a count-up on shot 1 lands in 9 frames. Keep line 1 short: the checklist's hook item wants text or voice by 0.5 s and shot 1 within the genre's
   hook length (comedy 2 s).
 
 ## v3.1 (2026-12-15, after two field tests; the pack format is unchanged)

@@ -239,7 +239,9 @@ number and label, ...) wherever the pieces stay 0.9 s or longer, the card stayin
 alternate is a punch-in on the speaker (wide or two-shot -> full: below a card the people have the lower part of
 the frame, where a medium or close-up cannot reach its size band), else the listener as a full figure (a wide after a full shot). All pieces share the original shot's clock: the voice, lip sync, acting, mood keys and
 the shot's own camera move run on as one take, and only the picture cuts (as when an editor cuts between cameras of
-one take); the alternate pieces hold a static camera (with the genre's drift). The last piece of a looping episode's
+one take); the alternate pieces hold a static camera (with the genre's drift), except a listener under a data card
+on a shot whose own camera holds still: that small full figure, 1 s or longer, pulls out 6 % (a push-in when the next
+shot pulls out), so the held wide under a card that has landed is never a still second. The last piece of a looping episode's
 last shot is its own set-up. Never cut (the direction report's `rhythm` item names the reason): silent shots, staged
 shots without `size`, POV / OTS / split / insert / ECU shots, phases, physics or fx, walks, entrances and
 moves, contact actions, a tracking camera, a `beat: scare` shot, top views and the shots on either side of a match
@@ -269,9 +271,11 @@ genre's `hook.camera` on a close-up, medium, two-shot or OTS (a `punch-in` lands
 ECU, POV or split keeps its camera), and the focus character (the speaker, else the first in the
 cast) with no mood or a neutral one (`idle`, `calm`, ...) gets `hook.mood` (comedy and facts `shocked`, kids
 `happy`, drama `sad`, romance `love`, motivational and mythology `determined`, thriller `scared`; horror's
-`min_mood: any` gives none). A character whose file says `revered: true` (or `deity: true`, `sacred: true`) is never
-given a mood: calm is right for a deity on frame 1. The focus character's opening mood (and the gesture that comes
-with it) starts before the shot, so frame 0 is caught half-way through the move. A `count_up` card on shot 1 lands
+`min_mood: any` gives none). A character whose file says `reverence: deity` or `reverence: revered` (inherited
+through `extends:`; the older `revered: true`, `deity: true`, `sacred: true` also count) is never given a mood: calm is
+right for a deity on frame 1, and the check accepts its calm face in any genre. The focus character's opening mood
+starts before the shot, so frame 0 is caught half-way through the move; the gesture the author wrote for it (the first
+mood key's, else the cast entry's `gesture:`) is kept and rises into place with the same blend. A `count_up` card on shot 1 lands
 on its final value in 9 frames (insert `land: 9`; any count-up may set `land`, 4-60 frames). The cut planner cuts shot 1 within `hook.max_len` (a data card's shot keeps its cut per item). The episode's `hook:` block adds the text card: from
 frame 0 for `hold` seconds (at most 2.5 s, never past shot 1), in the top of the safe box, with the faces of any
 shot but a wide framed clear of it (when shot 1 has its own data card, that card is the hook's text and no second

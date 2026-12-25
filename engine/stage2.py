@@ -1018,6 +1018,9 @@ def _pose_kw(st):
         ka = _pose_kw(dict(st, mood=af["mood"], gesture=af["gesture"] or "none", gesture_given=af["given"],
                            act_from=None, emo=None))
         kw["act"] = dict(mood=ka["mood"], gesture=ka["gesture"], emo=af["emo"], w=af["w"])
+        if af.get("keep_gesture"):          # B2 hook preroll: the arms keep this pose, only the mood blends in
+            kw["act"]["gesture"] = rig._gesture_of(st["C"], kw["mood"], kw["gesture"])
+            kw["act"]["keep_arms"] = True
     for k in ("crouch", "weight", "stance_crouch"):
         if st.get(k) is not None:
             kw[k] = st[k]

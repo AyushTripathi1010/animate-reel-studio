@@ -1811,7 +1811,7 @@ def check_hook(tel, cut_tel, ep, ds, preset, video=None, root=ROOT):
         try:
             from . import characters as chars_mod
             rev = hook_mod.revered(who, {who: (ep.get("character_defs") or {}).get(who) or
-                                         chars_mod.load_character(who, root)}, ep)
+                                         chars_mod.load_character(who, root)}, ep, root)
         except Exception:       # noqa: BLE001 - an unknown character is not revered
             rev = False
     min_mood = hs.get("min_mood") or "any"

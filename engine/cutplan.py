@@ -17,7 +17,8 @@ How a long shot is cut (`plan`, run by render.render_episode right after build_a
     of the sheet's name, in the shot or as seen in the nearest shot of the same place), else the scene's addressee
     or another member of the shot's cast, else the addressee as seen in the nearest shot of the same place. The voice
     runs on off screen; the listener looks towards the speaker (engine/eyeline.py) and acts as a listener
-    (engine/acting.py);
+    (engine/acting.py). Under a data card the listener is a full figure; on a still-camera shot that piece (1 s or
+    longer) pulls out 6 % so the held wide is never a still second;
   * `punch`: the same set-up one size tighter on the speaker (wide/full -> medium, two-shot -> medium on the
     speaker, medium -> close-up, close-up -> ECU except in mythology), a static camera with the genre's drift;
   * `page` / `reader`: a scroll shot cuts between the page insert and its reader.
@@ -43,6 +44,8 @@ import math
 import re
 
 SEG_MIN = 0.9            # s: no piece is shorter (a cut needs time to read)
+CARD_LISTEN_MOVE = 0.06  # a listener piece under a data card pulls out this much (camera slow-move range 5-12 %)
+CARD_LISTEN_MOVE_S = 1.0  # s: ... when it lasts at least this long (a shorter hold is never a still second)
 EDGE = 0.25              # s: no cut in the first 0.25 s of a line (the first word lands on its own set-up)
 LINE_END_PAD = 0.12      # s: the reaction cut comes this long after the line's last sound
 BEAT_WIN = 0.08          # s: a boundary this close to a beat counts as on the beat
@@ -101,6 +104,15 @@ def is_page(shot):
     f = shot.get("focus")
     return (shot.get("size") == "insert" and isinstance(f, dict) and f.get("part") == "item"
             and scroll_entry(shot)[1] is not None)
+
+
+def _static(shot):
+    """True when the shot's own camera holds still (a piece then adds no second move to the take)."""
+    from . import camera
+    try:
+        return camera.parse(shot.get("camera") or "static")["move"] == "static" and not shot.get("zoom_punch")
+    except Exception:       # noqa: BLE001 - an unreadable camera is left as it is
+        return False
 
 
 def data_card(shot):
@@ -594,6 +606,15 @@ def _piece(R, i, kind, k, t0, dk, D, n):
                 s["size"] = "medium" if s["size"] == "close-up" else "close-up"
         s["focus"] = who
         s["camera"] = "static"
+        if card is not None and dk >= CARD_LISTEN_MOVE_S and _static(shot):
+            # under a data card the listener is a small full figure whose listening beats barely show, and the card
+            # is still once its number has landed (B2 lands a hook count-up in 9 frames): a held wide reads as a
+            # still second (skill §3). The piece drifts back in a gentle pull-out (S3: a slow move keeps a wide
+            # alive; a pull-out only shrinks the figure away from the card), or a push-in when the next shot pulls out
+            nx = R["shots"][i + 1] if i + 1 < len(R["shots"]) else {}
+            from . import camera as camera_mod
+            pull = camera_mod.family((nx or {}).get("camera") or "static") != "pull-out"
+            s["camera"] = {"move": "pull-out" if pull else "push-in", "amount": CARD_LISTEN_MOVE}
         s["transition"] = "cut"
     elif kind == "punch":
         for key in ("focus", "camera", "zoom_punch"):

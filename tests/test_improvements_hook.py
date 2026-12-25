@@ -128,6 +128,79 @@ def test_first_action_is_mid_move_on_frame_zero():
     assert 0 not in acting.schedule(R0["shots"][0], 2.0, 30.0)
 
 
+def test_preroll_keeps_the_authored_gesture():
+    """The mid-move start must not drop the gesture the author wrote (I6 verify): the cast entry's `gesture:` is
+    the first key's gesture and the arms rise into it from none; without one the preroll adds no gesture."""
+    e = _ep()
+    c0 = e["shots"][0]["cast"][0]
+    c0["gesture"], c0["mood"] = "point", "idle"
+    R = render.prepare(e)
+    s0 = R["shots"][0]
+    keys = acting.schedule(s0, 2.0, 30.0)[0]
+    assert keys[0][2] == "none" and keys[1][2] == "point" and keys[1][0] < 0
+    for t in (0.0, 0.5, 1.5):
+        st = [{"C": {"kind": "human", "seed": 2}, "entry": s0["cast"][0], "i": 0, "who": "pappu",
+               "mood": "idle", "gesture": "point", "t": t}]
+        acting.apply(st, s0, t, 2.0, R)
+        assert st[0]["gesture"] == "point" and st[0]["gesture_given"]
+        if t == 0.0:
+            assert st[0]["act_from"]["gesture"] == "none" and 0.2 < st[0]["act_from"]["w"] < 1.2
+    # a mood list whose first key has no gesture takes the entry's; a later key's own gesture still wins
+    e = _ep()
+    c0 = e["shots"][0]["cast"][0]
+    c0["gesture"] = "hand-on-hip"
+    c0["mood"] = [{"t": 0, "mood": "idle"}, {"t": 1.0, "mood": "happy", "gesture": "wave"}]
+    s0 = render.prepare(e)["shots"][0]
+    keys = acting.schedule(s0, 2.0, 30.0)[0]
+    assert [k[2] for k in keys] == ["none", "hand-on-hip", "wave"]
+    # no authored gesture: the preroll leaves the mood's own body pose alone
+    e = _ep()
+    e["shots"][0]["cast"][0].pop("gesture", None)
+    R = render.prepare(e)
+    s0 = R["shots"][0]
+    assert [k[2] for k in acting.schedule(s0, 2.0, 30.0)[0]] == [None, None]
+    st = [{"C": {"kind": "human", "seed": 2}, "entry": s0["cast"][0], "i": 0, "who": "pappu", "mood": "scared",
+           "t": 0.0}]
+    acting.apply(st, s0, 0.0, 2.0, R)
+    assert st[0]["act_from"]["keep_gesture"] and 0.2 < st[0]["act_from"]["w"] < 1.2
+    # ... the arms hold the opening mood's own pose exactly (the cower's elbows do not swing), the body blends
+    from engine import rig
+    from engine.characters import load_character
+    C = rig.build(load_character("pappu", ROOT))
+    kw = dict(f=0.0, ht=0.0, mood="scared", gesture=None, t=.1)
+    pB = rig.make_pose(C, **kw)
+    p = rig.make_pose(C, act=dict(mood="idle", gesture="cower", emo=None, w=.5, keep_arms=True), **kw)
+    JB, J = rig.solve(C, pB), rig.solve(C, p)
+    for s_ in "RL":
+        for a, b in (("sh", "elbow"), ("elbow", "hand")):
+            assert J[b][s_][0] - J[a][s_][0] == pytest.approx(JB[b][s_][0] - JB[a][s_][0], abs=1.0)
+            assert J[b][s_][1] - J[a][s_][1] == pytest.approx(JB[b][s_][1] - JB[a][s_][1], abs=1.0)
+
+
+def test_revered_follows_the_reverence_flag(tmp_path):
+    assert HK.revered("x", {"x": {"reverence": "deity"}}) and HK.revered("x", {"x": {"reverence": "revered"}})
+    assert not HK.revered("x", {"x": {"reverence": "antagonist"}}) and not HK.revered("x", {"x": {"reverence": "none"}})
+    assert HK.revered("x", {"x": {"revered": True}}) and HK.revered("x", {"x": {"tags": ["Deity"]}})
+    assert not HK.revered("x", {"x": {}}) and not HK.revered("x", None)
+    # a derived character inherits its base's flag (characters/bases/), its own flag wins
+    (tmp_path / "characters" / "bases").mkdir(parents=True)
+    (tmp_path / "characters" / "bases" / "godbase.yaml").write_text("id: godbase\nreverence: deity\n")
+    (tmp_path / "characters" / "mid.yaml").write_text("id: mid\nextends: godbase\n")
+    assert HK.revered("x", {"x": {"extends": "mid"}}, root=tmp_path)
+    assert not HK.revered("x", {"x": {"extends": "mid", "reverence": "none"}}, root=tmp_path)
+    assert not HK.revered("x", {"x": {"extends": "missing"}}, root=tmp_path)
+    # the hook never gives a deity a mood, and the check accepts its calm face in any genre
+    e = _ep()
+    e["shots"][0]["cast"][0]["mood"] = "calm"
+    e["shots"][0].pop("sfx")
+    e["character_defs"] = {"pappu": dict(yaml.safe_load((ROOT / "characters" / "pappu.yaml").read_text()),
+                                         reverence="deity")}
+    c = render.prepare(e)["shots"][0]["cast"][0]
+    assert c["mood"] == "calm" and "_preroll" not in c
+    assert HK.mood_ok("calm", "reverent", True) and HK.mood_ok("calm", "non-neutral", True)
+    assert HK.mood_ok("calm", "strong", True) and not HK.mood_ok("shocked", "non-neutral", True)
+
+
 # ------------------------------------------------------------------ count-up hook mode
 def test_count_up_lands_in_nine_frames():
     spec = {"kind": "count_up", "to": 8.3, "title": "t", "land": 9}
