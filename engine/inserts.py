@@ -294,7 +294,10 @@ def bake(R, durs, log=None):
         spec = s.get("insert")
         if not isinstance(spec, dict) or spec.get("kind") not in KINDS:
             continue
-        f0, n = window(spec, durs[i], fps)
+        sg = s.get("_seg")
+        if sg and sg.get("k"):
+            continue            # B1 cut planner: a later piece of a cut shot shows the same card (piece 0's bake)
+        f0, n = window(spec, float(sg["D"]) if sg else durs[i], fps)   # a piece runs on its shot's clock
         job = job_for(spec, R["preset"], n, fps, R["out"].width)
         row = {"shot": i, "id": s["id"], "kind": spec["kind"], "n": n, "f0": f0, "w": job["w"], "h": job["h"],
                "key": cache_key(job)}

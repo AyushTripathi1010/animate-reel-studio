@@ -13,17 +13,23 @@ How a long shot is cut (`plan`, run by render.render_episode right after build_a
   the best-scoring boundaries (pauses > line end > closed mouth > text estimate; a boundary on the music's beat
   scores higher when the sound settings snap cuts to the beat) and the lengths nearest the genre's avg_shot.
 - The pieces alternate the shot's own set-up with an alternate one:
-  * `listener`: a close-up of the person the line is said to (another member of the shot's cast, else the scene's
-    addressee taken from the nearest shot of the same place). The voice runs on off screen; the listener looks
-    towards the speaker (engine/eyeline.py) and acts as a listener (engine/acting.py);
+  * `listener`: a close-up of the person the line is said to: the character the line names (`named`: id or a word
+    of the sheet's name, in the shot or as seen in the nearest shot of the same place), else the scene's addressee
+    or another member of the shot's cast, else the addressee as seen in the nearest shot of the same place. The voice
+    runs on off screen; the listener looks towards the speaker (engine/eyeline.py) and acts as a listener
+    (engine/acting.py);
   * `punch`: the same set-up one size tighter on the speaker (wide/full -> medium, two-shot -> medium on the
     speaker, medium -> close-up, close-up -> ECU except in mythology), a static camera with the genre's drift;
   * `page` / `reader`: a scroll shot cuts between the page insert and its reader.
   The shot's own set-up keeps its camera move: the pieces share the original shot's clock (acting, lip sync, mood
   keys, gestures and the camera move run on as one take), as when an editor cuts between cameras of one take.
   The last piece of a looping episode's last shot is always the shot's own set-up (the loop frame).
+- Text a line at a time: a data card (`insert:`) is cut on every item it reveals where the pieces fit (`choose`
+  prefer), its alternate the punch-in on the speaker, the card on screen in every piece; a long scroll shot without
+  `reveal:` reveals its lines one by one (`scroll_reveal`, recorded in the plan as `reveal_every`); a line revealing
+  page insert pushes in a step per line (engine/camera.line_steps).
 - Never split (reported with the reason): silent shots, phased / split / POV / OTS / insert / ECU shots (a scroll page
-  insert excepted), data cards, physics / fx shots, walks, entrances, contact actions, a tracking camera, a
+  insert excepted), physics / fx shots, walks, entrances, contact actions, a tracking camera, a
   `beat: scare` shot, top views, and shots next to a match cut or an object wipe.
 
 `apply(R, plan)` rewrites R["shots"] (the render's own copy) with the pieces; the render workers and the gates
@@ -34,14 +40,22 @@ from __future__ import annotations
 
 import copy
 import math
+import re
 
 SEG_MIN = 0.9            # s: no piece is shorter (a cut needs time to read)
 EDGE = 0.25              # s: no cut in the first 0.25 s of a line (the first word lands on its own set-up)
 LINE_END_PAD = 0.12      # s: the reaction cut comes this long after the line's last sound
 BEAT_WIN = 0.08          # s: a boundary this close to a beat counts as on the beat
-SCORE = {"reveal": 4.0, "read": 4.0, "pause": 3.0, "line_end": 2.5, "closed": 1.0, "text": 0.3, "beat": 1.0}
+SCORE = {"reveal": 4.0, "read": 4.0, "pause": 3.0, "line_end": 2.5, "closed": 1.0, "text": 0.3, "beat": 1.0,
+         "item": 4.0, "phase": 3.0}
 READ_S = 1.2             # s: a revealed scroll line stays on the page this long before a cut to the reader
+ITEM_BONUS = 10.0        # a data card's item reveal: every reveal that fits is a cut (one item, one cut) ...
+OTHER_MALUS = 6.0        # ... and a word boundary is a cut there only when a piece would be too long without it
+REVEAL_EVERY = (.6, 1.5)  # s: a long scroll shot without `reveal:` reveals its lines this far apart (B1)
+NAME_MIN = 3             # a name token shorter than this is not matched in the dialogue (B1 listener)
 TIGHTER = {"wide": "medium", "full": "medium", "two-shot": "medium", "medium": "close-up", "close-up": "ecu"}
+CARD_TIGHTER = {"wide": "full", "two-shot": "full"}   # a data card's punch-in: the card leaves the frame's lower
+CARD_SIZE = "full"       # half to the people, where a medium or a close-up cannot meet its size band (face share)
 NO_ECU_GENRES = ("mythology",)
 NO_SPLIT_SIZES = ("pov", "ots", "split", "ecu", "insert")
 LISTENER_KEYS = ("who", "held", "seated", "chair", "pose", "lotus", "scale", "crouch", "floor", "ground", "position",
@@ -89,6 +103,58 @@ def is_page(shot):
             and scroll_entry(shot)[1] is not None)
 
 
+def data_card(shot):
+    """The shot's data insert (engine/inserts.py: count_up, timeline, ...) when it has one, else None."""
+    from . import inserts
+    ins = shot.get("insert")
+    return ins if isinstance(ins, dict) and ins.get("kind") in inserts.KINDS else None
+
+
+def scroll_reveal(R, shot, d):
+    """-> the `every` (s) at which a long scroll shot without `reveal:` shows its lines one by one, or None (the
+    shot has no scroll of two or more lines, or its author set `reveal:`). B1: text is revealed a line at a time,
+    paced so the last line has been read (READ_S) within max_shot when REVEAL_EVERY allows."""
+    _j, e = scroll_entry(shot)
+    if e is None or e["scroll"].get("reveal") is not None:
+        return None
+    from . import scroll as scroll_mod
+    n = len(scroll_mod.lines_for(e["scroll"], R["ep"].get("language")) or [])
+    if n < 2:
+        return None
+    sc = dict(e["scroll"], reveal="line", every=1.0)
+    lt = scroll_mod.line_time(sc, 0.0, d)
+    first = -lt[0] if lt else 0.0
+    S = settings(R)
+    room = min(d, S["max_shot"]) if S else d       # every line revealed and read inside one piece where it fits
+    ev = (room - max(0.0, first) - READ_S - .3) / (n - 1)
+    return round(min(REVEAL_EVERY[1], max(REVEAL_EVERY[0], ev)), 3)
+
+
+def with_reveal(shot, every):
+    """A copy of shot whose scroll reveals its lines every `every` s (the shot's other keys shared)."""
+    j, e = scroll_entry(shot)
+    s = dict(shot)
+    cast = list(s["cast"])
+    cast[j] = dict(e, scroll=dict(e["scroll"], reveal="line", every=every, _by="source"))
+    s["cast"] = cast
+    return s
+
+
+def mark_reveals(R):
+    """render.prepare (planner on): every `reveal: line` scroll reveals whole written lines (`_by: source`, see
+    engine/scroll.shown_lines), so a line's cut or push lands on the reveal of that line even when it wraps."""
+    if settings(R) is None:
+        return
+    for shot in R["shots"]:
+        cast = shot.get("cast")
+        if not isinstance(cast, list):
+            continue
+        for j, e in enumerate(cast):
+            sc = e.get("scroll") if isinstance(e, dict) else None
+            if isinstance(sc, dict) and str(sc.get("reveal", "")) == "line" and not sc.get("_by"):
+                cast[j] = dict(e, scroll=dict(sc, _by="source"))
+
+
 def why_not(R, i, d, mx):
     """-> None when shot i (d seconds) may be split, else the reason it is left whole."""
     from . import framing, transitions as trn, extras
@@ -110,8 +176,10 @@ def why_not(R, i, d, mx):
         return "phased shot"
     if shot.get("split") or shot.get("pov"):
         return "split or POV shot"
-    if extras.has_any(shot):
-        return "data card, physics or fx shot"
+    if shot.get("fx") or isinstance(shot.get("physics"), dict):
+        return "physics or fx shot"
+    if extras.has_any(shot) and not data_card(shot):
+        return "data card of an unknown kind"
     if _moving_cast(shot):
         return "a walk, entrance or move plays in the shot"
     if shot.get("action") or shot.get("pass"):
@@ -137,16 +205,53 @@ def _addressee(R, i):
     return inf.get("addressee") if inf else None
 
 
+def _words(text):
+    return re.findall(r"\w+", str(text or "").lower().replace("_", " "))
+
+
+def named(R, i):
+    """-> the character the line of shot i names (the first name said that belongs to one character of the
+    episode and is not the speaker's own), else None. A name is the character's id or a word of its sheet's `name`
+    (at least NAME_MIN letters; a word that two characters share, a title like "sir", names neither)."""
+    shot = R["shots"][i]
+    words = _words(shot.get("dialogue"))
+    if not words:
+        return None
+    owners = {}
+    for cid in R["ep"].get("characters") or []:
+        ch = (R.get("chars") or {}).get(cid) or {}
+        toks = set(_words(cid)) | set(_words(ch.get("name")))
+        for t in toks:
+            if len(t) >= NAME_MIN:
+                owners.setdefault(t, set()).add(cid)
+    for w in words:
+        ids = owners.get(w)
+        if ids and len(ids) == 1:
+            (c,) = ids
+            if c != shot.get("speaker"):
+                return c
+    return None
+
+
 def _listener(R, i):
-    """-> (who, cast entry for the listener piece) or (None, None)."""
+    """-> (who, cast entry for the listener piece) or (None, None). The listener is the character the line names
+    (in the shot, else as last seen in the same place), else the scene's addressee in the shot, else another member
+    of the shot's cast, else the addressee as seen in the nearest shot of the same place."""
     shot = R["shots"][i]
     sp = shot.get("speaker")
     if not sp:
         return None, None
     own = [e for e in shot.get("cast") or [] if isinstance(e, dict) and e.get("who") and e["who"] != sp
            and not e.get("hide") and float(e.get("opacity", 1) or 0) >= 1]
+    nm = named(R, i)
+    pick = next((e for e in own if e["who"] == nm), None) if nm else None
+    if pick is None and nm:
+        got = _seen(R, i, nm)
+        if got[0]:
+            return got
     a = _addressee(R, i)
-    pick = next((e for e in own if e["who"] == a), own[0] if own else None)
+    if pick is None:
+        pick = next((e for e in own if e["who"] == a), own[0] if own else None)
     if pick is not None:
         e = {k: copy.deepcopy(v) for k, v in pick.items() if k in LISTENER_KEYS or k in ("gesture", "look")}
         e.pop("position", None)
@@ -154,6 +259,12 @@ def _listener(R, i):
         return pick["who"], e
     if not a:
         return None, None
+    return _seen(R, i, a)
+
+
+def _seen(R, i, a):
+    """-> (a, cast entry) of character a as seen in the nearest shot of shot i's place, else (None, None)."""
+    shot = R["shots"][i]
     held_here = {str(e.get("held")) for e in shot.get("cast") or [] if isinstance(e, dict) and e.get("held")}
     bg = shot.get("background")
     shots = R["shots"]
@@ -181,6 +292,8 @@ def _listener(R, i):
 def _punch_size(R, shot):
     from . import framing
     sz = framing.spec(shot)["size"]
+    if data_card(shot) is not None:
+        return CARD_TIGHTER.get(sz)
     nxt = TIGHTER.get(sz)
     if nxt == "ecu" and (R["ep"].get("genre") in NO_ECU_GENRES or not shot.get("speaker")):
         return None
@@ -195,6 +308,8 @@ def alternates(R, i):
     out = []
     if scroll_entry(shot)[1] is not None:
         out.append("page")              # an open scroll: its page is the alternate (cut on its line reveals)
+    if data_card(shot) is not None and _punch_size(R, shot):
+        out.append("punch")             # a data card: the cut per item stays on the speaker who explains it
     if _listener(R, i)[0]:
         out.append("listener")
     if not out and _punch_size(R, shot):
@@ -242,6 +357,21 @@ def candidates(R, A, i, d, fps, beats=None):
                     out.append((t_first + k * every, SCORE["reveal"], "reveal", pg))
                 if k == n - 1 or every >= READ_S:       # never cut away before the next line has been read
                     out.append((t_first + k * every + READ_S, SCORE["read"], "read", 1 - pg))
+    ins = data_card(shot)
+    if ins is not None:
+        # a data card reveals its items one by one (engine/inserts.beats): a cut on every item's first frame
+        from . import inserts
+        f0, n = inserts.window(ins, d, fps)
+        b = inserts.beats(ins, n)
+        m = max(1, inserts.n_items(ins))
+        st, acc = [], f0
+        for nb in b:
+            st.append(acc)
+            acc += nb
+        kind = ins.get("kind")
+        items = st[2:2 + m] if kind == "timeline" else st[1:1 + m] if kind == "scale_compare" else st[1:len(b) - 1]
+        minor = st[1:2] if kind == "timeline" else []
+        out += [(f / fps, SCORE["item"], "item") for f in items] + [(f / fps, SCORE["phase"], "phase") for f in minor]
     L = (A.get("lipsync") or {}).get(i)
     if shot.get("speaker") and L is not None:
         lead = _line_lead(R, A, i)
@@ -276,7 +406,7 @@ def candidates(R, A, i, d, fps, beats=None):
                 pos += len(w) + 1
                 out.append((lead + v0 + (v1 - v0) * pos / total, SCORE["text"], "text"))
         lo = lead + v0 + EDGE
-        out = [c for c in out if c[2] in ("reveal", "read", "line_end") or c[0] >= lo]
+        out = [c for c in out if c[2] in ("reveal", "read", "line_end", "item", "phase") or c[0] >= lo]
     if any(c[2] == "reveal" for c in out):
         # a scroll that reveals its lines: cut away from the page only once a line has been read, and into the
         # page only on a reveal; a word boundary may only cut back to the shot's own set-up (the even pieces)
@@ -284,7 +414,8 @@ def candidates(R, A, i, d, fps, beats=None):
     res = []
     for c in out:
         t, s, k = c[:3]
-        tf = round(t * fps) / fps
+        # a line's reveal: the first frame that shows it (the cut lands on the line's appearance, never before it)
+        tf = (math.ceil(t * fps - 1e-6) if k == "reveal" else round(t * fps)) / fps
         if beats and any(abs(tf - b) <= BEAT_WIN for b in beats):
             s += SCORE["beat"]
         res.append((tf, s, k) + tuple(c[3:]))
@@ -296,16 +427,19 @@ def candidates(R, A, i, d, fps, beats=None):
     return sorted(best.values(), key=lambda c: (c[0], -c[1]))
 
 
-def choose(cands, d, mx, avg, fps, odd=False, min_first=0.0):
+def choose(cands, d, mx, avg, fps, odd=False, min_first=0.0, prefer=()):
     """Fewest pieces of d seconds, each within [SEG_MIN, mx], cutting only at candidate times; among those, the
     highest total score less the pieces' distance from avg. odd: the number of pieces must be odd. min_first: the
-    first cut comes no earlier (s). -> [(t, kind)] or None when no choice fits."""
+    first cut comes no earlier (s). prefer: candidate kinds that are cuts whenever they fit (a data card's item
+    reveals: one cut per item); then the piece count is the best-scoring one, not the fewest.
+    -> [(t, kind)] or None when no choice fits."""
     F = int(round(d * fps))
     pts = [(0, 0.0, "start", None)]
     for c in cands:
         f = int(round(c[0] * fps))
         if SEG_MIN * fps - 1e-6 <= f <= F - SEG_MIN * fps + 1e-6:
-            pts.append((f, c[1], c[2], c[3] if len(c) > 3 else None))
+            sc = c[1] + (ITEM_BONUS if c[2] in prefer else -OTHER_MALUS) if prefer else c[1]
+            pts.append((f, sc, c[2], c[3] if len(c) > 3 else None))
     pts.append((F, 0.0, "end", None))
     lo, hi = SEG_MIN * fps - 1e-6, mx * fps + 1e-6
     n = len(pts)
@@ -333,7 +467,7 @@ def choose(cands, d, mx, avg, fps, odd=False, min_first=0.0):
     ms = sorted(m for m in best[-1] if m >= 2 and (not odd or m % 2 == 1))
     if not ms:
         return None
-    m = ms[0]
+    m = max(ms, key=lambda k: (best[-1][k][0], -k)) if prefer else ms[0]
     cuts, j = [], n - 1
     while m > 0:
         sc, p = best[j][m]
@@ -359,14 +493,20 @@ def plan(R, A, fps):
     loop_last = bool(R.get("loop")) and not (R.get("loop") or {}).get("why")
     out = {"version": 1, "max_shot": mx, "avg_shot": avg, "shots": [], "skipped": []}
     starts = A.get("starts") or []
+    shot_orig = list(R["shots"])
     for i, d in enumerate(A["durs"]):
         why = why_not(R, i, d, mx)
         if d <= mx + 1e-6:
             continue
+        shot0 = R["shots"][i]
+        every = scroll_reveal(R, shot0, d) if why is None else None
+        if every is not None:               # B1: a long scroll shows its lines one at a time (planned here)
+            R["shots"][i] = with_reveal(shot0, every)
         alts = alternates(R, i) if why is None else []
         if why is None and not alts:
             why = "no alternate set-up (no listener, and no tighter size)"
         if why is not None:
+            R["shots"][i] = shot0
             out["skipped"].append({"shot": i, "id": R["shots"][i]["id"], "d": round(d, 4), "why": why})
             continue
         t0 = starts[i] if i < len(starts) else 0.0
@@ -375,7 +515,10 @@ def plan(R, A, fps):
         last_loop = loop_last and i == len(A["durs"]) - 1
         cuts = None
         vs = voiced_span(R, A, i)
-        if alts[0] == "listener" and vs is not None:
+        card = data_card(R["shots"][i]) is not None
+        if card:                            # one cut per item the card reveals, wherever the lengths allow
+            cuts = choose(cands, d, mx, avg, fps, odd=last_loop, prefer=("item", "phase"))
+        if cuts is None and alts[0] == "listener" and vs is not None:
             # the speaker holds the first half of the line on screen before the cut to the listener
             cuts = choose(cands, d, mx, avg, fps, odd=last_loop, min_first=(vs[0] + vs[1]) / 2)
         if cuts is None:
@@ -385,6 +528,7 @@ def plan(R, A, fps):
                     for k in range(1, n)]
             cuts = choose(cands + even, d, mx, avg, fps, odd=last_loop)
         if cuts is None:
+            R["shots"][i] = shot0
             out["skipped"].append({"shot": i, "id": R["shots"][i]["id"], "d": round(d, 4),
                                    "why": "no cut points fit max_shot with pieces of at least "
                                           f"{SEG_MIN} s"})
@@ -393,9 +537,14 @@ def plan(R, A, fps):
         kinds = ["own"]
         for k in range(1, n):
             kinds.append(alts[0] if k % 2 == 1 else "own")
-        out["shots"].append({"shot": i, "id": R["shots"][i]["id"], "d": round(d, 4),
-                             "cuts": [round(t, 4) for t, _k in cuts], "at": [k for _t, k in cuts],
-                             "kinds": kinds})
+        rec = {"shot": i, "id": R["shots"][i]["id"], "d": round(d, 4),
+               "cuts": [round(t, 4) for t, _k in cuts], "at": [k for _t, k in cuts], "kinds": kinds}
+        if every is not None:
+            rec["reveal_every"] = every
+        out["shots"].append(rec)
+    for p in out["shots"]:                  # plan() leaves R's shots as they were: apply() makes the changes
+        if p.get("reveal_every") is not None:
+            R["shots"][p["shot"]] = shot_orig[p["shot"]]
     return out
 
 
@@ -411,12 +560,22 @@ def _piece(R, i, kind, k, t0, dk, D, n):
         s.pop("cut", None)
     if kind == "listener":
         who, e = _listener(R, i)
+        card = data_card(shot)
         for key in DROP_ALT:
             s.pop(key, None)
+        if card is not None:
+            s["insert"] = copy.deepcopy(card)       # the data card stays on screen across the cut
         s["cast"] = [e]
         from . import framing
         own = framing.spec(shot)["size"]
         s["size"] = "medium" if own in ("close-up", "ecu") or e.get("held") else "close-up"
+        if card is not None:                # under the card: the listener's full figure (a wide after a full shot:
+            s["size"] = "wide" if own == CARD_SIZE else CARD_SIZE      # the next shot differs in size)
+        elif k == n - 1 and i + 1 < len(R["shots"]):
+            # the piece's cut into the next shot changes size or angle too (skill §3, neighbour_shots)
+            nx = R["shots"][i + 1]
+            if framing.is_camera(nx) and framing.spec(nx)["size"] == s["size"] and framing.angle_of(nx)[0] == "eye":
+                s["size"] = "medium" if s["size"] == "close-up" else "close-up"
         s["focus"] = who
         s["camera"] = "static"
         s["transition"] = "cut"
@@ -437,8 +596,7 @@ def _piece(R, i, kind, k, t0, dk, D, n):
         s["size"] = "close-up"
         s["focus"] = e["who"]
         s["camera"] = "static"
-    s["_seg"] = {"of": shot["id"], "k": k, "n": n, "t0": round(t0, 6), "d": round(dk, 6), "D": round(D, 6),
-                 "kind": kind}
+    s["_seg"] = {"of": shot["id"], "k": k, "n": n, "t0": t0, "d": dk, "D": D, "kind": kind}
     return s
 
 
@@ -458,6 +616,8 @@ def apply(R, cp, fps=None):
             new.append(shot)
             imap.append(i)
             continue
+        if p.get("reveal_every") is not None:   # a long scroll reveals its lines one at a time
+            R["shots"][i] = shot = with_reveal(shot, p["reveal_every"])
         F = int(round(float(p["d"]) * fps))
         bounds = [0] + [int(round(t * fps)) for t in p["cuts"]] + [F]
         D = F / fps
@@ -465,7 +625,7 @@ def apply(R, cp, fps=None):
         for k, kind in enumerate(p["kinds"]):
             a, b = bounds[k], bounds[k + 1]
             s = _piece(R, i, kind, k, a / fps, (b - a) / fps, D, len(p["kinds"]))
-            s["_seg"]["i0"] = i0
+            s["_seg"].update(i0=i0, f0=a, fps=fps)   # f0: the piece's first frame on the shot's clock
             new.append(s)
             imap.append(i)
     R["shots"] = new
@@ -487,10 +647,18 @@ def apply_tel(R, tel):
 
 
 def scene_time(shot, t, d):
-    """A piece's frame time -> the time on its original shot's clock (t + t0, D); other shots unchanged."""
+    """A piece's frame time -> the time on its original shot's clock (t + t0, D); other shots unchanged. A time on
+    a frame maps to exactly the shot's own frame time ((f0 + k) / fps, as an uncut shot computes it), so a lookup
+    that floors the time (lip sync, mouth shapes) lands on the same frame as in the uncut take."""
     sg = shot.get("_seg") if isinstance(shot, dict) else None
     if not sg:
         return t, d
+    fps = sg.get("fps")
+    if fps:
+        k = t * fps
+        kr = round(k)
+        if abs(k - kr) < 1e-6:
+            return (int(sg["f0"]) + kr) / fps, float(sg["D"])
     return t + float(sg["t0"]), float(sg["D"])
 
 

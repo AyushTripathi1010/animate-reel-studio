@@ -178,22 +178,43 @@ def wrap(text, size, max_w):
 def layout(lines, box_w, box_h, size_max=None, size_min=None):
     """Fit lines into a box -> (size, [line, ...]): the largest size up to size_max at which every line fits the
     width (long lines wrap once the size reaches size_min) and the block fits the height."""
+    s, out, _g = layout_groups(lines, box_w, box_h, size_max, size_min)
+    return s, out
+
+
+def layout_groups(lines, box_w, box_h, size_max=None, size_min=None):
+    """layout() -> (size, [line, ...], [laid-out lines per written line])."""
     lines = [str(x) for x in (lines or []) if str(x).strip()]
     if not lines:
-        return 0.0, []
+        return 0.0, [], []
     size_max = size_max or box_h / max(1, len(lines)) / LINE_GAP
     size_min = size_min or size_max * .45
     s = size_max
     while s >= size_min * .6:
-        out = []
+        out, groups = [], []
         for ln in lines:
-            out += wrap(ln, s, box_w) if (text_width(ln, s) > box_w and s <= size_min) else [ln]
+            part = wrap(ln, s, box_w) if (text_width(ln, s) > box_w and s <= size_min) else [ln]
+            out += part
+            groups.append(len(part))
         fits_w = all(text_width(x, s) <= box_w for x in out)
         fits_h = len(out) * s * LINE_GAP <= box_h
         if fits_w and fits_h:
-            return s, out
+            return s, out, groups
         s *= .95
-    return s, out
+    return s, out, groups
+
+
+def shown_lines(sc, n, groups=None):
+    """Laid-out lines shown of n at the pose's reveal time (sc["line_t"]). B1 (`by: source`, set by the cut planner
+    with craft_version 2): a written line wrapped over two laid-out lines is revealed whole, so the k-th reveal shows
+    exactly the first k written lines (the planner and the page's push per line count written lines)."""
+    lt = sc.get("line_t")
+    if not lt:
+        return n
+    k = int(math.floor(lt[0] / max(.05, lt[1]))) + 1
+    if sc.get("by") == "source" and groups:
+        return max(0, min(n, sum(groups[:max(0, k)])))
+    return max(0, min(n, k))
 
 
 # ------------------------------------------------------------------ episode data
@@ -349,10 +370,9 @@ def draw_open(c, C, J, pose, lw):
         src(c, ACCENT, .85); c.set_line_width(max(1.0, lw * .45)); c.stroke()
         # text: laid out for the fully open scroll, revealed by the paper shown
         if lines:
-            size, out = _text_layout(g, lines)
+            size, out, groups = _text_layout(g, lines, True)
             n = len(out)
-            lt = sc.get("line_t")
-            shown = n if not lt else max(0, min(n, int(math.floor(lt[0] / max(.05, lt[1]))) + 1))
+            shown = shown_lines(sc, n, groups)
             y0 = cy - (n - 1) * size * LINE_GAP / 2 + size * .36
             c.save(); c.translate(cx, 0); c.scale(g["fs"], 1)
             for i, ln in enumerate(out[:shown]):
@@ -392,12 +412,13 @@ def draw_closed(c, r, lw):
     c.restore()
 
 
-def _text_layout(g, lines):
-    """(size, wrapped lines) of the scroll text, laid out for the fully open paper (rig units)."""
+def _text_layout(g, lines, groups=False):
+    """(size, wrapped lines[, laid-out lines per written line]) of the scroll text, laid out for the fully open
+    paper (rig units)."""
     m = g["hh"] * .1
     bw = (g["hw_open"] - m * 3.2) * 2 / g["fs"]
     bh = g["hh"] * 2 - m * 3.0
-    return layout(lines, bw, bh)
+    return layout_groups(lines, bw, bh) if groups else layout(lines, bw, bh)
 
 
 def metrics(C, J, pose):
@@ -406,10 +427,9 @@ def metrics(C, J, pose):
     g = pose.get("scroll_geom") or hold_geom(C, J, pose)
     sc = pose.get("scroll") or {}
     lines = sc.get("lines") or []
-    size, out = _text_layout(g, lines) if lines else (0.0, [])
-    lt = sc.get("line_t")
+    size, out, groups = _text_layout(g, lines, True) if lines else (0.0, [], [])
     n = len(out)
-    shown = n if not lt else max(0, min(n, int(math.floor(lt[0] / max(.05, lt[1]))) + 1))
+    shown = shown_lines(sc, n, groups)
     return {"u": round(float(g["u"]), 4), "text": round(float(size), 3), "lines": [shown, n],
             "grip": round(float(grip_distance(C, J, pose)), 3)}
 

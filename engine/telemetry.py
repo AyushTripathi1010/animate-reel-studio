@@ -177,6 +177,9 @@ def header(R, spec, durs, starts=None):
             # S13/S14: the move's full spec and timing, the transition into the shot, the sound lead
             from . import camera as cam_mod, transitions as trn
             csp = cam_mod.parse(cam)
+            st = cam_mod.line_steps(R, s)
+            if st is not None:          # B1 (cut planner on): a line revealing page pushes in a step per line
+                csp = cam_mod.with_craft(csp, {"steps": st})
             shots[-1]["camera_spec"] = {k: v for k, v in csp.items() if v is not None}
             if sg:      # B1: a piece's move runs on the original shot's clock (times in the piece's own seconds)
                 shots[-1]["camera_timing"] = {k: round(float(v) - (float(sg["t0"]) if k in ("start", "end") else 0.0), 4) for k, v in

@@ -1007,6 +1007,8 @@ def _pose_kw(st):
         kw["gesture"] = "scroll-read"
         kw["scroll"] = {"u": _sc.unroll(spec, st["t"], d_), "lines": entry.get("_scroll_lines") or [],
                         "line_t": _sc.line_time(spec, st["t"], d_), "hold": spec.get("hold", "chest")}
+        if spec.get("_by"):
+            kw["scroll"]["by"] = spec["_by"]     # B1: reveal written lines (cutplan.mark_reveals)
     if entry.get("pose") == "padmasana" or entry.get("lotus"):
         kw["lotus"] = True                   # G15: seated cross-legged on the ground
     if st.get("gt") is not None:

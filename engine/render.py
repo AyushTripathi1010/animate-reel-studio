@@ -101,6 +101,8 @@ def prepare(episode, root=ROOT, fps=None, resolution=None):
         R["loop"] = loop_end.apply(ep, preset)  # S7 (craft_version 2): a loop's last shot takes shot 1's set-up
         R["loc_warnings"] = resolve_locations(ep, preset)
         R["rigs"] = {cid: rig.build(d) for cid, d in chars.items()}
+        from . import cutplan
+        cutplan.mark_reveals(R)     # B1 (craft_version 2, cut planner on): scrolls reveal whole written lines
         from . import eyeline
         eyeline.annotate(R)         # S7: scene geography (180-degree rule, off-screen eyelines, cut turns)
     return R
@@ -474,7 +476,7 @@ def _draw_full_frame(surf, R, si, t, d, m, frame_no, tel=None):
         cc = cairo.Context(surf)
         if k != 1.0:
             cc.scale(k, k)
-        inserts.draw(cc, R, si, t, d)
+        inserts.draw(cc, R, si, ts, ds)     # B1: a piece of a cut shot shows its card on the shot's clock
     tr_in = shot.get("transition") if si > 0 else None
     tr_out = R["shots"][si + 1].get("transition") if si + 1 < len(R["shots"]) else None
     lead = float(shot.get("lead_in", 0))
@@ -528,7 +530,8 @@ def frame_plan(R, A):
         for f in range(int(round(d * fps))):
             t = f / fps
             if sg:
-                t = t + float(sg["t0"])
+                from . import cutplan
+                t = cutplan.scene_time(s, t, d)[0]
             if L is not None:
                 vis, op, sp = lipsync.at(L, t - lead, fps)
                 m = lipsync.Voice(op if vis is not None else 0.0, vis, sp,

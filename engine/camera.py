@@ -85,6 +85,11 @@ DRIFT_X = ((.7, .13), (.3, .29))  # (share of the amplitude, Hz) per sine
 DRIFT_Y = ((.4, .11), (.2, .23))  # vertical drift is 60 % of the horizontal
 DRIFT_SAMPLES = 64               # the sines' sideways travel inside a shot is checked on this many samples
 SCARE_BEATS = ("scare",)
+STEP_S = .45                     # s: B1 push per line: one eased step of the push on each revealed line ...
+STEP_CREEP = .2                  # ... over a creep of this share of the push across the whole shot ...
+STEP_AMOUNT = .12                # ... and a push of at least this much (the skill's slow push range tops at 12 %)
+STEP_AMOUNT_CHEST = .08          # ... a page held at the chest (the face just above it): the default slow push, so
+#                                  the wider start of the push keeps the reader's face out of the page insert
 
 
 def parse(cam):
@@ -193,16 +198,67 @@ def craft(R, si):
     nxt = shots[si + 1] if 0 <= si + 1 < len(shots) else {}
     if shot.get("beat") in SCARE_BEATS or nxt.get("beat") in SCARE_BEATS:
         px = 0.0                 # a true lock-off before the scare (contrast)
-    return {"ease": True, "aim": True, "drift": round(float(px) * W / 1080.0, 5),
-            "seed": zlib.crc32(str(shot.get("id", si)).encode())}
+    out = {"ease": True, "aim": True, "drift": round(float(px) * W / 1080.0, 5),
+           "seed": zlib.crc32(str(shot.get("id", si)).encode())}
+    st = line_steps(R, shot)
+    if st is not None:
+        out["steps"] = st
+    return out
+
+
+def line_steps(R, shot):
+    """B1 (cut planner on): a page insert whose scroll reveals its lines one by one pushes in a step per line ->
+    the reveal timing {at, open, dur, every, n} (engine/scroll.line_time), else None."""
+    from . import cutplan
+    if cutplan.settings(R) is None or not cutplan.is_page(shot):
+        return None
+    _j, e = cutplan.scroll_entry(shot)
+    sc = e["scroll"]
+    if str(sc.get("reveal", "")) != "line":
+        return None
+    from . import scroll
+    n = len(scroll.lines_for(sc, (R.get("ep") or {}).get("language")) or [])
+    if n < 2:
+        return None
+    out = {k: sc.get(k) for k in ("at", "open", "dur", "every") if sc.get(k) is not None}
+    out["n"] = n
+    out["push"] = STEP_AMOUNT if sc.get("hold") == "waist" else STEP_AMOUNT_CHEST
+    return out
+
+
+def _stepped(sp, t, d):
+    """B1 push per line: the share of a slow push done at t of a shot of d seconds whose page reveals its lines one
+    by one: STEP_CREEP of it creeps over the whole shot (the camera never stops), the rest moves in one eased step
+    of STEP_S seconds on each line's reveal."""
+    ts = step_times(sp["steps"], d)
+    k = t / d if d > 0 else 0.0
+    done = sum(ease_in_out(min(1.0, max(0.0, (t - tj) / STEP_S))) for tj in ts) / len(ts)
+    return STEP_CREEP * settle(min(1.0, max(0.0, k))) + (1 - STEP_CREEP) * done
+
+
+def step_times(steps, d):
+    """B1 push per line: the reveal time of every line (seconds on the shot's clock of d seconds)."""
+    from . import scroll
+    st = dict(steps)
+    n = int(st.pop("n"))
+    st.pop("push", None)
+    lt = scroll.line_time(dict(st, reveal="line"), 0.0, d)
+    return [-lt[0] + j * lt[1] for j in range(n)]
 
 
 def with_craft(sp, cr):
-    """The spec with the S3 craft keys for its move (ease, drift, aim); sp itself when cr is empty."""
+    """The spec with the S3 craft keys for its move (ease, drift, aim); sp itself when cr is empty. B1: a line
+    revealing page insert (cr["steps"]) with a slow push in or a static camera pushes in a step per line."""
     if not cr:
         return sp
     out = dict(sp)
     mv = sp["move"]
+    if cr.get("steps") and mv in ("static", "push-in", "slow-push", "slow-zoom"):
+        if mv == "static":
+            out.update(move="slow-push")
+            mv = "slow-push"
+        out["amount"] = max(float(out.get("amount") or 0.0), float(cr["steps"].get("push", STEP_AMOUNT)))
+        out["steps"] = dict(cr["steps"])
     if cr.get("ease") and mv in SLOW_ZOOMS:
         out["ease"] = "settle"
     if mv == "static" and cr.get("drift"):
@@ -296,7 +352,7 @@ def state(sp, t, d, fps=30, mvol=0.0, si=0):
     k = t / d if d > 0 else 0.0
     z, dx, dy, sx, sy = 1.0, 0.0, 0.0, 0.0, 0.0
     if mv in ("push-in", "slow-push", "slow-zoom"):
-        z = 1 + a * _slow(sp, k)
+        z = 1 + a * (_stepped(sp, t, d) if sp.get("steps") else _slow(sp, k))
     elif mv == "pull-out":
         z = 1 + a * (1 - _slow(sp, k))
     elif mv in ("punch-in", "snap-zoom-out"):
