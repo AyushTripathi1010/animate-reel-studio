@@ -1,0 +1,27 @@
+id: dance-bhangra
+kind: loop
+summary: bhangra-style dance, both arms up with hands open, shoulders bouncing, knees lifting in turn
+aliases: [bhangra, punjabi-dance, balle-balle, dance]
+tags: [dance, party, wedding]
+cycle: 1.0
+arms:
+  main:
+    - {u: 0.0, to: shoulder, dx: 0.4, dy: -0.75, units: U, hand: point-up, elbow: out}
+    - {u: 0.25, to: shoulder, dx: 0.45, dy: -0.62, units: U, hand: point-up, elbow: out}
+    - {u: 0.5, to: shoulder, dx: 0.4, dy: -0.8, units: U, hand: point-up, elbow: out}
+    - {u: 0.75, to: shoulder, dx: 0.45, dy: -0.66, units: U, hand: point-up, elbow: out}
+    - {u: 1.0, to: shoulder, dx: 0.4, dy: -0.75, units: U, hand: point-up, elbow: out}
+  other:
+    - {u: 0.0, to: shoulder, dx: 0.45, dy: -0.62, units: U, hand: point-up, elbow: out}
+    - {u: 0.25, to: shoulder, dx: 0.4, dy: -0.78, units: U, hand: point-up, elbow: out}
+    - {u: 0.5, to: shoulder, dx: 0.45, dy: -0.66, units: U, hand: point-up, elbow: out}
+    - {u: 0.75, to: shoulder, dx: 0.4, dy: -0.8, units: U, hand: point-up, elbow: out}
+    - {u: 1.0, to: shoulder, dx: 0.45, dy: -0.62, units: U, hand: point-up, elbow: out}
+body:
+  - {u: 0.0, bob: 0.0, lift: 0.0, lift_other: 0.0, lean_x: 0.0, hp: 0.12}
+  - {u: 0.25, bob: 6.0, lift: 0.55, lean_x: 0.03}
+  - {u: 0.5, bob: 0.0, lift: 0.0, lift_other: 0.0, lean_x: 0.0}
+  - {u: 0.75, bob: 6.0, lift_other: 0.55, lean_x: -0.03}
+  - {u: 1.0, bob: 0.0, lift: 0.0, lift_other: 0.0, lean_x: 0.0, hp: 0.12}
+face:
+  - {from: 0.0, to: 1.0, mouth: grin, eyes: smile}

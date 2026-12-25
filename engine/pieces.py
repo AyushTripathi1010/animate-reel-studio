@@ -1260,6 +1260,16 @@ def _table(c, p, K):
             rr(c, -7, -10, 7, 0, 2, ("e8483a", "2f7fd6", "f2b33a", "6cbf5a")[k], lw * .4); c.restore()
 
 
+@piece("item", "object", {"item": "item", "scale": [0.2, 6]}, {"item": "matka", "scale": 1.0},
+       color="trim")
+def _item(c, p, K):
+    """Stage 0a: any item of the registry (engine/library/items) standing on the piece's base line (y)."""
+    from . import items as items_mod
+    prm = p["prm"]
+    items_mod.draw_placed(c, str(prm.get("item") or "matka"), p["x"], p["y"], float(prm.get("scale", 1.0)),
+                          K.lw, None, K.t, K.pal)
+
+
 @piece("desk", "furniture", {"monitor": "bool", "kind": ["office", "teacher", "student"]},
        {"monitor": True, "kind": "office"}, color="wood", color2="dark")
 def _desk(c, p, K):
@@ -1301,9 +1311,24 @@ def _desk(c, p, K):
         rr(c, p["x"] - w * .14, y0 + h * .3 - 6, p["x"] + w * .1, y0 + h * .3, 2, "d6d9de", lw * .5)
 
 
-@piece("counter", "furniture", {}, {}, color="wood", color2="light")
+@piece("counter", "furniture", {"kind": ["plain", "reception"]}, {"kind": "plain"}, color="wood", color2="light")
 def _counter(c, p, K):
     x0, y0, x1, y1 = box(p)
+    if p["prm"].get("kind") == "reception":
+        # a hotel / office reception counter: a thick light top (a bell, a register stand on it), a front of
+        # raised panels between a dark accent band and a dark kickplate
+        lw = K.lw
+        rr(c, x0, y0 + 18, x1, y1, 3, p["c1"], lw)
+        rect(c, x0 + 2, y0 + 18, x1 - 2, y0 + 30, darker(p["c1"], .72))
+        n = max(2, int(round((x1 - x0) / 120)))
+        pw = (x1 - x0 - 24) / n
+        for k in range(n):
+            px0 = x0 + 12 + k * pw
+            rr(c, px0 + 6, y0 + 44, px0 + pw - 6, y1 - 34, 4, mix(p["c1"], "ffffff", .14), lw * .6)
+        rect(c, x0 + 2, y1 - 20, x1 - 2, y1 - 2, darker(p["c1"], .55))
+        rr(c, x0 - 12, y0, x1 + 12, y0 + 20, 5, p["c2"], lw)
+        line(c, [(x0 - 4, y0 + 6), (x1 + 4, y0 + 6)], mix(p["c2"], "ffffff", .5), 2)
+        return
     rr(c, x0 - 6, y0, x1 + 6, y0 + 16, 3, p["c2"], K.lw)
     rr(c, x0, y0 + 16, x1, y1, 3, p["c1"], K.lw)
     for xx in range(int(x0 + 40), int(x1 - 20), 120):
@@ -1608,7 +1633,8 @@ def _clock(c, p, K):
 PIECES["clock"]["params"]["dead"] = "bool"
 
 
-@piece("frame", "fixtures", {"kind": ["photo", "plate", "mirror", "painting"], "garland": "bool"},
+@piece("frame", "fixtures", {"kind": ["photo", "plate", "mirror", "painting"], "garland": "bool", "photo": "cast",
+                             "mood": "text"},
        {"kind": "photo", "garland": False}, color="wood", color2="accent")
 def _frame(c, p, K):
     x0, y0, x1, y1 = box(p)
@@ -1632,6 +1658,12 @@ def _frame(c, p, K):
     elif kind == "painting":
         rect(c, ix0, iy0, ix1, iy1, mix(K.pal["sky"], wall, .2))
         poly_path(c, [(ix0, iy1), ((ix0 + ix1) / 2, iy0 + (iy1 - iy0) * .3), (ix1, iy1)]); src(c, mix(K.pal["foliage"], wall, .2)); c.fill()
+    elif _photo_cast(p):
+        # Stage 0d: a photo of named cast members (their own faces, engine/screens.py), not generic silhouettes
+        from . import screens
+        screens.draw_photo(c, _photo_cast(p), (ix0, iy0, ix1 - ix0, iy1 - iy0), p["prm"].get("mood") or "happy",
+                           mix("e9dcc0", wall, .1))
+        c.rectangle(ix0, iy0, ix1 - ix0, iy1 - iy0); src(c, "ffffff", .06); c.fill()
     else:
         rect(c, ix0, iy0, ix1, iy1, mix("f6ead2", wall, .15))
         fw_ = ix1 - ix0
@@ -1647,6 +1679,13 @@ def _frame(c, p, K):
             u = i / 12
             ell_path(c, x0 + 6 + (w - 12) * u, y1 - 4 + 26 * math.sin(math.pi * u), 7, 7)
             src(c, "f39a1e" if i % 2 else mix("f39a1e", "e24a2a", .35)); c.fill()
+
+
+def _photo_cast(p):
+    v = p["prm"].get("photo")
+    if isinstance(v, str):
+        v = [v]
+    return [x for x in (v or []) if isinstance(x, str)][:4] if isinstance(v, list) else []
 
 
 @piece("calendar", "fixtures", {}, {}, color="light", color2="accent")
@@ -1753,17 +1792,26 @@ def _monitor(c, p, K):
     rr(c, p["x"] - (x1 - x0) * .25, y1 - 5, p["x"] + (x1 - x0) * .25, y1, 2, "2c2f36", K.lw * .6)
 
 
-@piece("tv", "fixtures", {"on": "bool", "cover": "bool"}, {"on": False, "cover": True}, color="dark", color2="sky")
+@piece("tv", "fixtures", {"on": "bool", "cover": "bool", "screen": "screen"}, {"on": False, "cover": True},
+       color="dark", color2="sky")
 def _tv(c, p, K):
     x0, y0, x1, y1 = box(p)
     tw, th = x1 - x0, y1 - y0 - 10
     rr(c, x0, y0, x1, y0 + th, 8, "2c2c34", K.lw)
     on = p["prm"]["on"]
+    scr = p["prm"].get("screen")
     rr(c, x0 + 12, y0 + 12, x1 - 12, y0 + th - 22, 4, mix(p["c2"], "6fb3d8", .5) if on else mix("3d4b5c", K.pal["wall"], .05), 0)
+    if scr is not None:
+        # Stage 0d: a screen on the TV (a portrait of cast members, ...: engine/screens.py)
+        from . import screens
+        screens.draw(c, scr, (x0 + 12, y0 + 12, tw - 24, th - 34), "tv", radius=4)
     if p["prm"]["cover"]:
-        c.move_to(x0 - 6, y0 - 4); c.line_to(x1 + 6, y0 - 4); c.line_to(x1 + 6, y0 + 30)
-        for q in range(8, -1, -1):
-            c.arc(x0 - 6 + (q + .5) * (tw + 12) / 9, y0 + 30, (tw + 12) / 18, 0, math.pi)
+        # the lace cover hangs over the top of the screen; with a picture on the screen it is folded back onto the
+        # top bezel (a short band with small scallops that ends above the screen), so no head in it is cut
+        n, hang = (9, 30.0) if scr is None else (18, 2.0)
+        c.move_to(x0 - 6, y0 - 4); c.line_to(x1 + 6, y0 - 4); c.line_to(x1 + 6, y0 + hang)
+        for q in range(n - 1, -1, -1):
+            c.arc(x0 - 6 + (q + .5) * (tw + 12) / n, y0 + hang, (tw + 12) / (2 * n), 0, math.pi)
         c.close_path(); fill_ink(c, "fbf7ee", K.lw * .6)
     rr(c, p["x"] - 24, y0 + th, p["x"] + 24, y1, 2, "2c2c34", K.lw * .6)
 
@@ -2084,6 +2132,26 @@ def draw(c, p, K):
             fn(c, p, K)
     finally:
         c.restore()
+
+
+# Stage 0a: where an item placed on a piece stands (share of the piece height below its box top); others: the top
+SURFACE = {"stall": .55, "counter": .0, "table": .0, "desk": .0}
+
+
+def surface_y(p):
+    """Design y of the top surface a placed item stands on (engine/items.py, a `place:` record)."""
+    y0 = p["y"] - p["h"]
+    if p["piece"] == "bench":
+        return y0 + p["h"] * (.45 if p.get("prm", {}).get("back") else 0.0)
+    if p["piece"] == "desk":
+        # the desk top as _desk draws it (an office desk's box includes its monitor above the top)
+        kind = p.get("prm", {}).get("kind", "office")
+        if kind == "teacher":
+            return y0 + 38.0
+        if kind == "student":
+            return y0 + p["h"] * .12 + 10.0
+        return y0 + p["h"] * .3
+    return y0 + p["h"] * SURFACE.get(p["piece"], 0.0)
 
 
 def piece_box(p, ext=None):

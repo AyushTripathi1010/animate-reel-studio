@@ -1,0 +1,18 @@
+id: stethoscope
+aliases: [doctor-stethoscope]
+family: worn
+attach: neck
+views: [front, side]
+# the tubes are a light colour inside an ink outline (an ink stroke under a narrower colour one): they read on a
+# dark suit (the colour) and on a white coat (the outline) at phone size; the chest piece is a big silver disc
+summary: a doctor's stethoscope draped round the neck (light tubes, a silver chest piece)
+params: {color: 7fb2e5}
+draw:
+  shapes:
+    - {path: &l [[M, {tw: -.42, bx: .2}, {T: -.02}], [C, {tw: -.5, bx: .3}, {T: .25}, {tw: -.3, bx: .5}, {T: .42}, {tw: -.22, bx: .6}, {T: .5}]], stroke: ink, width_u: .17}
+    - {path: &r [[M, {tw: .42, bx: .2}, {T: -.02}], [C, {tw: .5, bx: .3}, {T: .25}, {tw: .38, bx: .5}, {T: .4}, {tw: .32, bx: .6}, {T: .55}]], stroke: ink, width_u: .17}
+    - {path: *l, stroke: param:color, width_u: .1}
+    - {path: *r, stroke: param:color, width_u: .1}
+    - {circle: [{tw: .32, bx: .6}, {T: .6}, .15], fill: c0c6cf, ink: 1}
+    - {circle: [{tw: .32, bx: .6}, {T: .6}, .08], fill: e8ecf1}
+    - {circle: [{tw: -.22, bx: .6}, {T: .54}, .07], fill: c0c6cf, ink: .8}

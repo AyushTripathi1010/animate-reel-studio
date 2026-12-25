@@ -1,0 +1,19 @@
+id: lathi
+aliases: [police-lathi, danda, stick, baton, police-stick]
+family: held
+summary: "a police lathi (bamboo stick) held at the grip end, hanging from the hand; `gesture: fist` raises it to swing"
+sort: 316
+hold: [0, 5.2]
+strike: true
+box: [-.5, -6.6, .5, 6.6]
+grips2: [[-.4, -5.3], [.4, -5.3]]
+params: {color: c99a52, band: 3b2a1e}
+physics: {shape: box, w: .9, h: 13.2, density: .8, bounce: .3, friction: .6, material: wood, order: 41}
+draw:
+  shapes:
+    - {rrect: [-.42, -6.6, .84, 13.2, .4], fill: param:color, ink: 1}
+    - {line: [[-.15, -3.6], [-.15, 6.1]], stroke: white, width: .8, alpha: .45}
+    - {line: [[-.42, -3.0], [.42, -3.0]], stroke: {of: param:color, darker: .75}, width: .6}
+    - {line: [[-.42, .2], [.42, .2]], stroke: {of: param:color, darker: .75}, width: .6}
+    - {rrect: [-.44, -6.6, .88, 2.7, .3], fill: param:band, ink: 1}
+    - {rrect: [-.44, 6.0, .88, .6, .3], fill: param:band, ink: 1}

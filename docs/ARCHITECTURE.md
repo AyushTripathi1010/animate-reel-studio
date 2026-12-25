@@ -223,7 +223,7 @@ Genre values live in `presets/<genre>.yaml`. Locations live in `locations/<id>.y
 
 - **Reels and cast** (`reels.py`, `cast.py`, docs/CAST_SPEC.md): a reel's cast is derived, never stored: speakers (always
   listed), then characters placed in shots, then the sidecar's extras. The episode's own `characters:` list is ignored.
-  **One global voice per character** (`voices/<cid>.wav`); "Lock" means "Lock for all reels". A voice is identified by its
+  **One global voice per character** (`voices/<cid>.wav`); "Lock" (the **Lock voice** button) means locked for all reels. A voice is identified by its
   library id or file sha1 and a persona; two characters that share any reel may not share a voice (409), the same persona
   or a shared voice across reels only warns. `GET /api/voice-library?for=` gives the picker the same status the API checks.
 - **The Studio never writes `characters/`.** Voice actions never write `characters/`: `voices/<cid>.json` holds the lock,
@@ -245,7 +245,7 @@ One page (`app/ui/Home.py` → `studio_ui/page.py`), no sidebar. Each run makes 
 their section, joined by arrows (`flow.py`). Cards that change by themselves (Clean & voice, Video, the Next strip,
 voice tiles while a voice is made) are `st.fragment(run_every=1.5)` that poll `?lite=1` and rerun the page when a
 state changes, except while you are recording or a dialog is open. The top bar has the reel switcher ("Title · Domain"),
-**New reel** and **Sounds** (`dialogs_sound.py`: Library, Add sounds with upload and the recorder, This reel). Dialogs (`dialogs.py`): Edit lines, Paste script (into the current reel), Import pack, Fix line, Voice
+**New reel** and **Sounds** (`dialogs_sound.py`: Library, Add sounds with upload and the recorder, This reel). Dialogs (`dialogs.py`): Edit lines, Paste a script (into the current reel), Import pack file (into the current reel), Fix line, Voice
 (library with My voices first / generate / upload / tweak / whisper from normal / engine); `dialogs_cast.py`: New reel,
 Characters (roster), voice change confirm, unlock confirm. A dialog never opens another dialog. The UI never infers line
 styles itself: it shows the API's `style` and only writes `style` when you change it.

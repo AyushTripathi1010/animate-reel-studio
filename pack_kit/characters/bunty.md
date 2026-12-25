@@ -18,7 +18,7 @@
 - shoes: sneakers, color #f2f0ea
 
 ## Voice
-- the character's own voice in the Studio (packs never change it) (locked)
+- the character's own voice in the Studio (packs never change it)
 
 ## Emotions and poses
 - emotions: every catalog emotion

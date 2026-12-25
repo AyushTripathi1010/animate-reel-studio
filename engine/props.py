@@ -337,9 +337,17 @@ def draw_prop(c, p, t, d, ctx):
     if fn:
         fn(c, t, d, p, ctx)
     elif (ctx or {}).get("flat"):
-        # G9: a pack prop (props/<id>.yaml) in a format-2 shot; an unknown name draws nothing (schema warned)
+        # G9: a pack prop (props/<id>.yaml) in a format-2 shot; Stage 0a: else an item of the registry
+        # (engine/library/items) standing on (x, y); an unknown name draws nothing (schema warned)
         from . import locations
-        locations.draw_prop(c, p, t, d, ctx)
+        if not locations.draw_prop(c, p, t, d, ctx):
+            from . import items as items_mod
+            iid, _how = items_mod.resolve(p.get("name"))
+            if iid is not None:
+                prm = {k: v for k, v in p.items() if k not in ("name", "x", "y", "scale", "flip", "start", "end",
+                                                                "layer", "surface", "at", "of")}
+                items_mod.draw_placed(c, iid, float(p.get("x", 360)), float(p.get("y", 900)),
+                                      float(p.get("scale", 1.0) or 1.0), None, prm, t, None, bool(p.get("flip")))
 
 
 def draw_props(c, props, layer, t, d, ctx):

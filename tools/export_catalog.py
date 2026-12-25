@@ -205,6 +205,97 @@ def _pieces(src: dict) -> dict:
     return out
 
 
+def _surfaces() -> dict:
+    """{location: [surface names]}: where `props: [{name, surface}]` can set an item (on the frame first)."""
+    from engine import ROOT as EROOT, locations as L
+    out = {}
+    for lid in L.list_locations(EROOT):          # the library's own locations (not a pack's)
+        loc = L.get(lid)
+        sf = L.surfaces_of(loc) if loc else []
+        if sf:
+            on = [n for n, _k, x in sf if L.FRAME_X[0] <= x <= L.FRAME_X[1]]
+            out[lid] = on + [f"{n} (off frame)" for n, _k, x in sf if n not in on]
+    return out
+
+
+def _screens_caps() -> dict:
+    """Stage 0d screen registry (engine/library/screens): phone / TV / photo screens and where they go."""
+    from engine import screens
+    return {"ids": screens.ids(), "rows": screens.catalog_rows(),
+            "where": {"pov": "shot `size: pov, pov: {mask: phone, of: <id>, screen: {screen: <id>, ...}}` (readable)",
+                      "held": "cast `held: {item: phone, screen: {...}}` (text reads only in `size: insert` + "
+                              "`focus: {who, part: item}`; `gesture: phone` holds it at the ear)",
+                      "tv": "shot `bg: {tv: {screen: portrait, of: [<id>]}}` or `bg: {tv: [<id>]}`",
+                      "frame": "shot `bg: {photo: [<id>, ...]}` (1-4 characters in the location's photo frame)"},
+            "contacts": "episode `contacts: {<id>: <name> | {hinglish, hindi, english}, _by: {<owner>: {<id>: "
+                        "<name>}}}` (default: the character's name)",
+            "sounds": ["ringtone", "vibrate", "connect", "call-end", "msg-in", "msg-out", "ping", "pay-ok", "pay-fail"]}
+
+
+def _items_caps() -> dict:
+    """Stage 0a item registry (engine/library/items): what a cast can hold, wear and a shot can place."""
+    from engine import items, library
+    ent = items.load()
+    return {"held": items.held_all(), "two_hand": items.two_hand_ids(),
+            "worn": {i: ent[i]["attach"] for i in items.worn_ids()},
+            "placed": [i for i in items.ids() if ent[i]["family"] == "placed"],
+            "params": {i: dict(ent[i]["params"]) for i in items.ids() if ent[i]["params"]},
+            "aliases": {i: list(ent[i]["aliases"]) for i in items.ids() if ent[i]["aliases"]},
+            "summary": {i: ent[i]["summary"] for i in items.ids()},
+            "states": {i: list(ent[i]["states"]) for i in items.ids() if ent[i]["states"]},
+            "carry_side": [i for i in items.ids() if items.carry_side(i)],
+            "strike": [i for i in items.ids() if items.strikes(i)],
+            "surfaces": _surfaces(),
+            "syntax": {"held": "held: bottle | held: {right: bottle, left: phone} | held: {item: mic, hand: left} | "
+                               "held: {item: book, state: open} | held: {right: {item: ring-box, state: open}, "
+                               "left: bouquet}",
+                       "wear": "wear: [headphones, {item: cap, color: 1f6fd1}, {item: watch, hand: right}]",
+                       "place": "props: [{name: matka, surface: table, at: -0.5}] or [{name: matka, x: 600, "
+                                "y: 1000, scale: 1.2}]",
+                       "piece": "location piece {piece: item, params: {item: matka, scale: 1}}"},
+            "status": {i: ent[i]["status"] for i in items.ids()}, "registry": len(library.load("items"))}
+
+
+def _clips_caps() -> dict:
+    """Stage 0b action clips (engine/library/clips): timed one-person moves and loops, played gestures, two-person
+    verbs, each with its sound cues on exact frames."""
+    from engine import clips, library
+    rows = clips.catalog()
+    return {"rows": rows, "kinds": list(clips.KINDS), "do_keys": ["clip", "at", "dur", "times", "speed", "sfx"],
+            "verb_keys": ["clip", "who", "roles", "at", "dur", "speed", "sfx"],
+            "syntax": {"do": "cast `do: [drink, {clip: chew, at: 1.2s, dur: 2s}, {clip: wave, at: 3s}]` (one person; "
+                             "any gesture name plays once with anticipation and settle)",
+                       "verb": "shot `action: [{clip: slap, who: [pappu, bunty], at: 0.6s}]` (who: [first role, "
+                               "second role]) or `roles: {slapper: pappu, victim: bunty}`; both people stay in the picture (a "
+                               "line with one is framed as their two-shot, any mood)"},
+            "registry": len(library.load("clips"))}
+
+
+def _marks_caps() -> dict:
+    """Stage 0c face-mark switch (engine/marks.py) and the back view on any shot."""
+    from engine import marks
+    al: dict[str, list] = {}
+    for a, i in marks.ALIASES.items():
+        al.setdefault(i, []).append(a)
+    return {"ids": list(marks.MARKS), "summary": dict(marks.SUMMARY), "aliases": al,
+            "syntax": {"marks": "cast `marks: tears` | `marks: [sweat, blush]` | `marks: [{mark: stars, start: 0.4s, "
+                                "end: 2s}]` | `marks: none` (the mood's own mark off) | `marks: [-vein, sweat]`",
+                       "back": "cast `back: true` (drawn from behind in any shot size; no face)"}}
+
+
+EXAMPLES = {
+    "held": "- {who: pappu, held: {right: bottle, left: phone}}",
+    "held_state": "- {who: riya, held: {item: book, state: open}}",
+    "wear": "- {who: bunty, wear: [headphones, {item: cap, color: \"1f6fd1\"}, {item: watch, hand: right}]}",
+    "place": "props: [{name: matka, surface: table, at: -0.5}]",
+    "do": "- {who: chintu, do: [drink, {clip: chew, at: 1.2s, dur: 2s}]}",
+    "verb": "action: [{clip: slap, who: [mummy, pappu], at: 0.6s}]",
+    "screen": "pov: {mask: phone, screen: {screen: incoming-call, caller: Boss}}",
+    "marks": "- {who: pappu, mood: angry, marks: [tears, {mark: stars, start: 1s}]}",
+    "back": "- {who: riya, back: true}",
+}
+
+
 def engine_capabilities(root: Path, voc) -> dict:
     from engine import (camera, contact, direction_check as dc, framing, fx, inserts, physics, presets, rig, schema,
                         sound, transitions)
@@ -234,7 +325,7 @@ def engine_capabilities(root: Path, voc) -> dict:
         "transitions": {"names": list(voc.allowed("transitions")), "v2": sorted(transitions.V2_TRANSITIONS),
                         "avoid": sorted(transitions.AVOID), "wipe_objects": list(transitions.WIPE_OBJECTS)},
         "cast": {"emotions": list(rig.EXPR), "emotion_alias": dict(rig.MOOD_ALIAS), "gestures": list(rig.GESTURES),
-                 "two_handed": sorted(contact.TWO_HANDED), "held": list(contact.ITEM_NAMES),
+                 "two_handed": list(rig.HIDE_HELD), "held": list(contact.ITEM_NAMES),
                  "chairs": list(contact.CHAIRS), "looks": [x for x in schema.OPTIONS.get("looks") or [] if not x.startswith("at:")],
                  "positions": list(schema.OPTIONS.get("positions") or []), "walk_keys": sorted(schema.WALK_KEYS),
                  "react_keys": sorted(schema.REACT_KEYS)},
@@ -249,6 +340,11 @@ def engine_capabilities(root: Path, voc) -> dict:
                     "keys": sorted(inserts.INSERT_KEYS)},
         "physics": {"items": list(physics.ITEMS), "keys": sorted(physics.PHYS_KEYS),
                     "body_keys": sorted(physics.BODY_KEYS)},
+        "items": _items_caps(),
+        "clips": _clips_caps(),
+        "screens": _screens_caps(),
+        "marks": _marks_caps(),
+        "examples": dict(EXAMPLES),
         "sound": {"events": [{"kind": k, "from": d} for k, d in SOUND_EVENTS], "ambience": list(sound.AMBIENCE),
                   "surfaces": list(sound.SURFACES), "impact_materials": list(sound.IMPACT_TONE),
                   "stems": list(sound.STEMS), "snap": list(sound.SNAP_KINDS),
@@ -383,7 +479,8 @@ def catalog_md(cat: dict) -> str:
     for k in ("emotions", "gestures", "sizes", "angles", "cameras", "transitions", "held", "chairs", "actions",
               "positions", "styles", "languages", "effects", "instruments", "ambience"):
         L.append(f"- {k}: " + ", ".join(f"`{x}`" for x in v[k]))
-    L.append("- two-hand gestures (they hide a `held` item; with `held` use a one-hand gesture): "
+    L.append("- two-hand gestures (no `held` item is drawn while they play; with `held` use a one-hand gesture, "
+             "which the free hand makes; `texting` / `hold` show one item): "
              + ", ".join(f"`{x}`" for x in v["two_handed"]))
     L.append("- background_people kind: " + ", ".join(f"`{x}`" for x in v["background_people"]) + "; pose: "
              + ", ".join(f"`{x}`" for x in v["background_people_poses"]))
@@ -441,6 +538,77 @@ def my_sounds_md(rows: list[dict]) -> list[str]:
     return L
 
 
+def _screens_md(sc: dict, ls) -> list[str]:
+    if not sc:
+        return []
+    return ["- screens (phone, TV, photo frame; names from the reel, Latin or Devanagari): " + "; ".join(
+                f"`{r['id']}` ({', '.join(f'{k}' + ('*' if 'required' in v else '') for k, v in r['params'].items())}"
+                f"; aka {', '.join(r['aliases'][:3])})" for r in sc["rows"]) + " (* required)",
+            "- where a screen goes: " + "; ".join(f"{k}: {v}" for k, v in sc["where"].items()),
+            "- caller names: " + sc["contacts"] + "; phone sounds (automatic): " + ls(sc["sounds"])]
+
+
+def _items_md(it: dict, ls) -> list[str]:
+    if not it:
+        return []
+    return ["- held items (one per hand: `held: {right: .., left: ..}`): " + ls(it["held"])
+            + "; carried in both hands: " + ls(it["two_hand"]),
+            "- worn items (`wear: [..]` per shot): " + ", ".join(f"`{i}` ({a})" for i, a in it["worn"].items()),
+            "- placed items (shot `props: [{name, surface: <piece>, at}]` or `{name, x, y}`): any item; only placed: "
+            + ls(it["placed"]),
+            "- item states (`held: {item: book, state: open}`, also in `wear` / `props`; the first is the look in a "
+            "hand): " + "; ".join(f"`{i}`: {' / '.join(st)}" for i, st in (it.get("states") or {}).items()),
+            "- carried at the side, arm down (no gesture needed; `hold` / `texting` keep it down, an open umbrella's "
+            "shaft beside the face): " + ls(it.get("carry_side") or []),
+            "- raised to hit with `gesture: fist` (the hand holding it rises beside the head; any other gesture "
+            "leaves it at the waist): " + ls(it.get("strike") or []),
+            "- surfaces to set an item on (`props: [{name, surface: <one of these>}]`; a missing counter / desk / "
+            "table / stall is replaced by another one of these, none at all: not drawn): "
+            + "; ".join(f"`{k}`: {', '.join(v)}" for k, v in (it.get("surfaces") or {}).items()),
+            "- what each item is: " + "; ".join(f"`{i}`: {sm}" for i, sm in (it.get("summary") or {}).items()
+                                                 if sm and i not in ("debris",)),
+            "- item aliases: " + "; ".join(f"`{i}`: {', '.join(a)}" for i, a in it["aliases"].items())]
+
+
+def _clips_md(cl: dict, ls) -> list[str]:
+    if not cl:
+        return []
+    rows = cl["rows"]
+
+    def row(r):
+        x = f"`{r['id']}`"
+        bits = []
+        if r.get("roles"):
+            bits.append(" > ".join(r["roles"]))
+        if r.get("item"):
+            bits.append(f"with {r['item']}")
+        if r.get("aliases"):
+            bits.append("aka " + ", ".join(r["aliases"][:3]))
+        return x + (f" ({'; '.join(bits)})" if bits else "")
+    one = [r for r in rows if r["kind"] in ("move", "gesture")]
+    loops = [r for r in rows if r["kind"] == "loop"]
+    verbs = [r for r in rows if r["kind"] == "verb"]
+    return ["- action clips, one person (cast `do:`; " + cl["syntax"]["do"] + "): one-off " + ", ".join(map(row, one))
+            + "; loops (repeat to `dur`, `times`, or the shot end): " + ", ".join(map(row, loops)),
+            "- two-person clips (" + cl["syntax"]["verb"] + "): " + ", ".join(map(row, verbs)),
+            "- what each clip is: " + "; ".join(f"`{r['id']}`: {r['summary']}" for r in rows)]
+
+
+def _marks_md(mk: dict, ls) -> list[str]:
+    if not mk:
+        return []
+    return ["- face marks on any mood (" + mk["syntax"]["marks"] + "): " + "; ".join(
+                f"`{m}`: {mk['summary'][m]}" + (f" (aka {', '.join(mk['aliases'][m][:3])})" if mk["aliases"].get(m)
+                                                 else "") for m in mk["ids"]),
+            "- back view: " + mk["syntax"]["back"]]
+
+
+def _examples_md(ex: dict) -> list[str]:
+    if not ex:
+        return []
+    return ["- examples (one line each): " + "; ".join(f"{k}: `{v}`" for k, v in ex.items())]
+
+
 def engine_md(e: dict) -> list[str]:
     if not e:
         return []
@@ -468,6 +636,11 @@ def engine_md(e: dict) -> list[str]:
          "- fx accents: " + ls(e["fx_accents"]["ids"]) + "; insert kinds: " + ls(e["inserts"]["kinds"])
          + "; insert boxes: " + ls(e["inserts"]["boxes"]),
          "- physics items: " + ls(e["physics"]["items"]),
+         *_items_md(e.get("items") or {}, ls),
+         *_clips_md(e.get("clips") or {}, ls),
+         *_screens_md(e.get("screens") or {}, ls),
+         *_marks_md(e.get("marks") or {}, ls),
+         *_examples_md(e.get("examples") or {}),
          "- sound events (automatic): " + "; ".join(f"`{x['kind']}` ({x['from']})" for x in e["sound"]["events"]),
          "- ambience: " + ls(e["sound"]["ambience"]) + "; surfaces: " + ls(e["sound"]["surfaces"])
          + "; impact materials: " + ls(e["sound"]["impact_materials"]),
@@ -513,6 +686,23 @@ def paste_short(prompt: str, cat: dict) -> str:
     L.append("life: " + ", ".join(cat["life"]))
     L.append("pieces: " + ", ".join(k + ("(seat)" if p.get("seat") else "") for k, p in cat["pieces"].items()))
     L.append("zones: " + ", ".join(v["zones"]))
+    cl = (cat.get("engine") or {}).get("clips") or {}
+    if cl:
+        L.append("clips (cast do: [<clip>, {clip, at, dur}]): " + ", ".join(r["id"] for r in cl["rows"]
+                                                                          if r["kind"] != "verb")
+                 + "; two-person (action: [{clip, who: [a, b], at}]): "
+                 + ", ".join(r["id"] for r in cl["rows"] if r["kind"] == "verb"))
+    scr = (cat.get("engine") or {}).get("screens") or {}
+    if scr:
+        L.append("screens (pov / held phone, tv, photo): " + ", ".join(scr["ids"]))
+    it = (cat.get("engine") or {}).get("items") or {}
+    if it:
+        L.append("held items (held: x | {right: x, left: y}): " + ", ".join(it["held"]) + "; worn (wear: [..]): "
+                 + ", ".join(it["worn"]) + "; placed only (props: [{name, surface}]): " + ", ".join(it["placed"]))
+    mk = (cat.get("engine") or {}).get("marks") or {}
+    if mk:
+        L.append("face marks (marks: [..], any mood; none = mood's own off): " + ", ".join(mk["ids"])
+                 + "; back view: back: true")
     L.append("voices: " + ", ".join(e["id"] for e in cat["voices"]))
     ms = cat.get("my_sounds") or []
     if ms:

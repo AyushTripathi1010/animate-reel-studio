@@ -1,0 +1,23 @@
+id: throw-chappal
+kind: move
+summary: wind up behind the head and hurl a chappal (or any held thing) forward, it flies off (mummy's weapon)
+aliases: [chappal-fenkna, throw-slipper, throw, fenko, chappal-throw]
+tags: [comedy, family, fight]
+dur: 1.3
+hit: 0.5
+mood: angry
+item: {accept: [slipper, ball, book, tv-remote, belan, paper, note, box, cup, bottle, steel-bottle, key, chalk], default: slipper}
+release: {u: 0.5, v: [820, -520], spin: 900}
+arms:
+  main:
+    - {u: 0.0, at: home}
+    - {u: 0.34, to: shoulder, dx: 0.15, dy: -0.7, fwd: -0.45, units: U, hand: grip, elbow: out, rot: -0.4, ease: out}
+    - {u: 0.5, to: shoulder, dx: 0.3, dy: -0.25, fwd: 0.75, units: U, hand: open, elbow: out, ease: snap}
+    - {u: 0.66, to: chest, dx: 0.2, dy: 0.55, fwd: 0.6, units: torso, hand: open}
+    - {u: 1.0, at: home}
+body:
+  - {u: 0.34, lean: -0.08, weight: -0.4}
+  - {u: 0.52, lean: 0.12, weight: 0.5, ease: snap}
+  - {u: 0.8, lean: 0.02, weight: 0.0}
+sound:
+  - {u: 0.47, name: clip-whoosh, synth: {type: whoosh, dur: 0.3, vol: 0.3}}

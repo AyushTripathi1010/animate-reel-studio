@@ -1,0 +1,14 @@
+# Legacy periodic gesture (was a code branch in rig.gesture_targets): the terms keep the old sums bit-identical.
+id: scratch-head
+kind: gesture
+legacy: true
+summary: one hand scratches the top of the head (confused, thinking)
+aliases: [head-scratch, sir-khujana, scratch]
+tags: [confused]
+cycle: 0.35
+hands:
+  main:
+    to: head
+    x: [{k: 0.75, u: rx}]
+    y: [{k: -0.75, u: ry}, {amp: 4, f: 18, sided: false}]
+    hand: fist

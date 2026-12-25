@@ -1,0 +1,26 @@
+id: cry-hard
+kind: loop
+summary: crying hard, streams of tears, shoulders heaving with sobs, a hand wiping the eyes
+aliases: [rona, sob, crying, bawl, ro-ro-ke]
+tags: [sad, comedy, family]
+cycle: 1.1
+mood: cry
+marks: [tear-stream]
+arms:
+  main:
+    - {u: 0.0, to: eye, dx: 0.55, dy: 0.25, units: rx, hand: fist}
+    - {u: 0.5, to: eye, dx: 0.35, dy: 0.15, units: rx, hand: fist}
+    - {u: 1.0, to: eye, dx: 0.55, dy: 0.25, units: rx, hand: fist}
+body:
+  - {u: 0.0, bob: 0.0, hp: -0.15, crouch: 0.05}
+  - {u: 0.18, bob: 5.0, hp: -0.05}
+  - {u: 0.36, bob: 0.0, hp: -0.18}
+  - {u: 0.55, bob: 4.0, hp: -0.08}
+  - {u: 0.75, bob: 0.0, hp: -0.15}
+  - {u: 1.0, bob: 0.0, hp: -0.15, crouch: 0.05}
+face:
+  - {from: 0.1, to: 0.3, mouth: wide}
+  - {from: 0.45, to: 0.62, mouth: wide}
+sound:
+  - {u: 0.12, name: clip-sob, synth: {type: slide, f0: 460, f1: 320, dur: 0.18, vol: 0.06}}
+  - {u: 0.48, name: clip-sob, synth: {type: slide, f0: 430, f1: 300, dur: 0.16, vol: 0.05}}

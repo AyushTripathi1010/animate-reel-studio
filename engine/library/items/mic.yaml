@@ -1,0 +1,19 @@
+id: mic
+aliases: [microphone, mike]
+family: held
+summary: a handheld microphone (school function, singing, a reporter)
+sort: 110
+hold: [0, -1.1]
+box: [-.95, -1.6, .95, 2.7]
+grips2: [[-.6, 1.4], [.6, 1.4]]
+params: {color: 2a2a33}
+physics: {shape: box, w: 1.7, h: 4.0, density: 1.2, bounce: .2, friction: .6, material: metal, order: 21}
+draw:
+  shapes:
+    - {capsule: [[0, .1], [0, 2.5], .4, .3], fill: param:color, ink: 1}
+    - {rrect: [-.5, -.05, 1.0, .35, .1], fill: {of: param:color, lighter: .35}, ink: .8}
+    - {circle: [0, -.75, .82], fill: 9aa3ad, ink: 1}
+    - {line: [[-.55, -1.05], [.55, -1.05]], stroke: 6f7782, width: .6}
+    - {line: [[-.68, -.72], [.68, -.72]], stroke: 6f7782, width: .6}
+    - {line: [[-.55, -.4], [.55, -.4]], stroke: 6f7782, width: .6}
+    - {arc: [0, -.75, .55, 3.6, 4.4], stroke: white, width: .8}

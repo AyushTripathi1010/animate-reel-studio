@@ -17,7 +17,7 @@ TAU = 2 * math.pi
 FFMPEG = shutil.which("ffmpeg") or "/opt/homebrew/bin/ffmpeg"
 INSTRUMENTS = ["pluck", "piano", "pad", "drone", "pulse", "none"]
 SFX_TYPES = ["tone", "slide", "thud", "whoosh", "noise", "riser", "chord", "heartbeat", "beep", "bell", "glitch",
-             "wind", "sub-drop", "hit", "file"]
+             "wind", "sub-drop", "hit", "buzz", "file"]
 AUDIO_EXTS = (".wav", ".m4a", ".mp3", ".aac", ".flac", ".ogg")
 
 
@@ -48,6 +48,18 @@ def slide(f0, f1, d, v=.22):
     return (np.sin(TAU * np.cumsum(f) / SR) * v).astype(np.float32)
 
 
+def buzz(f0, f1, d, v=.4, flutter=26.0, seed=3):
+    """Stage 0b (comic body sounds: a burp, a fart): a soft-clipped saw sweep with a flutter, faded in and out."""
+    n = int(d * SR)
+    f = np.linspace(f0, f1, n)
+    ph = np.cumsum(f) / SR
+    saw = 2.0 * (ph % 1.0) - 1.0
+    k = np.arange(n) / SR
+    fl = .62 + .38 * np.sin(TAU * flutter * k + seed) * (1 + .3 * np.sin(TAU * 3.1 * k))
+    a = np.tanh(saw * 2.2) * fl * v
+    return _fade(a.astype(np.float32), min(.04, d / 4))
+
+
 def _noise(d, seed=2, smooth=25):
     n = int(d * SR)
     a = np.random.default_rng(seed).standard_normal(n).astype(np.float32)
@@ -73,6 +85,9 @@ def synth(r, base_dir=None):
         n = int(float(r.get("dur", .3)) * SR)
         a = np.sin(TAU * float(r.get("freq", 1000)) * np.arange(n) / SR) * (.3 if v is None else float(v))
         return _fade(a.astype(np.float32), .005)
+    if ty == "buzz":
+        return buzz(float(r.get("f0", 120)), float(r.get("f1", 80)), float(r.get("dur", .4)), .4 if v is None else float(v),
+                    float(r.get("flutter", 26.0)), int(r.get("seed", 3)))
     if ty == "slide":
         return slide(float(r.get("f0", 300)), float(r.get("f1", 900)), float(r.get("dur", .25)), .22 if v is None else float(v))
     if ty == "thud":

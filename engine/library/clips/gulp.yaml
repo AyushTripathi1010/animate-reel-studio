@@ -1,0 +1,16 @@
+id: gulp
+kind: move
+summary: a nervous swallow when caught out, eyes wide, a sweat drop, the head bobs down with an audible gulp
+aliases: [nervous-gulp, thook-nigalna, swallow]
+tags: [nervous, school, office]
+dur: 1.1
+hit: 0.42
+mood: scared
+body:
+  - {u: 0.3, hp: 0.05, crouch: 0.0}
+  - {u: 0.42, hp: -0.18, crouch: 0.12, ease: snap}
+  - {u: 0.6, hp: 0.0, crouch: 0.04}
+face:
+  - {from: 0.0, to: 1.0, mouth: closed, open: 0.3, marks: [sweat]}
+sound:
+  - {u: 0.42, name: clip-gulp, synth: {type: thud, f0: 260, f1: 80, dur: 0.16, decay: 8, vol: 0.5}}

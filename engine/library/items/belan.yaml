@@ -1,0 +1,18 @@
+id: belan
+aliases: [rolling-pin, velan, bellan]
+family: held
+summary: "a wooden belan (rolling pin) held by one handle: rolling rotis, or mummy's warning (`gesture: fist` raises it to hit)"
+sort: 302
+hold: [0, 3.3]
+strike: true
+box: [-.6, -4.4, .6, 4.4]
+grips2: [[-.4, -3.5], [.4, -3.5]]
+params: {color: d9a864}
+physics: {shape: box, w: 1.2, h: 8.8, density: .8, bounce: .25, friction: .6, material: wood, order: 31}
+draw:
+  shapes:
+    - {capsule: [[0, -4.25], [0, -2.6], .3, .3], fill: {of: param:color, darker: .85}, ink: 1}
+    - {capsule: [[0, 2.6], [0, 4.25], .3, .3], fill: {of: param:color, darker: .85}, ink: 1}
+    - {rrect: [-.6, -2.75, 1.2, 5.5, .55], fill: param:color, ink: 1}
+    - {line: [[-.25, -2.2], [-.25, 2.2]], stroke: white, width: .8, alpha: .55}
+    - {line: [[.3, -2.3], [.3, 2.3]], stroke: {of: param:color, darker: .85}, width: .6}

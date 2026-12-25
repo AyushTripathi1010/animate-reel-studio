@@ -1,0 +1,36 @@
+id: call-ended
+aliases: [call-end, ended, declined, call-declined, call-over, busy, hung-up]
+summary: a call that ended ("Call ended 00:07") or was declined ("Call declined"), or your own line ("Mummy declined your call")
+sort: 30
+hosts: [pov, held]
+background: 2b2f3a
+params:
+  caller: {type: name, required: true}
+  photo: {type: portrait, from: caller}
+  mood: {type: choice, default: happy}
+  declined: {type: bool, default: false}
+  text: {type: text, summary: "your own line instead of Call ended / Call declined"}
+  since: {type: time}
+  ended: {type: time}
+  elapsed: {type: number, default: 0}
+  duration: {type: text, summary: "the time shown, e.g. 00:07 (default: from since / ended)"}
+draw:
+  - {rect: [0, 0, 360, H], fill: 2b2f3a, fill2: 3d4252}
+  - {statusbar: light, hosts: pov}
+  - {text: param:caller, box: [14, 44, 332, 58], size: 40, min: 28, bold: true, color: ffffff, hosts: pov}
+  - {text: {hinglish: "Call ended", english: "Call ended", hindi: "कॉल समाप्त"}, box: [20, 104, 320, 36], size: 28, color: ffb4a8, if: {declined: false, text: false}, hosts: pov}
+  - {text: {hinglish: "Call declined", english: "Call declined", hindi: "कॉल काट दी गई"}, box: [20, 104, 320, 36], size: 28, color: ffb4a8, if: {declined: true, text: false}, hosts: pov}
+  - {text: param:text, box: [16, 100, 328, 72], size: 28, lines: 2, color: ffb4a8, if: {text: true}, hosts: pov}
+  - {text: param:duration, box: [20, 176, 320, 36], size: 28, color: d5d9e4, if: {duration: true, declined: false}, hosts: pov}
+  - {text: "", timer: param:since, stop: param:ended, box: [20, 176, 320, 36], size: 28, color: d5d9e4, if: {duration: false, declined: false, ended: true}, hosts: pov}
+  - {portrait: param:photo, name: param:caller, circle: [180, 300, 64], mood: param:mood, alpha: .55, hosts: pov}
+  - {circle: [180, 410, 32], fill: 6b7080, hosts: pov}
+  - {glyph: handset-down, at: [180, 410], size: 28, color: ffffff, hosts: pov}
+  - {text: param:caller, box: [10, 18, 340, 150], size: 80, min: 68, lines: 2, bold: true, color: ffffff, valign: t, hosts: held}
+  - {portrait: param:photo, name: param:caller, circle: [180, 236, 62], mood: param:mood, alpha: .55, hosts: held}
+  - {circle: [180, 470, 46], fill: 6b7080, hosts: held}
+  - {glyph: handset-down, at: [180, 470], size: 42, color: ffffff, hosts: held}
+sound:
+  - {tag: call-end}
+# the values the Studio's Props & screens library draws this screen with (engine/library_view.py)
+example: {caller: mummy}

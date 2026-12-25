@@ -1,6 +1,6 @@
 {
  "catalog": 1,
- "version": "67759e",
+ "version": "344c3c",
  "reelpack": 3,
  "limits": {
   "reels": 12,
@@ -874,7 +874,9 @@
    "gyan",
    "dhyana",
    "scroll-read",
-   "explain"
+   "explain",
+   "hold-ears",
+   "raise-hand"
   ],
   "sizes": [
    "wide",
@@ -931,7 +933,35 @@
    "tiffin",
    "note",
    "key",
-   "cup"
+   "cup",
+   "bottle",
+   "steel-bottle",
+   "glass",
+   "mic",
+   "broom",
+   "cricket-bat",
+   "plate",
+   "ruler",
+   "belan",
+   "tv-remote",
+   "newspaper",
+   "notebook",
+   "pen",
+   "laptop",
+   "tray",
+   "kettle",
+   "lathi",
+   "dumbbell",
+   "barbell",
+   "umbrella",
+   "bouquet",
+   "ring-box",
+   "baby-bottle",
+   "frying-pan",
+   "spatula",
+   "suitcase",
+   "slipper",
+   "book"
   ],
   "chairs": [
    "plastic",
@@ -1161,14 +1191,17 @@
    "belly",
    "clap",
    "cower",
+   "dhyana",
+   "gyan",
    "hands-low",
    "hands-up",
+   "hold-ears",
    "namaste",
    "open-arms",
    "pray",
+   "scroll-read",
    "shrug",
-   "snatch",
-   "texting"
+   "snatch"
   ],
   "background_people": [
    "generic",
@@ -1292,6 +1325,15 @@
     "ward_door",
     "opd_sign",
     "waiting_seats"
+   ]
+  },
+  {
+   "id": "hotel_reception",
+   "status": "ready",
+   "details": [
+    "reception_board",
+    "clocks",
+    "reception"
    ]
   },
   {
@@ -1578,7 +1620,12 @@
   },
   "counter": {
    "family": "furniture",
-   "params": {}
+   "params": {
+    "kind": [
+     "plain",
+     "reception"
+    ]
+   }
   },
   "crowd": {
    "family": "people",
@@ -1722,7 +1769,9 @@
      "mirror",
      "painting"
     ],
-    "garland": "bool"
+    "garland": "bool",
+    "photo": "cast",
+    "mood": "text"
    }
   },
   "grass": {
@@ -1775,6 +1824,16 @@
      "tile",
      "tin",
      "thatch"
+    ]
+   }
+  },
+  "item": {
+   "family": "object",
+   "params": {
+    "item": "item",
+    "scale": [
+     0.2,
+     6
     ]
    }
   },
@@ -2066,7 +2125,8 @@
    "family": "fixtures",
    "params": {
     "on": "bool",
-    "cover": "bool"
+    "cover": "bool",
+    "screen": "screen"
    }
   },
   "vehicle": {
@@ -2373,13 +2433,6 @@
    "stage": "G15",
    "fallback": "seated on a stool, gesture pray",
    "note": "lotus pose with mudras"
-  },
-  {
-   "section": "held",
-   "value": "scroll",
-   "stage": "G15",
-   "fallback": "paper",
-   "note": "a scroll; may carry per-reel text and open"
   },
   {
    "section": "held",
@@ -2802,7 +2855,9 @@
     "gyan",
     "dhyana",
     "scroll-read",
-    "explain"
+    "explain",
+    "hold-ears",
+    "raise-hand"
    ],
    "two_handed": [
     "akimbo",
@@ -2810,14 +2865,17 @@
     "belly",
     "clap",
     "cower",
+    "dhyana",
+    "gyan",
     "hands-low",
     "hands-up",
+    "hold-ears",
     "namaste",
     "open-arms",
     "pray",
+    "scroll-read",
     "shrug",
-    "snatch",
-    "texting"
+    "snatch"
    ],
    "held": [
     "phone",
@@ -2826,7 +2884,35 @@
     "tiffin",
     "note",
     "key",
-    "cup"
+    "cup",
+    "bottle",
+    "steel-bottle",
+    "glass",
+    "mic",
+    "broom",
+    "cricket-bat",
+    "plate",
+    "ruler",
+    "belan",
+    "tv-remote",
+    "newspaper",
+    "notebook",
+    "pen",
+    "laptop",
+    "tray",
+    "kettle",
+    "lathi",
+    "dumbbell",
+    "barbell",
+    "umbrella",
+    "bouquet",
+    "ring-box",
+    "baby-bottle",
+    "frying-pan",
+    "spatula",
+    "suitcase",
+    "slipper",
+    "book"
    ],
    "chairs": [
     "plastic",
@@ -2934,14 +3020,17 @@
     "fog",
     "fireflies",
     "sparkles",
-    "hearts"
+    "hearts",
+    "stink-cloud",
+    "spray"
    ],
    "parts": [
     "face",
     "head",
     "hand",
     "body",
-    "feet"
+    "feet",
+    "cheek"
    ],
    "sounds": {
     "pow": "hit",
@@ -3041,7 +3130,33 @@
     "slipper",
     "box",
     "brick",
-    "debris"
+    "debris",
+    "bottle",
+    "mic",
+    "broom",
+    "cricket-bat",
+    "plate",
+    "ruler",
+    "belan",
+    "tv-remote",
+    "steel-bottle",
+    "glass",
+    "newspaper",
+    "notebook",
+    "pen",
+    "laptop",
+    "tray",
+    "kettle",
+    "lathi",
+    "dumbbell",
+    "barbell",
+    "umbrella",
+    "bouquet",
+    "ring-box",
+    "baby-bottle",
+    "frying-pan",
+    "spatula",
+    "suitcase"
    ],
    "keys": [
     "bodies",
@@ -3078,6 +3193,1647 @@
     "x",
     "y"
    ]
+  },
+  "items": {
+   "held": [
+    "phone",
+    "report-card",
+    "paper",
+    "tiffin",
+    "note",
+    "key",
+    "cup",
+    "scroll",
+    "bottle",
+    "steel-bottle",
+    "glass",
+    "mic",
+    "broom",
+    "cricket-bat",
+    "plate",
+    "ruler",
+    "belan",
+    "tv-remote",
+    "newspaper",
+    "notebook",
+    "pen",
+    "laptop",
+    "tray",
+    "kettle",
+    "lathi",
+    "dumbbell",
+    "barbell",
+    "umbrella",
+    "bouquet",
+    "ring-box",
+    "baby-bottle",
+    "frying-pan",
+    "spatula",
+    "suitcase",
+    "slipper",
+    "book"
+   ],
+   "two_hand": [
+    "broom",
+    "cricket-bat",
+    "plate",
+    "newspaper",
+    "laptop",
+    "tray",
+    "barbell"
+   ],
+   "worn": {
+    "backpack": "back",
+    "cap": "head",
+    "earphones": "ears",
+    "garland": "neck",
+    "glasses": "face",
+    "headphones": "ears",
+    "lollipop": "mouth",
+    "nurse-cap": "head",
+    "police-cap": "head",
+    "stethoscope": "neck",
+    "sunglasses": "face",
+    "watch": "wrist",
+    "whistle": "mouth"
+   },
+   "placed": [
+    "matka",
+    "mic-stand",
+    "reception-bell"
+   ],
+   "params": {
+    "tiffin": {
+     "rice": "f7f3e6",
+     "sabzi": "e8b33a",
+     "grip": "d9453a"
+    },
+    "bottle": {
+     "color": "9fd8f2",
+     "cap": "2f7fd6",
+     "label": "f4f4f4"
+    },
+    "steel-bottle": {
+     "color": "c4c9d0",
+     "cap": "2a2a33"
+    },
+    "glass": {
+     "water": "9fd3f0"
+    },
+    "mic": {
+     "color": "2a2a33"
+    },
+    "broom": {
+     "color": "d9b56a",
+     "wrap": "c0392b"
+    },
+    "cricket-bat": {
+     "color": "e6c48a",
+     "grip": "2a2a33"
+    },
+    "plate": {
+     "rice": "f7f3e6",
+     "dal": "e8b33a",
+     "sabzi": "6aa84f"
+    },
+    "ruler": {
+     "color": "e4bd73"
+    },
+    "belan": {
+     "color": "d9a864"
+    },
+    "tv-remote": {
+     "color": "2a2a33",
+     "power": "e0483a"
+    },
+    "newspaper": {
+     "paper": "f3efe4",
+     "print": "b9b4a8"
+    },
+    "notebook": {
+     "color": "3f7fd8"
+    },
+    "pen": {
+     "color": "2f6fd1"
+    },
+    "laptop": {
+     "color": "9aa1ab",
+     "screen": "35577f"
+    },
+    "tray": {
+     "color": "c4c9d0",
+     "tea": "c98a4b"
+    },
+    "kettle": {
+     "color": "c4c9d0",
+     "handle": "2a2a33"
+    },
+    "lathi": {
+     "color": "c99a52",
+     "band": "3b2a1e"
+    },
+    "dumbbell": {
+     "color": "2a2a33",
+     "bar": "b9bec7"
+    },
+    "barbell": {
+     "color": "2a2a33",
+     "plate2": "d64541",
+     "bar": "b9bec7"
+    },
+    "umbrella": {
+     "color": "2f5fb8",
+     "handle": "3b2a1e"
+    },
+    "bouquet": {
+     "color": "e0405a",
+     "wrap": "f2e6c8",
+     "flower2": "f6c94a"
+    },
+    "ring-box": {
+     "color": "b8243c",
+     "metal": "e2b34a",
+     "gem": "dff4ff"
+    },
+    "baby-bottle": {
+     "color": "f7f4ea",
+     "cap": "7fc4e8"
+    },
+    "frying-pan": {
+     "color": "2f3035",
+     "handle": "6b4a2e"
+    },
+    "spatula": {
+     "color": "c4c9d0",
+     "handle": "2a2a33"
+    },
+    "suitcase": {
+     "color": "2f6fd1"
+    },
+    "slipper": {
+     "color": "2f7fd6"
+    },
+    "book": {
+     "color": "c0392b"
+    },
+    "backpack": {
+     "color": "2f6fd1"
+    },
+    "ball": {
+     "color": "e8483a"
+    },
+    "box": {
+     "color": "c89b62"
+    },
+    "brick": {
+     "color": "b5543a"
+    },
+    "cap": {
+     "color": "d63a3a"
+    },
+    "chalk": {
+     "color": "f6f4ee"
+    },
+    "earphones": {
+     "color": "f4f4f4"
+    },
+    "garland": {
+     "color": "f39c12",
+     "color2": "f7c948"
+    },
+    "glasses": {
+     "color": "2b2030"
+    },
+    "headphones": {
+     "color": "2a2a33",
+     "pad": "e8483a"
+    },
+    "lollipop": {
+     "color": "e8483a"
+    },
+    "matka": {
+     "color": "c06a3e"
+    },
+    "mic-stand": {
+     "color": "2a2a33"
+    },
+    "nurse-cap": {
+     "color": "fbfbf8",
+     "stripe": "4a7fd0"
+    },
+    "police-cap": {
+     "color": "c9b27a",
+     "band": "3a2f22",
+     "badge": "e2b34a"
+    },
+    "reception-bell": {
+     "color": "e2b34a",
+     "base": "2a2a33"
+    },
+    "stethoscope": {
+     "color": "7fb2e5"
+    },
+    "sunglasses": {
+     "color": "1b1b22"
+    },
+    "watch": {
+     "color": "2a2a33",
+     "face": "f2f2ee"
+    },
+    "whistle": {
+     "color": "c0c6cf"
+    }
+   },
+   "aliases": {
+    "phone": [
+     "mobile",
+     "cellphone",
+     "smartphone",
+     "mobile-phone"
+    ],
+    "report-card": [
+     "marksheet",
+     "result-card",
+     "exam-copy"
+    ],
+    "paper": [
+     "sheet",
+     "page",
+     "document"
+    ],
+    "tiffin": [
+     "dabba",
+     "lunchbox",
+     "tiffin-box"
+    ],
+    "note": [
+     "chit",
+     "letter"
+    ],
+    "key": [
+     "keys",
+     "house-key"
+    ],
+    "cup": [
+     "kulhad",
+     "chai",
+     "tea-cup"
+    ],
+    "scroll": [
+     "palm-leaf",
+     "manuscript"
+    ],
+    "bottle": [
+     "water-bottle",
+     "botal",
+     "pani-ki-botal"
+    ],
+    "steel-bottle": [
+     "steel-water-bottle",
+     "metal-bottle",
+     "flask",
+     "thermos"
+    ],
+    "glass": [
+     "glass-of-water",
+     "tumbler",
+     "gilaas",
+     "steel-glass",
+     "water-glass"
+    ],
+    "mic": [
+     "microphone",
+     "mike"
+    ],
+    "broom": [
+     "jhaadu",
+     "jhadu",
+     "jharu"
+    ],
+    "cricket-bat": [
+     "bat",
+     "cricket"
+    ],
+    "plate": [
+     "thali",
+     "steel-plate"
+    ],
+    "ruler": [
+     "scale",
+     "wooden-scale",
+     "teacher-scale",
+     "foot-ruler"
+    ],
+    "belan": [
+     "rolling-pin",
+     "velan",
+     "bellan"
+    ],
+    "tv-remote": [
+     "remote",
+     "remote-control",
+     "tv-ka-remote"
+    ],
+    "newspaper": [
+     "akhbar",
+     "paper-reading",
+     "news-paper",
+     "akhbaar"
+    ],
+    "notebook": [
+     "copy",
+     "register",
+     "spiral-notebook",
+     "diary",
+     "kitaab-copy"
+    ],
+    "pen": [
+     "ballpen",
+     "ball-pen",
+     "pencil",
+     "kalam"
+    ],
+    "laptop": [
+     "notebook-computer",
+     "computer",
+     "laptop-computer"
+    ],
+    "tray": [
+     "serving-tray",
+     "thaal",
+     "chai-tray"
+    ],
+    "kettle": [
+     "chai-kettle",
+     "tea-kettle",
+     "ketli",
+     "teapot"
+    ],
+    "lathi": [
+     "police-lathi",
+     "danda",
+     "stick",
+     "baton",
+     "police-stick"
+    ],
+    "dumbbell": [
+     "dumbell",
+     "dumble",
+     "weight",
+     "gym-weight",
+     "dumbbells"
+    ],
+    "barbell": [
+     "barbel",
+     "rod-weight",
+     "gym-rod",
+     "weightlifting-bar"
+    ],
+    "umbrella": [
+     "chhata",
+     "chhatri",
+     "chata",
+     "brolly"
+    ],
+    "bouquet": [
+     "flowers",
+     "flower-bouquet",
+     "guldasta",
+     "roses",
+     "phool"
+    ],
+    "ring-box": [
+     "ring",
+     "engagement-ring",
+     "anguthi",
+     "ring-case"
+    ],
+    "baby-bottle": [
+     "feeding-bottle",
+     "milk-bottle",
+     "doodh-ki-botal"
+    ],
+    "frying-pan": [
+     "pan",
+     "tawa-pan",
+     "kadhai",
+     "fry-pan",
+     "frypan"
+    ],
+    "spatula": [
+     "palta",
+     "karchi",
+     "turner",
+     "flipper"
+    ],
+    "suitcase": [
+     "trolley-bag",
+     "trolley",
+     "luggage",
+     "attachi",
+     "attaichi",
+     "travel-bag"
+    ],
+    "slipper": [
+     "chappal",
+     "hawai-chappal",
+     "flip-flop"
+    ],
+    "book": [
+     "kitaab",
+     "kitab",
+     "textbook",
+     "novel"
+    ],
+    "backpack": [
+     "school-bag",
+     "bag",
+     "bagpack",
+     "rucksack"
+    ],
+    "ball": [
+     "cricket-ball",
+     "football"
+    ],
+    "box": [
+     "carton",
+     "parcel"
+    ],
+    "cap": [
+     "baseball-cap",
+     "topi",
+     "hat"
+    ],
+    "earphones": [
+     "earphone",
+     "earbuds",
+     "ear-phones",
+     "handsfree"
+    ],
+    "garland": [
+     "mala",
+     "haar",
+     "jaimala",
+     "marigold-garland"
+    ],
+    "glasses": [
+     "specs",
+     "spectacles",
+     "chashma"
+    ],
+    "headphones": [
+     "headphone",
+     "headset",
+     "earphones-big"
+    ],
+    "lollipop": [
+     "candy",
+     "lolly"
+    ],
+    "matka": [
+     "water-pot",
+     "ghada",
+     "clay-pot"
+    ],
+    "mic-stand": [
+     "microphone-stand",
+     "mike-stand",
+     "stand-mic",
+     "mic-on-stand"
+    ],
+    "nurse-cap": [
+     "nurse-hat",
+     "sister-cap"
+    ],
+    "police-cap": [
+     "police-hat",
+     "peaked-cap",
+     "khaki-cap",
+     "constable-cap"
+    ],
+    "reception-bell": [
+     "bell",
+     "hotel-bell",
+     "counter-bell",
+     "service-bell",
+     "desk-bell",
+     "ding-bell"
+    ],
+    "stethoscope": [
+     "doctor-stethoscope"
+    ],
+    "sunglasses": [
+     "shades",
+     "goggles",
+     "dark-glasses"
+    ],
+    "watch": [
+     "wristwatch",
+     "ghadi",
+     "smartwatch"
+    ],
+    "whistle": [
+     "seeti",
+     "pt-whistle",
+     "referee-whistle"
+    ]
+   },
+   "summary": {
+    "phone": "a phone (dark slab, blue screen)",
+    "report-card": "an exam copy with a big red score and a cross",
+    "paper": "a ruled sheet with a red circle",
+    "tiffin": "a steel tiffin carrier (three tins, clamp rods and a carry grip); state open: the top tin open on rice and sabzi",
+    "note": "a folded chit with a pencil heart",
+    "key": "a brass house key on a ring with a red tag",
+    "cup": "a kulhad (clay cup) of chai with steam",
+    "scroll": "a rolled scroll (closed); with cast `scroll:` it opens and shows its text (engine/scroll.py)",
+    "bottle": "a plastic water bottle, plain label, no brand (colour and cap params)",
+    "steel-bottle": "a steel water bottle with a dark screw cap (no label, no brand)",
+    "glass": "a clear glass of water (state empty: no water)",
+    "mic": "a handheld microphone (school function, singing, a reporter)",
+    "broom": "a soft grass broom (jhaadu) held in both hands; drawn from data",
+    "cricket-bat": "a plain willow cricket bat, no sticker or brand; both hands on the handle",
+    "plate": "a steel thali with rice, dal and sabzi; carried in both hands or placed on a table",
+    "ruler": "a teacher's wooden ruler (scale), held at one end, hanging from the hand; `gesture: fist` raises it to hit; blank ticks, no numbers",
+    "belan": "a wooden belan (rolling pin) held by one handle: rolling rotis, or mummy's warning (`gesture: fist` raises it to hit)",
+    "tv-remote": "a TV remote held out to change the channel (blank buttons, no brand)",
+    "newspaper": "a newspaper spread open in both hands (papa at breakfast); grey blocks for print, nothing readable",
+    "notebook": "a spiral notebook (closed, or open with blank ruled lines); pair it with a pen in the other hand",
+    "pen": "a ball pen held to write or to point (pair it with the notebook in the other hand)",
+    "laptop": "an open laptop (screen facing the camera, plain dark screen, no logo) carried in both hands or set on a desk; state closed",
+    "tray": "a steel serving tray carried in both hands with two glasses of chai (state empty: nothing on it)",
+    "kettle": "a steel kettle carried by its top handle (pouring chai)",
+    "lathi": "a police lathi (bamboo stick) held at the grip end, hanging from the hand; `gesture: fist` raises it to swing",
+    "dumbbell": "a gym dumbbell gripped at the bar (one hand, or one in each hand with held {right: dumbbell, left: dumbbell}); plain plates, no numbers",
+    "barbell": "a barbell with big plates gripped in both hands at the chest (gym scripts; plain plates, no numbers)",
+    "umbrella": "an umbrella, closed (furled, carried by the J handle, hanging down) or open (canopy over the holder's head, shaft beside the face)",
+    "bouquet": "a bouquet of roses in a paper cone (proposals, birthdays, apologies)",
+    "ring-box": "a small velvet ring box, closed or open with a ring inside (proposal on one knee)",
+    "baby-bottle": "a baby's feeding bottle with milk and a teat (plain marks, no numbers)",
+    "frying-pan": "a black frying pan held by its handle, hanging below the hand (cooking, or the pan-clang gag: `gesture: fist` raises it to hit); pair it with the spatula",
+    "spatula": "a steel spatula (palta) for stirring and flipping; pair it with the frying pan; `gesture: fist` raises it",
+    "suitcase": "a suitcase carried by its top handle at the side (state trolley: handle pulled out, wheels on the floor)",
+    "slipper": "a hawai chappal; in a hand the sole faces out; `gesture: fist` raises it beside the head to hit; thrown it flies and bonks (the mummy-throws-chappal gag)",
+    "book": "a hardback book; in a hand closed (plain cover, blank label) or open (state open, ruled pages); falls and bonks as physics",
+    "backpack": "a school bag on the back (straps over the shoulders; colour param)",
+    "ball": "a rubber ball (physics; colour param)",
+    "box": "a taped cardboard box (physics; colour param)",
+    "brick": "a red brick (physics; colour param)",
+    "cap": "a plain cap with a visor (no logo; colour param)",
+    "chalk": "a stick of chalk (physics; colour param)",
+    "debris": "stone or plaster chips (physics only)",
+    "earphones": "wired earphones, a bud in each ear and the wires hanging down to the chest (colour param)",
+    "garland": "a marigold garland round the neck (weddings, welcomes, a garlanded winner)",
+    "glasses": "reading glasses for one shot (a character's permanent glasses are a look accessory)",
+    "headphones": "over-ear headphones (band over the head, a cup on each ear; colour param)",
+    "lollipop": "a lollipop stick out of the mouth corner (the smoking-free cool pose)",
+    "matka": "a clay water pot (matka); place it on the floor or a surface piece",
+    "mic-stand": "a microphone on a floor stand at mouth height (stage show, school function, open mic)",
+    "nurse-cap": "a white nurse cap on top of the head with a plain blue stripe (no cross or emblem)",
+    "police-cap": "a khaki police peaked cap with a dark band, a plain gold badge (no emblem or words) and a black visor",
+    "reception-bell": "a hotel reception bell set on a counter (ding!); props [{name: reception-bell, surface: counter}]",
+    "stethoscope": "a doctor's stethoscope draped round the neck (light tubes, a silver chest piece)",
+    "sunglasses": "dark sunglasses for one shot (the cool pose; no brand)",
+    "watch": "a wrist watch (the left wrist; hand: right for the right one)",
+    "whistle": "a whistle at the corner of the mouth (police, PT teacher, referee)"
+   },
+   "states": {
+    "tiffin": [
+     "closed",
+     "open"
+    ],
+    "glass": [
+     "full",
+     "empty"
+    ],
+    "notebook": [
+     "closed",
+     "open"
+    ],
+    "laptop": [
+     "open",
+     "closed"
+    ],
+    "tray": [
+     "tea",
+     "empty"
+    ],
+    "umbrella": [
+     "closed",
+     "open"
+    ],
+    "ring-box": [
+     "closed",
+     "open"
+    ],
+    "suitcase": [
+     "carry",
+     "trolley"
+    ],
+    "slipper": [
+     "held"
+    ],
+    "book": [
+     "closed",
+     "open"
+    ]
+   },
+   "carry_side": [
+    "umbrella",
+    "suitcase"
+   ],
+   "strike": [
+    "ruler",
+    "belan",
+    "lathi",
+    "frying-pan",
+    "spatula",
+    "slipper"
+   ],
+   "surfaces": {
+    "building_entrance": [
+     "security_desk (off frame)"
+    ],
+    "chai_tapri": [
+     "stall",
+     "bench",
+     "front_table (off frame)"
+    ],
+    "classroom": [
+     "teacher_desk",
+     "front_desk"
+    ],
+    "home": [
+     "shoe_rack (off frame)"
+    ],
+    "hotel_reception": [
+     "key_rack",
+     "reception"
+    ],
+    "kids_room": [
+     "bookshelf"
+    ],
+    "office": [
+     "far_desks",
+     "desk"
+    ],
+    "park": [
+     "bench"
+    ]
+   },
+   "syntax": {
+    "held": "held: bottle | held: {right: bottle, left: phone} | held: {item: mic, hand: left} | held: {item: book, state: open} | held: {right: {item: ring-box, state: open}, left: bouquet}",
+    "wear": "wear: [headphones, {item: cap, color: 1f6fd1}, {item: watch, hand: right}]",
+    "place": "props: [{name: matka, surface: table, at: -0.5}] or [{name: matka, x: 600, y: 1000, scale: 1.2}]",
+    "piece": "location piece {piece: item, params: {item: matka, scale: 1}}"
+   },
+   "status": {
+    "phone": "ready",
+    "report-card": "ready",
+    "paper": "ready",
+    "tiffin": "ready",
+    "note": "ready",
+    "key": "ready",
+    "cup": "ready",
+    "scroll": "ready",
+    "bottle": "ready",
+    "steel-bottle": "ready",
+    "glass": "ready",
+    "mic": "ready",
+    "broom": "ready",
+    "cricket-bat": "ready",
+    "plate": "ready",
+    "ruler": "ready",
+    "belan": "ready",
+    "tv-remote": "ready",
+    "newspaper": "ready",
+    "notebook": "ready",
+    "pen": "ready",
+    "laptop": "ready",
+    "tray": "ready",
+    "kettle": "ready",
+    "lathi": "ready",
+    "dumbbell": "ready",
+    "barbell": "ready",
+    "umbrella": "ready",
+    "bouquet": "ready",
+    "ring-box": "ready",
+    "baby-bottle": "ready",
+    "frying-pan": "ready",
+    "spatula": "ready",
+    "suitcase": "ready",
+    "slipper": "ready",
+    "book": "ready",
+    "backpack": "ready",
+    "ball": "ready",
+    "box": "ready",
+    "brick": "ready",
+    "cap": "ready",
+    "chalk": "ready",
+    "debris": "ready",
+    "earphones": "ready",
+    "garland": "ready",
+    "glasses": "ready",
+    "headphones": "ready",
+    "lollipop": "ready",
+    "matka": "ready",
+    "mic-stand": "ready",
+    "nurse-cap": "ready",
+    "police-cap": "ready",
+    "reception-bell": "ready",
+    "stethoscope": "ready",
+    "sunglasses": "ready",
+    "watch": "ready",
+    "whistle": "ready"
+   },
+   "registry": 57
+  },
+  "clips": {
+   "rows": [
+    {
+     "id": "barbell-press",
+     "kind": "loop",
+     "summary": "pressing a barbell from the chest up over the head and down again (standing press), straining at the top",
+     "status": "ready",
+     "aliases": [
+      "bench-press",
+      "press",
+      "weightlifting",
+      "barbell-lift",
+      "overhead-press",
+      "weights"
+     ],
+     "cycle": 2.2,
+     "item": "barbell"
+    },
+    {
+     "id": "bicep-curl",
+     "kind": "loop",
+     "summary": "biceps curls with a dumbbell, the elbow pinned at the side, a strained face at the top of each curl",
+     "status": "ready",
+     "aliases": [
+      "curl",
+      "dumbbell-curl",
+      "biceps",
+      "gym-curl",
+      "dumbbell"
+     ],
+     "cycle": 1.4,
+     "item": "dumbbell"
+    },
+    {
+     "id": "burp",
+     "kind": "move",
+     "summary": "a loud burp after a meal, the chest puffs out, the mouth pops open, then an embarrassed or smug face",
+     "status": "ready",
+     "aliases": [
+      "dakaar",
+      "belch",
+      "dakar"
+     ],
+     "dur": 1.4
+    },
+    {
+     "id": "chew",
+     "kind": "loop",
+     "summary": "chewing with the mouth opening and closing, the head bobbing a little (loops until its end)",
+     "status": "ready",
+     "aliases": [
+      "chewing",
+      "chabana",
+      "munch"
+     ],
+     "cycle": 0.5
+    },
+    {
+     "id": "clap",
+     "kind": "gesture",
+     "summary": "both hands clap in front of the chest, again and again",
+     "status": "ready",
+     "aliases": [
+      "clapping",
+      "applause",
+      "taali"
+     ],
+     "cycle": 0.349
+    },
+    {
+     "id": "cry-hard",
+     "kind": "loop",
+     "summary": "crying hard, streams of tears, shoulders heaving with sobs, a hand wiping the eyes",
+     "status": "ready",
+     "aliases": [
+      "rona",
+      "sob",
+      "crying",
+      "bawl",
+      "ro-ro-ke"
+     ],
+     "cycle": 1.1
+    },
+    {
+     "id": "dance-bhangra",
+     "kind": "loop",
+     "summary": "bhangra-style dance, both arms up with hands open, shoulders bouncing, knees lifting in turn",
+     "status": "ready",
+     "aliases": [
+      "bhangra",
+      "punjabi-dance",
+      "balle-balle",
+      "dance"
+     ],
+     "cycle": 1.0
+    },
+    {
+     "id": "dance-disco",
+     "kind": "loop",
+     "summary": "disco dance, one finger points up to the sky then down across the body, the other hand on the hip, hips swaying",
+     "status": "ready",
+     "aliases": [
+      "disco",
+      "retro-dance",
+      "point-dance",
+      "groove"
+     ],
+     "cycle": 1.2
+    },
+    {
+     "id": "drink",
+     "kind": "move",
+     "summary": "raise a held cup, glass or bottle to the lips, tip the head back and gulp, then lower it with a satisfied face",
+     "status": "ready",
+     "aliases": [
+      "sip",
+      "peena",
+      "chai-peena",
+      "pee-lo",
+      "drinking"
+     ],
+     "dur": 1.9,
+     "item": "cup"
+    },
+    {
+     "id": "ear-squats",
+     "kind": "loop",
+     "summary": "punishment sit-ups (uthak-baithak) holding both ears with crossed arms, squatting down and up",
+     "status": "ready",
+     "aliases": [
+      "uthak-baithak",
+      "sit-ups-ears",
+      "punishment-squats"
+     ],
+     "cycle": 1.5
+    },
+    {
+     "id": "eat",
+     "kind": "move",
+     "summary": "pinch a bite, put it in the mouth and chew it with a happy face (food from a plate, tiffin or hand)",
+     "status": "ready",
+     "aliases": [
+      "khana",
+      "khao",
+      "bite",
+      "eating",
+      "eat-hand"
+     ],
+     "dur": 2.2
+    },
+    {
+     "id": "facepalm-slap",
+     "kind": "move",
+     "summary": "the hand swings up and slaps the own forehead (what did I do), the head knocked back, eyes shut",
+     "status": "ready",
+     "aliases": [
+      "self-slap",
+      "forehead-slap",
+      "facepalm-hit",
+      "matha-pitna",
+      "khud-ko-thappad"
+     ],
+     "dur": 1.3
+    },
+    {
+     "id": "fart",
+     "kind": "move",
+     "summary": "a sneaky fart, one knee lifts a little, a strained face then sweet relief, a green stink cloud behind (comic, nothing shown)",
+     "status": "ready",
+     "aliases": [
+      "paad",
+      "gas",
+      "toot",
+      "fart-cloud"
+     ],
+     "dur": 1.6
+    },
+    {
+     "id": "fist",
+     "kind": "gesture",
+     "summary": "a fist pumped beside the shoulder (victory, anger); with a strike item it raises the item to hit",
+     "status": "ready",
+     "aliases": [
+      "fist-pump",
+      "punch-air",
+      "mukka"
+     ],
+     "cycle": 0.39
+    },
+    {
+     "id": "gulp",
+     "kind": "move",
+     "summary": "a nervous swallow when caught out, eyes wide, a sweat drop, the head bobs down with an audible gulp",
+     "status": "ready",
+     "aliases": [
+      "nervous-gulp",
+      "thook-nigalna",
+      "swallow"
+     ],
+     "dur": 1.1
+    },
+    {
+     "id": "handshake",
+     "kind": "verb",
+     "summary": "the contact verb handshake as a clip name (offer, hesitate, clasp, two or three bounces, release)",
+     "status": "ready",
+     "aliases": [
+      "hath-milana",
+      "shake-hands",
+      "haath-milao"
+     ],
+     "roles": [
+      "offerer",
+      "taker"
+     ],
+     "dur": 2.0,
+     "builtin": "handshake"
+    },
+    {
+     "id": "hold-ears",
+     "kind": "gesture",
+     "summary": "punishment pose, the arms crossed in front of the chin, each hand holding the opposite ear (kaan pakadna)",
+     "status": "ready",
+     "aliases": [
+      "kaan-pakdo",
+      "ear-hold",
+      "hold-ear",
+      "sorry-ears",
+      "punishment"
+     ],
+     "cycle": 1.0
+    },
+    {
+     "id": "hug",
+     "kind": "verb",
+     "summary": "the contact verb hug as a clip name (lean in, arms wrap, a squeeze with two back pats, release)",
+     "status": "ready",
+     "aliases": [
+      "gale-milna",
+      "jhappi",
+      "embrace",
+      "jaadu-ki-jhappi"
+     ],
+     "roles": [
+      "a",
+      "b"
+     ],
+     "dur": 2.2,
+     "builtin": "hug"
+    },
+    {
+     "id": "laugh-hard",
+     "kind": "loop",
+     "summary": "laughing hard, doubled over with a hand on the belly, the other slapping the knee, rocking back and forth",
+     "status": "ready",
+     "aliases": [
+      "hasna",
+      "lol",
+      "rofl",
+      "haha",
+      "crack-up",
+      "laugh-out-loud"
+     ],
+     "cycle": 0.9
+    },
+    {
+     "id": "namaste",
+     "kind": "move",
+     "summary": "palms pressed together at the chest with a small respectful bow, eyes softly closed, then back",
+     "status": "ready",
+     "aliases": [
+      "pranam",
+      "namaskar",
+      "greet",
+      "bow"
+     ],
+     "dur": 1.8
+    },
+    {
+     "id": "push",
+     "kind": "verb",
+     "summary": "both hands shove the partner's chest, the partner staggers back off balance",
+     "status": "ready",
+     "aliases": [
+      "dhakka",
+      "shove",
+      "dhakka-dena",
+      "push-away"
+     ],
+     "roles": [
+      "pusher",
+      "pushed"
+     ],
+     "dur": 1.3
+    },
+    {
+     "id": "put-on-headphones",
+     "kind": "move",
+     "summary": "both hands lift headphones over the head and settle them on the ears, then a happy nod (they stay on)",
+     "status": "ready",
+     "aliases": [
+      "headphones-on",
+      "wear-headphones",
+      "headphone-lagana",
+      "music-on"
+     ],
+     "dur": 1.6
+    },
+    {
+     "id": "raise-hand",
+     "kind": "gesture",
+     "summary": "one hand raised straight up, palm forward (asking to speak, \"present sir\", volunteering)",
+     "status": "ready",
+     "aliases": [
+      "hand-up",
+      "raise",
+      "haath-uthao",
+      "present-sir",
+      "ask"
+     ],
+     "cycle": 1.0
+    },
+    {
+     "id": "read",
+     "kind": "loop",
+     "summary": "reading an open book (or notebook, paper) held in front of the chest, head down, eyes moving, a page turned",
+     "status": "ready",
+     "aliases": [
+      "reading",
+      "padhna",
+      "study",
+      "read-book"
+     ],
+     "cycle": 3.0,
+     "item": "book"
+    },
+    {
+     "id": "ruler-hit",
+     "kind": "verb",
+     "summary": "the teacher raises a ruler and smacks the student's held-out palm, the student snatches the hand back and winces",
+     "status": "ready",
+     "aliases": [
+      "ruler",
+      "ruler-maar",
+      "scale-se-maar",
+      "palm-hit",
+      "teacher-hit",
+      "cane"
+     ],
+     "roles": [
+      "teacher",
+      "student"
+     ],
+     "dur": 2.0,
+     "item": "ruler"
+    },
+    {
+     "id": "scratch-head",
+     "kind": "gesture",
+     "summary": "one hand scratches the top of the head (confused, thinking)",
+     "status": "ready",
+     "aliases": [
+      "head-scratch",
+      "sir-khujana",
+      "scratch"
+     ],
+     "cycle": 0.35
+    },
+    {
+     "id": "sing",
+     "kind": "loop",
+     "summary": "singing into a hand-held mic, the free arm out with feeling, swaying to the music (karaoke, stage)",
+     "status": "ready",
+     "aliases": [
+      "singing",
+      "gaana",
+      "karaoke",
+      "sing-mic",
+      "mic-gaana"
+     ],
+     "cycle": 1.6,
+     "item": "mic"
+    },
+    {
+     "id": "slap",
+     "kind": "verb",
+     "summary": "an open-hand slap across the partner's cheek, the head snaps away with a red hand mark (slapstick)",
+     "status": "ready",
+     "aliases": [
+      "thappad",
+      "chanta",
+      "jhapad",
+      "slap-face"
+     ],
+     "roles": [
+      "slapper",
+      "victim"
+     ],
+     "dur": 1.4
+    },
+    {
+     "id": "sneeze",
+     "kind": "move",
+     "summary": "the build-up of a sneeze (head back, aah, aah) then a big choo forward with a spray, hand at the nose",
+     "status": "ready",
+     "aliases": [
+      "chheenk",
+      "chhink",
+      "achoo",
+      "sneezing"
+     ],
+     "dur": 1.6
+    },
+    {
+     "id": "squat",
+     "kind": "loop",
+     "summary": "bodyweight squats, the hips drop deep with the arms out in front for balance, then stand up again",
+     "status": "ready",
+     "aliases": [
+      "squats",
+      "baithak",
+      "sit-up-down",
+      "exercise"
+     ],
+     "cycle": 1.6
+    },
+    {
+     "id": "talk-on-phone",
+     "kind": "loop",
+     "summary": "on a phone call, the phone at the ear, the free hand explaining, nodding and shifting weight while talking",
+     "status": "ready",
+     "aliases": [
+      "phone-call",
+      "phone-pe-baat",
+      "call",
+      "phone-talk",
+      "calling"
+     ],
+     "cycle": 2.4,
+     "item": "phone"
+    },
+    {
+     "id": "throw-chappal",
+     "kind": "move",
+     "summary": "wind up behind the head and hurl a chappal (or any held thing) forward, it flies off (mummy's weapon)",
+     "status": "ready",
+     "aliases": [
+      "chappal-fenkna",
+      "throw-slipper",
+      "throw",
+      "fenko",
+      "chappal-throw"
+     ],
+     "dur": 1.3,
+     "item": "slipper"
+    },
+    {
+     "id": "typing",
+     "kind": "loop",
+     "summary": "both hands tap a keyboard in front of the body, fingers busy, head down at the screen (office, laptop)",
+     "status": "ready",
+     "aliases": [
+      "type",
+      "typing-keyboard",
+      "keyboard",
+      "likhna-computer",
+      "work-laptop"
+     ],
+     "cycle": 0.5
+    },
+    {
+     "id": "wave",
+     "kind": "gesture",
+     "summary": "one hand raised beside the head, waving side to side (hello / bye)",
+     "status": "ready",
+     "aliases": [
+      "hello",
+      "bye",
+      "hi",
+      "wave-hand"
+     ],
+     "cycle": 0.7
+    }
+   ],
+   "kinds": [
+    "gesture",
+    "move",
+    "loop",
+    "verb"
+   ],
+   "do_keys": [
+    "clip",
+    "at",
+    "dur",
+    "times",
+    "speed",
+    "sfx"
+   ],
+   "verb_keys": [
+    "clip",
+    "who",
+    "roles",
+    "at",
+    "dur",
+    "speed",
+    "sfx"
+   ],
+   "syntax": {
+    "do": "cast `do: [drink, {clip: chew, at: 1.2s, dur: 2s}, {clip: wave, at: 3s}]` (one person; any gesture name plays once with anticipation and settle)",
+    "verb": "shot `action: [{clip: slap, who: [pappu, bunty], at: 0.6s}]` (who: [first role, second role]) or `roles: {slapper: pappu, victim: bunty}`; both people stay in the picture (a line with one is framed as their two-shot, any mood)"
+   },
+   "registry": 34
+  },
+  "screens": {
+   "ids": [
+    "call-ended",
+    "chat",
+    "incoming-call",
+    "lock-screen",
+    "missed-calls",
+    "notification",
+    "on-call",
+    "payment-done",
+    "portrait"
+   ],
+   "rows": [
+    {
+     "id": "call-ended",
+     "summary": "a call that ended (\"Call ended 00:07\") or was declined (\"Call declined\"), or your own line (\"Mummy declined your call\")",
+     "aliases": [
+      "call-end",
+      "ended",
+      "declined",
+      "call-declined",
+      "call-over",
+      "busy",
+      "hung-up"
+     ],
+     "hosts": [
+      "pov",
+      "held"
+     ],
+     "params": {
+      "caller": "name (required)",
+      "photo": "portrait",
+      "mood": "choice",
+      "declined": "bool",
+      "text": "text",
+      "since": "time",
+      "ended": "time",
+      "elapsed": "number",
+      "duration": "text"
+     }
+    },
+    {
+     "id": "chat",
+     "summary": "a chat thread - header (photo and name), bubbles that pop in at their times (mine right, theirs left), typing dots, a seen mark; group mode names each sender in a colour",
+     "aliases": [
+      "messages",
+      "message",
+      "texting",
+      "chat-thread",
+      "group-chat",
+      "chat-group",
+      "sms",
+      "dm"
+     ],
+     "hosts": [
+      "pov",
+      "held"
+     ],
+     "params": {
+      "with": "name (required)",
+      "photo": "portrait",
+      "messages": "list (required)",
+      "group": "bool",
+      "typing": "list",
+      "seen": "time",
+      "header": "color"
+     }
+    },
+    {
+     "id": "incoming-call",
+     "summary": "an incoming call - the caller's name (big), their own face as the contact photo, pulsing rings, decline and accept buttons; answer or decline at a time",
+     "aliases": [
+      "call-in",
+      "incoming",
+      "call",
+      "ringing",
+      "calling",
+      "phone-ringing",
+      "phone-call"
+     ],
+     "hosts": [
+      "pov",
+      "held"
+     ],
+     "params": {
+      "caller": "name (required)",
+      "photo": "portrait",
+      "mood": "choice",
+      "label": "text",
+      "wallpaper": "color",
+      "wallpaper2": "color",
+      "answer": "time",
+      "decline": "time",
+      "ring": "choice"
+     }
+    },
+    {
+     "id": "lock-screen",
+     "summary": "a lock screen - a big clock and date over a wallpaper (a colour or a photo of cast members) with notification cards stacking in",
+     "aliases": [
+      "lock",
+      "lockscreen",
+      "locked",
+      "home-screen",
+      "wallpaper"
+     ],
+     "hosts": [
+      "pov",
+      "held"
+     ],
+     "params": {
+      "clock": "text",
+      "date": "text",
+      "notes": "list",
+      "photo": "cast",
+      "mood": "choice",
+      "wallpaper": "color",
+      "wallpaper2": "color",
+      "battery": "number"
+     }
+    },
+    {
+     "id": "missed-calls",
+     "summary": "missed calls - rows of names with a red missed mark and a count (\"Mummy (27)\"), each row comes in at its time and its count ticks up",
+     "aliases": [
+      "missed",
+      "missed-call",
+      "missed-calls-list",
+      "call-log"
+     ],
+     "hosts": [
+      "pov",
+      "held"
+     ],
+     "params": {
+      "calls": "list (required)",
+      "label": "text",
+      "wallpaper": "color",
+      "wallpaper2": "color"
+     }
+    },
+    {
+     "id": "notification",
+     "summary": "a notification banner sliding down over a dim home screen (a title, one or two lines, a generic app glyph); `notify:` adds the same banner over any screen",
+     "aliases": [
+      "notify",
+      "banner",
+      "notification-banner",
+      "alert",
+      "push"
+     ],
+     "hosts": [
+      "pov",
+      "held"
+     ],
+     "params": {
+      "title": "name (required)",
+      "text": "text",
+      "app": "choice",
+      "at": "time",
+      "until": "time",
+      "clock": "text",
+      "wallpaper": "color",
+      "wallpaper2": "color"
+     }
+    },
+    {
+     "id": "on-call",
+     "summary": "an ongoing call - the name, a timer counting up (mm:ss), the contact photo, mute / keypad / speaker and the red end button; end at a time",
+     "aliases": [
+      "ongoing-call",
+      "call-on",
+      "in-call",
+      "talking",
+      "active-call",
+      "call-timer"
+     ],
+     "hosts": [
+      "pov",
+      "held"
+     ],
+     "params": {
+      "caller": "name (required)",
+      "photo": "portrait",
+      "mood": "choice",
+      "since": "time",
+      "elapsed": "number",
+      "muted": "bool",
+      "speaker": "bool",
+      "end": "time",
+      "wallpaper": "color",
+      "wallpaper2": "color"
+     }
+    },
+    {
+     "id": "payment-done",
+     "summary": "a payment screen (generic, no app brand) - a big tick that draws on (or a red cross), the amount in rupees, who it went to, a reference line",
+     "aliases": [
+      "payment",
+      "pay",
+      "paid",
+      "payment-success",
+      "payment-failed",
+      "upi",
+      "money-sent",
+      "transfer"
+     ],
+     "hosts": [
+      "pov",
+      "held"
+     ],
+     "params": {
+      "amount": "number (required)",
+      "to": "name",
+      "status": "choice",
+      "at": "time",
+      "ref": "text"
+     }
+    },
+    {
+     "id": "portrait",
+     "summary": "a photo of 1-4 cast members side by side (head and shoulders, eyes to the camera) - on a TV, in a frame piece, or on a phone",
+     "aliases": [
+      "photo",
+      "family-photo",
+      "picture",
+      "tv-portrait",
+      "face",
+      "faces",
+      "group-photo"
+     ],
+     "hosts": [
+      "tv",
+      "frame",
+      "pov",
+      "held"
+     ],
+     "params": {
+      "of": "cast (required)",
+      "mood": "choice",
+      "bg": "color"
+     }
+    }
+   ],
+   "where": {
+    "pov": "shot `size: pov, pov: {mask: phone, of: <id>, screen: {screen: <id>, ...}}` (readable)",
+    "held": "cast `held: {item: phone, screen: {...}}` (text reads only in `size: insert` + `focus: {who, part: item}`; `gesture: phone` holds it at the ear)",
+    "tv": "shot `bg: {tv: {screen: portrait, of: [<id>]}}` or `bg: {tv: [<id>]}`",
+    "frame": "shot `bg: {photo: [<id>, ...]}` (1-4 characters in the location's photo frame)"
+   },
+   "contacts": "episode `contacts: {<id>: <name> | {hinglish, hindi, english}, _by: {<owner>: {<id>: <name>}}}` (default: the character's name)",
+   "sounds": [
+    "ringtone",
+    "vibrate",
+    "connect",
+    "call-end",
+    "msg-in",
+    "msg-out",
+    "ping",
+    "pay-ok",
+    "pay-fail"
+   ]
+  },
+  "marks": {
+   "ids": [
+    "tears",
+    "tear-stream",
+    "sweat",
+    "blush",
+    "vein",
+    "lines",
+    "question",
+    "slap-mark",
+    "stars",
+    "zzz"
+   ],
+   "summary": {
+    "tears": "tear drops falling from the eyes",
+    "tear-stream": "two streams of tears down the cheeks (crying hard)",
+    "sweat": "a sweat drop sliding down the temple (nervous, caught)",
+    "blush": "pink cheeks (shy, in love, pleased)",
+    "vein": "the red anger cross on the temple",
+    "lines": "shock lines fanning out above the head",
+    "question": "a question mark beside the head (confused)",
+    "slap-mark": "a red hand print on the cheek (just slapped)",
+    "stars": "small stars circling the head (dizzy after a hit)",
+    "zzz": "Z letters rising from the head (asleep, bored)"
+   },
+   "aliases": {
+    "tears": [
+     "tear",
+     "crying",
+     "cry",
+     "aansu",
+     "ansu",
+     "tears-drop"
+    ],
+    "tear-stream": [
+     "tears-stream",
+     "stream",
+     "river",
+     "sobbing"
+    ],
+    "sweat": [
+     "sweat-drop",
+     "sweating",
+     "paseena",
+     "pasina",
+     "nervous"
+    ],
+    "blush": [
+     "blushing",
+     "shy",
+     "sharma",
+     "pink-cheeks",
+     "cheeks"
+    ],
+    "vein": [
+     "anger",
+     "anger-vein",
+     "angry-vein",
+     "gussa",
+     "angry",
+     "cross"
+    ],
+    "lines": [
+     "shock",
+     "shock-lines",
+     "shocked"
+    ],
+    "question": [
+     "?",
+     "confused",
+     "question-mark"
+    ],
+    "slap-mark": [
+     "slap",
+     "hand-print",
+     "thappad"
+    ],
+    "stars": [
+     "dizzy",
+     "dizzy-stars",
+     "star",
+     "chakkar",
+     "stars-orbit"
+    ],
+    "zzz": [
+     "sleep",
+     "sleeping",
+     "z",
+     "zz",
+     "snore",
+     "neend",
+     "asleep",
+     "bored"
+    ]
+   },
+   "syntax": {
+    "marks": "cast `marks: tears` | `marks: [sweat, blush]` | `marks: [{mark: stars, start: 0.4s, end: 2s}]` | `marks: none` (the mood's own mark off) | `marks: [-vein, sweat]`",
+    "back": "cast `back: true` (drawn from behind in any shot size; no face)"
+   }
+  },
+  "examples": {
+   "held": "- {who: pappu, held: {right: bottle, left: phone}}",
+   "held_state": "- {who: riya, held: {item: book, state: open}}",
+   "wear": "- {who: bunty, wear: [headphones, {item: cap, color: \"1f6fd1\"}, {item: watch, hand: right}]}",
+   "place": "props: [{name: matka, surface: table, at: -0.5}]",
+   "do": "- {who: chintu, do: [drink, {clip: chew, at: 1.2s, dur: 2s}]}",
+   "verb": "action: [{clip: slap, who: [mummy, pappu], at: 0.6s}]",
+   "screen": "pov: {mask: phone, screen: {screen: incoming-call, caller: Boss}}",
+   "marks": "- {who: pappu, mood: angry, marks: [tears, {mark: stars, start: 1s}]}",
+   "back": "- {who: riya, back: true}"
   },
   "sound": {
    "events": [
@@ -3222,6 +4978,7 @@
     "wind",
     "sub-drop",
     "hit",
+    "buzz",
     "file"
    ],
    "sfx_forms": [
@@ -4051,10 +5808,12 @@
     "character_defs",
     "characters",
     "cliffhanger",
+    "contacts",
     "craft_version",
     "created",
     "description",
     "end",
+    "engine_rev",
     "format",
     "fps",
     "genre",
@@ -4127,8 +5886,10 @@
     "zoom_punch"
    ],
    "cast": [
+    "back",
     "chair",
     "crouch",
+    "do",
     "enter",
     "exit",
     "facing",
@@ -4142,6 +5903,7 @@
     "listen",
     "look",
     "lotus",
+    "marks",
     "mood",
     "move",
     "opacity",
@@ -4158,6 +5920,7 @@
     "tilt",
     "time_offset",
     "walk",
+    "wear",
     "weight",
     "who",
     "x",

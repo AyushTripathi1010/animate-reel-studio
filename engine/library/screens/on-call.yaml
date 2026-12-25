@@ -1,0 +1,45 @@
+id: on-call
+aliases: [ongoing-call, call-on, in-call, talking, active-call, call-timer]
+summary: an ongoing call - the name, a timer counting up (mm:ss), the contact photo, mute / keypad / speaker and the red end button; end at a time
+sort: 20
+hosts: [pov, held]
+background: 143d3a
+params:
+  caller: {type: name, required: true}
+  photo: {type: portrait, from: caller}
+  mood: {type: choice, default: happy}
+  since: {type: time, summary: "when the call started (default the shot start)"}
+  elapsed: {type: number, default: 0, summary: "seconds already on the clock at `since` (a call that goes on across a cut)"}
+  muted: {type: bool, default: false}
+  speaker: {type: bool, default: false}
+  end: {type: time}
+  wallpaper: {type: color, default: 143d3a}
+  wallpaper2: {type: color, default: 2a6b5f}
+states:
+  - {at: param:end, to: call-ended, carry: {caller: caller, photo: photo, mood: mood, since: since, ended: end, elapsed: elapsed}}
+draw:
+  - {rect: [0, 0, 360, H], fill: param:wallpaper, fill2: param:wallpaper2}
+  - {statusbar: light, hosts: pov}
+  - {text: param:caller, box: [14, 44, 332, 58], size: 40, min: 28, bold: true, color: ffffff, hosts: pov}
+  - {text: "", timer: param:since, box: [20, 104, 320, 38], size: 30, color: b9f0dc, hosts: pov}
+  - {rings: [180, 226, 64], color: b9f0dc, period: 2.0, hosts: pov}
+  - {portrait: param:photo, name: param:caller, circle: [180, 226, 64], mood: param:mood, ring: ffffff, hosts: pov}
+  - {circle: [84, 336, 30], fill: ffffff, alpha: .16, hosts: pov}
+  - {circle: [84, 336, 30], fill: ffffff, if: {muted: true}, hosts: pov}
+  - {glyph: mute, at: [84, 336], size: 28, color: ffffff, if: {muted: false}, hosts: pov}
+  - {glyph: mute, at: [84, 336], size: 28, color: 143d3a, if: {muted: true}, hosts: pov}
+  - {circle: [180, 336, 30], fill: ffffff, alpha: .16, hosts: pov}
+  - {glyph: keypad, at: [180, 336], size: 28, color: ffffff, hosts: pov}
+  - {circle: [276, 336, 30], fill: ffffff, alpha: .16, hosts: pov}
+  - {circle: [276, 336, 30], fill: ffffff, if: {speaker: true}, hosts: pov}
+  - {glyph: speaker, at: [276, 336], size: 28, color: ffffff, if: {speaker: false}, hosts: pov}
+  - {glyph: speaker, at: [276, 336], size: 28, color: 143d3a, if: {speaker: true}, hosts: pov}
+  - {circle: [180, 410, 32], fill: e8483a, press: param:end, hosts: pov}
+  - {glyph: handset-down, at: [180, 410], size: 28, color: ffffff, press: param:end, hosts: pov}
+  - {text: param:caller, box: [10, 18, 340, 150], size: 80, min: 68, lines: 2, bold: true, color: ffffff, valign: t, hosts: held}
+  - {text: "", timer: param:since, box: [10, 120, 340, 90], size: 72, min: 68, color: b9f0dc, hosts: held}
+  - {portrait: param:photo, name: param:caller, circle: [180, 280, 58], mood: param:mood, ring: ffffff, hosts: held}
+  - {circle: [180, 520, 46], fill: e8483a, press: param:end, hosts: held}
+  - {glyph: handset-down, at: [180, 520], size: 42, color: ffffff, hosts: held}
+# the values the Studio's Props & screens library draws this screen with (engine/library_view.py)
+example: {caller: dadi}

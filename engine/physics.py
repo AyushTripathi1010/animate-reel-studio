@@ -27,28 +27,16 @@ import random
 import numpy as np
 
 from . import W, H
+from . import items as items_mod
 from .anim import tsec
 
-ITEMS = ["phone", "paper", "note", "tiffin", "key", "cup", "report-card", "book", "ball", "chalk", "slipper", "box",
-         "brick", "debris"]
-RIG_ITEMS = {"phone", "paper", "note", "tiffin", "key", "cup", "report-card"}     # drawn by rig.draw_item
+# views of the item registry (engine/library/items/*.yaml, `physics:` block): the physics bodies in their catalog
+# order, the ones drawn by rig.draw_item about the hand origin (holdable items), and
 # item -> (shape, w, h in hand radii, density, elasticity, friction, material)
-SHAPES = {
-    "phone": ("box", 1.9, 3.0, 1.4, .28, .6, "plastic"),
-    "paper": ("box", 3.4, 4.2, .25, .05, .9, "soft"),
-    "report-card": ("box", 3.4, 4.2, .25, .05, .9, "soft"),
-    "note": ("box", 2.3, 1.6, .25, .05, .9, "soft"),
-    "tiffin": ("box", 3.0, 3.6, 1.8, .2, .6, "metal"),
-    "key": ("box", 1.1, 2.6, 2.5, .3, .5, "metal"),
-    "cup": ("box", 1.8, 1.7, 1.0, .15, .7, "clay"),
-    "book": ("box", 4.0, 2.8, 1.0, .18, .8, "wood"),
-    "ball": ("circle", 2.6, 2.6, .6, .72, .5, "rubber"),
-    "chalk": ("box", 2.2, .6, 1.2, .25, .5, "chalk"),
-    "slipper": ("box", 4.4, 1.5, .7, .3, .8, "soft"),
-    "box": ("box", 4.4, 3.6, .8, .15, .8, "wood"),
-    "brick": ("box", 3.6, 1.8, 2.2, .1, .9, "stone"),
-    "debris": ("poly", 1.2, 1.2, 1.5, .25, .8, "stone"),
-}
+ITEMS = items_mod.phys_ids()
+# drawn by rig.draw_item (a thrown item that can also be held, the slipper or the book, keeps its physics look)
+RIG_ITEMS = {k for k in ITEMS if items_mod.get(k)["holdable"] and items_mod.get(k)["family"] != "thrown"}
+SHAPES = items_mod.phys_table()
 DEFAULT_R = 10.0          # hand radius in design px of a body not spawned from a character (a full shot's hand)
 GRAVITY = 2600.0
 SUBSTEPS = 6
@@ -77,7 +65,11 @@ def _f(v, default):
 
 def spawn_time(b, d):
     try:
-        return max(0.0, min(d, tsec(b.get("at", 0), d) or 0.0))
+        # _plus: seconds after `at` (a thrown item from an action clip, engine/clips.py)
+        t0 = tsec(b.get("at", 0), d) or 0.0
+        if b.get("_fps"):                    # on the frame grid, as the clip's own start (clips._start)
+            t0 = math.ceil(t0 * float(b["_fps"]) - 1e-6) / float(b["_fps"])
+        return max(0.0, min(d, t0 + float(b.get("_plus", 0.0) or 0.0)))
     except (TypeError, ValueError):
         return 0.0
 
@@ -103,6 +95,38 @@ def releases(shot):
     return out
 
 
+def body_item(name):
+    """A body's item name -> its physics item id (exact, alias or nearest match: engine/items.resolve) or None."""
+    if name in SHAPES:
+        return name
+    i, _how = items_mod.resolve(str(name), ITEMS) if name is not None else (None, None)
+    return i
+
+
+def release_list(shot):
+    """-> [(who, time spec, item, hand side 'R' | 'L' | None)] of every `release: true` body of this shot (engine/
+    contact.py lets go of the matching held object: one per hand with the cast `held: {right: .., left: ..}`)."""
+    ph = shot.get("physics")
+    out = []
+    if not isinstance(ph, dict):
+        return out
+    for b in ph.get("bodies") or []:
+        if isinstance(b, dict) and b.get("release"):
+            who, hand = from_who(b)
+            if who:
+                out.append((who, b.get("at", 0), b.get("item", "box"), hand_side(hand)))
+    return out
+
+
+def hand_side(hand):
+    """A body's `hand` (0 | 1 | right | left | R | L) -> 'R' | 'L' | None (0 = right, as extras.anchor_point)."""
+    if hand is None or isinstance(hand, bool):
+        return None
+    if isinstance(hand, (int, float)):
+        return "R" if int(hand) == 0 else "L" if int(hand) == 1 else None
+    return {"right": "R", "r": "R", "0": "R", "left": "L", "l": "L", "1": "L"}.get(str(hand).strip().lower())
+
+
 def expand(spec, d, spawns):
     """Bodies of a physics block -> flat list of concrete bodies (debris `count` expanded, seeded).
     spawns: {body index: {"pt": (x, y), "r": hand radius px, "angle": rad} or None} (resolved by the caller)."""
@@ -111,9 +135,7 @@ def expand(spec, d, spawns):
     for j, b in enumerate(spec.get("bodies") or []):
         if not isinstance(b, dict):
             continue
-        item = b.get("item", "box")
-        if item not in SHAPES:
-            item = "box"
+        item = body_item(b.get("item", "box")) or "box"
         sp = spawns.get(j) or {}
         r = _f(b.get("size"), sp.get("r", spec.get("_r") or DEFAULT_R)) * _f(b.get("scale"), 1.0)
         x, y = sp.get("pt") or (_f(b.get("x"), W / 2), _f(b.get("y"), H * .3))
@@ -163,7 +185,7 @@ def dims(bb):
     """Collision box (w, h) in design px; rig items use their measured drawing (engine/rig.draw_item)."""
     item = bb["item"]
     if item in ITEM_SIZE:
-        w, h = ITEM_SIZE[item]
+        w, h = measured(item)[1]
     else:
         w, h = SHAPES[item][1], SHAPES[item][2]
     return w * bb["r"], h * bb["r"]
@@ -395,45 +417,17 @@ def draw_body(c, bb, x, y, a, lw):
     w, h = dims(bb)
     if item in RIG_ITEMS:
         from . import rig
-        ox, oy = ITEM_CENTRE.get(item, (0.0, 0.0))
+        ox, oy = measured(item)[0]
         c.translate(-ox * r, -oy * r)
         rig.draw_item(c, item, r, lw)
-    elif item == "book":
-        col = bb.get("color") or "c0392b"
-        rrect_path(c, -w / 2, -h / 2, w, h, r * .15); fill_ink(c, col, lw)
-        rrect_path(c, -w / 2 + r * .5, -h / 2 + r * .3, w - r * .8, h - r * .6, r * .1); src(c, "f4ecd8"); c.fill()
-        rrect_path(c, -w / 2, -h / 2, r * .7, h, r * .1); src(c, darker(col, .8)); c.fill()
-        line(c, [(-w * .1, -h * .15), (w * .3, -h * .15)], "b8ad94", lw * .6)
-    elif item == "ball":
-        col = bb.get("color") or "e8483a"
-        ell_path(c, 0, 0, w / 2, w / 2); fill_ink(c, col, lw)
-        c.save(); ell_path(c, 0, 0, w / 2, w / 2); c.clip()
-        ell_path(c, w * .12, w * .12, w / 2, w / 2); src(c, darker(col, .82)); c.fill()
-        ell_path(c, -w * .05, -w * .05, w * .42, w * .42); src(c, col); c.fill()
-        c.restore()
-        c.arc(0, 0, w * .32, -.6, 1.2); src(c, "ffffff"); c.set_line_width(lw * .8); c.stroke()
-    elif item == "chalk":
-        rrect_path(c, -w / 2, -h / 2, w, h, h / 2); fill_ink(c, bb.get("color") or "f6f4ee", lw * .8)
-    elif item == "slipper":
-        # a hawai chappal: flat sole, a V strap
-        col = bb.get("color") or "2f7fd6"
-        rrect_path(c, -w / 2, -h / 2, w, h, h * .48); fill_ink(c, "f2f0ea", lw)
-        rrect_path(c, -w / 2 + r * .2, -h / 2 + r * .35, w - r * .4, h * .35, h * .2); src(c, col); c.fill()
-        line(c, [(-w * .05, -h * .45), (-w * .3, -h * .95), (w * .15, -h * .95)], col, lw * 1.4)
-    elif item == "box":
-        col = bb.get("color") or "c89b62"
-        rrect_path(c, -w / 2, -h / 2, w, h, r * .12); fill_ink(c, col, lw)
-        rrect_path(c, -w * .08, -h / 2, w * .16, h, 0); src(c, "e8d6a6"); c.fill()
-        rrect_path(c, -w / 2, -h / 2, w, h, r * .12); src(c, INK); c.set_line_width(lw); c.stroke()
-    elif item == "brick":
-        col = bb.get("color") or "b5543a"
-        rrect_path(c, -w / 2, -h / 2, w, h, r * .1); fill_ink(c, col, lw)
-        line(c, [(-w / 2 + r * .4, -h * .1), (w / 2 - r * .4, -h * .1)], darker(col, .8), lw * .7)
     elif item == "debris":
         col = bb.get("color") or ("b8a68a" if bb.get("shade", .5) > .4 else "8f7f68")
         poly_path(c, bb["poly"]); fill_ink(c, col, lw * .8)
         poly_path(c, [(px * .45 + r * .15, py * .45 + r * .15) for px, py in bb["poly"]])
         src(c, lighter(col, .2)); c.fill()
+    else:
+        # drawn from data (engine/shapes.py): book, ball, chalk, slipper, box, brick and any new physics item
+        items_mod.draw_phys(c, item, r, w, h, lw, {"color": bb.get("color") or None})
     c.restore()
 
 
@@ -441,16 +435,33 @@ ITEM_CENTRE = {}        # item -> (x, y) centre of the rig drawing about its ori
 ITEM_SIZE = {}          # item -> (w, h) of the rig drawing in hand radii (ink excluded)
 
 
-def _measure_items():
+_MEASURED = {}          # (item, engine revision) -> (centre, size): an item with a `rev1:` drawing measures twice
+
+
+def _measure(item):
     import cairo
     from . import rig
+    rs = cairo.RecordingSurface(cairo.CONTENT_COLOR_ALPHA, None)
+    cc = cairo.Context(rs)
+    rig.draw_item(cc, item, 100.0, 4.0)
+    x, y, w, h = rs.ink_extents()
+    return ((x + w / 2) / 100.0, (y + h / 2) / 100.0), (max(.3, (w - 4.0) / 100.0), max(.3, (h - 4.0) / 100.0))
+
+
+def measured(item):
+    """(centre, size) in hand radii of a rig item's drawing as the reel being drawn draws it (engine/compat.py: a
+    reel at engine_rev 1 keeps an upgraded item's old drawing, and so its old collision box)."""
+    from . import compat
+    key = (item, 2 if compat.modern() else 1)
+    if key not in _MEASURED:
+        _MEASURED[key] = _measure(item)
+    return _MEASURED[key]
+
+
+def _measure_items():
     for item in RIG_ITEMS:
-        rs = cairo.RecordingSurface(cairo.CONTENT_COLOR_ALPHA, None)
-        cc = cairo.Context(rs)
-        rig.draw_item(cc, item, 100.0, 4.0)
-        x, y, w, h = rs.ink_extents()
-        ITEM_CENTRE[item] = ((x + w / 2) / 100.0, (y + h / 2) / 100.0)
-        ITEM_SIZE[item] = (max(.3, (w - 4.0) / 100.0), max(.3, (h - 4.0) / 100.0))
+        ITEM_CENTRE[item], ITEM_SIZE[item] = _measure(item)
+        _MEASURED[(item, 2)] = (ITEM_CENTRE[item], ITEM_SIZE[item])
 
 
 _measure_items()
@@ -497,10 +508,13 @@ def check(where, ph, v2, errs, warns, cast_ids=()):
             errs.append(f"{bw}: must be a mapping")
             continue
         for k in b:
-            if k not in BODY_KEYS:
+            if k not in BODY_KEYS and not str(k).startswith("_"):
                 warns.append(f"{bw}: unknown key '{k}' (ignored)")
-        if b.get("item", "box") not in SHAPES:
+        bi = body_item(b.get("item", "box"))
+        if bi is None:
             errs.append(f"{bw}: unknown item '{b.get('item')}'. Allowed: {', '.join(ITEMS)}")
+        elif bi != b.get("item", "box"):
+            warns.append(f"{bw}: item '{b.get('item')}' read as '{bi}'")
         if "at" in b and not valid_tspec(b["at"]):
             errs.append(f"{bw}: bad at time {b['at']!r}")
         v = b.get("v")

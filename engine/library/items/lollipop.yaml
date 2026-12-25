@@ -1,0 +1,13 @@
+id: lollipop
+aliases: [candy, lolly]
+family: worn
+attach: mouth
+views: [front, side]
+summary: a lollipop stick out of the mouth corner (the smoking-free cool pose)
+params: {color: e8483a}
+draw:
+  shapes:
+    - {line: [[{mw: .7}, 0], [{mw: .7, rx: .42}, .16]], stroke: ink, width: 2.4}
+    - {line: [[{mw: .7}, 0], [{mw: .7, rx: .42}, .16]], stroke: f4f1ea, width: 1.4}
+    - {circle: [{mw: .7, rx: .48}, .19, .14], fill: param:color, ink: .8}
+    - {arc: [{mw: .7, rx: .48}, .19, .08, 0, 4.2], stroke: white, width: .6}

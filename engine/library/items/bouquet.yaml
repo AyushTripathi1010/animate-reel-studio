@@ -1,0 +1,28 @@
+id: bouquet
+aliases: [flowers, flower-bouquet, guldasta, roses, phool]
+family: held
+summary: a bouquet of roses in a paper cone (proposals, birthdays, apologies)
+sort: 324
+hold: [0, .2]
+hold_up: false
+box: [-2.0, -4.2, 2.0, 2.6]
+grips2: [[-.8, -.2], [.8, -.2]]
+params: {color: e0405a, wrap: f2e6c8, flower2: f6c94a}
+physics: {shape: box, w: 3.8, h: 6.6, density: .2, bounce: .1, friction: .9, material: soft, order: 45}
+draw:
+  shapes:
+    - {ellipse: [-1.45, -1.9, .9, .45, -.6], fill: 5ba04e, ink: .8}
+    - {ellipse: [1.45, -1.9, .9, .45, .6], fill: 5ba04e, ink: .8}
+    - {circle: [-1.05, -2.85, .78], fill: param:color, ink: 1}
+    - {circle: [1.05, -2.85, .78], fill: param:color, ink: 1}
+    - {circle: [0, -3.5, .82], fill: param:flower2, ink: 1}
+    - {circle: [-.55, -2.2, .72], fill: param:flower2, ink: 1}
+    - {circle: [.6, -2.15, .75], fill: param:color, ink: 1}
+    - {arc: [-1.05, -2.85, .38, 0, 4.4], stroke: {of: param:color, darker: .7}, width: .6}
+    - {arc: [1.05, -2.85, .38, 0, 4.4], stroke: {of: param:color, darker: .7}, width: .6}
+    - {arc: [.6, -2.15, .36, 0, 4.4], stroke: {of: param:color, darker: .7}, width: .6}
+    - {circle: [0, -3.5, .3], fill: {of: param:flower2, darker: .8}}
+    - {circle: [-.55, -2.2, .26], fill: {of: param:flower2, darker: .8}}
+    - {poly: [[-1.9, -1.7], [1.9, -1.7], [.35, 2.6], [-.35, 2.6]], fill: param:wrap, ink: 1}
+    - {line: [[-.7, -1.5], [-.1, 2.4]], stroke: {of: param:wrap, darker: .85}, width: .6}
+    - {rrect: [-.75, .55, 1.5, .4, .15], fill: param:color, ink: .8}

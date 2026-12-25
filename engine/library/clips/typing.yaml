@@ -1,0 +1,30 @@
+id: typing
+kind: loop
+summary: both hands tap a keyboard in front of the body, fingers busy, head down at the screen (office, laptop)
+aliases: [type, typing-keyboard, keyboard, likhna-computer, work-laptop]
+tags: [office, college]
+cycle: 0.5
+arms:
+  main:
+    - {u: 0.0, to: chest, dx: 0.24, dy: 0.5, fwd: 0.3, units: torso, hand: relax}
+    - {u: 0.25, to: chest, dx: 0.27, dy: 0.45, fwd: 0.3, units: torso, hand: relax}
+    - {u: 0.5, to: chest, dx: 0.24, dy: 0.5, fwd: 0.3, units: torso, hand: relax}
+    - {u: 0.75, to: chest, dx: 0.22, dy: 0.48, fwd: 0.3, units: torso, hand: relax}
+    - {u: 1.0, to: chest, dx: 0.24, dy: 0.5, fwd: 0.3, units: torso, hand: relax}
+  other:
+    - {u: 0.0, to: chest, dx: 0.22, dy: 0.48, fwd: 0.3, units: torso, hand: relax}
+    - {u: 0.25, to: chest, dx: 0.24, dy: 0.5, fwd: 0.3, units: torso, hand: relax}
+    - {u: 0.5, to: chest, dx: 0.27, dy: 0.45, fwd: 0.3, units: torso, hand: relax}
+    - {u: 0.75, to: chest, dx: 0.24, dy: 0.5, fwd: 0.3, units: torso, hand: relax}
+    - {u: 1.0, to: chest, dx: 0.22, dy: 0.48, fwd: 0.3, units: torso, hand: relax}
+body:
+  - {u: 0.0, hp: -0.22}
+  - {u: 0.5, hp: -0.2}
+  - {u: 1.0, hp: -0.22}
+face:
+  - {from: 0.0, to: 1.0, mouth: closed}
+sound:
+  - {u: 0.1, name: clip-key, synth: {type: hit, dur: 0.03, decay: 60, vol: 0.2, smooth: 1, seed: 21}}
+  - {u: 0.36, name: clip-key, synth: {type: hit, dur: 0.03, decay: 60, vol: 0.17, smooth: 1, seed: 22}}
+  - {u: 0.6, name: clip-key, synth: {type: hit, dur: 0.03, decay: 60, vol: 0.2, smooth: 1, seed: 23}}
+  - {u: 0.84, name: clip-key, synth: {type: hit, dur: 0.03, decay: 60, vol: 0.15, smooth: 1, seed: 24}}

@@ -30,9 +30,11 @@ SNAP = {
     "gestures": ["none", "point", "point-up", "hands-up", "wave", "facepalm", "fist", "shrug", "thumbs-up", "phone",
                  "texting", "namaste", "pray", "clap", "snatch", "chin", "akimbo", "salute", "cower", "belly",
                  "arms-crossed", "scratch-head", "hand-on-neck", "open-arms", "hold"],
-    "two_handed": ["akimbo", "arms-crossed", "belly", "clap", "cower", "hands-up", "namaste", "open-arms", "pray",
-                   "shrug", "snatch", "texting"],
+    "two_handed": ["akimbo", "arms-crossed", "belly", "clap", "cower", "dhyana", "gyan", "hands-low", "hands-up",
+                   "namaste", "open-arms", "pray", "scroll-read", "shrug", "snatch"],
     "held": ["phone", "report-card", "paper", "tiffin", "note", "key", "cup"],
+    "worn": [],
+    "items": [],
     "chairs": ["plastic", "stool", "wooden"],
     "actions": ["give", "handshake", "hug", "sit", "stand"],
     "positions": ["center", "left", "right", "far-left", "far-right", "front", "back", "back-left", "back-right"],
@@ -287,6 +289,7 @@ SYN = {
     "gestures": {
         "pointing": "point", "finger up": "point-up", "raise finger": "point-up", "index up": "point-up",
         "surrender": "hands-up", "waving": "wave", "clenched fist": "fist", "shaking fist": "fist",
+        "raise": "fist", "raised": "fist", "raise to hit": "fist", "about to hit": "fist", "threaten": "fist",
         "like": "thumbs-up", "on phone": "phone", "calling": "phone", "holding phone": "phone", "typing": "texting",
         "folded hands": "namaste", "greeting": "namaste", "pranam": "namaste", "praying": "pray",
         "clapping": "clap", "grab": "snatch", "hand on chin": "chin", "hands on hips": "akimbo",
@@ -354,7 +357,9 @@ SYN = {
                   "ruins": "abandoned-house", "hallway": "dark-corridor", "corridor": "dark-corridor",
                   "terrace": "rooftop-sunrise", "roof": "rooftop-sunrise", "stadium": "track", "race": "track",
                   "hills": "mountains", "himalaya": "mountains", "metro": "street", "station": "street",
-                  "train": "street", "bus": "street", "ashram": "temple", "ghat": "temple"},
+                  "train": "street", "bus": "street", "ashram": "temple", "ghat": "temple",
+                  "hotel": "hotel_reception", "lobby": "hotel_reception", "reception": "hotel_reception",
+                  "front-desk": "hotel_reception"},
     "actions": {"pass": "give", "hand over": "give", "hands": "give", "shake hands": "handshake",
                 "embrace": "hug", "sit down": "sit", "sits": "sit", "stand up": "stand", "stands": "stand",
                 "get up": "stand", "rise": "stand"},
@@ -421,6 +426,13 @@ class Match:
     stage: str | None = None
 
 
+def _list_locations(mod) -> list[str]:
+    try:
+        return list(mod.list_locations(settings.root))
+    except TypeError:          # an engine whose list_locations takes no root
+        return list(mod.list_locations())
+
+
 def _engine(name):
     from . import engine_bridge as eng
     try:
@@ -479,11 +491,50 @@ class Vocab:
             take(rig, "BUILDS", "builds")
             take(rig, "FACE_SHAPES", "face_shapes")
             take(rig, "MOUSTACHES", "moustaches")
+        self.extra_syn: dict[str, dict[str, str]] = {}
+        items_mod = _engine("items")
+        if items_mod is not None:
+            # Stage 0a item registry (engine/library/items): worn items, every item (placing), and each entry's
+            # aliases as synonyms (jhaadu -> broom, specs -> glasses)
+            try:
+                v["worn"] = list(items_mod.worn_ids())
+                v["items"] = list(items_mod.ids())
+                # every item a cast `held:` draws (the scroll too; `held` stays the contact actions' items: a give
+                # or throw cannot pass a scroll)
+                v["held_all"] = list(items_mod.held_all())
+                for fam, pool in (("held", set(items_mod.held_all())), ("worn", set(v["worn"])),
+                                  ("items", set(v["items"]))):
+                    self.extra_syn[fam] = {a: i for a, i in items_mod.library.alias_map("items").items()
+                                           if i in pool and a != i}
+            except Exception:  # noqa: BLE001
+                pass
+        marks_mod = _engine("marks")
+        if marks_mod is not None:
+            # Stage 0c face-mark switch (engine/marks.py): cast `marks:` names, their aliases as synonyms
+            try:
+                v["marks"] = list(marks_mod.MARKS)
+                self.extra_syn["marks"] = {a: i for a, i in marks_mod.ALIASES.items() if i in v["marks"]}
+            except Exception:  # noqa: BLE001
+                pass
+        clips_mod = _engine("clips")
+        if clips_mod is not None:
+            # Stage 0b action clips (engine/library/clips): one-person clips for a cast `do:` list, two-person verbs
+            # for a shot `action: {clip: ..}`; each clip's aliases are synonyms (paani-peena -> drink)
+            try:
+                v["clips"] = [i for i in clips_mod.ids() if clips_mod.get(i)["kind"] != "verb"]
+                v["clip_verbs"] = list(clips_mod.ids("verb"))
+                amap = clips_mod.library.alias_map("clips")
+                for fam, pool in (("clips", set(v["clips"])), ("clip_verbs", set(v["clip_verbs"]))):
+                    self.extra_syn[fam] = {a: i for a, i in amap.items() if i in pool and a != i}
+            except Exception:  # noqa: BLE001
+                pass
         if contact is not None:
             take(contact, "ITEM_NAMES", "held")
             take(contact, "CHAIRS", "chairs")
             take(contact, "KINDS", "actions")
             take(contact, "TWO_HANDED", "two_handed", sorted)
+        if rig is not None:
+            take(rig, "HIDE_HELD", "two_handed", sorted)        # the gestures that leave no hand for a held item
         if schema is not None:
             take(schema, "SHOT_KEYS", "shot_keys", sorted)
             take(schema, "CAST_KEYS", "cast_keys", sorted)
@@ -654,7 +705,9 @@ class Vocab:
             return True
         mod = _engine("locations")
         try:
-            names = getattr(mod, "NAMES", None) or (mod.list_locations() if hasattr(mod, "list_locations") else [])
+            # the data root's own locations (pack locations live in locations/_user): never the engine's last
+            # render context, which may not be set yet in this process
+            names = getattr(mod, "NAMES", None) or (_list_locations(mod) if hasattr(mod, "list_locations") else [])
             return lid in names and "location" in self.v["shot_keys"]
         except Exception:  # noqa: BLE001
             return False
@@ -662,7 +715,8 @@ class Vocab:
     # ---- planned values
     def _planned_table(self) -> list[dict]:
         ready_sets = {"emotions": set(self.v["emotions"]) | set(self.v["emotion_alias"]),
-                      "gestures": set(self.v["gestures"]), "held": set(self.v["held"]),
+                      "gestures": set(self.v["gestures"]),
+                      "held": set(self.v["held"]) | set(self.v.get("held_all") or ()),
                       "chairs": set(self.v["chairs"]), "cameras": set(self.v["cameras"]),
                       "transitions": set(self.v["transitions"]), "hair": set(self.v["hair"]),
                       "tops": set(self.v["tops"]), "bottoms": set(self.v["bottoms"]), "shoes": set(self.v["shoes"]),
@@ -707,6 +761,8 @@ class Vocab:
             "emotions": list(dict.fromkeys(v["emotions"] + list(v["emotion_alias"]))),
             "gestures": v["gestures"], "sizes": v["sizes"], "angles": v["angles"], "cameras": v["cameras"],
             "transitions": v["transitions"], "held": v["held"], "chairs": v["chairs"], "actions": v["actions"],
+            "worn": v.get("worn", []), "items": v.get("items", []),
+            "clips": v.get("clips", []), "clip_verbs": v.get("clip_verbs", []), "marks": v.get("marks", []),
             "positions": list(v["positions"]), "hair": v["hair"], "tops": v["tops"], "bottoms": v["bottoms"],
             "shoes": v["shoes"], "builds": list(v["builds"]), "face_shapes": list(v["face_shapes"]),
             "moustaches": v["moustaches"], "accessories": list(v["accessories"]), "props": v["props"],
@@ -733,6 +789,8 @@ class Vocab:
         if nw in by_norm:
             return Match(by_norm[nw], "normalised")
         syn = {norm_word(k): t for k, t in SYN.get(field, {}).items()}
+        for k, t in (getattr(self, "extra_syn", {}) or {}).get(field, {}).items():
+            syn.setdefault(norm_word(k), t)
         planned = {norm_word(p["value"]): p for p in self.planned if p["section"] == psec}
         cand = syn.get(nw)
         if cand is not None:
@@ -775,6 +833,71 @@ class Vocab:
                 return Match(p["fallback"], "planned", wanted=p["value"], stage=p["stage"])
             return Match(h, "contains")
         return Match(default, "none")
+
+    def item_nearest(self, value) -> tuple[str | None, str | None]:
+        """Any registry item (engine/library/items) for a name, read exactly the way the engine reads a `props:`
+        name (engine/items.resolve: id, alias, then the nearest id or alias) -> (id, "exact" | "alias" |
+        "nearest") or (None, None)."""
+        word = str(value).strip() if value is not None else ""
+        if not word or not self.v.get("items"):
+            return None, None
+        items_mod = _engine("items")
+        if items_mod is not None:
+            try:
+                return items_mod.resolve(word)
+            except Exception:  # noqa: BLE001 - the vocabulary match below still answers
+                pass
+        m = self.match("items", word, None)
+        if m.value is None or m.how in ("planned", "default", "none", "contains"):
+            return None, None
+        return m.value, ("exact" if m.how == "exact" else "alias" if m.how in ("normalised", "synonym")
+                         else "nearest")
+
+    def item_match(self, field: str, value) -> tuple[Match, str]:
+        """A held / worn item name read the way the engine reads it (engine/items.resolve: ids, aliases, then the
+        nearest id or alias) -> (Match, hint). A name the engine would not draw gets Match(None, "none") and a hint
+        for the report: the item under another use ("'lolipop' is a worn item: wear: [lollipop]") or the nearest
+        catalog names ("did you mean 'bottle'?")."""
+        allowed = list(self.allowed(field))
+        if field == "held" and self.v.get("held_all"):
+            allowed = list(self.v["held_all"])        # the engine's held pool (items.held_all: the scroll too)
+        word = str(value).strip() if value is not None else ""
+        if not word:
+            return Match(None, "none"), ""
+        items_mod = _engine("items")
+        other = {"held": "worn", "worn": "held"}.get(field)
+        if items_mod is not None:
+            # the engine's own reading first (engine/items.resolve_use): an exact name or alias of ANY item means
+            # that item, a misspelling the closer of the nearest item and the nearest one of this use, so the
+            # importer never picks what the engine would not draw (held: bell is not the belan)
+            try:
+                i, how = items_mod.resolve_use(word, allowed)
+                if i:
+                    return Match(i, "exact" if how == "exact" else "synonym" if how == "alias" else "fuzzy"), ""
+                j = items_mod.other_use(word, allowed)
+                if j and other and j in (self.v.get("held_all") or self.allowed(other) if other == "held"
+                                         else self.allowed(other)):
+                    use = f"wear: [{j}]" if other == "worn" else f"held: {j}"
+                    return Match(None, "none"), f"'{j}' is a {other} item, not a {field} one: use {use}"
+                if j:
+                    return Match(None, "none"), (f"'{j}' is a placed item, not a {field} one: put it in the shot's "
+                                                 f"props (props: [{{name: {j}}}], on a piece: add surface: counter)")
+            except Exception:  # noqa: BLE001 - the vocabulary match below still answers
+                items_mod = None
+        if items_mod is None:
+            m = self.match(field, value, None)
+            if m.value is not None and m.how not in ("planned", "default", "none"):
+                return m, ""
+            by_norm = {norm_word(a): a for a in allowed}
+            got = difflib.get_close_matches(norm_word(word), list(by_norm), n=1, cutoff=.72)
+            if got:
+                return Match(by_norm[got[0]], "fuzzy"), ""
+        # a looser look at the catalog ids only (an alias that merely shares letters would mislead)
+        by_norm = {norm_word(a): a for a in allowed}
+        near = [by_norm[k] for k in difflib.get_close_matches(norm_word(word), list(by_norm), n=2, cutoff=.6)]
+        if near:
+            return Match(None, "none"), "did you mean " + " or ".join(f"'{x}'" for x in near) + "?"
+        return Match(None, "none"), f"{field} items: {', '.join(allowed)}"
 
     # ---- characters
     def character_ids(self) -> list[str]:

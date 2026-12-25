@@ -1,0 +1,17 @@
+id: barbell-press
+kind: loop
+summary: pressing a barbell from the chest up over the head and down again (standing press), straining at the top
+aliases: [bench-press, press, weightlifting, barbell-lift, overhead-press, weights]
+tags: [gym, fitness]
+cycle: 2.2
+item: {accept: [barbell], default: barbell}
+body:
+  - {u: 0.0, item_lift: 1.0, hp: 0.0, crouch: 0.05}
+  - {u: 0.42, item_lift: 2.0, hp: 0.15, crouch: 0.0}
+  - {u: 0.58, item_lift: 2.0, hp: 0.18, crouch: 0.0}
+  - {u: 1.0, item_lift: 1.0, hp: 0.0, crouch: 0.05}
+face:
+  - {from: 0.25, to: 0.7, mouth: teeth, eyes: closed, marks: [sweat]}
+sound:
+  - {u: 0.42, name: clip-grunt, synth: {type: thud, f0: 150, f1: 100, dur: 0.14, decay: 8, vol: 0.25}}
+  - {u: 0.98, name: clip-clank, synth: {type: tone, freq: 900, dur: 0.12, decay: 18, vol: 0.08}}

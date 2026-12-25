@@ -118,6 +118,7 @@ class Fake:
         self.episodes = {} if name == "empty" else {ep["id"]: ep}
         self.ep = None if name == "empty" else ep["id"]
         self.ep_errors: list[str] = []
+        self.missing_sounds: list[dict] = []   # deleted sounds the reel still uses (pipeline sections.episode)
         self.setup_ok = name != "setup"
         self.setup_jobs: list[dict] = []
         self.chars = {c: {"name": NAMES.get(c, c.title()), "has_voice": True, "locked": True,
@@ -244,7 +245,9 @@ class Fake:
                 "current": self.voice_of.get(cid) == lid}
 
     def usage(self, cid: str) -> list[dict]:
-        return [{"id": e, "title": self.episodes[e].get("title"), "converted": self.converted.get((e, cid), 0)}
+        ap = getattr(self, "ap_other", {})
+        return [{"id": e, "title": self.episodes[e].get("title"), "converted": self.converted.get((e, cid), 0),
+                 "autopilot": bool(ap.get(e, False))}
                 for e in self.reels_using(cid)]
 
     # ------------------------------------------------------------------ pipeline
@@ -260,6 +263,7 @@ class Fake:
         dom = (self.reels.get(ep) or {}).get("domain")
         S["episode"] = {"state": ep_state, "id": ep, "title": data.get("title"), "lines": len(ids),
                         "genre": data.get("genre"), "errors": self.ep_errors, "domain": dom,
+                        "missing_sounds": self.missing_sounds,
                         "domain_label": DOMAIN_LABEL.get(dom), "brief": dom, "has_notes": False}
         rows = {r["id"]: r for r in self.reel_cast(ep)}
         chars = []
@@ -389,11 +393,11 @@ class Fake:
         running = next((k for k in ORDER if st_(k) in ("running", "waiting")), None)
         k = target or running or "publish"
         text = {
-            "setup": "Fix setup: Seed-VC models missing", "episode": "Paste the script" if not ids else "Fix the episode",
-            "cast": "Lock the voices" if all(c["has_voice"] for c in S["cast"]["chars"] if c["speaks"])
+            "setup": "Fix setup: Seed-VC models missing", "episode": "Paste a script" if not ids else "Fix the episode",
+            "cast": "Lock all voices" if all(c["has_voice"] for c in S["cast"]["chars"] if c["speaks"])
             else "Give every speaker a voice",
             "record": f"Record line {ids.index(missing[0]) + 1 if missing else len(ids)} of {len(ids)}",
-            "process": "Clean & voice your takes", "render": "Make the video", "publish": "Copy caption and post"}[k]
+            "process": "Clean & voice your takes", "render": "Make video", "publish": "Copy caption and post"}[k]
         if not target and running == "render":
             text = "Video is rendering (~10 s)"
         elif not target and running == "process":
@@ -420,7 +424,7 @@ def make_app(fake: Fake) -> FastAPI:
 
     @app.get("/api/health")
     def health():
-        return {"ok": True, "api_version": fake.api_version if hasattr(fake, "api_version") else 4}
+        return {"ok": True, "api_version": fake.api_version if hasattr(fake, "api_version") else 5}
 
     @app.get("/api/setup/status")
     def setup_status():
@@ -701,6 +705,58 @@ def make_app(fake: Fake) -> FastAPI:
         shot["beep"] = beep
         return {"beep": beep, "warnings": []}
 
+    @app.get("/api/episodes/{ep}/cues")
+    def get_cues(ep: str, variant: str = "uncensored"):
+        """The cue sheet of a made video (long lines on purpose: the dialog must show them in full)."""
+        if fake.scenario not in ("done", "stale"):
+            raise HTTPException(404, "Not rendered yet")
+        text = ("Sounds to add in the app: demo (uncensored, 0:31). These sounds were copied from other videos, so "
+                "they are not inside the video file.\n"
+                '01  00:05.2  "Fahh shout (the loud one)"  near Bunty: "Delete kar usko, abhi!"  for 1.4 s  -3 dB\n'
+                '02  00:17.8  "Vine boom (copied)"  near Sharma Sir: "Sab sunenge. Pura class group sunega aaj."  '
+                'for 0.9 s  0 dB\n')
+        return {"cues": [{"t0": 5.2}, {"t0": 17.8}], "credits": [], "cues_text": text, "credits_text": ""}
+
+    @app.get("/api/episodes/{ep}/sfx")
+    def get_sfx(ep: str):
+        return {"genre": "comedy", "sounds_missing": [], "shots": [
+            {"id": "01_bunty", "n": 1, "speaker": "bunty", "dialogue": "Delete kar usko, abhi!", "sfx": [
+                {"i": 0, "kind": "name", "sound": None, "name": "boing", "file": None, "label": "Boing",
+                 "at": 0.2, "gain_db": 0.0, "bake": "yes", "playable_url": None}]}]}
+
+    # Props & screens library: a few real cards (engine/library_view rows) and the reel's shots
+    @app.get("/api/library")
+    def library_list():
+        import sys as _sys
+        if str(ROOT) not in _sys.path:
+            _sys.path.insert(0, str(ROOT))
+        from engine import library_view
+        keep = {("item", "bottle"), ("item", "cap"), ("item", "matka"), ("screen", "incoming-call"),
+                ("clip", "drink"), ("clip", "slap")}
+        rows = [dict(r, v="fake") for r in library_view.entries() if (r["kind"], r["id"]) in keep]
+        return {"entries": rows, "warming": False, "count": len(rows)}
+
+    @app.get("/api/library/{kind}/{eid}/{what}")
+    def library_pic(kind: str, eid: str, what: str):
+        return Response(tiny_png(), media_type="image/png")
+
+    @app.get("/api/episodes/{ep}/library-shots")
+    def library_shots(ep: str):
+        if not getattr(fake, "library_v2", False):
+            return {"supported": False, "why": "This reel uses the first layout (a blank reel made here): things, "
+                    "screens and actions go into reels made from an AI pack. Use the name on the card in your pack.",
+                    "shots": []}
+        return {"supported": True, "why": "", "shots": [
+            {"id": "01_bunty", "n": 1, "speaker": "bunty", "speaker_name": "Bunty",
+             "dialogue": "Delete kar usko, abhi!", "cast": [{"id": "bunty", "name": "Bunty"},
+                                                         {"id": "pappu", "name": "Pappu"}],
+             "location": "office", "surfaces": ["desk"]}]}
+
+    @app.post("/api/episodes/{ep}/shots/{shot_id}/library")
+    def library_add(ep: str, shot_id: str, body: dict = Body(...)):
+        fake.library_adds = getattr(fake, "library_adds", []) + [(shot_id, body)]
+        return {"shot": shot_id, "n": 1, "done": "Bunty holds the bottle", "warnings": []}
+
     @app.get("/api/episodes/{ep}/publish")
     def get_publish(ep: str):
         return {**fake.publish, "saved": True}
@@ -893,7 +949,9 @@ def make_app(fake: Fake) -> FastAPI:
         for c, lid in fake.voice_of.items():
             if lid:
                 used.setdefault(lid, []).append(c)
-        out = {"voices": [{**v, "starred": v["id"] in fake.starred, "used_by": used.get(v["id"], [])} for v in LIBRARY],
+        out = {"voices": [{**v, "starred": v["id"] in fake.starred, "used_by": used.get(v["id"], []),
+                           "used_by_names": [NAMES.get(c, c.title()) for c in used.get(v["id"], [])]}
+                          for v in LIBRARY],
                "my_voices": list(fake.starred), "missing": []}
         if q:
             out["status"] = {c: {v["id"]: fake.status(c, v["id"]) for v in LIBRARY} for c in q.split(",") if c}
@@ -928,6 +986,12 @@ def make_app(fake: Fake) -> FastAPI:
         fake.voice_of[cid] = lid
         c["has_voice"] = True
         return {"ok": True, "affected": aff, "warnings": []}
+
+    @app.get("/api/pack-kit/{name}")
+    def pack_kit(name: str):
+        text = ("# Reel pack writer\n\nYou turn my script or idea into a reel pack. " + "A long line of the prompt " * 12
+                + "\n%% REELPACK BEGIN v3 %%\n...")
+        return {"name": name, "file": f"pack_kit/{name}.md", "text": ("SHORT " if name == "short" else "") + text}
 
     @app.get("/api/characters/{cid}/usage")
     def usage(cid: str):

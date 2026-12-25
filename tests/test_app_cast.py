@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 sys.path.insert(0, os.path.dirname(__file__))
-from app_fixtures import (client, data_root, fake_workers, have_ffmpeg, lock_voices, record,  # noqa: E402,F401
+from app_fixtures import (client, data_root, fake_workers, have_ffmpeg, installed_envs, lock_voices, record,  # noqa: E402,F401
                           wait_idle, write_wav)
 
 from app.api import cast, store, tasks  # noqa: E402
@@ -244,7 +244,10 @@ def test_usage_lists_reels_and_converted(client):
     write_wav(client.root / "converted" / "ep1" / "01_bunty.wav")
     u = client.get("/api/characters/bunty/usage").json()
     assert u == {"locked": False, "reels": [{"id": "ep1", "title": "Test", "source": "speaks", "lines": 1,
-                                             "converted": 1}]}
+                                             "converted": 1, "autopilot": False}]}
+    from app.api import records                                   # the Unlock confirm names only these reels
+    records.update_state(lambda st: st.setdefault("autopilot", {}).__setitem__("ep1", {"on": True}))
+    assert client.get("/api/characters/bunty/usage").json()["reels"][0]["autopilot"] is True
     assert client.get("/api/characters/riya/usage").json()["reels"][0]["source"] == "added"
 
 
@@ -289,7 +292,7 @@ def test_lock_json_wins_over_yaml_and_yaml_untouched(client):
     assert cf.read_bytes() == before                                                # comment and all kept
 
 
-def test_library_install_follows_styles(client, monkeypatch):
+def test_library_install_follows_styles(client, monkeypatch, installed_envs):
     library(client.root)
     root = client.root
     write_wav(root / "voices" / "bunty.wav", freq=500)

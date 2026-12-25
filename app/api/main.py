@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from . import cast, config, director, packs, pipeline, records, reels, runtime, setup_status, store, tasks, vc_engines
-from . import checklist, pack_apply, pack_v3, sounds, sounds_api, voicefx
+from . import checklist, library_api, pack_apply, pack_v3, sounds, sounds_api, voicefx
 from . import engine_bridge as eng
 from .pack_parse import is_v3_zip
 from .config import settings
@@ -59,6 +59,7 @@ app = FastAPI(title="Reel Studio API", version="1.1", lifespan=lifespan)
 
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 app.include_router(sounds_api.router)
+app.include_router(library_api.router)
 
 
 def _host_name(host: str) -> str:
@@ -614,7 +615,7 @@ def put_character_fx(cid: str, fx: FxSpec | None = Body(None)):
 
 @app.get("/api/voice-library")
 def voice_library(for_: str | None = Query(None, alias="for")):
-    """The library with persona, starred and used_by; My voices (starred, in order) and starred ids whose voice is
+    """The library with persona, starred, used_by (character ids) and used_by_names (their names); My voices (starred, in order) and starred ids whose voice is
     gone (missing). for=cid[,cid...]: per character and voice {blocked_by, same_persona_as, also_voice_of,
     current}: the same function the API uses to refuse a pick (409), so labels and checks agree."""
     lib = cast.Lib()
@@ -625,7 +626,9 @@ def voice_library(for_: str | None = Query(None, alias="for")):
     for c, v in vidx.items():
         if v.get("key") and v["key"].startswith("lib:"):
             used.setdefault(v["key"][4:], []).append(c)
-    out = {"voices": [{**e, "starred": e["id"] in starred, "used_by": used.get(e["id"], [])} for e in lib.entries],
+    names = {c: cast.char_name(c) for ids in used.values() for c in ids}
+    out = {"voices": [{**e, "starred": e["id"] in starred, "used_by": used.get(e["id"], []),
+                       "used_by_names": [names[c] for c in used.get(e["id"], [])]} for e in lib.entries],
            **state}
     if for_:
         cids = [check_slug(c.strip(), "character id") for c in for_.split(",") if c.strip()][:30]
@@ -702,7 +705,9 @@ def voice_from_library(cid: str, req: FromLibraryReq):
 def character_usage(cid: str):
     """Reels that use the character (speaks / in shots / added) and how many of its lines are converted."""
     check_slug(cid, "character id")
-    return {"locked": bool(store.voice_meta(cid).get("locked")), "reels": reels.usage(cid)}
+    st = records.load_state()
+    rows = [{**r, "autopilot": records.autopilot(r["id"], st)["on"]} for r in reels.usage(cid)]
+    return {"locked": bool(store.voice_meta(cid).get("locked")), "reels": rows}
 
 
 # ------------------------------------------------------------------ roster
@@ -789,8 +794,8 @@ def create_episode(req: NewEpisode):
     if store.episode_file(eid):
         raise HTTPException(409, f"Episode '{eid}' already exists")
     # craft_version (IMPROVEMENTS.md S1): a new episode gets every improvement; old episodes never get the key
-    data = {"format": 1, "craft_version": _craft_version(), "id": eid, "title": req.title, "series": req.series or "",
-            "part": req.part,
+    data = {"format": 1, "engine_rev": 2, "craft_version": _craft_version(), "id": eid, "title": req.title,
+            "series": req.series or "", "part": req.part,
             "genre": req.genre, "language": req.language, "target_seconds": req.target_seconds,
             "captions": req.captions, "characters": [check_slug(c, "character id") for c in req.characters],
             "shots": []}
@@ -900,6 +905,8 @@ async def import_episode(file: UploadFile = File(...), new_id: str = Form(""), o
 @app.post("/api/episodes/import-pack")
 async def import_pack(file: UploadFile = File(...), new_id: str = Form(""), overwrite: bool = Form(False),
                       overwrite_characters: bool = Form(False), dry_run: bool = Form(False)):
+    """A pack .zip. With new_id (an existing reel): a v3 pack is checked to fill THAT reel (like Paste AI pack on
+    the Story card), so both importers on one card send the pack to the same place."""
     upload_ext(file.filename, {".zip"})
     if new_id:
         check_slug(new_id, "episode id")
@@ -908,6 +915,8 @@ async def import_pack(file: UploadFile = File(...), new_id: str = Form(""), over
         src = await save_upload(file, work / "pack.zip", config.MAX_ZIP_UPLOAD)
         if await run_in_threadpool(is_v3_zip, src):  # a reel pack v3: checked, nothing written until Apply
             rep = await run_in_threadpool(pack_v3.submit_zip, src, None)
+            if new_id and store.episode_file(new_id):
+                rep = await run_in_threadpool(lambda: pack_v3.check_pending(rep["pending_id"], into=new_id))
             return {**rep, "v3": True}
         rep = await run_in_threadpool(lambda: packs.import_pack(
             src, ep_id=new_id or None, overwrite=overwrite, overwrite_characters=overwrite_characters,
@@ -957,12 +966,19 @@ def packs_check(req: PackText):
 
 
 @app.post("/api/packs/check-zip")
-async def packs_check_zip(file: UploadFile = File(...), pending_id: str = Form("")):
+async def packs_check_zip(file: UploadFile = File(...), pending_id: str = Form(""), into: str = Form("")):
     upload_ext(file.filename, {".zip"})
+    if into:
+        check_slug(into, "episode id")
+        if not store.episode_file(into):
+            raise store.NotFound(f"Episode '{into}' not found")
     work = tmpdir("pk3_")
     try:
         src = await save_upload(file, work / "pack.zip", config.MAX_ZIP_UPLOAD)
-        return await run_in_threadpool(pack_v3.submit_zip, src, pending_id or None)
+        rep = await run_in_threadpool(pack_v3.submit_zip, src, pending_id or None)
+        if into:
+            rep = await run_in_threadpool(lambda: pack_v3.check_pending(rep["pending_id"], into=into))
+        return rep
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -1039,16 +1055,42 @@ async def reel_slots_drop(ep: str, files: list[UploadFile] = File(...), slot: st
             if len(saved) != 1:
                 raise UnsafeError("One image per slot")
             out = await run_in_threadpool(pack_apply.fill_slot, ep, slot, saved[0][1])
-            return {"filled": [{"file": saved[0][0], **out}], "refused": []}
-        return await run_in_threadpool(pack_apply.drop_images, ep, saved)
+            res = {"filled": [{"file": saved[0][0], **out}], "refused": []}
+        else:
+            res = await run_in_threadpool(pack_apply.drop_images, ep, saved)
     finally:
         shutil.rmtree(work, ignore_errors=True)
+    # a place / object of the pack whose last picture just came in: its shots switch to it now (they used a
+    # stand-in), so "the next video uses it" is true
+    owner = {s["slot"]: s["id"] for s in pack_apply.reel_slots(ep)}
+    ids = {owner[f["slot"]] for f in res.get("filled") or [] if f.get("slot") in owner}
+    try:
+        sw = await run_in_threadpool(pack_apply.settle_upgrades, ep, ids)
+    except Exception:  # noqa: BLE001
+        sw = {"applied": 0, "changes": []}
+    if sw.get("applied"):
+        director.kick(ep)
+    res["switched"] = sw.get("changes") or []
+    return res
+
+
+class UpgradesApply(BaseModel):
+    # the pack's places / objects to switch on now, even though their pictures are not all added (drawn from
+    # simple shapes until then). Left out: every ready pack change, except places / objects waiting for pictures
+    # (those switch on by themselves with their last picture).
+    only: list[str] | None = Field(None, max_length=50)
 
 
 @app.post("/api/reels/{ep}/upgrades/apply")
-def reel_upgrades_apply(ep: str):
+def reel_upgrades_apply(ep: str, body: UpgradesApply | None = None):
     check_slug(ep, "episode id")
-    out = pack_apply.apply_upgrades(ep)
+    only = set((body.only if body else None) or [])
+    if only:
+        for x in only:
+            check_slug(x, "place id")
+        out = pack_apply.apply_upgrades(ep, lambda up: pack_apply._wanted_id(up) in only)
+    else:
+        out = pack_apply.settle_upgrades(ep)
     if out["applied"]:
         director.kick(ep)
     return out
@@ -1120,8 +1162,8 @@ def create_reel(req: NewReel):
     warnings: list[str] = []
     for eid, lang in zip(ids, langs):
         title = req.title.strip() + (f" · {lang.title()}" if len(langs) > 1 else "")
-        data = {"format": 1, "craft_version": _craft_version(), "id": eid, "title": title, "genre": genre,
-                "language": lang, "characters": [], "shots": []}
+        data = {"format": 1, "engine_rev": 2, "craft_version": _craft_version(), "id": eid, "title": title,
+                "genre": genre, "language": lang, "characters": [], "shots": []}
         warnings += [w for w in store.save_episode(data, eid) if not _empty_shots_warning(w)]
         reels.save_sidecar(eid, domain=req.domain, extras=picks)
         if req.notes.strip():

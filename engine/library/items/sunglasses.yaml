@@ -1,0 +1,12 @@
+id: sunglasses
+aliases: [shades, goggles, dark-glasses]
+family: worn
+attach: face
+views: [front, side]
+summary: dark sunglasses for one shot (the cool pose; no brand)
+params: {color: 1b1b22}
+draw:
+  shapes:
+    - {rrect: [{er: -2.1}, {er: -1.45}, {er: 4.2}, {er: 2.8}, {er: 1.0}], fill: param:color, ink: 1, each: true}
+    - {line: [[{er: -1.2}, {er: -.7}], [{er: -.4}, {er: -1.0}]], stroke: white, width: .8, each: true}
+    - {line: [[{ex: -1, er: 2.1}, {er: -.5}], [{ex: 1, er: -2.1}, {er: -.5}]], stroke: param:color, width: 1.2, view: front}

@@ -1,0 +1,497 @@
+format: 2
+id: rev1_sets
+title: every set
+series: rev1 probes
+genre: comedy
+language: hinglish
+captions: false
+characters:
+- arjun
+- bunty
+- chanakya
+- chintu
+- dadi
+- mummy
+- pappu
+- principal
+- riya
+- sir
+shots:
+- id: 01_bunty
+  speaker: bunty
+  dialogue: Chalo yahan se.
+  size: wide
+  cast:
+  - who: bunty
+    mood: happy
+    held: phone
+  - who: chintu
+    mood: confused
+  min_seconds: 1.0
+  location: abandoned_house
+- id: 02_riya
+  speaker: riya
+  dialogue: Chalo yahan se.
+  size: medium
+  cast:
+  - who: riya
+    mood: happy
+    held: report-card
+  - who: principal
+    mood: confused
+  min_seconds: 1.0
+  location: ashram
+  angle: high
+- id: 03_sir
+  speaker: sir
+  dialogue: Chalo yahan se.
+  size: full
+  cast:
+  - who: sir
+    mood: happy
+    held: paper
+  - who: chanakya
+    mood: confused
+  min_seconds: 1.0
+  location: building_entrance
+- id: 04_mummy
+  speaker: mummy
+  dialogue: Chalo yahan se.
+  size: wide
+  cast:
+  - who: mummy
+    mood: happy
+    held: tiffin
+  - who: arjun
+    mood: confused
+  min_seconds: 1.0
+  location: chai_tapri
+- id: 05_dadi
+  speaker: dadi
+  dialogue: Chalo yahan se.
+  size: medium
+  cast:
+  - who: dadi
+    mood: happy
+    held: note
+  - who: pappu
+    mood: confused
+  min_seconds: 1.0
+  location: classroom
+- id: 06_chintu
+  speaker: chintu
+  dialogue: Chalo yahan se.
+  size: full
+  cast:
+  - who: chintu
+    mood: happy
+    held: key
+  - who: bunty
+    mood: confused
+  min_seconds: 1.0
+  location: dark_corridor
+  angle: high
+- id: 07_principal
+  speaker: principal
+  dialogue: Chalo yahan se.
+  size: wide
+  cast:
+  - who: principal
+    mood: happy
+    held: cup
+  - who: riya
+    mood: confused
+  min_seconds: 1.0
+  location: home
+- id: 08_chanakya
+  speaker: chanakya
+  dialogue: Chalo yahan se.
+  size: medium
+  cast:
+  - who: chanakya
+    mood: happy
+    held: phone
+  - who: sir
+    mood: confused
+  min_seconds: 1.0
+  location: hospital
+- id: 09_arjun
+  speaker: arjun
+  dialogue: Chalo yahan se.
+  size: full
+  cast:
+  - who: arjun
+    mood: happy
+    held: report-card
+  - who: mummy
+    mood: confused
+  min_seconds: 1.0
+  location: jungle_clearing
+- id: 10_pappu
+  speaker: pappu
+  dialogue: Chalo yahan se.
+  size: wide
+  cast:
+  - who: pappu
+    mood: happy
+    held: paper
+  - who: dadi
+    mood: confused
+  min_seconds: 1.0
+  location: kids_room
+  angle: high
+- id: 11_bunty
+  speaker: bunty
+  dialogue: Chalo yahan se.
+  size: medium
+  cast:
+  - who: bunty
+    mood: happy
+    held: tiffin
+  - who: chintu
+    mood: confused
+  min_seconds: 1.0
+  location: metro_coach
+- id: 12_riya
+  speaker: riya
+  dialogue: Chalo yahan se.
+  size: full
+  cast:
+  - who: riya
+    mood: happy
+    held: note
+  - who: principal
+    mood: confused
+  min_seconds: 1.0
+  location: metro_platform
+- id: 13_sir
+  speaker: sir
+  dialogue: Chalo yahan se.
+  size: wide
+  cast:
+  - who: sir
+    mood: happy
+    held: key
+  - who: chanakya
+    mood: confused
+  min_seconds: 1.0
+  location: mountains
+- id: 14_mummy
+  speaker: mummy
+  dialogue: Chalo yahan se.
+  size: medium
+  cast:
+  - who: mummy
+    mood: happy
+    held: cup
+  - who: arjun
+    mood: confused
+  min_seconds: 1.0
+  location: office
+  angle: high
+- id: 15_dadi
+  speaker: dadi
+  dialogue: Chalo yahan se.
+  size: full
+  cast:
+  - who: dadi
+    mood: happy
+    held: phone
+  - who: pappu
+    mood: confused
+  min_seconds: 1.0
+  location: park
+- id: 16_chintu
+  speaker: chintu
+  dialogue: Chalo yahan se.
+  size: wide
+  cast:
+  - who: chintu
+    mood: happy
+    held: report-card
+  - who: bunty
+    mood: confused
+  min_seconds: 1.0
+  location: river_ghat
+- id: 17_principal
+  speaker: principal
+  dialogue: Chalo yahan se.
+  size: medium
+  cast:
+  - who: principal
+    mood: happy
+    held: paper
+  - who: riya
+    mood: confused
+  min_seconds: 1.0
+  location: rooftop_sunrise
+- id: 18_chanakya
+  speaker: chanakya
+  dialogue: Chalo yahan se.
+  size: full
+  cast:
+  - who: chanakya
+    mood: happy
+    held: tiffin
+  - who: sir
+    mood: confused
+  min_seconds: 1.0
+  location: street
+  angle: high
+- id: 19_arjun
+  speaker: arjun
+  dialogue: Chalo yahan se.
+  size: wide
+  cast:
+  - who: arjun
+    mood: happy
+    held: note
+  - who: mummy
+    mood: confused
+  min_seconds: 1.0
+  location: temple_courtyard
+- id: 20_pappu
+  speaker: pappu
+  dialogue: Chalo yahan se.
+  size: medium
+  cast:
+  - who: pappu
+    mood: happy
+    held: key
+  - who: dadi
+    mood: confused
+  min_seconds: 1.0
+  location: track
+- id: 21_bunty
+  speaker: bunty
+  dialogue: Chalo yahan se.
+  size: full
+  cast:
+  - who: bunty
+    mood: happy
+    held: cup
+  - who: chintu
+    mood: confused
+  min_seconds: 1.0
+  background: classroom
+- id: 22_riya
+  speaker: riya
+  dialogue: Chalo yahan se.
+  size: wide
+  cast:
+  - who: riya
+    mood: happy
+    held: phone
+  - who: principal
+    mood: confused
+  min_seconds: 1.0
+  background: burst
+  angle: high
+- id: 23_sir
+  speaker: sir
+  dialogue: Chalo yahan se.
+  size: medium
+  cast:
+  - who: sir
+    mood: happy
+    held: report-card
+  - who: chanakya
+    mood: confused
+  min_seconds: 1.0
+  background: plain
+- id: 24_mummy
+  speaker: mummy
+  dialogue: Chalo yahan se.
+  size: full
+  cast:
+  - who: mummy
+    mood: happy
+    held: paper
+  - who: arjun
+    mood: confused
+  min_seconds: 1.0
+  background: gradient
+- id: 25_dadi
+  speaker: dadi
+  dialogue: Chalo yahan se.
+  size: wide
+  cast:
+  - who: dadi
+    mood: happy
+    held: tiffin
+  - who: pappu
+    mood: confused
+  min_seconds: 1.0
+  background: phone-bg
+- id: 26_chintu
+  speaker: chintu
+  dialogue: Chalo yahan se.
+  size: medium
+  cast:
+  - who: chintu
+    mood: happy
+    held: note
+  - who: bunty
+    mood: confused
+  min_seconds: 1.0
+  background: street
+  angle: high
+- id: 27_principal
+  speaker: principal
+  dialogue: Chalo yahan se.
+  size: full
+  cast:
+  - who: principal
+    mood: happy
+    held: key
+  - who: riya
+    mood: confused
+  min_seconds: 1.0
+  background: home
+- id: 28_chanakya
+  speaker: chanakya
+  dialogue: Chalo yahan se.
+  size: wide
+  cast:
+  - who: chanakya
+    mood: happy
+    held: cup
+  - who: sir
+    mood: confused
+  min_seconds: 1.0
+  background: office
+- id: 29_arjun
+  speaker: arjun
+  dialogue: Chalo yahan se.
+  size: medium
+  cast:
+  - who: arjun
+    mood: happy
+    held: phone
+  - who: mummy
+    mood: confused
+  min_seconds: 1.0
+  background: night-room
+- id: 30_pappu
+  speaker: pappu
+  dialogue: Chalo yahan se.
+  size: full
+  cast:
+  - who: pappu
+    mood: happy
+    held: report-card
+  - who: dadi
+    mood: confused
+  min_seconds: 1.0
+  background: forest
+  angle: high
+- id: 31_bunty
+  speaker: bunty
+  dialogue: Chalo yahan se.
+  size: wide
+  cast:
+  - who: bunty
+    mood: happy
+    held: paper
+  - who: chintu
+    mood: confused
+  min_seconds: 1.0
+  background: temple
+- id: 32_riya
+  speaker: riya
+  dialogue: Chalo yahan se.
+  size: medium
+  cast:
+  - who: riya
+    mood: happy
+    held: tiffin
+  - who: principal
+    mood: confused
+  min_seconds: 1.0
+  background: stage
+- id: 33_sir
+  speaker: sir
+  dialogue: Chalo yahan se.
+  size: full
+  cast:
+  - who: sir
+    mood: happy
+    held: note
+  - who: chanakya
+    mood: confused
+  min_seconds: 1.0
+  background: dark-corridor
+- id: 34_mummy
+  speaker: mummy
+  dialogue: Chalo yahan se.
+  size: wide
+  cast:
+  - who: mummy
+    mood: happy
+    held: key
+  - who: arjun
+    mood: confused
+  min_seconds: 1.0
+  background: abandoned-house
+  angle: high
+- id: 35_dadi
+  speaker: dadi
+  dialogue: Chalo yahan se.
+  size: medium
+  cast:
+  - who: dadi
+    mood: happy
+    held: cup
+  - who: pappu
+    mood: confused
+  min_seconds: 1.0
+  background: rooftop-sunrise
+- id: 36_chintu
+  speaker: chintu
+  dialogue: Chalo yahan se.
+  size: full
+  cast:
+  - who: chintu
+    mood: happy
+    held: phone
+  - who: bunty
+    mood: confused
+  min_seconds: 1.0
+  background: track
+- id: 37_principal
+  speaker: principal
+  dialogue: Chalo yahan se.
+  size: wide
+  cast:
+  - who: principal
+    mood: happy
+    held: report-card
+  - who: riya
+    mood: confused
+  min_seconds: 1.0
+  background: gym
+- id: 38_chanakya
+  speaker: chanakya
+  dialogue: Chalo yahan se.
+  size: medium
+  cast:
+  - who: chanakya
+    mood: happy
+    held: paper
+  - who: sir
+    mood: confused
+  min_seconds: 1.0
+  background: mountains
+  angle: high
+- id: 39_arjun
+  speaker: arjun
+  dialogue: Chalo yahan se.
+  size: full
+  cast:
+  - who: arjun
+    mood: happy
+    held: tiffin
+  - who: mummy
+    mood: confused
+  min_seconds: 1.0
+  background: sky

@@ -1,0 +1,11 @@
+id: cup
+aliases: [kulhad, chai, tea-cup]
+family: held
+summary: a kulhad (clay cup) of chai with steam
+legacy: true
+sort: 70
+hold: [0, -1.0]
+box: [-1.0, -1.1, 1.0, 1.0]
+grips2: [[-1.12, .05], [1.12, .05]]
+physics: {shape: box, w: 1.8, h: 1.7, density: 1.0, bounce: .15, friction: .7, material: clay, order: 6}
+draw: {code: cup}

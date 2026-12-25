@@ -1,0 +1,20 @@
+id: spatula
+aliases: [palta, karchi, turner, flipper]
+family: held
+summary: "a steel spatula (palta) for stirring and flipping; pair it with the frying pan; `gesture: fist` raises it"
+sort: 331
+hold: [0, 2.4]
+strike: true
+box: [-.75, -3.3, .75, 3.6]
+grips2: [[-.35, -2.4], [.35, -2.4]]
+params: {color: c4c9d0, handle: 2a2a33}
+physics: {shape: box, w: 1.4, h: 6.9, density: 1.2, bounce: .3, friction: .6, material: metal, order: 49}
+draw:
+  shapes:
+    - {line: [[0, 1.6], [0, -1.4]], stroke: ink, width: 1.9}
+    - {line: [[0, 1.6], [0, -1.4]], stroke: param:color, width: .8}
+    - {rrect: [-.3, -3.3, .6, 2.1, .25], fill: param:handle, ink: 1}
+    - {rrect: [-.7, 1.6, 1.4, 2.0, .3], fill: param:color, ink: 1}
+    - {line: [[-.35, 2.0], [-.35, 3.2]], stroke: {of: param:color, darker: .7}, width: .5}
+    - {line: [[.0, 2.0], [.0, 3.2]], stroke: {of: param:color, darker: .7}, width: .5}
+    - {line: [[.35, 2.0], [.35, 3.2]], stroke: {of: param:color, darker: .7}, width: .5}

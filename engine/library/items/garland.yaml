@@ -1,0 +1,23 @@
+# torso frame: origin at the neck base, x along the shoulders, y down the chest. tw: torso half width; T: torso
+# length; bx: the chest's push to the facing side in a 3/4 view.
+id: garland
+aliases: [mala, haar, jaimala, marigold-garland]
+family: worn
+attach: neck
+views: [front, side]
+summary: a marigold garland round the neck (weddings, welcomes, a garlanded winner)
+params: {color: f39c12, color2: f7c948}
+draw:
+  shapes:
+    - {circle: [{tw: -.58, bx: .2}, {T: .0}, .11], fill: param:color, ink: .7}
+    - {circle: [{tw: -.52, bx: .4}, {T: .12}, .11], fill: param:color2, ink: .7}
+    - {circle: [{tw: -.44, bx: .6}, {T: .23}, .11], fill: param:color, ink: .7}
+    - {circle: [{tw: -.33, bx: .8}, {T: .32}, .11], fill: param:color2, ink: .7}
+    - {circle: [{tw: -.2, bx: .9}, {T: .38}, .11], fill: param:color, ink: .7}
+    - {circle: [{tw: .2, bx: .9}, {T: .38}, .11], fill: param:color, ink: .7}
+    - {circle: [{tw: .33, bx: .8}, {T: .32}, .11], fill: param:color2, ink: .7}
+    - {circle: [{tw: .44, bx: .6}, {T: .23}, .11], fill: param:color, ink: .7}
+    - {circle: [{tw: .52, bx: .4}, {T: .12}, .11], fill: param:color2, ink: .7}
+    - {circle: [{tw: .58, bx: .2}, {T: .0}, .11], fill: param:color, ink: .7}
+    - {circle: [{bx: 1.0}, {T: .41}, .14], fill: param:color2, ink: .7}
+    - {circle: [{bx: 1.0}, {T: .52}, .09], fill: d63a3a, ink: .6}

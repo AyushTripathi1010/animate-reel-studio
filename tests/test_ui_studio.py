@@ -137,9 +137,10 @@ def test_setup_fix_runs_failing_step(studio):
 def test_card_order_and_locked_cards(studio):
     at, _ = studio("voices")
     order = [k.split("__")[1] for k in cards(at)]
-    assert order == ["episode", "cast", "record", "process", "render", "publish"]
+    assert order == ["episode", "cast", "record", "process", "sounds", "render", "publish"]
     states = dict(k.split("__")[1:3] for k in cards(at))
     assert states["record"] == states["process"] == states["render"] == states["publish"] == "locked"
+    assert states["sounds"] in ("optional", "done")      # optional: it never blocks the flow
 
 
 def test_done_cards_fold_and_edit_opens(studio):
@@ -653,15 +654,15 @@ def test_reel_switcher_labels_are_unique():
            {"id": "part1", "title": "Class Group Disaster", "domain_label": "School comedy"},
            {"id": "x", "title": None}]
     labels = page.reel_labels(eps)
-    assert labels == {"homework": "Homework · homework · School comedy",
-                      "homework_2": "Homework · homework_2 · School comedy",
+    assert labels == {"homework": "Homework · School comedy",
+                      "homework_2": "Homework (2) · School comedy",
                       "part1": "Class Group Disaster · School comedy", "x": "x"}
     tricky = [{"id": "a", "title": "T · b"}, {"id": "b", "title": "T"}, {"id": "c", "title": "T"}]
     assert len(set(page.reel_labels(tricky).values())) == 3
     from studio_ui import dialogs as dlg
     assert dlg.unique_titles([{"id": "homework", "title": "Homework"}, {"id": "homework_2", "title": "Homework"},
                               {"id": "part1", "title": "Class"}]) == [
-        "Homework · homework", "Homework · homework_2", "Class"]
+        "Homework", "Homework (2)", "Class"]
 
 
 def test_reel_switcher_keeps_a_reel_whose_title_is_shared(studio):
@@ -695,7 +696,7 @@ def test_new_reel_dialog_creates_and_selects(studio):
     assert body["genre"] == "comedy" and body["language"] == "hinglish" and body["notes"].startswith("Bunty")
     assert at.session_state["ep_pick"] == "uno_night" and "dialog" not in at.session_state
     assert any(k.startswith("card__episode__ready__next") for k in cards(at))
-    assert "Paste the script" in html(at)
+    assert "Paste a script" in html(at)
     assert {k for k in keys(at.main) if k.startswith("tile__")} == {"tile__bunty__locked", "tile__riya__none"}
 
 
@@ -705,7 +706,12 @@ def test_new_reel_twin_for_a_two_language_domain(studio):
     at.text_input(key="nr_title").set_value("Patience").run()
     widget(at, "nr_domain").set_value("chanakya_motivation").run()
     lang = widget(at, "nr_lang")
-    assert "Hindi + English" in lang.options and lang.value == "Hindi + English"
+    # offered, never picked by itself (it makes two reels): the owner picks it on purpose
+    assert "Hindi + English (2 reels)" in lang.options and lang.value != "Hindi + English"
+    assert button(at, "nr_go").label == "Create reel"
+    lang.set_value("Hindi + English").run()
+    assert button(at, "nr_go").label == "Create 2 reels"
+    assert "makes two reels" in html(at)
     button(at, "nr_go").click().run()
     body = fake.posted[-1][1]
     assert body["languages"] == ["hindi", "english"] and "language" not in body
@@ -741,7 +747,7 @@ def test_pick_that_reconverts_lines_asks_first(studio):
     at.selectbox(key="cast_v_sir").set_value("nivedita_young").run()
     assert at.session_state["dialog"]["name"] == "voice_confirm"
     assert fake.voice_of["sir"] == "siddhant_anchor_polished"
-    assert "2 lines re-convert" in html(at)
+    assert "2 lines voiced again" in html(at)
     button(at, "vc_go").click().run()
     assert fake.voice_of["sir"] == "nivedita_young"
     assert fake.posted[-1][1].get("episode") == "demo" and not fake.posted[-1][1].get("dry_run")
@@ -758,9 +764,20 @@ def test_unlock_asks_for_confirmation(studio):
     at, fake = studio("cast")
     button(at, "cast_unlock_bunty").click().run()
     assert at.session_state["dialog"]["name"] == "unlock_confirm" and fake.chars["bunty"]["locked"]
-    assert "Autopilot turns off in: Class Group Disaster" in html(at)
+    h = html(at)
+    assert "Unlocking lets you change" in h and "the video stay as they are" in h
+    # Autopilot is off in every reel here, so the confirm does not claim it turns off
+    assert "Autopilot turns off" not in h
+    assert button(at, "uc_cancel").label == "Keep it locked"
     button(at, "uc_go").click().run()
     assert fake.chars["bunty"]["locked"] is False
+
+
+def test_unlock_confirm_names_only_reels_with_autopilot_on(studio):
+    at, fake = studio("cast")
+    fake.ap_other = {"demo": True}
+    button(at, "cast_unlock_bunty").click().run()
+    assert "Autopilot turns off in: Class Group Disaster" in html(at)
 
 
 def test_lock_for_all_reels_posts_the_lock(studio):

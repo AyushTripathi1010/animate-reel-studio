@@ -116,7 +116,25 @@ publish:
   Studio makes a clean (bleeped) and an uncensored version. In twins `beep` is per language like `text`.
 - **Hands:** a `held` item takes one hand. With `held`, use a one-hand gesture (`point`, `wave`, `facepalm`, `fist`,
   `thumbs-up`, `chin`, `scratch-head`, `salute`, `hand-on-neck`, `point-up`, `phone`); the catalog's two-hand
-  gestures hide the held item.
+  gestures hide the held item. One item in each hand: `held: {right: bottle, left: phone}`; the empty hand makes a
+  one-hand gesture, and with BOTH hands full use `gesture: none` (any other gesture hides an item; `phone` with a
+  phone is fine). The catalog's "carried in both hands" items (`broom`, `plate`, `newspaper`, `laptop`, `tray`,
+  `barbell`, ...) are held alone (`held: newspaper`). An item with states (catalog "item states") takes one as
+  `held: {item: book, state: open}` or `held: {right: {item: ring-box, state: open}, left: bouquet}`.
+- **Worn for one shot:** `wear: [headphones, sunglasses]` (catalog "worn items"); a colour as
+  `{item: cap, color: "1f6fd1"}`, the watch on the right wrist as `{item: watch, hand: right}`. Jobs: `police-cap`,
+  `nurse-cap`, `stethoscope`, `whistle`; music: `headphones`, `earphones`.
+- **Objects in the set:** `props: [{name: matka, surface: <surface of that location>, at: -0.5}]` puts a catalog
+  item on a surface the shot's location HAS (the catalog lists them: office `desk`, chai_tapri `stall`, classroom
+  `teacher_desk`): `{name: laptop, surface: desk}` in the office, `{name: kettle, surface: stall}` at the chai
+  tapri. A missing counter / desk / table / stall is replaced by another one there; a location with none (home,
+  street) draws nothing, so use `{name: mic-stand, x: 600, y: 1000}` on the floor instead. Write `surface:`,
+  never `on:`.
+- **Things that fly, fall and bounce:** `physics: {bodies: [{item: ball, x: 200, y: 300, v: [500, -600]}]}` on the
+  line or shot (catalog physics items: `ball`, `brick`, `box`, `chalk`, `debris`, `slipper`, `book` ...). A body
+  starts at `x, y` (frame 720 x 1280) or `from: <who>` (that person's hand; `release: true` lets go of what they
+  hold), flies with `v: [vx, vy]` px a second, at `at: "0.4s"`; `count: 6` makes a burst of `debris`;
+  `heads: [pappu]` lets it bounce off a head. `from` and `heads` must be in that shot.
 - **Length:** speech runs about 2.6 words a second and every line adds about half a second. For `target_seconds: T`
   write about 2 x T words of dialogue in total (20 s: about 40 words; 30 s: about 60 words, 8-12 lines). The Studio
   warns when its estimate is more than 25 % off the target.
@@ -139,6 +157,14 @@ Prop text is part of each reel, never of the character. Give it on the held item
 `text: {hindi: ["मनसा चिन्तितं कार्यं"], english: ["manasa chintitam karyam", "Plan in silence."]}` (Sanskrit first
 in the English twin is fine). A plain list means the same text in both languages. Chanakya's scroll carries the
 episode's shloka.
+
+### Phone screens, TV and family photos
+Readable phone: `size: pov, pov: {mask: phone, of: pappu, screen: {screen: incoming-call, caller: mummy, answer:
+"2.2s"}}` (catalog "screens": `on-call`, `call-ended`, `missed-calls`, `notification`, `lock-screen`, `chat` with
+`messages: [{from: me | <id>, text}]`, `payment-done`). In a hand: `held: {item: phone, screen: {...}}` (`gesture:
+phone` = at the ear); its text reads only in `size: insert`. Names come from the reel: `contacts: {mummy: {hinglish:
+Maa, hindi: "माँ"}}` at reel level, else the character's name; a name that is not a character ("Boss") is fine. Wall
+photo: `photo: [dadi, pappu, mummy]` (1-4); TV: `tv: [mummy]`. Ring, message and payment sounds are automatic.
 
 <!-- long -->
 ### Shots mode (only when you need exact control)

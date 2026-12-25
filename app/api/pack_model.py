@@ -85,6 +85,7 @@ class Ctx:
     auto_guests: dict = field(default_factory=dict)    # id -> source name
     own_chars: set = field(default_factory=set)        # catalog ids created earlier by this pack (may be updated)
     char_alias: dict = field(default_factory=dict)     # spelled id -> resolved id (cache)
+    contact_keys: set = field(default_factory=set)     # the current reel's `contacts:` keys (free contacts)
     loc_alias: dict = field(default_factory=dict)
     renamed: dict = field(default_factory=dict)        # ("location" | "prop", pack id) -> id written (12.2 R06)
     domain: str | None = None
@@ -1138,8 +1139,9 @@ def norm_image(img: dict, layer: str, lid: str, ctx: Ctx, where: str) -> dict:
         out["alpha"] = False
     else:
         out["alpha"] = True
-        plain = re.sub(r"(#?00ff00|pure|flat|chroma|key|screen|background)\W*(#?00ff00|green)\b|green\W*(screen|"
-                       r"background|chroma)", " ", prompt.lower())
+        # "pure flat #00FF00 green", "#00FF00 green", "green screen": the key colour itself, not green things
+        plain = re.sub(r"(?:(?:#?00ff00|pure|flat|plain|solid|chroma|key|screen|background)\W*)+(?:#?00ff00|green)\b"
+                       r"|green\W*(screen|background|chroma)", " ", prompt.lower())
         green = re.search(r"\b(foliage|grass|green|leaf|leaves|tree|trees|jungle|forest|bush|bushes|plant|plants|"
                           r"vine|vines|moss|branch|branches)\b", plain)
         ch = V.canon_hex(img.get("chroma")) if img.get("chroma") else None
@@ -1256,6 +1258,14 @@ def norm_piece(p: dict, ctx: Ctx, where: str, palette: dict, stand_y: int, horiz
                 ctx.add("W", "S02", f"piece '{pid}': {k} must be a number (ignored)", where)
         elif spec == "bool":
             pout[k] = as_bool(x)
+        elif spec == "item":
+            mi = ctx.voc.match("items", x, None)
+            if mi.value:
+                pout[k] = mi.value
+                if mi.how in ("synonym", "fuzzy", "contains"):
+                    ctx.add("F", "S04", f"piece '{pid}': item '{x}' -> '{mi.value}'", where, frm=x, to=mi.value)
+            else:
+                ctx.add("W", "S04", f"piece '{pid}': item '{x}' is not in the catalog (ignored)", where)
         elif isinstance(spec, str) and spec.startswith("text"):
             n = int(spec[4:])
             if is_lang_map(x):

@@ -94,7 +94,10 @@ def onsets(a, sr=SR, hop=.001, ratio=5.0, floor_db=-50.0, refractory=.03):
     fl = pk * 10 ** (floor_db / 20)
     cs = np.concatenate([[0.0], np.cumsum(e)])
     prev = np.empty(m)
-    prev[:11] = np.inf
+    # the first 10 ms compare with what came before them (silence at the very start: a sound on frame 0 of the
+    # video, a phone ringing in the hook shot, is an onset too)
+    j0 = np.arange(11)
+    prev[:11] = np.where(j0 >= 2, (cs[np.maximum(j0 - 1, 0)] - cs[0]) / np.maximum(j0 - 1, 1), 0.0)
     k = np.arange(11, m)
     prev[11:] = (cs[k - 1] - cs[k - 11]) / 10          # mean of the 10 ms ending 1 ms before
     hit = (e > fl) & (e > ratio * (prev + pk * 1e-4))

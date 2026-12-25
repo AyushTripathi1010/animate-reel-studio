@@ -12,7 +12,7 @@ import pytest
 import yaml
 
 sys.path.insert(0, os.path.dirname(__file__))
-from app_fixtures import (client, data_root, fake_workers, lock_voices, record, wait_idle,  # noqa: E402,F401
+from app_fixtures import (client, data_root, fake_workers, installed_envs, lock_voices, record, wait_idle,  # noqa: E402,F401
                           write_wav)
 
 from app.api import config, director, pipeline, records, runtime, store, tasks  # noqa: E402
@@ -276,7 +276,10 @@ def test_gpu_lock_wait_does_not_count_toward_the_timeout(tmp_path, monkeypatch):
     assert "LOADING" in msgs
 
 
-def test_relative_gpu_lock_path_works_from_another_folder():
+def test_relative_gpu_lock_path_works_from_another_folder(tmp_path, monkeypatch):
+    (tmp_path / "lab" / "tools").mkdir(parents=True)          # lab/ is local (never committed): make one
+    (tmp_path / "lab" / "tools" / "gpu_lock.py").write_text("")
+    monkeypatch.setattr(config, "PROJECT_DIR", tmp_path)
     cmd = config._gpu_lock_cmd("python3 lab/tools/gpu_lock.py")
     assert cmd[0] == "python3" and Path(cmd[1]).is_absolute() and Path(cmd[1]).name == "gpu_lock.py"
     assert config._gpu_lock_cmd("") == []
@@ -335,7 +338,7 @@ def test_put_with_renumber_refused_while_busy_writes_nothing(ready):
 
 
 # ------------------------------------------------------------------ derived whisper follows the normal voice
-def test_new_normal_voice_replaces_a_whisper_made_from_the_old_one(client, monkeypatch):
+def test_new_normal_voice_replaces_a_whisper_made_from_the_old_one(client, monkeypatch, installed_envs):
     c = client
     root = c.root
     write_wav(root / "voices" / "bunty.wav", freq=300)

@@ -47,7 +47,7 @@ DEFAULT_DIRECTION = {
 }
 PUNCH_BEATS = ("punchline", "scare")
 PEAK_BEATS = ("climax", "cliffhanger", "punchline", "scare", "gag", "fact", "turn")
-READABLE_TEXT = ("caption", "insert", "fx", "prop", "hook")
+READABLE_TEXT = ("caption", "insert", "fx", "prop", "hook", "screen")
 
 # §17 items that later stages automate (id, question, stage); S17 automated the last two
 PENDING = []
@@ -94,9 +94,10 @@ def direction_settings(preset):
 
 
 # ------------------------------------------------------------------ telemetry without rendering
-def dry_telemetry(episode, root=ROOT, durs=None, fps=None, resolution=None):
+def dry_telemetry(episode, root=ROOT, durs=None, fps=None, resolution=None, only=None):
     """Telemetry from the scene code without drawing pixels. durs: shot lengths (s); default = preview lengths
-    (dialogue length estimate), as used for previews before any audio exists."""
+    (dialogue length estimate), as used for previews before any audio exists. only: shot indexes to run (the
+    others are framed as part of the episode but their frames are skipped; frame numbers stay the episode's)."""
     from . import render, shots as shots_mod
     R = render.prepare(episode, root, fps, resolution)
     spec = R["out"]
@@ -107,6 +108,9 @@ def dry_telemetry(episode, root=ROOT, durs=None, fps=None, resolution=None):
     surf = cairo.ImageSurface(cairo.FORMAT_A8, 1, 1)
     n = 0
     for i, d in enumerate(durs):
+        if only is not None and i not in only:
+            n += int(round(d * spec.fps))
+            continue
         for f in range(int(round(d * spec.fps))):
             t = f / spec.fps
             c = cairo.Context(surf)
@@ -245,23 +249,32 @@ def check_contact(tel, ds):
     n = len(rep["handshake"]) + len(rep["give"]) + len(rep["hug"]) + len(rep["sit_stand"])
     sm = rep["summary"]
     lm = rep["limbs"]
-    lmd = f"limbs: {lm['checks']} elbow / hand checks, {len(lm['hits'])} intrusion run(s) into a face or torso"
+    mo = rep["mouth"]
+    lmd = (f"limbs: {lm['checks']} elbow / hand checks, {len(lm['hits'])} intrusion run(s) into a face or torso; "
+           f"mouths: {mo['checks']} talking-mouth / held-item checks, {len(mo['fail'])} run(s) of an item over the "
+           f"mouth")
+    if mo.get("advisory"):
+        # engine_rev 1 (engine/compat.py): an older reel keeps its old hold; `engine_rev: 2` keeps items under it
+        lmd += " (engine_rev 1 reel: advisory; `engine_rev: 2` holds items under the mouth)"
+        mo = dict(mo, fail=[])
     if not n and not rep["held"]["grips"]:
-        if not lm["pass"]:
-            return _item("contact", title, "fail", {"actions": 0, "limb_hits": len(lm["hits"])}, lmd,
-                         lm["fail"][:10])
+        if not lm["pass"] or not mo["pass"]:
+            return _item("contact", title, "fail", {"actions": 0, "limb_hits": len(lm["hits"]),
+                                                    "mouth_hits": len(mo["fail"])}, lmd,
+                         lm["fail"][:10] + mo["fail"][:5])
         return _item("contact", title, "info", {"actions": 0, "limb_checks": lm["checks"]},
                      "no contact actions; " + lmd)
     items = [x for k in ("handshake", "give", "hug", "sit_stand") for x in rep[k] if not x["pass"]][:10]
     items += rep["held"]["fail"][:5]
     items += lm["fail"][:10]
+    items += mo["fail"][:5]
     det = (f"{n} action(s): handshake max {sm['handshake_max_dist']} px over {sm['handshake_contact_frames']} "
            f"contact frames; grips max {sm['grip_max_d']} px over {sm['grip_checks']}; both-hold frames "
            f"{sm['both_frames']}; " + lmd)
     return _item("contact", title, "pass" if rep["pass"] else "fail",
                  value={"actions": n, "handshake_max_px": sm["handshake_max_dist"], "grip_max_px": sm["grip_max_d"],
                         "both_frames": sm["both_frames"], "limb_checks": lm["checks"],
-                        "limb_hits": len(lm["hits"])}, detail=det, items=items)
+                        "limb_hits": len(lm["hits"]), "mouth_hits": len(mo["fail"])}, detail=det, items=items)
 
 
 def check_eyelines(tel, ds):
@@ -428,12 +441,15 @@ def _redrawn_locations(tel):
     return sorted(k for k, d in used.items() if d and d.get("kind") != "legacy")
 
 
+PLACED_SEEN = .6        # a placed item counts as in the picture when this share of it shows
+PLACED_FRAMES = .5      # ... on at least this share of its shot's frames
 LAYER_WIDE = {"wide", "extreme-wide", "full", "ews", "ws", "fs", "medium-wide", "mws"}
 
 
 def check_layers(tel, ds):
     """S12/S15 (G9): every shot on a library location has a drawn bg layer, its background life visibly changes at
-    least once in every second of the shot, and its must_show pieces are in the frame in wide / full shots. Unknown
+    least once in every second of the shot, its must_show pieces are in the frame in wide / full shots, and every item
+    the shot set on the location (telemetry objs kind 'placed') is in the picture on most of its frames. Unknown
     location / piece / life / prop ids and fg pieces over the face safe box are warnings (fallbacks were drawn)."""
     title = "Location, background life and foreground present"
     info = (tel.get("locations") or {})
@@ -482,6 +498,19 @@ def check_layers(tel, ds):
                     miss.append(nm)
             if miss:
                 st = "fail"; notes.append("must_show out of frame: " + ", ".join(miss))
+        # Props stage: an item the shot set on the location (the bell on the counter) is in the picture: at least
+        # PLACED_SEEN of it inside the frame, clear of the fg layer and of the faces, on most of the shot's frames
+        seen = {}
+        for fr in by_shot.get(sh["index"], []):
+            for o in fr.get("objs") or ():
+                if o.get("kind") == "placed":
+                    seen.setdefault((o["id"], o.get("on")), []).append(float(o.get("seen", 1.0)) >= PLACED_SEEN)
+        lost = [(k_, v) for k_, v in seen.items() if sum(v) < PLACED_FRAMES * len(v)]
+        if lost:
+            st = "fail"
+            notes.append("placed item not in the picture (off the frame or behind the foreground / a face): " +
+                         ", ".join(f"{i_}{' on the ' + on if on else ''} (seen on {sum(v)}/{len(v)} frames)"
+                                   for (i_, on), v in lost))
         if d.get("warnings") and st == "ok":
             st = "warn"
         notes += [f"warning: {w}" for w in (d.get("warnings") or [])[:3]]
@@ -724,6 +753,9 @@ def size_metrics(tel, sh, fr):
         bk = float((ch.get("rig") or {}).get("band_k", 1.0))     # G15: a realistic figure's smaller head
         if size in framing.BAND_SCALED and bk < 1.0:
             lo, hi = lo * bk, hi * bk
+        bkc = float((ch.get("rig") or {}).get("band_k_cu", 1.0))  # a realistic figure's held-item close-up
+        if size == "close-up" and bkc < 1.0:
+            lo, hi = lo * bkc, hi * bkc
         ok = lo - 1e-3 <= f <= hi + 1e-3
         m = {"face_h": round(f, 3)}
         note = f"face {lo:.0%}-{hi:.0%} H"

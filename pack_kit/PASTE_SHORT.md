@@ -116,7 +116,25 @@ publish:
   Studio makes a clean (bleeped) and an uncensored version. In twins `beep` is per language like `text`.
 - **Hands:** a `held` item takes one hand. With `held`, use a one-hand gesture (`point`, `wave`, `facepalm`, `fist`,
   `thumbs-up`, `chin`, `scratch-head`, `salute`, `hand-on-neck`, `point-up`, `phone`); the catalog's two-hand
-  gestures hide the held item.
+  gestures hide the held item. One item in each hand: `held: {right: bottle, left: phone}`; the empty hand makes a
+  one-hand gesture, and with BOTH hands full use `gesture: none` (any other gesture hides an item; `phone` with a
+  phone is fine). The catalog's "carried in both hands" items (`broom`, `plate`, `newspaper`, `laptop`, `tray`,
+  `barbell`, ...) are held alone (`held: newspaper`). An item with states (catalog "item states") takes one as
+  `held: {item: book, state: open}` or `held: {right: {item: ring-box, state: open}, left: bouquet}`.
+- **Worn for one shot:** `wear: [headphones, sunglasses]` (catalog "worn items"); a colour as
+  `{item: cap, color: "1f6fd1"}`, the watch on the right wrist as `{item: watch, hand: right}`. Jobs: `police-cap`,
+  `nurse-cap`, `stethoscope`, `whistle`; music: `headphones`, `earphones`.
+- **Objects in the set:** `props: [{name: matka, surface: <surface of that location>, at: -0.5}]` puts a catalog
+  item on a surface the shot's location HAS (the catalog lists them: office `desk`, chai_tapri `stall`, classroom
+  `teacher_desk`): `{name: laptop, surface: desk}` in the office, `{name: kettle, surface: stall}` at the chai
+  tapri. A missing counter / desk / table / stall is replaced by another one there; a location with none (home,
+  street) draws nothing, so use `{name: mic-stand, x: 600, y: 1000}` on the floor instead. Write `surface:`,
+  never `on:`.
+- **Things that fly, fall and bounce:** `physics: {bodies: [{item: ball, x: 200, y: 300, v: [500, -600]}]}` on the
+  line or shot (catalog physics items: `ball`, `brick`, `box`, `chalk`, `debris`, `slipper`, `book` ...). A body
+  starts at `x, y` (frame 720 x 1280) or `from: <who>` (that person's hand; `release: true` lets go of what they
+  hold), flies with `v: [vx, vy]` px a second, at `at: "0.4s"`; `count: 6` makes a burst of `debris`;
+  `heads: [pappu]` lets it bounce off a head. `from` and `heads` must be in that shot.
 - **Length:** speech runs about 2.6 words a second and every line adds about half a second. For `target_seconds: T`
   write about 2 x T words of dialogue in total (20 s: about 40 words; 30 s: about 60 words, 8-12 lines). The Studio
   warns when its estimate is more than 25 % off the target.
@@ -139,6 +157,14 @@ Prop text is part of each reel, never of the character. Give it on the held item
 `text: {hindi: ["मनसा चिन्तितं कार्यं"], english: ["manasa chintitam karyam", "Plan in silence."]}` (Sanskrit first
 in the English twin is fine). A plain list means the same text in both languages. Chanakya's scroll carries the
 episode's shloka.
+
+### Phone screens, TV and family photos
+Readable phone: `size: pov, pov: {mask: phone, of: pappu, screen: {screen: incoming-call, caller: mummy, answer:
+"2.2s"}}` (catalog "screens": `on-call`, `call-ended`, `missed-calls`, `notification`, `lock-screen`, `chat` with
+`messages: [{from: me | <id>, text}]`, `payment-done`). In a hand: `held: {item: phone, screen: {...}}` (`gesture:
+phone` = at the ear); its text reads only in `size: insert`. Names come from the reel: `contacts: {mummy: {hinglish:
+Maa, hindi: "माँ"}}` at reel level, else the character's name; a name that is not a character ("Boss") is fine. Wall
+photo: `photo: [dadi, pappu, mummy]` (1-4); TV: `tv: [mummy]`. Ring, message and payment sounds are automatic.
 
 
 ## 5. New characters (characters/<id>.yaml)
@@ -255,19 +281,19 @@ It comes at the very end of this message, after the catalog.
 
 ---
 
-# Catalog (short, version 67759e)
+# Catalog (short, version 344c3c)
 
 characters: arjun (Runner); bunty (Student); chanakya (Teacher); chintu (Kid); chudail (Ghost); dadi (Grandmother); mummy (Mother); narrator (Host); pappu (Student); principal (Principal); riya (Student); sir (Teacher); tommy (Dog)
 genres: comedy (sfx boing, boom, click, deflate, ding, heartbeat, phone-ping, pop, ring, sad-trombone, slam, soul-rise, swoosh-up, thud, whoosh); drama (sfx bell, ding, heartbeat, phone-ping, slam, sting, thud, whoosh); facts (sfx click, ding, pop, riser, swoosh-up, thud, whoosh); horror (sfx bell, boom, creak, ding, glitch, heartbeat, phone-ping, riser, slam, sting, thud, thunder, whisper, whoosh, wind); kids (sfx boing, ding, phone-ping, pop, slide-down, sparkle, thud, whoosh); motivational (sfx boom, ding, footsteps, heartbeat, impact, riser, sparkle, thud, whoosh); mythology (sfx bell, boom, conch, ding, sting, thud, whoosh); romance (sfx ding, heartbeat, phone-ping, pop, sparkle, thud, whoosh); thriller (sfx boom, ding, glitch, heartbeat, hit, phone-ping, riser, slam, thud, tick, whoosh)
 domains: chanakya_motivation, family, horror, office_friends, school_comedy
-locations: abandoned-house, abandoned_house, ashram, building_entrance, burst, chai_tapri, classroom, dark-corridor, dark_corridor, forest, gradient, gym, home, hospital, jungle_clearing, kids_room, metro_coach, metro_platform, mountains, night-room, office, park, phone-bg, plain, river_ghat, rooftop-sunrise, rooftop_sunrise, sky, stage, street, temple, temple_courtyard, track, riverside_ghat*
+locations: abandoned-house, abandoned_house, ashram, building_entrance, burst, chai_tapri, classroom, dark-corridor, dark_corridor, forest, gradient, gym, home, hospital, hotel_reception, jungle_clearing, kids_room, metro_coach, metro_platform, mountains, night-room, office, park, phone-bg, plain, river_ghat, rooftop-sunrise, rooftop_sunrise, sky, stage, street, temple, temple_courtyard, track, riverside_ghat*
 emotions: idle, happy, angry, scared, shocked, smug, sad, cry, love, determined, confused, suspicious, evil, laugh, embarrassed, secretive, dead, calm, gentle, smile, knowing, stern, meditative, grin, shock, thinking, shy
-gestures: none, point, point-up, hands-up, wave, facepalm, fist, shrug, thumbs-up, phone, texting, namaste, pray, clap, snatch, chin, akimbo, salute, cower, belly, arms-crossed, scratch-head, hand-on-neck, open-arms, hold, hands-low, hold-rail, hand-on-hip, abhaya, gyan, dhyana, scroll-read, explain
+gestures: none, point, point-up, hands-up, wave, facepalm, fist, shrug, thumbs-up, phone, texting, namaste, pray, clap, snatch, chin, akimbo, salute, cower, belly, arms-crossed, scratch-head, hand-on-neck, open-arms, hold, hands-low, hold-rail, hand-on-hip, abhaya, gyan, dhyana, scroll-read, explain, hold-ears, raise-hand
 sizes: wide, full, medium, close-up, ecu, insert, two-shot, ots, pov, split
 angles: eye, low, high, dutch, top
 cameras: static, push-in, pull-out, pan-left, pan-right, shake, zoom-punch, slow-zoom, slow-push, punch-in, snap-zoom-out, pan, whip-pan, track
 transitions: cut, whoosh-cut, flash, fade-black, glitch, iris, whip-pan, match-cut, object-wipe, smash-cut, sound-lead
-held: phone, report-card, paper, tiffin, note, key, cup
+held: phone, report-card, paper, tiffin, note, key, cup, bottle, steel-bottle, glass, mic, broom, cricket-bat, plate, ruler, belan, tv-remote, newspaper, notebook, pen, laptop, tray, kettle, lathi, dumbbell, barbell, umbrella, bouquet, ring-box, baby-bottle, frying-pan, spatula, suitcase, slipper, book
 chairs: plastic, stool, wooden, seat, stone
 actions: give, handshake, hug, sit, stand
 positions: center, left, right, far-left, far-right, front, back, back-left, back-right
@@ -284,15 +310,19 @@ bottoms: jeans, trousers, shorts, pyjama, track, skirt, saree, none, dhoti
 shoes: sneakers, formal, sandals, running, school, none, toe-ring
 accessories: glasses, round-glasses, sunglasses, moustache, beard, bindi, earrings, nose-ring, cap, tie, necklace, dupatta, tilak, lanyard, collar, tripundra, hoops, rudraksha, armbands, bracelets, janeu
 ambience: classroom, office, home, street, metro, train, station, market, forest, jungle, temple, ashram, river, rain, night, wind, crowd, cafe, hospital, rooftop, drone
-two_handed: akimbo, arms-crossed, belly, clap, cower, hands-low, hands-up, namaste, open-arms, pray, shrug, snatch, texting
+two_handed: akimbo, arms-crossed, belly, clap, cower, dhyana, gyan, hands-low, hands-up, hold-ears, namaste, open-arms, pray, scroll-read, shrug, snatch
 background_people: generic, office, students, commuters, devotees
 colours: quoted hex "rrggbb" or red, dark-red, maroon, orange, saffron, yellow, gold, mustard, green, dark-green, olive, teal, cyan, sky-blue, blue, navy, purple, lavender, pink, magenta, brown, tan, beige, cream, white, grey, light-grey, dark-grey, charcoal, black
 life: birds, blink, clock_tick, crowd_bob, dust, fan_spin, fireflies, flame, flicker, leaves, passerby, rain, shake, smoke, steam, students, sway, water_flow, window_scroll
-pieces: arch, bed, bench(seat), bin, board, building, bush, cabinet, calendar, ceiling, chair(seat), clock, cloud, cobweb, cooler, counter, crowd, cupboard, curtain, debris, desk, display, door, fan, fence, fire, floor, flowers, frame, grass, ground, handrail, hills, hut, lamp, light_patch, map, marker, mat(seat), monitor, moon, mountains, path, pillar, plant, pole, poster, pot, printer, railing, rock(seat), roof, seat_row(seat), shelf, shrine, sign, sky, sofa(seat), stairs, stall, sun, table, tree, tulsi, tv, vehicle, wall, water, well, window, wires
+pieces: arch, bed, bench(seat), bin, board, building, bush, cabinet, calendar, ceiling, chair(seat), clock, cloud, cobweb, cooler, counter, crowd, cupboard, curtain, debris, desk, display, door, fan, fence, fire, floor, flowers, frame, grass, ground, handrail, hills, hut, item, lamp, light_patch, map, marker, mat(seat), monitor, moon, mountains, path, pillar, plant, pole, poster, pot, printer, railing, rock(seat), roof, seat_row(seat), shelf, shrine, sign, sky, sofa(seat), stairs, stall, sun, table, tree, tulsi, tv, vehicle, wall, water, well, window, wires
 zones: back-wall, floor, ceiling, left, right, center, far-left, far-right, foreground-left, foreground-right, foreground-bottom
+clips (cast do: [<clip>, {clip, at, dur}]): barbell-press, bicep-curl, burp, chew, clap, cry-hard, dance-bhangra, dance-disco, drink, ear-squats, eat, facepalm-slap, fart, fist, gulp, hold-ears, laugh-hard, namaste, put-on-headphones, raise-hand, read, scratch-head, sing, sneeze, squat, talk-on-phone, throw-chappal, typing, wave; two-person (action: [{clip, who: [a, b], at}]): handshake, hug, push, ruler-hit, slap
+screens (pov / held phone, tv, photo): call-ended, chat, incoming-call, lock-screen, missed-calls, notification, on-call, payment-done, portrait
+held items (held: x | {right: x, left: y}): phone, report-card, paper, tiffin, note, key, cup, scroll, bottle, steel-bottle, glass, mic, broom, cricket-bat, plate, ruler, belan, tv-remote, newspaper, notebook, pen, laptop, tray, kettle, lathi, dumbbell, barbell, umbrella, bouquet, ring-box, baby-bottle, frying-pan, spatula, suitcase, slipper, book; worn (wear: [..]): backpack, cap, earphones, garland, glasses, headphones, lollipop, nurse-cap, police-cap, stethoscope, sunglasses, watch, whistle; placed only (props: [{name, surface}]): matka, mic-stand, reception-bell
+face marks (marks: [..], any mood; none = mood's own off): tears, tear-stream, sweat, blush, vein, lines, question, slap-mark, stars, zzz; back view: back: true
 voices: abhay_young, abhay_young_polished, akshat_young, anirban_anchor, anirban_sage, anirban_sage_calm, anirban_sage_en, anirban_sage_en_calm, anirban_sage_en_xling, ishwari_professional, jahnavi_professional, malini_narrator, malini_professional, nivedita_young, nivedita_young_polished, shaunak_young, siddhant_anchor, siddhant_anchor_polished, siddhant_professional, siddhant_professional_deeper, sreekar_professional, svara_pappu_original, svara_sir_original, tanushree_young, vaidehi_narrator, vaidehi_narrator_warm, vasant_sage, vasant_sage_calm, vasant_sage_en, vrinda_young
 My sounds: none yet
-planned (ok to use, fallback until the stage): gentle-smile, knowing-smirk, standing-scroll, reading-scroll, seated-stone, padmasana, scroll, cards, khadau, cat, monkey, cow, parrot, robot, alien, demon, riverside_ghat
+planned (ok to use, fallback until the stage): gentle-smile, knowing-smirk, standing-scroll, reading-scroll, seated-stone, padmasana, cards, khadau, cat, monkey, cow, parrot, robot, alien, demon, riverside_ghat
 Chanakya (`chanakya`, planned G15): emotions calm, gentle-smile, smile, knowing-smirk, stern, meditative; poses standing-scroll, reading-scroll, seated-stone, padmasana; holds a scroll whose text each reel gives per language.
 
 ---

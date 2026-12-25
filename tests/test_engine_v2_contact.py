@@ -202,12 +202,12 @@ def test_schema_accepts_the_proof_and_rejects_bad_actions():
     bad = copy.deepcopy(ep)
     bad["shots"][SHAKE]["action"] = [{"handshake": ["sir", "bunty"], "bounces": 5},
                                       {"handshake": ["sir", "pappu"]},
-                                      {"give": {"from": "sir", "to": "bunty", "item": "laptop"}},
+                                      {"give": {"from": "sir", "to": "bunty", "item": "spaceship"}},
                                       {"sit": "bunty", "chair": "throne"}]
     errs = schema.validate_episode(bad)
     assert any("bounces must be 2 or 3" in e for e in errs), errs
     assert any("'pappu' is not in the shot's cast" in e for e in errs), errs
-    assert any("unknown item 'laptop'" in e for e in errs), errs
+    assert any("unknown item 'spaceship'" in e for e in errs), errs
     assert any("chair must be one of" in e for e in errs), errs
     legacy = dict(copy.deepcopy(ep), format=1)
     assert any("action needs format: 2" in w for w in schema.episode_warnings(legacy))

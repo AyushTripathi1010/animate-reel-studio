@@ -1,0 +1,12 @@
+id: box
+aliases: [carton, parcel]
+family: thrown
+holdable: false
+summary: a taped cardboard box (physics; colour param)
+params: {color: c89b62}
+physics: {shape: box, w: 4.4, h: 3.6, density: .8, bounce: .15, friction: .8, material: wood, order: 12}
+draw:
+  shapes:
+    - {rrect: [{w: -.5}, {h: -.5}, {w: 1}, {h: 1}, .12], fill: param:color, ink: 1}
+    - {rrect: [{w: -.08}, {h: -.5}, {w: .16}, {h: 1}, 0], fill: e8d6a6}
+    - {rrect: [{w: -.5}, {h: -.5}, {w: 1}, {h: 1}, .12], stroke: ink, width: 1}

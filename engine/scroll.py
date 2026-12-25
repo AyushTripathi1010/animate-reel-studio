@@ -36,6 +36,9 @@ FONTS = {
     "latin": [("/System/Library/Fonts/Palatino.ttc", 2),
               ("/System/Library/Fonts/Supplemental/Times New Roman Bold.ttf", 0),
               ("/System/Library/Fonts/Kohinoor.ttc", 3)],
+    # Stage 0d phone / TV UI text: one sans face with Latin, digits, the rupee sign and Devanagari (no Apple UI font)
+    "ui": [("/System/Library/Fonts/Kohinoor.ttc", 2), ("/Library/Fonts/NotoSansDevanagari-Bold.ttf", 0)],
+    "ui-bold": [("/System/Library/Fonts/Kohinoor.ttc", 3), ("/Library/Fonts/NotoSansDevanagari-Bold.ttf", 0)],
 }
 PAPER = "f1e2b6"
 PAPER_D = "dcc58e"
@@ -135,14 +138,15 @@ def shape(text, key=None):
     return key, out, x, buf.glyph_infos
 
 
-def text_width(text, size):
-    key, _, adv, _ = shape(text)
+def text_width(text, size, key=None):
+    key, _, adv, _ = shape(text, key)
     return adv * size / font(key)[1]
 
 
-def text_path(c, text, x, y, size, anchor="c"):
-    """Append the outlines of `text` to c's path, baseline at y; anchor c / l / r on x. -> width."""
-    key, gl, adv, _ = shape(text)
+def text_path(c, text, x, y, size, anchor="c", key=None):
+    """Append the outlines of `text` to c's path, baseline at y; anchor c / l / r on x (key: a FONTS key, default
+    by script). -> width."""
+    key, gl, adv, _ = shape(text, key)
     k = size / font(key)[1]
     w = adv * k
     x0 = x - (w / 2 if anchor == "c" else (w if anchor == "r" else 0.0))

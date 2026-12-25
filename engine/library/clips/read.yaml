@@ -1,0 +1,24 @@
+id: read
+kind: loop
+summary: reading an open book (or notebook, paper) held in front of the chest, head down, eyes moving, a page turned
+aliases: [reading, padhna, study, read-book]
+tags: [school, home, office]
+cycle: 3.0
+item: {accept: [book, notebook, paper, report-card, note, newspaper], default: book, state: open}
+arms:
+  main:
+    - {u: 0.0, to: chest, dx: 0.12, dy: 0.42, fwd: 0.3, units: torso, hand: grip}
+    - {u: 1.0, to: chest, dx: 0.12, dy: 0.42, fwd: 0.3, units: torso, hand: grip}
+  other:
+    - {u: 0.0, to: chest, dx: 0.1, dy: 0.5, fwd: 0.3, units: torso, hand: open}
+    - {u: 0.72, to: chest, dx: 0.1, dy: 0.5, fwd: 0.3, units: torso, hand: open}
+    - {u: 0.8, to: chest, dx: -0.15, dy: 0.32, fwd: 0.3, units: torso, hand: pinch}
+    - {u: 0.9, to: chest, dx: 0.28, dy: 0.38, fwd: 0.3, units: torso, hand: pinch}
+    - {u: 1.0, to: chest, dx: 0.1, dy: 0.5, fwd: 0.3, units: torso, hand: open}
+body:
+  - {u: 0.0, hp: -0.3, tilt: 0.0}
+  - {u: 0.4, hp: -0.28, tilt: 0.04}
+  - {u: 0.7, hp: -0.3, tilt: -0.02}
+  - {u: 1.0, hp: -0.3, tilt: 0.0}
+sound:
+  - {u: 0.84, name: clip-page, synth: {type: whoosh, dur: 0.16, vol: 0.08}}

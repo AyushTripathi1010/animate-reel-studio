@@ -39,10 +39,12 @@ import math
 import cairo
 
 from . import rig, flat, eyeline
+from . import items as items_mod
 from .anim import tsec
 
 KINDS = ("give", "handshake", "hug", "sit", "stand")
 CHAIRS = ("plastic", "stool", "wooden", "seat", "stone")   # seat: the location's own seat piece (G9), no chair drawn; stone (G15): a flat rock
+REACH_OUT = .5              # a one-way reach's aimed point: at least this share of REACH out from the shoulder
 REACH = .86                 # the contact point stays inside this share of each arm's length from the rest shoulder
 GIVE_DUR = 1.2              # default give length (s); the phases scale with it
 HUG_DUR = 2.2
@@ -59,15 +61,8 @@ HS_AMP = .055               # bounce amplitude, share of the mean arm length
 
 # objects: local geometry in hand radii (origin = the point the drawing is made around): the hold offset from the
 # hand when carried at the chest (rig.draw_held), the box, and the two grip points (left, right) used in a hand-off
-ITEMS = {
-    "phone": {"hold": (0.0, -.9), "box": (-.95, -1.8, .95, 1.2), "grips": ((-1.25, -.2), (1.25, -.2))},
-    "report-card": {"hold": (0.0, -1.6), "box": (-1.75, -2.25, 1.75, 2.05), "grips": ((-1.72, -.1), (1.72, -.1))},
-    "paper": {"hold": (0.0, -1.6), "box": (-1.75, -2.25, 1.75, 2.05), "grips": ((-1.72, -.1), (1.72, -.1))},
-    "tiffin": {"hold": (0.0, -.2), "box": (-1.55, -1.55, 1.55, 3.6), "grips": ((-.42, -1.05), (.42, -1.05))},
-    "note": {"hold": (0.0, -1.0), "box": (-1.2, -.85, 1.2, .85), "grips": ((-1.4, .1), (1.4, .1))},
-    "key": {"hold": (0.0, -1.05), "box": (-.75, -1.45, .75, 1.65), "grips": ((-.55, -.85), (.55, -.85))},
-    "cup": {"hold": (0.0, -1.0), "box": (-1.0, -1.1, 1.0, 1.0), "grips": ((-1.12, .05), (1.12, .05))},
-}
+# (a view of the item registry, engine/library/items/*.yaml: every holdable item with a box and two grips)
+ITEMS = items_mod.contact_geom()
 ITEM_NAMES = list(ITEMS)
 
 # generic contact sounds (a preset's sfx block may override them by name)
@@ -130,6 +125,11 @@ def actions(shot, d):
         else:
             at = max(0.0, float(tsec(a.get("at", 0.0), d) or 0.0))
         rec = {"kind": kind, "n": n, "at": at, "sfx": a.get("sfx", True) is not False}
+        if a.get("_clip"):
+            # Stage 0b: a contact verb written as a clip (`{clip: hug, who: [a, b]}`): its contact hands hand off
+            # from the arm the character draws without them (rig._own_arms). The verb syntax (`hug: [a, b]`,
+            # `give:`) keeps the hand-off it always had, so older episodes render exactly as before
+            rec["handoff"] = True
         if kind == "give":
             v = v if isinstance(v, dict) else {}
             rec.update(a=v.get("from"), b=v.get("to"), item=str(v.get("item", a.get("item", "phone"))))
@@ -270,6 +270,8 @@ def space(out, shot, d):
     mark): too far apart to reach -> both step in symmetrically; too close (bodies overlapping) -> apart. The
     character's own resting x is kept for everyone else."""
     acts = [a for a in _acts(shot, d) if a["kind"] in ("give", "handshake", "hug") and a.get("b")]
+    from . import clips
+    acts += clips.space_acts(shot, d)        # Stage 0b two-person clips (slap, push...): within reach too
     if not acts:
         return
     by = {}
@@ -287,12 +289,61 @@ def space(out, shot, d):
         L, Rt = (A, B) if A["root"][0] <= B["root"][0] else (B, A)
         if abs(L["root"][0] - Rt["root"][0]) < 1e-6:
             Rt["root"][0] += 1.0
+        if a.get("clip") and A.get("floor") is not None and B.get("floor") is not None and \
+                abs(A["k"] - B["k"]) < 1e-6 and abs(A["root"][1] - B["root"][1]) > 1e-6:
+            # Stage 0c: a two-person clip's pair stands on one ground line (the front one): explicit `position:`
+            # slots stand a short partner's feet further back (its face at the slot height), and a slap or a ruler
+            # aimed across two depths misses (no hop for a kid, the hand short of the cheek)
+            gy = max(A["root"][1], B["root"][1])
+            for st in (A, B):
+                dy_ = gy - st["root"][1]
+                if dy_:
+                    st["root"][1] = gy
+                    if st.get("face") is not None:
+                        st["face"] = (st["face"][0], st["face"][1] + dy_)
         fl = HUG_F if a["kind"] == "hug" else FACE_F
         CL, CR = L["C"], Rt["C"]
         kL, kR = L["k"], Rt["k"]
         fL = _front(CL, fl, 1) * kL                     # design units from the root to the chest front
         fR = -_front(CR, -fl, -1) * kR
-        if a["kind"] == "hug":
+        if a["kind"] == "reach":
+            # Stage 0b one-way reach (clips.space_acts): the actor's hand reaches the partner's aimed point (a
+            # cheek, a palm, the chest) inside REACH of its arm, the two bodies never overlapping; where both cannot
+            # hold (a tall actor and a small partner), the bodies stay apart and the arm stretches what it can
+            from . import clips
+            Ac, Bc = (A, B)
+            fa = fl if Ac is L else -fl
+            _, JA = rest_J(Ac["C"], fa)
+            _, JB = rest_J(Bc["C"], -fa)
+            sgA = 1.0 if Ac is L else -1.0                       # the partner's side, seen from the actor
+            shA = (max if Ac is L else min)(JA["sh"]["R"][0], JA["sh"]["L"][0])
+            shAy = JA["sh"]["R"][1]
+            key = a["key"]
+            armB = "R" if (JB["sh"]["R"][0] - JB["sh"]["L"][0]) * -sgA > 0 else "L"
+            pB = clips.anchor(Bc["C"], JB, key["partner"], armB, -sgA)
+            if a.get("pkey"):
+                pB = clips.resolve_pt(Bc["C"], JB, a["pkey"], armB, -sgA)     # the partner's hand held out
+            UB = clips._unit(Bc["C"], key["units"])
+            bx, by = pB[0] - sgA * key["dx"] * UB, pB[1] + key["dy"] * UB
+            kA, kB = Ac["k"], Bc["k"]
+            bxk, byk = bx * kB, by * kB
+            if a.get("item") and key.get("strike") is not None:
+                # Stage 0c: a held item strikes the point (a ruler on the palm): the hand is aimed the item's
+                # length back along the key's rotation (clips.strike_offset), and that is what must be in reach
+                so = clips.strike_offset(Ac["C"], a["item"], key["strike"], key["rot"], sgA)
+                if so is not None:
+                    bxk, byk = bxk - so[0] * kA, byk - so[1] * kA
+            r = (Ac["C"]["upper"] + Ac["C"]["fore"]) * kA * REACH
+            dy = (Bc["root"][1] + byk) - (Ac["root"][1] + shAy * kA)
+            dxr = math.sqrt(max(r * r - dy * dy, 0.0))
+            # horizontal shoulder -> point distance = gap - sgA x shA x kA + sgA x bx x kB (gap along sgA)
+            gmax = dxr + sgA * shA * kA - sgA * bxk
+            gmin = fL + fR + 6 * (kL + kR)
+            # G15: the aimed point lies out in front of the actor's shoulder (REACH_OUT of the reach), not on it
+            # or behind it: a hit aimed at the shoulder folds the arm across the chest, and a target sliding past
+            # the shoulder (a palm snatched back) swings the elbow round (within the reach: gmax still wins)
+            gmin = max(gmin, min(gmax, REACH_OUT * r + sgA * shA * kA - sgA * bxk))
+        elif a["kind"] == "hug":
             # they stand a short step apart facing each other; leaning in closes the rest (contact.apply)
             gmin = fL + fR + 4 * (kL + kR)
             gmax = fL + fR + 34 * (kL + kR)
@@ -324,7 +375,10 @@ def space(out, shot, d):
             gmax = min(gmax, dxc + span + shL_far - shR_far)
             gmin = min(gmin, gmax * .95)
         gap = Rt["root"][0] - L["root"][0]
-        want = min(max(gap, gmin), gmax) if gmin <= gmax else (gmin + gmax) / 2
+        if a["kind"] == "reach":
+            want = min(max(gap, gmin), gmax) if gmin <= gmax else gmin
+        else:
+            want = min(max(gap, gmin), gmax) if gmin <= gmax else (gmin + gmax) / 2
         if abs(want - gap) < 1e-6:
             continue
         mv = (want - gap) / 2
@@ -339,7 +393,7 @@ def space(out, shot, d):
 # ------------------------------------------------------------------ per-frame state
 def _clear(st):
     for k in ("hand_to", "ext_grip", "act_gesture", "act_sit", "lean_add", "contact_layers", "_contact", "_hug",
-              "chair"):
+              "chair", "_handoff"):
         st.pop(k, None)
     if "_cc0" in st:                              # crouch as placed (contact actions bend knees per frame)
         for k, v in zip(("crouch", "stance_crouch"), st["_cc0"]):
@@ -376,39 +430,8 @@ FREE_IN = .25          # s: a busy free hand (open arms, akimbo...) drops to the
 
 def _arc(JA, JB, side, w):
     """G15: (hand, elbow) in rig units of an arm turning from its place in solve JA to its place in solve JB by
-    weight w (forward kinematics, as rig._blend_elbows): the upper arm turns about the shoulder and the forearm
-    about the elbow, so a supporting hand changing place travels on an arc round the shoulder and its elbow moves
-    continuously (a straight hand path from the head to the chest passes through the shoulder, where every IK bend
-    rule jumps from one side to the other). A swing of more than ~140 degrees turns outward, never across the chest."""
-    sA, eA, hA = JA["sh"][side], JA["elbow"][side], JA["hand"][side]
-    sB, eB, hB = JB["sh"][side], JB["elbow"][side], JB["hand"][side]
-    a1 = math.atan2(eA[1] - sA[1], eA[0] - sA[0])
-    b1 = math.atan2(eB[1] - sB[1], eB[0] - sB[0])
-    a2 = rig._wrap(math.atan2(hA[1] - eA[1], hA[0] - eA[0]) - a1)
-    b2 = rig._wrap(math.atan2(hB[1] - eB[1], hB[0] - eB[0]) - b1)
-    d1 = rig._wrap(b1 - a1)
-    if abs(d1) > 2.4:
-        out = -1.0 if sA[0] <= JA["P"][0] else 1.0
-        alt = d1 - math.copysign(2 * math.pi, d1)
-        if out * math.cos(a1 + alt / 2) > out * math.cos(a1 + d1 / 2):
-            d1 = alt
-    lu = _dist(sA, eA) + (_dist(sB, eB) - _dist(sA, eA)) * w
-    lf = _dist(eA, hA) + (_dist(eB, hB) - _dist(eA, hA)) * w
-    sh = _lerp(sA, sB, w)
-    u1 = a1 + d1 * w
-    E = (sh[0] + lu * math.cos(u1), sh[1] + lu * math.sin(u1))
-    if a2 * b2 < 0 and abs(a2) > .05 and abs(b2) > .05:
-        # G15 retry 2: the elbow bends to the other side at the end (the bend sides of the two poses differ): the
-        # forearm swivels about the upper arm through the camera (its part along the upper arm and its part across
-        # it blend straight; the forearm is drawn shorter on the way, rig.arm_ik's swivel), never sweeping through
-        # straight in the picture plane (a fist punched out at arm's length mid-move, into a neighbour's face)
-        fA, fB = _dist(eA, hA), _dist(eB, hB)
-        al = fA * math.cos(a2) + (fB * math.cos(b2) - fA * math.cos(a2)) * w
-        pe = fA * math.sin(a2) + (fB * math.sin(b2) - fA * math.sin(a2)) * w
-        ca, sa = math.cos(u1), math.sin(u1)
-        return (E[0] + al * ca - pe * sa, E[1] + al * sa + pe * ca), E
-    u2 = a2 + (b2 - a2) * w
-    return (E[0] + lf * math.cos(u1 + u2), E[1] + lf * math.sin(u1 + u2)), E
+    weight w (rig.arm_arc: forward kinematics, a swing of more than ~140 degrees turns outward)."""
+    return rig.arm_arc(JA, JB, side, w)
 
 
 def _free_hand(st, side, pose, J, M, u, dur):
@@ -438,23 +461,34 @@ def apply(out, shot, t, d, R=None, framed=False):
     calls it again once every character has its own design -> frame matrix st["_M"] (framed=True), so contact
     points are exact on screen. Idempotent: it clears its own keys first."""
     mark_matrices(out, framed)
-    rel = None
+    rel = []
     if isinstance(shot.get("physics"), dict):
         from . import physics       # G12: a physics body with `release: true` takes the held object at its time
-        rel = physics.releases(shot)
+        rel = physics.release_list(shot)
     for st in out:
         _keep_crouch(st)
         _clear(st)
-        item = (st.get("entry") or {}).get("held")
-        if item and rel and st["who"] in rel:
-            from .anim import tsec
+        e_ = st.get("entry") or {}
+        item = e_.get("held")
+        sides = dict(e_["_held_sides"]) if e_.get("_held_sides") else {}     # one item per hand (engine/items.py)
+        for who_, at_, body_item, hand_ in rel:
+            if who_ != st["who"]:
+                continue
             try:
-                if t >= (tsec(rel[st["who"]], d) or 0.0) - 1e-9:
-                    item = None
+                gone = t >= (tsec(at_, d) or 0.0) - 1e-9
             except (TypeError, ValueError):
-                pass
+                gone = False
+            if gone:
+                item, sides = _let_go(item, sides, body_item, hand_)
+        st.pop("held_sides", None)
         if item:
             st["held_item"] = str(item)
+        if sides:
+            st["held_sides"] = sides
+        if e_.get("_worn"):
+            st["worn"] = list(e_["_worn"])
+        if e_.get("_held_params"):
+            st["item_params"] = dict(e_["_held_params"])
     acts = _acts(shot, d)
     by = {}
     for st in out:
@@ -478,12 +512,18 @@ def apply(out, shot, t, d, R=None, framed=False):
             s = _hug(a, A, B, t, Mf)
         else:
             s = _sit(a, A, t, d, acts)
+        if a.get("handoff"):
+            for st_ in (A, B):
+                if st_ is not None and st_.get("hand_to"):
+                    st_["_handoff"] = True       # (rig.make_pose own_to: the clip syntax's contact hand-off)
         if s is not None:
             states.append(s)
     for st in out:
         st["_contact"] = states
         if st.get("act_sit") and not st.get("chair"):
             seated_chair(st)
+    from . import clips
+    clips.apply(out, shot, t, d, R, framed)      # Stage 0b action clips (after the contact verbs: they own arms)
     return states
 
 
@@ -503,7 +543,36 @@ def look_windows(shot, who, d):
             t1 = min(d, a["at"] + a["dur"] + LOOK_OUT)
             if t1 > t0:
                 out.append((t0, t1, other))
+    from . import clips
+    out += clips.look_windows(shot, who, d)      # Stage 0b two-person clips
     return out
+
+
+def _same_item(a, b):
+    """Two item names are the same registry item (ids, aliases and typos resolved: engine/items.py)."""
+    if a is None or b is None:
+        return False
+    if str(a) == str(b):
+        return True
+    ra, rb = items_mod.resolve(str(a))[0], items_mod.resolve(str(b))[0]
+    return ra is not None and ra == rb
+
+
+def _let_go(item, sides, body_item, hand):
+    """A physics body with `release: true` takes a held object -> (held item, {side: item}) after it is thrown.
+    The single `held: x` form lets go of x (whatever the body is, as before); with one item per hand the hand
+    whose item is the body's item lets go (the body's `hand` first), else the body's `hand`, else a lone item."""
+    if not sides:
+        return None, sides
+    sides = dict(sides)
+    match = [s_ for s_ in ((hand,) if hand else ()) + ("R", "L") if s_ in sides and _same_item(sides[s_], body_item)]
+    if match:
+        sides.pop(match[0])
+    elif hand in sides:
+        sides.pop(hand)
+    elif len(sides) == 1:
+        sides.clear()
+    return item, sides
 
 
 def _keep_crouch(st):
@@ -593,25 +662,49 @@ def _give(a, A, B, t, Mf):
     u = (t - T0) / dur * GIVE_DUR          # phase clock on the 1.2 s reference timeline
     _face_partner(A, B, FACE_F, t - T0, dur, T0)
     _face_partner(B, A, FACE_F, t - T0, dur, T0)
+    # one item per hand (cast `held: {right: .., left: ..}`): the giver's hand holding the item gives it from where
+    # it hangs; a receiver with a hand map takes it in a free hand (never a second copy of the object)
+    hsA = dict(A.get("held_sides") or {})
+    sideA = next((s_ for s_ in "RL" if _same_item(hsA.get(s_), item)), None)
+    hsB = dict(B.get("held_sides") or {})
+    freeB = [s_ for s_ in "RL" if s_ not in hsB]
     if u < 0:
-        A["held_item"] = item
+        if sideA is None:
+            A["held_item"] = item
         B.pop("held_item", None) if B.get("held_item") == item else None
         return None
+    if sideA is not None:
+        A["held_sides"] = {k: v for k, v in hsA.items() if k != sideA}
+        if not A["held_sides"]:
+            A.pop("held_sides")
+
+    def _take(st_b, side):
+        if hsB and side:
+            st_b["held_sides"] = dict(hsB, **{side: item})
+        else:
+            st_b["held_item"] = item
     if u >= GIVE_DUR:
-        B["held_item"] = item
+        _take(B, freeB[0] if freeB else None)
         if A.get("held_item") == item:
             A.pop("held_item", None)
         return None
     A.pop("held_item", None) if A.get("held_item") == item else None
     B.pop("held_item", None) if B.get("held_item") == item else None
     MA, MB = Mf(A), Mf(B)
-    # pre / post states: the giver holds at the chest before, the receiver after
-    preA, JpreA = _base(A, held_item=item, act_gesture=None)
+    # pre / post states: the giver holds at the chest before, the receiver after (a hand map: where the hands hang)
+    if sideA is not None:
+        preA, JpreA = _base(A, held_item=None, act_gesture=None, held_sides=hsA)
+    else:
+        preA, JpreA = _base(A, held_item=item, act_gesture=None)
     postA, JpostA = _base(A, held_item=None, act_gesture=None)
     preB, JpreB = _base(B, held_item=None, act_gesture=None)
-    postB, JpostB = _base(B, held_item=item, act_gesture=None)
-    ga = _near(JpreA)                       # the giving hand: the one holding (the near hand of the hold pose)
-    gb = _near(JpostB)                      # the receiving hand: the one that will hold it
+    if hsB and freeB:
+        postB, JpostB = _base(B, held_item=None, act_gesture=None, held_sides=dict(hsB, **{freeB[0]: item}))
+    else:
+        postB, JpostB = _base(B, held_item=item, act_gesture=None)
+    ga = sideA or _near(JpreA)              # the giving hand: the one holding (the near hand of the hold pose)
+    gb = (freeB[0] if len(freeB) == 1 else None) if hsB else None
+    gb = gb or _near(JpostB)                # the receiving hand: the one that will hold it
     oa = "L" if ga == "R" else "R"
     ob = "L" if gb == "R" else "R"
     # the hand-off point (M-space): between the two hands' shoulders, at the shorter one's mid torso, in reach
@@ -1374,7 +1467,7 @@ def _r(p):
 
 
 # ------------------------------------------------------------------ audio
-def sfx_events(shot, d, preset=None):
+def sfx_events(shot, d, preset=None, fps=None):
     """[(t seconds into the shot, sfx name, recipe, gain)] for the shot's contact actions: a tap when the receiver
     takes the object, a pat on every handshake bounce (the first loudest), two back pats in a hug's squeeze, a plop
     when the chair takes a sitter, a creak as it lets go."""
@@ -1405,6 +1498,8 @@ def sfx_events(shot, d, preset=None):
         elif a["kind"] == "stand":
             add(a["at"] + .38 * a["dur"], "contact-creak")
         out[n0:] = [e for e in out[n0:] if 0.0 <= e[0] < d]
+    from . import clips
+    out += clips.sfx_events(shot, d, preset, fps)     # Stage 0b clip sound cues, each on its key's frame
     return out
 
 
@@ -1421,6 +1516,10 @@ def check_shot(s, cast_ids, where):
         w = f"{where} action {i + 1}"
         if not isinstance(a, dict):
             errs.append(f"{w}: must be a mapping like {{give: {{from, to, item}}, at, dur}}")
+            continue
+        if a.get("clip") is not None and not any(k in a for k in KINDS):
+            from . import clips
+            clips.check_action(w, a, cast_ids, errs, [])       # Stage 0b: a two-person clip (slap, push...)
             continue
         kinds = [k for k in KINDS if k in a]
         if len(kinds) != 1:

@@ -1,0 +1,14 @@
+id: matka
+aliases: [water-pot, ghada, clay-pot]
+family: placed
+holdable: false
+summary: a clay water pot (matka); place it on the floor or a surface piece
+place: {r: 11}
+params: {color: c06a3e}
+draw:
+  shapes:
+    - {rrect: [-1.3, -3.7, 2.6, 1.2, .35], fill: {of: param:color, darker: .85}, ink: 1}
+    - {ellipse: [0, 0, 3.2, 2.9], fill: param:color, ink: 1}
+    - {ellipse: [0, -3.7, 1.55, .35], fill: {of: param:color, darker: .7}, ink: .8}
+    - {line: [[-2.8, -.9], [2.8, -.9]], stroke: {of: param:color, darker: .78}, width: .8}
+    - {curve: [[-2.0, -1.8], [-2.6, -.4], [-2.0, 1.2]], stroke: {of: param:color, lighter: .3}, width: 1.0}

@@ -154,9 +154,33 @@ Only these folders and file types are used. Paths inside the YAML are **relative
 | `next` | no | id of the next part |
 | `loop` | no | format 2: `true` = the last frame leads into the first (checked: SSIM of the two frames); `sentence` = the same, and the last line runs on into the first ("...aur isliye" -> line 1: checked, it must not end on `.` `!` `?` or a danda); `false` = no loop. Absent: no loop, or with `craft_version: 2` the genre's `loop` default (see Craft loop) |
 | `hook` | no | format 2 with `craft_version: 2`: the hook block `{text, style, cold_open, hold}` (see Hook block). `text`: a big card in the top of the safe box from frame 0 (90 characters at most); `style`: `pov`, `question`, `stat`, `warning` or `none` (a plain card; default: the genre's `hook.text_style`); `cold_open`: a shot id (or number) that plays first; `hold`: seconds the card stays, 0.5-2.5 (default 2.5, never past shot 1). `hook: "text"` is short for `{text: "text"}`. Ignored without `craft_version: 2` |
+| `contacts` | no | format 2: how phones name people in this reel: `{mummy: {hinglish: Maa, hindi: "माँ", english: Mom}, boss_id: Boss, _by: {mummy: {pappu: Beta}}}` (default: the character's yaml `name`; see Screens and portraits) |
+| `engine_rev` | no | format 2: the engine revision the reel renders with. `2`: the current framing and holding rules (New reel and the pack importer write it for every new reel). `1`: the rules of reels made before Stage 0, so an older reel renders exactly as it did (bit for bit). Without the key a reel that uses Stage 0 syntax (per-hand `held`, newer items, `wear`, `do`, `marks`, `back`, clip verbs, screens, `contacts`, `bg: {tv, photo, place}`) renders at `2`, any other at `1`. See Engine revisions |
 | `background_people` | no | format 2: extras in the location for the whole episode (`{kind: students, count: 4}`; kinds `generic`, `office`, `students`, `commuters`, `devotees`) |
 | `description`, `notes`, `tags`, `publish` | no | free text and the publish kit (caption, hashtags); not drawn |
 | `created`, `updated` | no | written by the Studio |
+
+### Engine revisions (`engine_rev`)
+
+Reels keep the look they were made with. A format-2 reel written before Stage 0 (no `engine_rev`, none of the newer
+syntax) renders at revision 1: framed, posed and drawn exactly as on the engine it was made for (the
+`tools/golden_vs.py` gate renders every sample, the old-syntax probes in `tests/fixtures/rev1/` and the owner's reels
+on both engines and compares every frame byte for byte). Revision 2 adds the Stage 0 rules, which change the picture
+of older reels, so they apply only where the reel asks for them:
+
+- a close-up makes room for a held item beside the face (the head roll plays smaller, a realistic figure's close-up
+  band widens, the item is kept in the safe box); a medium's `hold-up` keeps the item under the mouth
+- the framing also measures each mood change's anticipation dip and overshoot peak
+- an item in the hand a one-hand gesture leaves free is carried at the waist (the chest in a medium)
+- a set no wider than the frame keeps a medium / two-shot / close-up at its size (the picture moves toward the set)
+- an arm swinging between two moods takes the shorter way round the elbow, with matching bone lengths
+- upgraded item drawings (the tiffin with clamp rods and a red grip; the old one is its `rev1:` drawing), a held
+  `scroll` string and misspelt held item names read by nearest match
+
+Write `engine_rev: 2` to give an older reel the current rules, or `engine_rev: 1` to keep a reel that uses newer
+syntax on the old rules (its newer things still draw). Format 1 ignores the key.
+
+`engine_rev` and `craft_version` are independent: `engine_rev` keeps an older reel's framing and holding rules, `craft_version` turns the craft improvements below on. A reel with neither key renders exactly as it always did; New reel and the pack importer write both.
 
 ## Craft version (improvements)
 
@@ -367,7 +391,10 @@ at `scale: 1` the head is ~170 px tall and the body reaches 640 px below the hea
 | `still` | format 1: freeze idle animation (breathing, blinking). Format 2: a hold: gestures stop, breathing, blinks and a small idle sway go on (no character is ever frozen) |
 | `listen` | format 2: `false` turns off this character's automatic listener reactions (default: a non-speaking human nods, raises brows, smiles or squints with the mouth closed while someone speaks) |
 | `z` | draw order (higher = in front). Format 2 then draws the figure whose feet are lower in front, and someone pointing at a neighbour in front of them |
-| `held` | format 2: an object held at the chest: `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup` |
+| `held` | an object held at the chest: `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup` (formats 1 and 2); format 2 also every newer item (`bottle`, `mic`, `broom`, `cricket-bat`, `plate`, `scroll`). One item per hand: `{right: bottle, left: phone}` or `{item: mic, hand: left}`. See "Items" below |
+| `wear` | format 2: items worn for this shot: `[headphones, {item: cap, color: 1f6fd1}, {item: watch, hand: right}]`. See "Items" below |
+| `marks` | format 2: comic face marks on any mood: `marks: tears`, `marks: [sweat, stars]`, `marks: [{mark: zzz, start: "1s", end: "3s"}]`; `marks: none` (or `-vein`) turns the mood's own mark off. See "Face marks and back view" below |
+| `back` | format 2: `true` draws this character from behind (back to the camera) in any shot size, standing in the scene like everyone else (no face, no marks; `facing:` may still turn it). See "Face marks and back view" below |
 | `seated` | format 2: `true` seats this character on a chair for the whole shot (a later `stand` action gets up from it) |
 | `chair` | format 2, with `seated`: `plastic` (default, red), `wooden`, `stool` |
 | `safe` | format 2: `false` lets this face leave the platform safe box (default: faces, and the hand of a key-action gesture such as `point`, `thumbs-up`, `wave` or a held object, are kept inside it) |
@@ -382,6 +409,230 @@ at `scale: 1` the head is ~170 px tall and the body reaches 640 px below the hea
 Format 2 (`format: 2`) draws the full-body v2 rigs and accepts more moods (`happy`, `shocked`, `confused`,
 `suspicious`, `embarrassed`, ...) and gestures (`cower`, `belly`, `arms-crossed`, `scratch-head`,
 `hand-on-neck`, `open-arms`, `hold`). Format-1 episodes keep the list in Allowed values.
+
+## Items: held, worn, thrown and placed (format 2)
+
+Every object comes from one registry, `engine/library/items/<id>.yaml` (one small file per item; the list is in
+Allowed values). The same name works in every place an item can go, and a misspelt name or an alias is read as the
+nearest item (`jhaadu` -> `broom`, `specs` -> `glasses`; the check names what it read).
+
+- **In a hand:** `held: bottle` (at the chest, the old way). One item per hand: `held: {right: bottle, left: phone}`
+  or `held: {item: mic, hand: left}`: each hand closes round its item wherever the gesture puts it. Right and left
+  are the character's own hands (the right hand is on the screen's left when they face the camera).
+- **Items and gestures** (the same rules for `held: x` and a hand map; the check warns whenever an item is not drawn):
+  - a one-hand gesture (`facepalm`, `chin`, `point`, `salute`, `scratch-head`, ...) is made by an EMPTY hand: with
+    `held: {left: phone}` and `gesture: facepalm` the right hand goes to the face and the phone stays in the left;
+  - `gesture: phone` is made by the hand holding a phone (it goes to the ear);
+  - both hands full + a one-hand gesture: the item in the gesturing hand (the `gesture_side` one) is not drawn while
+    the gesture plays (a gesture never carries an item onto the face);
+  - a two-hand gesture (list in Allowed values: `namaste`, `clap`, `pray`, `arms-crossed`, ...) draws no held item;
+    `texting` and `hold` hold ONE item at the chest (`texting` shows the phone);
+  - no `gesture:` with a hand map: the mood's own gesture plays only if it leaves every item in a hand, else the arms
+    stay down holding them.
+- **States and colours of one use:** write the item as a mapping: `held: {item: book, state: open}`,
+  `held: {right: {item: ring-box, state: open}, left: bouquet}`, `wear: [{item: police-cap, color: 3a5a8a}]`,
+  `props: [{name: laptop, surface: desk, state: closed}]`. The states of each item are in Allowed values ("Item
+  states"); with none given an item in a hand shows its first state (a book is closed, a chappal shows its sole, an
+  umbrella is furled) and a placed or thrown one its plain look. A misspelt state is read as the nearest one (the
+  check says so); an unknown one is dropped.
+- **Room for a held item (engine_rev 2).** A held item is measured as drawn: its registered box about the grip
+  (telemetry `objs[].box`; the mouth check reads it), and its key action (`key_box`: the safe box and the framing
+  keep it) is the grip end, from about three hand widths over the fist to one and a half under it (a tiffin's grip
+  and top tin, a broom's handle; a two-hand item: the part round its grips; a newspaper: the whole page). A medium
+  pulls back for it inside its band, the knees kept under the frame where the camera puts them (a kid's big head
+  over short legs may then lift its face to the top of the safe box); a close-up pulls back no further than its
+  band's lower edge on every frame (a mood change moves the head). Where a body has no room for an item (a kid's
+  medium and a broom, a cricket bat; a close-up of a ruler hanging under the chin) the episode check and the pack
+  importer (S12) say so and name the size that shows it: "use `size: medium`" or "use `size: full` or `size:
+  wide`". The check frames those shots exactly as the render does (a dry run of each medium / close-up with a held
+  item, the direction check's own safe-box test), so it warns when, and only when, the item would leave the safe
+  box. In a medium a held item comes up for the frame: a tall single item (a report card, a paper) up to just
+  under the lower lip, a two-hand item (a tray, a laptop, a barbell) to the chest with the elbows down, and one
+  item per hand (`held: {right: dumbbell, left: dumbbell}`) is carried in both hands at the chest (no longer at
+  the hips, under the safe box). A close-up shows a held item beside the chin, the fist high enough for the safe
+  box at the band's lower edge on every body (the principal's long arms too); an item hanging under its grip (a
+  tiffin's tins, a kettle, a belan) is measured whole, so a close-up of it is warned (use a medium). When a medium
+  still cannot fit an item, the item is framed as far into the safe box as the face and the knees allow (not
+  dropped back to the face's own placement). A close-up of one item per hand shows the near hand's item beside the chin; the
+  other hand is under the frame and its item is not drawn (the check says so: use `size: medium` to show both). A
+  newspaper (`two_hand: {read: true}`) is held up to read: its top under the lower lip, the fists at the page's
+  side edges, the elbows down. `gesture: fist` with a strike item in a close-up raises it off the side of the head
+  and over the ear where the close-up has room; a wide head fills a close-up's safe width (pappu, chintu, sir,
+  riya, principal with a chappal), so there it is held up at the ear, over the side of the head, and the check
+  says "use `size: medium` to show the raise".
+- **Long things hang from the hand** (ruler, belan, lathi, frying pan, spatula, a closed umbrella, a kettle): held at
+  one end, they hang below the grip, so at the chest they never cross the face. Items listed under "Items carried
+  at the side" (`suitcase`, `umbrella`) keep the arm down with no gesture and with `hold`, `hold-up` or `texting`
+  (those gestures are not used for them; the check says so): a suitcase hangs by its handle, `state: trolley`
+  stands its wheels on the floor whatever the body's height (only a `size: full` or `wide` shows it: a medium or
+  close-up ends above the knees and shows the handle alone, so the episode check and the pack importer say "use
+  `size: full` or `size: wide`"; the same for a suitcase or a furled umbrella carried at the side: it hangs at the
+  hip, under a medium's safe box), and `state: open` (the umbrella's `lift:` state) holds
+  the hand at the chest, the elbow down, at least a head's half-width out from the head: the shaft rises upright
+  beside the head (in the front view and in both 3/4 turns, never across the side of the head; a kid's wide head
+  too) and the canopy is over the head, tilted with the shaft. With one item per hand (`held: {right: {item:
+  umbrella, state: open}, left: phone}` and `gesture: texting`) the phone is held at the chest and the umbrella
+  stays at the side in the other hand.
+- **Held in a close-up:** a close-up has no room under the chin inside the safe box, so with `gesture: hold` /
+  `hold-up` (and a mic, cup, phone, tiffin ...) the item comes up beside the chin in the near hand, the elbow down
+  under it (never across the face), and the other hand lets go; the framing keeps the face and the item's shown
+  part in the frame; a mood change keeps it there (the arm turns the short way between the two moods' holds).
+  `gesture: fist` with a strike item raises it at the ear, upright, in the NEAR hand (a turned body's far hand
+  would be behind the head), the elbow out at its side and under the fist in every mood (a mood change never
+  swings it through the camera): the item stands clear of the face, and a long one (ruler, belan) is
+  held lower, the fist down to the jaw, so the face and the raised item fit the close-up's safe box. An item too
+  long for a close-up of that character (a lathi; a ruler for principal) stays upright at the ear and the frame
+  cuts it: the episode check warns "a close-up has no room for the raised ...: use `size: medium`". In a medium a
+  long raised item is held lower so its tip ends near the crown and leans out less; the safe-box check measures
+  the raised item itself. A detail-tier figure (`v2.detail: high`, chanakya: a small head, big hands and items)
+  holds the item under the mouth and out past the mouth corner, never over the eyes, its elbow out at its side
+  (the upper arm drawn foreshortened); its close-up with a held or raised item is framed looser, like a cartoon
+  close-up (the face band scales like the medium's, `band_k_cu` in the telemetry), so the item has room beside
+  the face. In a medium, an item held up at the chest (`hold-up`) stays under the mouth (a cartoon body: a closed
+  notebook or a remote never covers the lips while the character talks) or under the chin and the shoulders (a
+  detail-tier figure; an open book is held at its lower edge, the thumb on the spine, not the fist on the pages).
+  The direction check's Contact item fails an item over its holder's talking mouth (3+ frames in a row).
+- **Raised to hit:** `gesture: fist` with an item listed under "Items raised to hit" (`slipper`, `ruler`, `belan`,
+  `lathi`, `frying-pan`, `spatula`) raises the hand holding it beside the head, the item pointing up and out (the
+  chappal's sole faces out): mummy's chappal, the teacher's ruler. With one item per hand the hand holding the
+  chappal makes the fist and the other item stays. `hands-up` (two hands) still hides held items.
+- **The other hand:** a one-hand gesture (`point`, `facepalm`, `wave`, `chin`, ...) is made by the empty hand and
+  the held item is carried at the waist in the other hand (the elbow bent, not hanging by the hip), so a medium
+  shot keeps it in frame; in a turned body the far hand shows it in front of the torso.
+- **In both hands:** the items listed in Allowed values ("items carried in both hands": `broom`, `cricket-bat`,
+  `plate`, `newspaper`, `laptop`, `tray`, `barbell`) are carried in front of the body with each hand on its grip
+  (`held: broom`; any gesture is replaced by the carry). Two of a one-hand item: `held: {right: dumbbell, left:
+  dumbbell}`. In a hand map, `{left: broom}` is the same two-hand carry
+  (the hand is not used), and with a second item (`{right: cricket-bat, left: phone}`) the other item is not drawn.
+- **Worn:** `wear: [headphones, sunglasses, garland]` for one shot. Each item sits on one body part (head, ears,
+  face, mouth, neck, back, wrist) and follows it in every pose and view (front, 3/4, side, back) and on every body
+  (kid, old, heavy, saree, the detail tier). Colours are params: `{item: cap, color: 1f6fd1}`. The watch goes on
+  the left wrist unless `hand: right`. Mouth items sit at the mouth corner, so lip sync stays visible. Face and mouth
+  items are hidden in a back view; a bag shows on the back. Headphones' band turns with the head: seen turned or
+  in profile, its far half goes behind the head and only the near half crosses the hair.
+- **Thrown:** `physics.bodies[].item` names any item with a physics shape (see Physics items). With one item per
+  hand, `release: true` empties the hand holding that item (`from: {who: pappu, hand: left}` or `hand: left`
+  picks the hand; right / left or 0 / 1) and the body starts from that hand; the other hand keeps its item. A
+  `give` of an item in a hand map is handed over from that hand, and a receiver with a hand map takes it in the
+  free hand.
+- **Placed:** in a shot, `props: [{name: matka, surface: stall, at: -0.7}]` sets the item on ONE piece of the
+  location (`at`: -1 left end .. 1 right end of its top; `dx`, `dy` nudge it), drawn with the set so it stays on the
+  table when the camera moves. `surface:` is a piece name of that location (`desk` in the office is the desk in
+  front, not also the row of far desks) or a piece kind (`counter`, `desk`, `table`, `stall`, `bench`, `shelf`: the
+  one on the frame, in the acting plane, nearest the centre). Allowed values lists the surfaces of each location.
+  A location without the asked counter / desk / table / stall uses another of those four (the check says which:
+  `{name: reception-bell, surface: counter}` in the office stands on the desk; the `hotel_reception` location has
+  a real front-desk counter, the `counter` piece with `kind: reception`, for the bell); with no surface at all the item is
+  not drawn and the check says so, and a surface off the 720-wide frame (the building entrance's security desk)
+  is said too (seen only when the camera pans there). An item the shot sets is asked for, so the camera keeps it
+  in the picture: when a low or high angle moves the set against the cast (a medium's counter rising off the frame
+  top at a high angle, sinking behind the blurred fg plant at a low one) or a face covers it, the camera cheats the
+  whole set up or down (no figure's feet in the frame), and pans it sideways when the piece is past a side edge
+  of a narrower shot, by the least that shows the item inside the safe box (strong set lines kept off big faces
+  when that can be done; otherwise the line is left in and reported as a known tangent). A full or wide at a low /
+  high angle (feet in the frame: the set cannot move) or a cheat past its limit can still lose it: the check then
+  warns ("the reception-bell on the reception is not in the picture ...: use `size: ...` or `angle: eye`"), from a
+  dry run framed exactly as the render, and the direction check's `layers` item fails it (telemetry `objs` kind
+  `placed`: its box and `seen`, the share in the frame and clear of the fg layer and faces). `props: [{name: matka, x: 600, y: 1000, scale: 1.2}]` stands it on the floor at a
+  design point. A location can do the same with a top-level `place: [{item, surface, at}]` or a piece
+  `{piece: item, params: {item: matka, scale: 1}}`. (`surface:` is used, not `on:`: in a prop `on:` already means
+  the character a prop is attached to.)
+
+A new item is one YAML file drawn with the shape language (`engine/shapes.py`: rect, rrect, circle, ellipse, poly,
+line, curve, arc, capsule, path, text, group, and `band`: a stroke over the head that turns with it, as the
+headphones' band; colours as hex, roles or `param:<name>`), so no engine code changes.
+
+## Face marks and back view (format 2)
+
+**Face marks** are the comic marks round a face: tears, sweat, blush, the anger vein, shock lines, a question
+mark, a slap mark, dizzy stars and Zzz. A mood brings its own mark (`cry` has tears, `angry` the vein, `happy` a
+blush); the cast key `marks:` puts any mark on any mood, or takes the mood's own mark off:
+
+```yaml
+cast:
+  - {who: pappu, mood: angry, marks: tears}                  # angry AND crying
+  - {who: bunty, mood: happy, marks: [sweat, blush]}         # a nervous, shy smile
+  - {who: chintu, mood: idle, marks: [{mark: stars, start: "0.4s", end: "2s"}]}   # dizzy after a hit, then fine
+  - {who: sir, mood: angry, marks: none}                     # angry face without the red vein
+  - {who: dadi, mood: embarrassed, marks: [-sweat, zzz]}     # one of the mood's marks off, Zzz on
+```
+
+- names: `tears`, `tear-stream`, `sweat`, `blush`, `vein`, `lines`, `question`, `slap-mark`, `stars`, `zzz`
+  (all in Allowed values); Hinglish and loose names are read as the nearest mark (`aansu` -> tears, `pasina` ->
+  sweat, `gussa` -> vein, `dizzy` / `chakkar` -> stars, `neend` / `sleep` -> zzz) and the check names what it read;
+- a timed entry `{mark, start, end}` uses the time specs of props (`"1.2s"`, `"40%"`, a fraction); without times
+  the mark stays the whole shot;
+- every human draws every mark (Chanakya's detail tier too, at its own head size); the ghost draws them all; an
+  animal draws sweat, shock lines, the vein, tears, stars and Zzz;
+- an action clip's own face marks (a slap's hand print) still come with the clip; `marks:` adds to them.
+
+**Back view:** `back: true` on a cast entry draws the character from behind in any shot (full, medium,
+close-up, two-shot): the back of the head and hair, the back of the clothes, both arms; no face, no face marks,
+no lip sync. Unlike the over-the-shoulder foreground (`size: ots`), a back-view character stands in the scene
+like everyone else (its feet on the floor, its shadow, in the draw order of its depth). Use it for "silent
+girlfriend" backs, someone walking away, a person staring out of a window, washroom gags (waist-up only).
+
+```yaml
+cast:
+  - {who: riya, back: true}                                  # her back to him: the silent treatment
+  - {who: pappu, mood: sad, look: at:riya, marks: sweat}
+```
+
+Known limits: an item in the hands is hidden behind a back-view body (only a two-hand item drawn in front shows
+past it); the back view uses the front skeleton, so the character's right hand stays on the screen's left.
+
+## Screens and portraits (format 2)
+
+A screen is a small scene drawn from data (`engine/library/screens/<id>.yaml`; the list and each screen's params
+are in Allowed values; the Studio's **Props & screens** library shows each one drawn with its file's `example:`
+values, and every item and action clip too, with the exact name to write). The same screen works in four places:
+
+- **The phone the viewer reads (POV):** `size: pov, pov: {mask: phone, of: pappu, screen: {screen: incoming-call,
+  caller: mummy, answer: "2.2s"}}`. A generic modern smartphone (thin even bezel, centred punch-hole camera, no home
+  button, no logo) fills the frame; everything readable sits in the platform safe box at 56 px or more. `pov:
+  {mask: phone, style: modern}` draws the same phone with no screen; without `screen`/`style` the old POV phone
+  is kept (format-1 and golden renders are unchanged).
+- **The phone in a hand:** `held: {item: phone, screen: {...}}`. With `gesture: texting` / `hold` it is in front of
+  the chest; with `gesture: phone` it is at the ear (a lit screen edge). In a wide, full or medium shot its text is
+  drawn as grey bars (symbols only: the screen colour, the face, green and red buttons); to read it use `size:
+  insert` + `focus: {who: pappu, part: item}` (the phone, cradled from behind with no thumb across the screen,
+  fills about half the frame width, the whole phone inside the safe box) or the POV phone (the check warns).
+- **A TV:** `bg: {tv: {screen: portrait, of: [mummy]}}` (or simply `bg: {tv: [mummy]}`) on a location with a `tv`
+  piece; the piece param `screen` does the same in a location file. The camera frames it: with no `shift` it pans
+  the set (the `shift`, so the TV stays on its cabinet) to the nearest place where the TV is inside the frame and
+  clear of every figure (the home TV is off frame at rest); a static `shift` is moved at most 400 for that; an
+  animated `shift` is kept. A `cover: true` lace is folded back onto the top bezel while a screen shows.
+- **A photo frame on the wall:** `bg: {photo: [dadi, pappu, mummy, bunty]}`: 1-4 named characters, their own
+  faces (head and shoulders, eyes to the camera), in every `frame` piece of kind `photo` (`{of: [...], mood: sad}`
+  sets the mood; `{<piece name>: [...]}` picks one frame). The piece param `photo` does the same in a location file.
+  A photo the cast would cover is panned clear the same way as the TV.
+
+Screens: `incoming-call` (caller name, the caller's own face drawn from the rig or initials for a name with no
+character, pulsing rings; `answer: <time>` presses the green button and switches to `on-call`, `decline: <time>`
+the red one and switches to `call-ended`; `ring: tone | vibrate | both | silent`), `on-call` (name, a mm:ss timer
+from the shot start or `since`, `elapsed: 63` seconds already on the clock, `muted`, `speaker`, `end: <time>`),
+`call-ended` (`declined: true`, or your own `text`), `missed-calls` (`calls: [{from: mummy, count: 27, at:
+"0.5s"}]`, the count ticks up), `notification` (`title`, `text`, `app: chat | pay | mail | alarm | call | news |
+bell`, `at`, `until`), `lock-screen` (`clock`, `date`, `notes: [{title, text, app, at}]`, `photo: [ids]` wallpaper),
+`chat` (`with`, `messages: [{from: me | them | <cast id>, text, at, deleted}]`, `group: true` names each sender in
+a colour, `typing: ["0.6s", "1.0s"]` (typing dots from, until), `seen: <time>`), `payment-done` (`amount`, `to`, `status: ok | fail`, a tick
+that draws on), `portrait` (`of: [1-4 ids]`, `mood`, `bg`). Any phone screen also takes `notify: [{title, text,
+app, at, until}]` (a banner sliding down over it) and `battery`.
+
+**Names come from the reel.** A caller, sender or title that is a character id is named by the episode's
+`contacts:` (per language, and per phone owner under `_by`: Mummy's phone says "Beta" for Pappu), else by the
+character's yaml `name`; any other text is shown as written ("Boss", "Unknown"). A per-language map is read as
+the reel's language (a Hinglish reel reads `hinglish`, then `english`, then `hindi`; a Hindi reel reads `hindi`
+first), so a Hindi reel shows Devanagari names. A Hinglish or English reel never shows a character's hindi-only
+contact in Devanagari: `{riya: {hindi: "रिया दीदी"}}` reads as her yaml name "Riya" there. Text is shaped with HarfBuzz (Kohinoor: Latin, digits, the rupee
+sign and Devanagari in one face).
+
+**Sounds (automatic, original synths: never a brand's tone):** a ringtone (or `phone-buzz` for `ring: vibrate`)
+while a call rings, until it is answered or declined; a connect beep on answer; the call-end tone; a pop for each
+chat message (in / out); a ping for each notification; a chime for a payment (`pay-fail` for a failed one).
+
+Times are time specs (`"1.4s"`; a bare number 0..1 is a fraction of the shot, as everywhere). A screen name or a
+param name with a typo is read as the nearest one (the check names what it read).
 
 ## Shot sizes and angles (format 2)
 
@@ -463,6 +714,134 @@ Every verb also takes `since: "1.2s"` instead of `at` (the action started that l
 of hands after a two-shot, `size: insert` with `focus: {who: bunty, part: hand}`) and `sfx: false` (no tap, pats,
 plop or creak; a preset can redefine `contact-tap`, `contact-pat`, `contact-plop`, `contact-creak` under `sfx:`).
 Skill §8: show a handshake in a two-shot, then an insert of the hands, then faces.
+
+## Action clips (format 2)
+
+An action clip is a timed piece of acting stored as data (`engine/library/clips/<id>.yaml`): a one-off move with
+anticipation, action and settle (drink, sneeze, throw a chappal), a loop (typing, dancing, bicep curls) or a
+two-person verb (slap, hit with a ruler, push). Every clip works on every human character (kid, old, heavy, saree):
+its hand targets are measured on the character's own body (shoulder, mouth, ear, chest, the partner's cheek) in
+the character's own units, so nothing is drawn per character. Sound cues land on exact frames (the clip starts on
+a frame and a verb's hit is moved to a frame), and the `sfx:` names they use can be redefined in a preset.
+
+One-person clips go in a cast entry's `do:` list; two-person clips go in the shot's `action:` list:
+
+```yaml
+cast:
+  - who: pappu
+    do: [drink]                                     # starts at the shot start
+  - who: bunty
+    do:
+      - {clip: chew, at: "0.4s", dur: "2s"}         # a loop: dur, times: <n>, or until the shot ends
+      - {clip: sneeze, at: "2.6s"}                  # one-off clips run their own length (speed: 0.5-2 slows/speeds)
+      - {clip: wave, at: "3.4s"}                    # any gesture name plays once (anticipation, then settle)
+action:
+  - {clip: slap, who: [principal, pappu], at: "1.0s"}            # who: [first role, second role]
+  - {clip: ruler-hit, roles: {teacher: sir, student: chintu}, at: "2.2s"}
+```
+
+| key | meaning |
+|---|---|
+| `clip` | the clip id or an alias (`paani-peena`, `thappad`); a near typo is read as the nearest clip (reported) |
+| `at` | start (time spec; default 0: the shot start) |
+| `dur` | length: a loop repeats until it ends, a one-off clip is stretched to it |
+| `times` | loops only: this many cycles |
+| `speed` | 0.25-4, faster or slower |
+| `sfx` | `false`: the clip's sound cues are not played |
+| `who` / `roles` | verbs: the two characters (`who: [a, b]` in role order, or `roles: {role: id}`) |
+
+A clip that holds an item brings its own default (drink: a cup, read: a book, bicep-curl: a dumbbell, sing: a mic)
+unless the character already holds one it accepts (`held: glass` + `do: [drink]` drinks from the glass). Thrown
+items (`throw-chappal`) fly with physics; worn items (`put-on-headphones`) stay on after the clip. `handshake` and
+`hug` as clips are the contact actions above. A two-person clip keeps both people in the picture: a `medium` (or a
+shot with no size that reads as one) framed on one of the pair is drawn as the pair's two-shot, so a push, a slap
+or a ruler never lands on empty air (the camera record says `two-shot`; a `close-up` stays as written). In a
+two-shot the clip's partner is the second person framed. The older contact syntax (`hug: [a, b]`) frames as
+before. The legacy gestures `wave`, `clap`, `fist` and `scratch-head` are
+drawn from the same clip files (`cast[].gesture` is unchanged and looks exactly as before).
+
+How clips play:
+
+* **Contact.** A verb with `space: reach` (slap, ruler-hit, push) stands its two characters so the hitting hand
+  just reaches the partner's anchor (the partner's cheek, palm or chest; a palm the partner holds out at the hit
+  is measured there, not hanging), at least half its reach out in front of the shoulder, and never closer than the
+  two bodies touching. The character whose hand lands on the partner is drawn in front of the partner for the whole shot, so
+  the contact is seen (the hand never goes behind the head). The hit key (`hit:`) lies on an exact frame: the
+  contact pose, its sound and its fx (an impact star, a slap mark) are all there on that one frame. An actor too
+  short to reach the aimed point (a kid slapping a tall grown-up's cheek) hops up for the hit: it leaves the ground
+  just before the hit key, hangs on it and lands again, only as high as the point needs (at most half a leg).
+* **Elbows.** The elbow follows the hand continuously (a small 3D arm: a hand close to the body is held out in
+  front, the elbow swivels through the camera instead of flipping sides). A key's `elbow:` (`down`, `out`, `in`,
+  `up`, `back`) is the side the elbow prefers at that key. Between two keys the arm moves by rotation (the upper
+  arm turns about the shoulder, the forearm about the elbow; a swing of more than ~140 degrees goes round the
+  outside, never across the chest), so a hand dropping from the forehead swings down instead of the elbow sweeping
+  across the body. At the start and end of a clip the arm turns from and back to exactly the arm the character
+  draws without the clip (its own bend, an elbow tucked clear of a neighbour), so nothing jumps on any body.
+  Contact verbs written as clips (`{clip: hug, who: [a, b]}`, `{clip: handshake, ...}`) hand over the same way;
+  the verb syntax (`hug: [a, b]`, `handshake:`, `give:`) keeps its own hand-over, so older episodes render exactly
+  as before. The two characters of a two-person clip do not push each other's elbows aside with the clip's own
+  arms, and the partner's near elbow stays tucked at its side while the other's arm is in its space.
+* **Item turn.** A key's `rot:` (radians) turns the held item; it is interpolated as written, so the sign picks
+  the way round (ruler-hit raises the ruler with its tip turning up on the inside, `rot` negative, never across
+  the student). A `home` key may carry `rot` too (`-6.283` = a full turn: hanging again, turned on round).
+* **Played gestures.** A gesture played with `do:` (`wave`, `scratch-head`, any rig gesture) comes in on the acting
+  curve (anticipation, act, overshoot, settle) and goes back to exactly the pose it came from at its end.
+* **Face anchors on every body.** Offsets at the face (`mouth`, `nose`, `ear`) are best written in `hand_r` (the
+  character's hand size): the detail tier (Chanakya: a small head, large hands) then puts a cup rim on the lips, a mic
+  under the chin and fists beside the ears instead of over the eyes.
+
+Clip files (`engine/library/clips/<id>.yaml`) use these keys beyond the arm / body / face / sound / fx keyframes:
+
+| key | meaning |
+|---|---|
+| hand target `via: {to, dx, dy, units}` | a gesture's hand travels through this point on the way in (hold-ears: up beside the face, never across the eyes) |
+| `overshoot` | a gesture played with `do:`: how far it swings past its pose (0-0.3, default 0.08; 0: it lands exactly, e.g. hands on the ears) |
+| body channel `item_lift` | a two-hand item (barbell): 0 carried at the hips, 1 racked under the chin, 2 pressed overhead (the grips follow it) |
+| `wear: {u, item, keep, from}` | the clip puts a worn item on at `u`; with `from` the item is in the hands from that point and is carried onto the body (put-on-headphones) |
+| fx `toward: <px>` / `back: <px>` | a two-person clip's fx moved this far towards the partner / away (a slap's star on the slapped cheek) |
+| fx `part: hand` (verb) | on the hand held out towards the partner (a ruler's star on the palm) |
+| fx `part: cheek` (verb) | on the cheek turned towards the partner: the point a `to: partner:cheek` hand lands on (a slap's star on the contact) |
+| arm key `strike: <0-1>` | with `to: partner:<anchor>` and `rot`: the held item's point at this share of its length (from the grip end) lands on the partner point, not the hand; the hand stays the item's length back along `rot`, in the actor's own units (a tall teacher's ruler on a small student's palm). Contact spacing reaches for that hand point |
+| `tracks`, `roles` | two-person clips only (`kind: verb`); a one-person clip with them is warned about and puts its arms / body / face / sound / fx at the top level |
+
+<!-- CLIPS:BEGIN (generated by tools/gen_format_doc.py) -->
+| clip | kind | what it shows | item / roles | aliases |
+|---|---|---|---|---|
+| `burp` | one-off (1.4 s) | a loud burp after a meal, the chest puffs out, the mouth pops open, then an embarrassed or smug face |  | dakaar, belch, dakar |
+| `drink` | one-off (1.9 s) | raise a held cup, glass or bottle to the lips, tip the head back and gulp, then lower it with a satisfied face | cup | sip, peena, chai-peena, pee-lo, drinking |
+| `eat` | one-off (2.2 s) | pinch a bite, put it in the mouth and chew it with a happy face (food from a plate, tiffin or hand) |  | khana, khao, bite, eating, eat-hand |
+| `facepalm-slap` | one-off (1.3 s) | the hand swings up and slaps the own forehead (what did I do), the head knocked back, eyes shut |  | self-slap, forehead-slap, facepalm-hit, matha-pitna, khud-ko-thappad |
+| `fart` | one-off (1.6 s) | a sneaky fart, one knee lifts a little, a strained face then sweet relief, a green stink cloud behind (comic, nothing shown) |  | paad, gas, toot, fart-cloud |
+| `gulp` | one-off (1.1 s) | a nervous swallow when caught out, eyes wide, a sweat drop, the head bobs down with an audible gulp |  | nervous-gulp, thook-nigalna, swallow |
+| `namaste` | one-off (1.8 s) | palms pressed together at the chest with a small respectful bow, eyes softly closed, then back |  | pranam, namaskar, greet, bow |
+| `put-on-headphones` | one-off (1.6 s) | both hands lift headphones over the head and settle them on the ears, then a happy nod (they stay on) |  | headphones-on, wear-headphones, headphone-lagana, music-on |
+| `sneeze` | one-off (1.6 s) | the build-up of a sneeze (head back, aah, aah) then a big choo forward with a spray, hand at the nose |  | chheenk, chhink, achoo, sneezing |
+| `throw-chappal` | one-off (1.3 s) | wind up behind the head and hurl a chappal (or any held thing) forward, it flies off (mummy's weapon) | slipper | chappal-fenkna, throw-slipper, throw, fenko, chappal-throw |
+| `clap` | played gesture (cycle 0.349 s) | both hands clap in front of the chest, again and again |  | clapping, applause, taali |
+| `fist` | played gesture (cycle 0.39 s) | a fist pumped beside the shoulder (victory, anger); with a strike item it raises the item to hit |  | fist-pump, punch-air, mukka |
+| `hold-ears` | played gesture (cycle 1 s) | punishment pose, the arms crossed in front of the chin, each hand holding the opposite ear (kaan pakadna) |  | kaan-pakdo, ear-hold, hold-ear, sorry-ears, punishment |
+| `raise-hand` | played gesture (cycle 1 s) | one hand raised straight up, palm forward (asking to speak, "present sir", volunteering) |  | hand-up, raise, haath-uthao, present-sir, ask |
+| `scratch-head` | played gesture (cycle 0.35 s) | one hand scratches the top of the head (confused, thinking) |  | head-scratch, sir-khujana, scratch |
+| `wave` | played gesture (cycle 0.7 s) | one hand raised beside the head, waving side to side (hello / bye) |  | hello, bye, hi, wave-hand |
+| `barbell-press` | loop (cycle 2.2 s) | pressing a barbell from the chest up over the head and down again (standing press), straining at the top | barbell | bench-press, press, weightlifting, barbell-lift, overhead-press, weights |
+| `bicep-curl` | loop (cycle 1.4 s) | biceps curls with a dumbbell, the elbow pinned at the side, a strained face at the top of each curl | dumbbell | curl, dumbbell-curl, biceps, gym-curl, dumbbell |
+| `chew` | loop (cycle 0.5 s) | chewing with the mouth opening and closing, the head bobbing a little (loops until its end) |  | chewing, chabana, munch |
+| `cry-hard` | loop (cycle 1.1 s) | crying hard, streams of tears, shoulders heaving with sobs, a hand wiping the eyes |  | rona, sob, crying, bawl, ro-ro-ke |
+| `dance-bhangra` | loop (cycle 1 s) | bhangra-style dance, both arms up with hands open, shoulders bouncing, knees lifting in turn |  | bhangra, punjabi-dance, balle-balle, dance |
+| `dance-disco` | loop (cycle 1.2 s) | disco dance, one finger points up to the sky then down across the body, the other hand on the hip, hips swaying |  | disco, retro-dance, point-dance, groove |
+| `ear-squats` | loop (cycle 1.5 s) | punishment sit-ups (uthak-baithak) holding both ears with crossed arms, squatting down and up |  | uthak-baithak, sit-ups-ears, punishment-squats |
+| `laugh-hard` | loop (cycle 0.9 s) | laughing hard, doubled over with a hand on the belly, the other slapping the knee, rocking back and forth |  | hasna, lol, rofl, haha, crack-up, laugh-out-loud |
+| `read` | loop (cycle 3 s) | reading an open book (or notebook, paper) held in front of the chest, head down, eyes moving, a page turned | book | reading, padhna, study, read-book |
+| `sing` | loop (cycle 1.6 s) | singing into a hand-held mic, the free arm out with feeling, swaying to the music (karaoke, stage) | mic | singing, gaana, karaoke, sing-mic, mic-gaana |
+| `squat` | loop (cycle 1.6 s) | bodyweight squats, the hips drop deep with the arms out in front for balance, then stand up again |  | squats, baithak, sit-up-down, exercise |
+| `talk-on-phone` | loop (cycle 2.4 s) | on a phone call, the phone at the ear, the free hand explaining, nodding and shifting weight while talking | phone | phone-call, phone-pe-baat, call, phone-talk, calling |
+| `typing` | loop (cycle 0.5 s) | both hands tap a keyboard in front of the body, fingers busy, head down at the screen (office, laptop) |  | type, typing-keyboard, keyboard, likhna-computer, work-laptop |
+| `handshake` | two-person (2 s) | the contact verb handshake as a clip name (offer, hesitate, clasp, two or three bounces, release) | offerer > taker | hath-milana, shake-hands, haath-milao |
+| `hug` | two-person (2.2 s) | the contact verb hug as a clip name (lean in, arms wrap, a squeeze with two back pats, release) | a > b | gale-milna, jhappi, embrace, jaadu-ki-jhappi |
+| `push` | two-person (1.3 s) | both hands shove the partner's chest, the partner staggers back off balance | pusher > pushed | dhakka, shove, dhakka-dena, push-away |
+| `ruler-hit` | two-person (2 s) | the teacher raises a ruler and smacks the student's held-out palm, the student snatches the hand back and winces | teacher > student | ruler, ruler-maar, scale-se-maar, palm-hit, teacher-hit, cane |
+| `slap` | two-person (1.4 s) | an open-hand slap across the partner's cheek, the head snaps away with a red hand mark (slapstick) | slapper > victim | thappad, chanta, jhapad, slap-face |
+<!-- CLIPS:END -->
 
 ## Acting (format 2)
 
@@ -616,14 +995,16 @@ Manim off.
 before the frames are drawn, so every frame, preview and re-render is identical. `bodies:` items: `phone`, `paper`,
 `note`, `tiffin`, `key`, `cup`, `report-card`, `book`, `ball`, `chalk`, `slipper`, `box`, `brick`, `debris`
 (`count`, `speed`: a burst of pieces). A body starts at `x, y` (design px) or `from: <cast id>` (the hand; with
-`release: true` the character lets go of its `held` item at `at`), with `v: [vx, vy]` px/s, `spin` deg/s, `size` /
+`release: true` the character lets go of its `held` item at `at`; with `held: {right: .., left: ..}` only the hand
+holding the body's item lets go, or the body's `hand: right|left`), with `v: [vx, vy]` px/s, `spin` deg/s, `size` /
 `scale`, `bounce`, `color`, `layer` (`front`, `back`). Block keys: `floor` (default: the cast's feet), `walls`,
 `surfaces: [[x0, y0, x1, y1]]`, `heads: [cast id]` (a head the props bounce off), `gravity`, `seed`, `sound`.
 Every landing on screen makes a material sound on its frame (plastic, paper, wood, metal, stone...).
 
 **FX accents (`fx:`)**, drawn in the engine's flat style: `pow` (`text:`), `impact-star`, `dust-cloud`, `hearts`
 (short, with a life), `sweat`, `sparkles`, `rain`, `fog`, `fireflies` (ambient, the whole shot). Keys: `at` /
-`dur` / `end`, `x, y` or `of: <cast id>` + `part` (`face`, `head`, `hand`, `body`, `feet`), `scale`, `count`,
+`dur` / `end`, `x, y` or `of: <cast id>` + `part` (`face`, `head`, `hand`, `body`, `feet`, `cheek`: the cheek
+nearer the screen right, or in a two-person clip the one turned to the partner), `scale`, `count`,
 `color`, `space` (`world` moves with the camera, `screen` stays; weather is screen by default), `layer`
 (`front`, `back`, `top`). `at: impact` with `body: <physics id>` puts the accent on that body's first impact.
 `pow`, `impact-star` and `dust-cloud` make a hit / poof sound.
@@ -877,9 +1258,9 @@ Audio: Principal: "Aur Pappu... tumhari attendance kisne lagayi?" (Cold, from th
 <!-- SCHEMA:BEGIN (generated by tools/gen_format_doc.py) -->
 Every key the engine reads, set by set (any other key is reported as unknown):
 
-- **Episode (top level):** `background_people`, `captions`, `character_defs`, `characters`, `cliffhanger`, `craft_version`, `created`, `description`, `end`, `format`, `fps`, `genre`, `hook`, `id`, `language`, `loop`, `music`, `next`, `notes`, `part`, `publish`, `renderer`, `resolution`, `series`, `shots`, `sound`, `tags`, `target_seconds`, `title`, `updated`
+- **Episode (top level):** `background_people`, `captions`, `character_defs`, `characters`, `cliffhanger`, `contacts`, `craft_version`, `created`, `description`, `end`, `engine_rev`, `format`, `fps`, `genre`, `hook`, `id`, `language`, `loop`, `music`, `next`, `notes`, `part`, `publish`, `renderer`, `resolution`, `series`, `shots`, `sound`, `tags`, `target_seconds`, `title`, `updated`
 - **Shot (`shots[]`):** `action`, `angle`, `background`, `background_people`, `beat`, `beep`, `bg`, `camera`, `caption`, `captions`, `cast`, `cross`, `cut`, `dialogue`, `direction`, `effects`, `focus`, `fx`, `grade`, `id`, `insert`, `lead_in`, `light`, `location`, `min_seconds`, `music`, `notes`, `over`, `pass`, `phases`, `physics`, `pov`, `props`, `react`, `rim`, `sfx`, `shotlist`, `size`, `sound`, `speaker`, `split`, `style`, `tail`, `time`, `transition`, `type`, `zoom_punch`
-- **Cast entry (`shots[].cast[]`):** `chair`, `crouch`, `enter`, `exit`, `facing`, `flip`, `floor`, `gesture`, `gesture_side`, `ground`, `held`, `hide`, `listen`, `look`, `lotus`, `mood`, `move`, `opacity`, `pose`, `position`, `safe`, `scale`, `scroll`, `seated`, `shadow`, `show`, `still`, `talking`, `tilt`, `time_offset`, `walk`, `weight`, `who`, `x`, `y`, `z`
+- **Cast entry (`shots[].cast[]`):** `back`, `chair`, `crouch`, `do`, `enter`, `exit`, `facing`, `flip`, `floor`, `gesture`, `gesture_side`, `ground`, `held`, `hide`, `listen`, `look`, `lotus`, `marks`, `mood`, `move`, `opacity`, `pose`, `position`, `safe`, `scale`, `scroll`, `seated`, `shadow`, `show`, `still`, `talking`, `tilt`, `time_offset`, `walk`, `wear`, `weight`, `who`, `x`, `y`, `z`
 - **Group reaction (`react:`):** `at`, `except`, `gap`, `gesture`, `leader`, `mood`, `who`
 - **Walk (`cast[].walk`):** `at`, `dir`, `end`, `facing`, `from`, `lead`, `pace`, `phase`, `start`, `steps`, `to`
 - **Phase (`phases[]`):** `background`, `bg`, `camera`, `cast`, `effects`, `location`, `props`, `start`, `type`
@@ -929,7 +1310,7 @@ Every key the engine reads, set by set (any other key is reported as unknown):
 
 **Voice effects (`effects[].name`, change the line's audio):** `speaker-echo`, `phone-voice`, `reverb`, `robot-voice`
 
-**Synth sfx types (usable directly as `sfx[].name` with params):** `tone`, `slide`, `thud`, `whoosh`, `noise`, `riser`, `chord`, `heartbeat`, `beep`, `bell`, `glitch`, `wind`, `sub-drop`, `hit`, `file`
+**Synth sfx types (usable directly as `sfx[].name` with params):** `tone`, `slide`, `thud`, `whoosh`, `noise`, `riser`, `chord`, `heartbeat`, `beep`, `bell`, `glitch`, `wind`, `sub-drop`, `hit`, `buzz`, `file`
 
 **Music instruments (`music.instrument`):** `pluck`, `piano`, `pad`, `drone`, `pulse`, `none`
 
@@ -959,19 +1340,19 @@ Every key the engine reads, set by set (any other key is reported as unknown):
 
 **Caption positions (preset `captions.position`):** `top`, `middle`, `bottom`
 
-**FX accents (`fx[].id`, format 2):** `pow`, `impact-star`, `dust-cloud`, `sweat`, `rain`, `fog`, `fireflies`, `sparkles`, `hearts`
+**FX accents (`fx[].id`, format 2):** `pow`, `impact-star`, `dust-cloud`, `sweat`, `rain`, `fog`, `fireflies`, `sparkles`, `hearts`, `stink-cloud`, `spray`
 
 **Data insert kinds (`insert.kind`, format 2):** `bar_chart`, `count_up`, `scale_compare`, `timeline`
 
-**Physics items (`physics.bodies[].item`, format 2):** `phone`, `paper`, `note`, `tiffin`, `key`, `cup`, `report-card`, `book`, `ball`, `chalk`, `slipper`, `box`, `brick`, `debris`
+**Physics items (`physics.bodies[].item`, format 2):** `phone`, `paper`, `note`, `tiffin`, `key`, `cup`, `report-card`, `book`, `ball`, `chalk`, `slipper`, `box`, `brick`, `debris`, `bottle`, `mic`, `broom`, `cricket-bat`, `plate`, `ruler`, `belan`, `tv-remote`, `steel-bottle`, `glass`, `newspaper`, `notebook`, `pen`, `laptop`, `tray`, `kettle`, `lathi`, `dumbbell`, `barbell`, `umbrella`, `bouquet`, `ring-box`, `baby-bottle`, `frying-pan`, `spatula`, `suitcase`
 
 **Story beats (`beat:`, format 2):** `hook`, `setup`, `trouble`, `escalation`, `turn`, `climax`, `cliffhanger`, `recap`, `punchline`, `scare`, `reaction`, `fact`, `clue`, `gag`
 
 **Moods (`cast[].mood`, format 2; `grin`, `shock`, `thinking`, `shy` are aliases):** `idle`, `happy`, `angry`, `scared`, `shocked`, `smug`, `sad`, `cry`, `love`, `determined`, `confused`, `suspicious`, `evil`, `laugh`, `embarrassed`, `secretive`, `dead`, `calm`, `gentle`, `smile`, `knowing`, `stern`, `meditative`, `grin`, `shock`, `thinking`, `shy`
 
-**Gestures (`cast[].gesture`, format 2):** `none`, `point`, `point-up`, `hands-up`, `wave`, `facepalm`, `fist`, `shrug`, `thumbs-up`, `phone`, `texting`, `namaste`, `pray`, `clap`, `snatch`, `chin`, `akimbo`, `salute`, `cower`, `belly`, `arms-crossed`, `scratch-head`, `hand-on-neck`, `open-arms`, `hold`, `hands-low`, `hold-rail`, `hand-on-hip`, `abhaya`, `gyan`, `dhyana`, `scroll-read`, `explain`
+**Gestures (`cast[].gesture`, format 2):** `none`, `point`, `point-up`, `hands-up`, `wave`, `facepalm`, `fist`, `shrug`, `thumbs-up`, `phone`, `texting`, `namaste`, `pray`, `clap`, `snatch`, `chin`, `akimbo`, `salute`, `cower`, `belly`, `arms-crossed`, `scratch-head`, `hand-on-neck`, `open-arms`, `hold`, `hands-low`, `hold-rail`, `hand-on-hip`, `abhaya`, `gyan`, `dhyana`, `scroll-read`, `explain`, `hold-ears`, `raise-hand`
 
-**Two-hand gestures (they hide a `held` item):** `akimbo`, `arms-crossed`, `belly`, `clap`, `cower`, `hands-low`, `hands-up`, `namaste`, `open-arms`, `pray`, `shrug`, `snatch`, `texting`
+**Two-hand gestures (no `held` item is drawn while they play; `texting` and `hold` show one item):** `akimbo`, `arms-crossed`, `belly`, `clap`, `cower`, `dhyana`, `gyan`, `hands-low`, `hands-up`, `hold-ears`, `namaste`, `open-arms`, `pray`, `scroll-read`, `shrug`, `snatch`
 
 **Shot sizes (`size:`, format 2):** `wide`, `full`, `medium`, `close-up`, `ecu`, `insert`, `two-shot`, `ots`, `pov`, `split`
 
@@ -987,11 +1368,27 @@ Every key the engine reads, set by set (any other key is reported as unknown):
 
 **Camera main moves (format 2, one per shot):** `push-in`, `slow-push`, `slow-zoom`, `pull-out`, `punch-in`, `snap-zoom-out`, `zoom-punch`, `pan`, `pan-left`, `pan-right`, `track`, `static`, `shake`, `whip-pan`
 
-**Locations (`location:` / `background:`, format 2; locations/<id>.yaml):** `abandoned_house`, `ashram`, `building_entrance`, `chai_tapri`, `classroom`, `dark_corridor`, `home`, `hospital`, `jungle_clearing`, `kids_room`, `metro_coach`, `metro_platform`, `mountains`, `office`, `park`, `river_ghat`, `rooftop_sunrise`, `street`, `temple_courtyard`, `track`
+**Locations (`location:` / `background:`, format 2; locations/<id>.yaml):** `abandoned_house`, `ashram`, `building_entrance`, `chai_tapri`, `classroom`, `dark_corridor`, `home`, `hospital`, `hotel_reception`, `jungle_clearing`, `kids_room`, `metro_coach`, `metro_platform`, `mountains`, `office`, `park`, `river_ghat`, `rooftop_sunrise`, `street`, `temple_courtyard`, `track`
 
 **Key light (`light:`):** `upper-left`, `left`, `right`, `upper-right`, `top`
 
-**Held items (`cast[].held`; `scroll` takes a mapping {item: scroll, text: ...}):** `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup`, `scroll`
+**Held items (`cast[].held`: a name, `{right: <item>, left: <item>}` for one item per hand, or `{item, hand}`; `scroll` takes a mapping {item: scroll, text: ...}; items carried in both hands: broom, cricket-bat, plate, newspaper, laptop, tray, barbell):** `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup`, `bottle`, `steel-bottle`, `glass`, `mic`, `broom`, `cricket-bat`, `plate`, `ruler`, `belan`, `tv-remote`, `newspaper`, `notebook`, `pen`, `laptop`, `tray`, `kettle`, `lathi`, `dumbbell`, `barbell`, `umbrella`, `bouquet`, `ring-box`, `baby-bottle`, `frying-pan`, `spatula`, `suitcase`, `slipper`, `book`, `scroll`
+
+**Worn items (`cast[].wear`, format 2: a list of names or {item, <param>: value}; `watch` takes `hand: right`):** `backpack (back)`, `cap (head)`, `earphones (ears)`, `garland (neck)`, `glasses (face)`, `headphones (ears)`, `lollipop (mouth)`, `nurse-cap (head)`, `police-cap (head)`, `stethoscope (neck)`, `sunglasses (face)`, `watch (wrist)`, `whistle (mouth)`
+
+**Item states (`state:` in a held / wear / place mapping, `held: {item: book, state: open}`; the first one is the look in a hand when none is given):** `tiffin: closed | open`, `glass: full | empty`, `notebook: closed | open`, `laptop: open | closed`, `tray: tea | empty`, `umbrella: closed | open`, `ring-box: closed | open`, `suitcase: carry | trolley`, `slipper: held`, `book: closed | open`
+
+**Items carried at the side (`carry: side`: held with no gesture or with `hold` / `texting`, the arm hangs down; a state under `lift:` is held at the chest beside the head instead):** `umbrella (lift: open)`, `suitcase`
+
+**Items raised to hit (`strike: true`: `gesture: fist` raises it in its own hand beside the head):** `ruler`, `belan`, `lathi`, `frying-pan`, `spatula`, `slipper`
+
+**Surfaces per location (`props: [{name, surface: <name>}]`; a piece name, or its kind):** `building_entrance: security_desk`, `chai_tapri: stall, bench, front_table`, `classroom: teacher_desk, front_desk`, `home: shoe_rack`, `hotel_reception: key_rack, reception`, `kids_room: bookshelf`, `office: far_desks, desk`, `park: bench`
+
+**Placed items (`props: [{name, surface: <piece name>, at: -1..1}]`, `{name, x, y, scale}`, shot `bg: {place: [...]}`, location `place:` or the `item` piece; any registry item):** `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup`, `scroll`, `bottle`, `steel-bottle`, `glass`, `mic`, `broom`, `cricket-bat`, `plate`, `ruler`, `belan`, `tv-remote`, `newspaper`, `notebook`, `pen`, `laptop`, `tray`, `kettle`, `lathi`, `dumbbell`, `barbell`, `umbrella`, `bouquet`, `ring-box`, `baby-bottle`, `frying-pan`, `spatula`, `suitcase`, `slipper`, `book`, `backpack`, `ball`, `box`, `brick`, `cap`, `chalk`, `debris`, `earphones`, `garland`, `glasses`, `headphones`, `lollipop`, `matka`, `mic-stand`, `nurse-cap`, `police-cap`, `reception-bell`, `stethoscope`, `sunglasses`, `watch`, `whistle`
+
+**Screens (`pov: {mask: phone, screen: {screen: <id>, ...}}`, `held: {item: phone, screen: ...}`, `bg: {tv: ...}`, `bg: {photo: [ids]}`; params, * = required):** `call-ended (caller*, photo, mood, declined, text, since, ended, elapsed, duration)`, `chat (with*, photo, messages*, group, typing, seen, header)`, `incoming-call (caller*, photo, mood, label, wallpaper, wallpaper2, answer, decline, ring)`, `lock-screen (clock, date, notes, photo, mood, wallpaper, wallpaper2, battery)`, `missed-calls (calls*, label, wallpaper, wallpaper2)`, `notification (title*, text, app, at, until, clock, wallpaper, wallpaper2)`, `on-call (caller*, photo, mood, since, elapsed, muted, speaker, end, wallpaper, wallpaper2)`, `payment-done (amount*, to, status, at, ref)`, `portrait (of*, mood, bg)`
+
+**Face marks (`cast[].marks`, format 2: any mark on any mood, `none` / `-<mark>` turn the mood's own off, `{mark, start, end}` for a time window; aliases such as aansu, dizzy, neend are read as the nearest mark):** `tears (tear drops falling from the eyes)`, `tear-stream (two streams of tears down the cheeks (crying hard))`, `sweat (a sweat drop sliding down the temple (nervous, caught))`, `blush (pink cheeks (shy, in love, pleased))`, `vein (the red anger cross on the temple)`, `lines (shock lines fanning out above the head)`, `question (a question mark beside the head (confused))`, `slap-mark (a red hand print on the cheek (just slapped))`, `stars (small stars circling the head (dizzy after a hit))`, `zzz (Z letters rising from the head (asleep, bored))`
 
 **Scroll keys (`cast[].scroll`: an open scroll in both hands; text: a line, a list or {hindi: [...], english: [...]}):** `at`, `close`, `dur`, `every`, `hold`, `open`, `reveal`, `text`
 
@@ -1017,7 +1414,7 @@ Every key the engine reads, set by set (any other key is reported as unknown):
 
 **Insert renderers (`insert.renderer`):** `auto`, `manim`, `native`
 
-**FX anchor parts (`fx[].part`):** `face`, `head`, `hand`, `body`, `feet`
+**FX anchor parts (`fx[].part`):** `face`, `head`, `hand`, `body`, `feet`, `cheek`
 
 **Look parts: v2 hair (`v2.hair.style`):** `short`, `spiky`, `puff`, `messy`, `bald`, `bald-sides`, `long`, `bun`, `ponytail`, `braid`, `curly`, `turban`, `hijab`, `side-part`, `buzz`, `none`, `shikha`
 

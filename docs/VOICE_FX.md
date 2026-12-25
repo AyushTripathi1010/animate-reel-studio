@@ -7,12 +7,12 @@ The reference voice sets the character's *timbre* (register, voice size, tone co
 come from your own take: Seed-VC keeps them. A cleaner reference and the tweaks make the sound urban and polished,
 but the accent depends on how you perform the line.
 
-## Voices card → Change
+## Cast & voices card → Voice options
 
 | Tab | What it does |
 |---|---|
-| Library | Read-only catalogue (`voices/library/`). Filter by gender / age / style, play, **Use** = copy it as this character's reference (the style picked above the list). |
-| Tweak | Preset pills and four sliders (Pitch, Voice size, Warmth, Reverb), **Preview** B next to the current voice A. **Save as voice** writes the tweaked reference (backup kept); **Save as new** writes it as another character's voice (`voices/<id>.wav`); **Apply as effect** sets the character's line effect. |
+| Library | Read-only catalogue (`voices/library/`). Filter by gender / age / style, play, **Use this voice** = copy it as this character's reference (the style picked above the list). |
+| Tweak | Preset pills and four sliders (Pitch, Voice size, Warmth, Reverb), **Preview the tweak** B next to the current voice A. **Save as voice** writes the tweaked reference (backup kept); **Save as new** writes it as another character's voice (`voices/<id>.wav`); **Apply as effect** sets the character's line effect. |
 
 Both respect the lock (409 while locked) and refuse while a voice job or a convert that uses the voice is active.
 Reverb and colours (phone, radio, megaphone, ghost, inner voice) are line effects: **Save as voice** is disabled for

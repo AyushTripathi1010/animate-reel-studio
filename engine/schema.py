@@ -3,6 +3,7 @@
 Data is only ever parsed with yaml.safe_load / json.loads. Nothing from data is evaluated or executed.
 """
 import copy
+import difflib
 import json
 import re
 from pathlib import Path
@@ -14,6 +15,7 @@ from . import presets as presets_mod
 from . import characters as chars_mod
 from . import figures, backgrounds, props as props_mod, shots as shots_mod, audio as audio_mod
 from . import output as output_mod
+from . import items as items_mod
 from . import camera as camera_mod, transitions as transitions_mod
 from . import camera as camera_mod, transitions as transitions_mod
 from .anim import is_anim, valid_tspec, EASES
@@ -30,7 +32,7 @@ _LOUD_RE = re.compile(r"\b(shout(s|ed|ing)?|scream(s|ed|ing)?|yell(s|ed|ing)?|lo
 EPISODE_KEYS = {"format", "id", "title", "series", "part", "genre", "language", "target_seconds", "captions",
                 "characters", "character_defs", "shots", "music", "description", "notes", "publish", "created",
                 "updated", "tags", "cliffhanger", "next", "fps", "resolution", "renderer", "background_people",
-                "end", "sound", "loop", "craft_version", "hook"}
+                "end", "sound", "loop", "contacts", "engine_rev", "craft_version", "hook"}
 SHOT_KEYS = {"id", "speaker", "dialogue", "direction", "type", "background", "bg", "cast", "camera", "transition",
              "min_seconds", "lead_in", "tail", "sfx", "beep", "props", "effects", "music", "phases", "captions",
              "zoom_punch", "notes", "caption", "style", "pass", "light", "rim",
@@ -43,14 +45,17 @@ BEATS = ["hook", "setup", "trouble", "escalation", "turn", "climax", "cliffhange
          "reaction", "fact", "clue", "gag"]
 # S5 (format 2): shot grammar keys framed by the camera (engine/framing.py)
 V2_SHOT_KEYS = {"size", "angle", "focus", "pov", "split", "over"}
+# Stage 0d: the POV mapping (screen: a phone screen spec, engine/screens.py; style: the phone's look)
+POV_KEYS = {"mask", "of", "screen", "style"}
+POV_STYLES = ["classic", "modern"]
 PANE_KEYS = {"cast", "background", "bg", "props", "focus", "angle", "size", "over", "location"}
 CAST_KEYS = {"who", "mood", "gesture", "gesture_side", "look", "position", "x", "y", "scale", "tilt", "flip", "move",
              "enter", "exit", "talking", "time_offset", "still", "opacity", "show", "hide", "z", "safe", "facing",
              "held", "floor", "ground", "crouch", "weight", "shadow", "walk", "seated", "chair", "listen",
-             "scroll", "pose", "lotus"}
+             "scroll", "pose", "lotus", "wear", "do", "marks", "back"}
 # G15 (format 2): held items drawn only by the v2 rig (not passable, no legacy art); a `held:` mapping
 # {item: scroll, text: ...} carries the scroll's text
-V2_HELD_ITEMS = ["scroll"]
+V2_HELD_ITEMS = items_mod.held_v2()      # the scroll and every newer registry item (engine/library/items)
 # G15 (format 2): cast `scroll:` keys (engine/scroll.py) and body poses
 SCROLL_KEYS = {"text", "at", "dur", "close", "reveal", "every", "hold", "open"}
 CAST_POSES = ["stand", "padmasana"]
@@ -58,7 +63,7 @@ CAST_POSES = ["stand", "padmasana"]
 REACT_KEYS = {"at", "mood", "gesture", "who", "except", "leader", "gap"}
 # S6 (format 2): cast `walk:` keys (engine/walk.py)
 WALK_KEYS = {"from", "to", "start", "end", "pace", "dir", "facing", "phase", "lead", "steps", "at"}
-HELD_ITEMS = ["phone", "report-card", "paper", "tiffin", "note", "key", "cup"]
+HELD_ITEMS = items_mod.held_legacy()     # items format 1 (legacy art) can hold: a view of the item registry
 PHASE_KEYS = {"start", "background", "bg", "cast", "props", "effects", "camera", "type", "location"}
 SFX_KEYS = {"name", "at", "file", "repeat", "every", "gain", "vol", "type", "freq", "dur", "decay", "f0", "f1",
             "freqs", "parts", "seed", "smooth", "snap", "sound", "gain_db"}
@@ -159,7 +164,7 @@ def load_episode(path, root=ROOT):
     if not isinstance(data, dict):
         raise EpisodeError([f"{path.name}: the file must contain a mapping (id, title, shots ...)"])
     data["_dir"] = str(path.parent.resolve())
-    errors, warnings = check_episode(data, root)
+    errors, warnings = check_episode(data, root, probe=False)
     if errors:
         raise EpisodeError(errors)
     out = normalize_episode(data, root)
@@ -446,6 +451,33 @@ def _is_v2(data):
     return fmt >= 2 or str(data.get("renderer", "")).lower() == "v2"
 
 
+def _held_gesture_warns(e, cw, warns):
+    """Format 2: say which held items a cast entry's gesture does not show (rig.held_hidden; the same rules the
+    rig draws by), and how a hand map with a two-hand item is read."""
+    from . import rig
+    h = e.get("held")
+    sides = items_mod.held_sides(h)
+    if sides is not None:
+        res = {}
+        for hk, hv in sides.items():
+            ni, _how = items_mod.resolve_use(hv, items_mod.held_all())
+            if ni:
+                res[hk] = ni
+        if len(res) == 1 and items_mod.is_two_hand(next(iter(res.values()))):
+            warns.append(f"{cw}: '{next(iter(res.values()))}' is a two-hand item: it is carried in both hands "
+                         f"(the hand named is not used; write `held: {next(iter(res.values()))}`)")
+            return
+        held = res
+    elif isinstance(h, str) and h:
+        held = items_mod.resolve_use(h, items_mod.held_all())[0] or h
+    else:
+        return
+    g = e.get("gesture")
+    msg = rig.held_hidden(g if isinstance(g, str) else "none", held)
+    if msg:
+        warns.append(f"{cw}: {msg}")
+
+
 def _vocab(data):
     """-> (moods, gestures) allowed for this episode: format 2 adds the v2 rig's expressions and body poses."""
     if not _is_v2(data):
@@ -456,7 +488,380 @@ def _vocab(data):
     return moods, gestures
 
 
-def _check_cast(where, cast, data, root, errs, warns, char_ok):
+def _raise_fit_warns(e, cw, data, root, warns):
+    """Format 2, a close-up: a strike item raised with `gesture: fist` that has no room beside this character's
+    face (rig.raise_fits): the frame cuts it, a medium shows it."""
+    from . import rig
+    h = e.get("held")
+    sides = items_mod.held_sides(h)
+    names = list(sides.values()) if sides is not None else ([h] if isinstance(h, str) and h else [])
+    its = [i for i in (items_mod.resolve_use(n, items_mod.held_all())[0] for n in names) if i and items_mod.strikes(i)]
+    if not its or e.get("who") in (data.get("character_defs") or {}):
+        return
+    try:
+        C = rig.build(chars_mod.load_character(e["who"], root, search=_char_search(data)))
+    except Exception:
+        return
+    from . import compat
+    for it in its:
+        if not rig.raise_fits(C, it):
+            warns.append(f"{cw}: a close-up has no room for the raised '{it}' beside {e['who']}'s face (the frame "
+                         f"cuts it): use `size: medium` for this shot")
+        elif compat.rev(data) >= 2 and not rig.raise_clear(C, it):
+            warns.append(f"{cw}: a close-up has no room to raise the '{it}' clear of {e['who']}'s head (a wide head "
+                         f"fills the frame's safe width): it is held up at the ear, over the side of the head; use "
+                         f"`size: medium` to show the raise")
+
+
+def _floor_item_warns(e, cw, size, warns):
+    """Format 2: a held item that stands on the floor in this use (a trolley suitcase, items.reaches_floor) in a
+    shot whose frame ends above the knees: only its handle shows by the hand (the direction check's safe box
+    fails on it for the whole shot). A full or a wide shows it."""
+    h = e.get("held")
+    sides = items_mod.held_sides(h)
+    names = list(sides.values()) if sides is not None else (
+        [h] if isinstance(h, str) and h else ([h.get("item") or h.get("id")] if isinstance(h, dict) else []))
+    prm = items_mod.held_params(h)
+    for n in names:
+        if not isinstance(n, str) or not n:
+            continue
+        it = items_mod.resolve_use(n, items_mod.held_all())[0]
+        p_ = items_mod.fix_state(it, prm.get(n)) if it else None
+        if it and items_mod.reaches_floor(it, p_):
+            st = (p_ or {}).get("state")
+            warns.append(f"{cw}: the {it}{f' ({st})' if st else ''} stands on the floor, and a `size: {size}` "
+                         f"frame ends above the knees (only its handle shows): use `size: full` or `size: wide` "
+                         f"for this shot")
+        elif it and items_mod.hangs(it, p_) and e.get("gesture") in (None, "none"):
+            st = (p_ or {}).get("state")
+            warns.append(f"{cw}: the {it}{f' ({st})' if st else ''} hangs from the lowered hand at the hip, and a "
+                         f"`size: {size}` frame cuts it under the safe box (only its handle shows, if that): use "
+                         f"`size: full` or `size: wide` for this shot")
+
+
+def _pair_close_warns(e, cw, data, root, warns):
+    """Format 2 (engine_rev 2), a close-up of one item per hand (`held: {right: .., left: ..}`) at rest: the near
+    hand shows its item beside the chin and the other hand, under the frame, lets its item go (rig._pair_carry).
+    Say which item is not drawn (rig.make_pose decides, the same rules the render draws by)."""
+    from . import rig, compat
+    if e.get("who") in (data.get("character_defs") or {}):
+        return
+    sides = items_mod.held_sides(e.get("held")) or {}
+    res = {k: items_mod.resolve_use(v, items_mod.held_all())[0] for k, v in sides.items()}
+    res = {k: v for k, v in res.items() if v}
+    if len(res) < 2:
+        return
+    mood = e.get("mood", "idle")
+    if isinstance(mood, list):
+        mood = next((k.get("mood") for k in mood if isinstance(k, dict) and k.get("mood")), "idle")
+    g = e.get("gesture")
+    prm = items_mod.held_params(e.get("held"))
+    ip = {}
+    for n, p_ in prm.items():
+        it = items_mod.resolve_use(n, items_mod.held_all())[0]
+        if it and p_:
+            ip[it] = items_mod.fix_state(it, p_)
+    prev = compat._CUR[0]
+    compat._CUR[0] = compat.CURRENT
+    try:
+        C = rig.build(chars_mod.load_character(e["who"], root, search=_char_search(data)))
+        pose = rig.make_pose(C, mood=mood if isinstance(mood, str) else "idle",
+                             gesture=g if isinstance(g, str) else None, held=res, tight=True,
+                             item_params=ip or None)
+    except Exception:          # a check must never break loading
+        return
+    finally:
+        compat._CUR[0] = prev
+    for fk in pose.get("pair_dropped") or ():
+        if fk in res:
+            hand = "right" if fk == "R" else "left"
+            warns.append(f"{cw}: a close-up shows one held item, beside the chin: the {res[fk]} in the {hand} hand "
+                         f"is not drawn (that hand is under the frame); use `size: medium` to show both")
+
+
+def _size_fit_warns(e, cw, data, root, size, warns):
+    """The analytic fallback of _held_fit_warns (when its dry run cannot run): a single held item with no room
+    beside / under this character's face inside the safe box (framing.medium_held_fits / closeup_held_fits)."""
+    from . import rig, framing
+    if e.get("who") in (data.get("character_defs") or {}) or e.get("gesture") not in (None, "none", "hold"):
+        return
+    h = e.get("held")
+    if items_mod.held_sides(h) is not None:
+        return
+    names = [h] if isinstance(h, str) and h else ([h.get("item") or h.get("id")] if isinstance(h, dict) else [])
+    prm = items_mod.held_params(h)
+    its = []
+    for n in names:
+        it = items_mod.resolve_use(n, items_mod.held_all())[0] if isinstance(n, str) and n else None
+        p_ = items_mod.fix_state(it, prm.get(n)) if it else None
+        if it and not items_mod.reaches_floor(it, p_) and not items_mod.hangs(it, p_):
+            its.append((it, p_))                # (on the floor, hanging: _floor_item_warns)
+    if not its:
+        return
+    try:
+        C = rig.build(chars_mod.load_character(e["who"], root, search=_char_search(data)))
+    except Exception:
+        return
+    for it, p_ in its:
+        if size == "medium" and not framing.medium_held_fits(C, it, p_):
+            warns.append(_fit_msg(cw, e["who"], it, "medium", "`size: full` or `size: wide`"))
+        elif size == "close-up" and not framing.closeup_held_fits(C, it, p_):
+            alt = "`size: medium`" if framing.medium_held_fits(C, it, p_) else "`size: full` or `size: wide`"
+            warns.append(_fit_msg(cw, e["who"], it, "close-up", alt))
+
+
+def _fit_msg(cw, who, it, size, alt):
+    if size == "medium":
+        return (f"{cw}: a `size: medium` of {who} has no room for the {it} under the face inside the safe box (the "
+                f"frame bottom cuts it): use {alt} for this shot")
+    return (f"{cw}: a `size: close-up` of {who} has no room for the {it} beside the face inside the safe box (the "
+            f"frame cuts it): use {alt} for this shot")
+
+
+_PROBE = {"depth": 0, "cache": {}}
+_FRAME_WARN = re.compile(r"frame (cuts|ends)|under the safe box|clear of .* head")
+PROBE_CACHE_MAX = 64
+
+
+def _dry_run(sub, root, idx):
+    """(telemetry, direction settings) of a dry run of shots idx of episode `sub` (engine/direction_check
+    .dry_telemetry), leaving the process's render context as it was."""
+    from . import compat, locations, direction_check as dc
+    saved = (dict(locations._CTX), compat._CUR[0])       # a check leaves the process's render context as it was
+    _PROBE["depth"] += 1
+    try:
+        tel = dc.dry_telemetry({k: v for k, v in sub.items() if k != "_probe"}, root, only=set(idx))
+    finally:
+        _PROBE["depth"] -= 1
+        locations._CTX.clear()
+        locations._CTX.update(saved[0])
+        compat._CUR[0] = saved[1]
+    try:
+        preset = presets_mod.load_preset(sub.get("genre", "comedy"), root)
+    except Exception:
+        preset = {}
+    return tel, dc.direction_settings(preset)
+
+
+def _placed_shots(raw):
+    """Indexes of the shots that set an item on the location (`props: [{name: <item>, surface: ...}]` or
+    `bg: {place: [...]}`)."""
+    out = []
+    for i, s in enumerate(raw):
+        if not isinstance(s, dict):
+            continue
+        hs = [s] + [ph for ph in s.get("phases") or [] if isinstance(ph, dict)]
+        if any(isinstance(p, dict) and p.get("surface") and p.get("name") not in props_mod.NAMES
+               and items_mod.resolve(p.get("name"))[0] is not None
+               for h in hs for p in (h.get("props") if isinstance(h.get("props"), list) else [])) or \
+                any(isinstance(h.get("bg"), dict) and h["bg"].get("place") for h in hs):
+            out.append(i)
+    return out
+
+
+def _placed_warns(data, root, warns):
+    """Props stage: an item a shot sets on the location (the bell on the counter) that the framed shot does not
+    show (off the frame, behind the blurred foreground or a face, on most of its frames). The camera cheats the set
+    to show it (engine/framing.frame_placed), but not under a figure whose feet are in the frame (a full / wide at
+    a high or low angle), nor past its limits: the shots are framed in a dry run exactly as the render frames them,
+    so the warning comes when, and only when, the direction check's layers item would report the item."""
+    if _PROBE["depth"] or not _is_v2(data):
+        return
+    raw = data.get("shots") or []
+    idx = _placed_shots(raw)
+    if not idx:
+        return
+    sub = {k: copy.deepcopy(v) for k, v in data.items() if k != "shots" and not str(k).startswith("_")}
+    if data.get("_dir"):
+        sub["_dir"] = data["_dir"]
+    sub["shots"] = copy.deepcopy(raw)
+    sub["_probe"] = ["placed"] + sorted(idx)
+    key = json.dumps(sub, sort_keys=True, default=str) + "|" + str(root)
+    lost = _PROBE["cache"].get(key)
+    if lost is None:
+        from . import direction_check as dc
+        try:
+            tel, _ds = _dry_run(sub, root, idx)
+        except Exception:      # a check must never break loading (the render's direction check still reports it)
+            return
+        seen = {}
+        for fr in tel["frames"]:
+            for o in fr.get("objs") or ():
+                if o.get("kind") == "placed":
+                    seen.setdefault((fr["s"], o["id"], o.get("on")), []).append(
+                        float(o.get("seen", 1.0)) >= dc.PLACED_SEEN)
+        lost = sorted(k_ for k_, v in seen.items() if sum(v) < dc.PLACED_FRAMES * len(v))
+        if len(_PROBE["cache"]) >= PROBE_CACHE_MAX:
+            _PROBE["cache"].pop(next(iter(_PROBE["cache"])))
+        _PROBE["cache"][key] = lost
+    for i, it, on in lost:
+        s = raw[i]
+        sz, ang = s.get("size") or "medium", s.get("angle")
+        ang = ang.get("type") if isinstance(ang, dict) else ang
+        alt = "`size: medium`" if sz in ("wide", "full") else "`size: full`"
+        warns.append(f"shot {i + 1} ({s.get('id')}): the {it}{' on the ' + on if on else ''} is not in the picture "
+                     f"(at size {sz}{', angle ' + str(ang) if ang else ''} it falls off the frame or behind the "
+                     f"foreground): use {alt}" + (" or `angle: eye`" if ang in ("low", "high") else "") +
+                     " for this shot")
+
+
+def _held_probe(data, root, idx, size=None):
+    """A dry run (engine/direction_check.dry_telemetry: the scene code, no pixels) of these shots alone, each as
+    written (or at `size`) -> {shot index: {(holder, item)}}: the held objects whose key action leaves the safe box
+    on more than the direction check allows (check_key_action_safe, the same test). Cached by the shots."""
+    from . import direction_check as dc
+    # the whole episode is prepared (a shot is framed after its neighbours: a cut between two close-ups of one
+    # person, the transitions' timing), only these shots' frames are run
+    shots = copy.deepcopy(data["shots"])
+    if size:
+        for i in idx:
+            shots[i]["size"] = size
+    sub = {k: copy.deepcopy(v) for k, v in data.items() if k != "shots" and not str(k).startswith("_")}
+    if data.get("_dir"):
+        sub["_dir"] = data["_dir"]
+    sub["shots"] = shots
+    sub["_probe"] = sorted(idx)
+    key = json.dumps(sub, sort_keys=True, default=str) + "|" + str(root)
+    hit = _PROBE["cache"].get(key)
+    if hit is not None:
+        return hit
+    tel, ds = _dry_run(sub, root, idx)
+    rep = dc.check_key_action_safe(tel, ds)
+    pos = {shots[i]["id"]: i for i in idx}
+    out = {}
+    for it in rep.get("items") or []:
+        who, _, name = str(it.get("what", "")).partition(":")
+        if who != "insert" and it.get("shot") in pos:
+            out.setdefault(pos[it["shot"]], set()).add((who, name))
+    if len(_PROBE["cache"]) >= PROBE_CACHE_MAX:
+        _PROBE["cache"].pop(next(iter(_PROBE["cache"])))
+    _PROBE["cache"][key] = out
+    return out
+
+
+def _held_fit_warns(data, root, warns):
+    """Format 2 (engine_rev 2): a medium or a close-up whose held item the frame cuts (its key action outside the
+    safe box: a kid's big head over a tall item, a laptop carried at the belly, a ruler hanging from a close-up's
+    fist). The shots are framed in a dry run exactly as the render frames them (_held_probe), so the warning comes
+    when, and only when, the direction check's key_action_safe would fail on a held object. It names the closest
+    size that shows the item (a close-up is tried as a medium). A floor / hanging item and a raised strike item
+    have their own warnings (_floor_item_warns, _raise_fit_warns)."""
+    if _PROBE["depth"]:
+        return
+    raw = data.get("shots") or []
+    idx = [i for i, s in enumerate(raw) if isinstance(s, dict) and s.get("size") in ("medium", "close-up")
+           and isinstance(s.get("cast"), list)
+           and any(isinstance(e, dict) and e.get("held") for e in s["cast"])]
+    if not idx:
+        return
+    try:
+        bad = _held_probe(data, root, idx)
+        cu = [i for i in bad if raw[i].get("size") == "close-up"]
+        med = _held_probe(data, root, cu, "medium") if cu else {}
+    except Exception:          # the analytic fallback (a check must never break loading)
+        for i in idx:
+            s = raw[i]
+            for e in s["cast"]:
+                if isinstance(e, dict) and e.get("held") and e.get("who") and e.get("gesture") != "fist":
+                    _size_fit_warns(e, f"shot {i + 1} ({s.get('id')}), cast '{e['who']}'", data, root,
+                                    s["size"], warns)
+        return
+    for i in sorted(bad):
+        s = raw[i]
+        for who, it in sorted(bad[i]):
+            cw = f"shot {i + 1} ({s.get('id')}), cast '{who}'"
+            if any(w.startswith(cw) and re.search(rf"\b{re.escape(it)}\b", w) and _FRAME_WARN.search(w)
+                   for w in warns):
+                continue                        # (said already: a floor / hanging item, a raised strike item)
+            if s["size"] == "medium":
+                warns.append(_fit_msg(cw, who, it, "medium", "`size: full` or `size: wide`"))
+            else:
+                alt = "`size: full` or `size: wide`" if (who, it) in med.get(i, ()) else "`size: medium`"
+                warns.append(_fit_msg(cw, who, it, "close-up", alt))
+
+def _check_held_screen(cw, item, spec, data, errs, warns, size):
+    """Stage 0d: `held: {item: phone, screen: {...}}` (engine/screens.py)."""
+    from . import screens
+    if not _is_v2(data):
+        errs.append(f"{cw}: a phone screen needs format 2")
+        return
+    if item != "phone":
+        warns.append(f"{cw}: only a phone shows a screen (held '{item}': screen ignored)")
+        return
+    screens.check_spec(f"{cw}, held screen", spec, set(data.get("characters") or []), errs, warns, "held")
+    if size in ("wide", "full", "medium", "two-shot"):
+        warns.append(f"{cw}: the phone's text reads as bars at size {size} (symbols only); show it readable with "
+                     f"size: insert + focus: {{who, part: item}}, or a POV phone (size: pov, pov: {{mask: phone, "
+                     f"screen: ...}})")
+
+
+def _check_contacts(data, errs, warns):
+    """Stage 0d: `contacts:` how phones name people in this reel {id: name | {hinglish, hindi, english}, _by: {owner:
+    {id: name}}} (default: the character's yaml name)."""
+    con = data.get("contacts")
+    if con is None:
+        return
+    if not isinstance(con, dict):
+        errs.append("episode: contacts must be a mapping {id: name | {hinglish, hindi, english}}")
+        return
+    chars = set(data.get("characters") or [])
+
+    def one(where, v):
+        if isinstance(v, dict):
+            bad = [k for k in v if k not in ("hinglish", "hindi", "english", "en", "hi")]
+            if bad:
+                warns.append(f"{where}: language keys are hinglish, hindi, english ('{bad[0]}' ignored)")
+        elif not isinstance(v, (str, int, float)):
+            errs.append(f"{where}: a contact name is a text or {{hinglish, hindi, english}}")
+    for k, v in con.items():
+        if k == "_by":
+            if not isinstance(v, dict):
+                errs.append("episode: contacts _by must be {owner id: {id: name}}")
+                continue
+            for ow, m in v.items():
+                if ow not in chars:
+                    warns.append(f"episode: contacts _by '{ow}' is not in the episode's characters")
+                if not isinstance(m, dict):
+                    errs.append(f"episode: contacts _by {ow} must be {{id: name}}")
+                    continue
+                for kk, vv in m.items():
+                    one(f"episode: contacts _by {ow} {kk}", vv)
+            continue
+        one(f"episode: contacts {k}", v)
+
+
+def _check_bg_screens(where, bg, data, errs, warns):
+    """Stage 0d: `bg: {photo: [ids]}` (a family photo in the location's frame pieces) and `bg: {tv: <screen>}`."""
+    from . import screens
+    if not isinstance(bg, dict):
+        return
+    chars = set(data.get("characters") or [])
+    ph = bg.get("photo")
+    if ph is not None:
+        vals = [ph] if not isinstance(ph, dict) or "of" in ph else list(ph.values())
+        for v in vals:
+            ids_ = v.get("of") if isinstance(v, dict) else v
+            ids_ = [ids_] if isinstance(ids_, str) else ids_
+            if not isinstance(ids_, list) or not ids_:
+                errs.append(f"{where}: bg photo needs a cast id or a list of 1-4 ids")
+                continue
+            if len(ids_) > 4:
+                warns.append(f"{where}: bg photo shows at most 4 characters (the first 4 are drawn)")
+            for x in ids_:
+                if x not in chars:
+                    warns.append(f"{where}: bg photo '{x}' is not in the episode's characters (no face drawn)"
+                                 + screens.did_you_mean(x, chars))
+    tv = bg.get("tv")
+    if tv is not None:
+        if isinstance(tv, (list, str)) and not (isinstance(tv, str) and screens.resolve_id(tv)[1] in ("exact",
+                                                                                                       "alias")):
+            tv = {"screen": "portrait", "of": tv if isinstance(tv, list) else [tv]}
+        specs = [tv] if screens.spec_id(tv) is not None else (list(tv.values()) if isinstance(tv, dict) else [])
+        for sp in specs:
+            screens.check_spec(f"{where}, bg tv", sp, chars, errs, warns, "tv")
+
+
+def _check_cast(where, cast, data, root, errs, warns, char_ok, size=None):
     MOODS, GESTURES = _vocab(data)
     for j, e in enumerate(cast):
         cw = f"{where}, cast {j + 1}"
@@ -486,19 +891,85 @@ def _check_cast(where, cast, data, root, errs, warns, char_ok):
         g = e.get("gesture", "none")
         if g not in GESTURES:
             errs.append(f"{cw}: unknown gesture {_allowed(g, GESTURES)}")
+        if "do" in e:
+            from . import clips as clips_mod     # Stage 0b action clips: `do: [{clip, at, dur}]`
+            clips_mod.check_cast(cw, e, None, errs, warns)
         for k in ("ground", "crouch", "weight"):
             if k in e and not is_anim(e[k]):
                 errs.append(f"{cw}: '{k}' must be a number or an animation mapping")
-        for k in ("safe", "floor", "shadow"):
+        for k in ("safe", "floor", "shadow", "back"):
             if k in e and not isinstance(e[k], bool):
                 errs.append(f"{cw}: '{k}' must be true or false")
+        if "marks" in e:
+            from . import marks as marks_mod     # Stage 0c face-mark switch: any mark on any mood
+            marks_mod.check(cw, e["marks"], errs, warns)
         held = e.get("held")
-        if isinstance(held, dict):
+        sides = items_mod.held_sides(held)
+        for hn, hprm in items_mod.held_params(held).items():
+            hi = items_mod.resolve_use(hn, items_mod.held_all())[0]
+            sp = items_mod.state_problem(hi, hprm) if hi else None
+            if sp:
+                warns.append(f"{cw}: held {sp}")
+            if isinstance(hprm, dict) and hprm.get("screen") is not None:
+                _check_held_screen(cw, hi, hprm["screen"], data, errs, warns, None if e.get("gesture") == "phone"
+                                   else size)
+        if sides is not None:
+            # one item per hand: {right: cup, left: phone} or {item: bottle, hand: left} (format 2)
+            if not _is_v2(data):
+                errs.append(f"{cw}: 'held' with a hand ({{right: .., left: ..}}) needs format 2")
+            for hk, hv in sides.items():
+                hand_ = "right" if hk == "R" else "left"
+                ni, how = items_mod.resolve_use(hv, items_mod.held_all())
+                if ni is None:
+                    warns.append(f"{cw}: unknown held item '{hv}' in the {hand_} hand (not drawn; held items: "
+                                 f"{', '.join(items_mod.held_all())}){items_mod.suggest(hv, items_mod.held_all())}")
+                elif how == "nearest":
+                    warns.append(f"{cw}: held item '{hv}' in the {hand_} hand read as '{ni}'")
+            held = None
+        elif isinstance(held, dict):
             held = held.get("item", "scroll")
             if not _is_v2(data):
                 errs.append(f"{cw}: a 'held' mapping (scroll text) needs format 2")
         if held in V2_HELD_ITEMS and _is_v2(data):
             held = None
+        elif isinstance(held, str) and _is_v2(data) and held not in HELD_ITEMS and items_mod.get(held) is not None \
+                and items_mod.get(held)["holdable"]:
+            held = None                       # an alias of a registry item (mobile -> phone)
+        if _is_v2(data):
+            _held_gesture_warns(e, cw, warns)
+            if size == "close-up" and e.get("gesture") == "fist":
+                _raise_fit_warns(e, cw, data, root, warns)
+            if size and size not in items_mod.FLOOR_SIZES:
+                _floor_item_warns(e, cw, size, warns)
+            if size == "close-up" and items_mod.held_sides(e.get("held")) is not None:
+                from . import compat
+                if compat.rev(data) >= 2:       # (engine_rev 1 reels keep the old framing)
+                    _pair_close_warns(e, cw, data, root, warns)
+        if "wear" in e:
+            if not _is_v2(data):
+                errs.append(f"{cw}: 'wear' needs format 2")
+            elif not isinstance(e["wear"], (str, list)):
+                errs.append(f"{cw}: 'wear' must be an item name or a list ([headphones, {{item: cap, color: 2255aa}}])")
+            else:
+                worn_ok = set(items_mod.worn_ids())
+                seen_at = {}
+                for nm, prm in items_mod.parse_wear(e["wear"]):
+                    wi, how = items_mod.resolve_use(nm, worn_ok)
+                    if wi is None:
+                        warns.append(f"{cw}: unknown worn item '{nm}' (not drawn; worn items: "
+                                     f"{', '.join(sorted(worn_ok))}){items_mod.suggest(nm, worn_ok)}")
+                        continue
+                    if how == "nearest":
+                        warns.append(f"{cw}: worn item '{nm}' read as '{wi}'")
+                    sp = items_mod.state_problem(wi, prm)
+                    if sp:
+                        warns.append(f"{cw}: worn {sp}")
+                    at = items_mod.get(wi)["attach"]
+                    if at == "wrist":
+                        at = "wrist-" + str(prm.get("hand", "left")).lower()
+                    if at in seen_at and at not in ("neck",):
+                        warns.append(f"{cw}: '{wi}' and '{seen_at[at]}' both go on the {at} (both drawn)")
+                    seen_at.setdefault(at, wi)
         sc = e.get("scroll")
         if sc is not None:
             if not _is_v2(data):
@@ -528,9 +999,13 @@ def _check_cast(where, cast, data, root, errs, warns, char_ok):
             if _is_v2(data):
                 from . import locations
                 pd = locations.prop_def(held) if isinstance(held, str) else None
-                if pd is None or pd.get("held_like") not in HELD_ITEMS:
-                    warns.append(f"{cw}: unknown held item '{held}' (not drawn; held items: {', '.join(HELD_ITEMS)} "
-                                 f"or a props/<id>.yaml with held_like)")
+                ni, _how = items_mod.resolve_use(held, items_mod.held_all()) if isinstance(held, str) else (None, None)
+                if ni is not None and (pd is None or pd.get("held_like") not in HELD_ITEMS):
+                    warns.append(f"{cw}: held item '{held}' read as '{ni}'")
+                elif pd is None or pd.get("held_like") not in HELD_ITEMS:
+                    warns.append(f"{cw}: unknown held item '{held}' (not drawn; held items: "
+                                 f"{', '.join(items_mod.held_all())} or a props/<id>.yaml with held_like)"
+                                 f"{items_mod.suggest(held, items_mod.held_all())}")
             else:
                 errs.append(f"{cw}: unknown held item {_allowed(held, HELD_ITEMS)}")
         if e.get("gesture_side", "right") not in shots_mod.GESTURE_SIDES:
@@ -711,14 +1186,35 @@ def _check_location(where, name, data, errs, warns):
     errs.append(f"{where}: unknown background {_allowed(name, backgrounds.NAMES)}")
 
 
-def _check_props(where, plist, errs, warns, key="props", v2=False):
+def _check_place_surface(where, loc, recs, warns, key="surface"):
+    """Format 2: an item set on a surface piece the shot's location does not have (or has off the frame) is said,
+    never dropped silently (engine/locations.surface_problem; the renderer uses the same choice)."""
+    from . import locations
+    if not isinstance(loc, str) or not locations.has(loc):
+        return
+    for r in recs:
+        sf = r.get(key) or r.get("on") or r.get(True) if isinstance(r, dict) else None
+        nm = (r.get("name") or r.get("item")) if isinstance(r, dict) else None
+        if sf and nm:
+            pr = locations.surface_problem(loc, sf, str(nm))
+            if pr:
+                warns.append(f"{where}: {pr}")
+
+
+def _check_props(where, plist, errs, warns, key="props", v2=False, loc=None):
     allowed = props_mod.NAMES if key == "props" else shots_mod.EFFECTS
     for p in plist:
         n = p.get("name")
         if n not in allowed:
             if v2 and key == "props":
                 from . import locations
-                if locations.prop_def(n) is None:
+                ni, how = items_mod.resolve(n) if isinstance(n, str) else (None, None)
+                if ni is not None and locations.prop_def(n) is None:
+                    if how == "nearest":
+                        warns.append(f"{where}: prop '{n}' read as the item '{ni}'")
+                    if p.get("surface"):
+                        _check_place_surface(where, loc, [dict(p, name=ni)], warns)
+                elif locations.prop_def(n) is None:
                     warns.append(f"{where}: unknown prop '{n}' (not drawn; add props/{n}.yaml or pick one of: "
                                  f"{', '.join(allowed)})")
                 continue
@@ -744,15 +1240,22 @@ def _check_craft(data, preset, genre, errs, warns):
         warns.append(f"episode: presets/{genre}.yaml hook.camera {_allowed(cam, camera_mod.V2_CAMERAS)}")
 
 
-def check_episode(data, root=ROOT):
-    """-> (errors, warnings). Errors name the shot index/id and field."""
+def check_episode(data, root=ROOT, probe=True):
+    """-> (errors, warnings). Errors name the shot index/id and field.
+
+    probe: format 2 (engine_rev 2), the held-item fit warnings (_held_fit_warns: the medium and close-up shots
+    with a held item are framed in a dry run, as the direction check frames them). Loading an episode to render it
+    (load_episode, validate_episode) skips it."""
     errs, warns = [], []
     if not isinstance(data, dict):
         return ["episode must be a mapping"], []
     for k in data:
         if k not in EPISODE_KEYS and not str(k).startswith("_"):
-            warns.append(f"episode: unknown key '{k}' (ignored)")
+            near = difflib.get_close_matches(str(k), sorted(EPISODE_KEYS), 1, .75)
+            warns.append(f"episode: unknown key '{k}' (ignored)" + (f"; did you mean '{near[0]}'?" if near else ""))
     errs += output_mod.validate(data)
+    from . import compat
+    compat.check(data, errs, warns)          # engine_rev: 1 | 2
     eid = data.get("id")
     if eid is not None and not SLUG_RE.match(str(eid)):
         errs.append(f"episode: id '{eid}' must be a slug (a-z, 0-9, _ or -)")
@@ -769,6 +1272,7 @@ def check_episode(data, root=ROOT):
     lang = data.get("language", "hinglish")
     if lang not in LANGUAGES:
         errs.append(f"episode: unknown language {_allowed(lang, LANGUAGES)}")
+    _check_contacts(data, errs, warns)
     if "loop" in data and not isinstance(data["loop"], bool) and data["loop"] != "sentence":
         warns.append("episode: loop must be true, false or sentence (ignored)")
     elif data.get("loop") in (True, "sentence"):
@@ -901,10 +1405,16 @@ def check_episode(data, root=ROOT):
                 errs.append(f"{where}: {k} must be a number >= 0 (seconds)")
         if isinstance(s.get("min_seconds"), (int, float)) and s["min_seconds"] > 30:
             errs.append(f"{where}: min_seconds {s['min_seconds']} is too long (max 30)")
-        _check_cast(where, s["cast"], data, root, errs, warns, char_ok)
+        _check_cast(where, s["cast"], data, root, errs, warns, char_ok, s.get("size"))
         _check_framing(where, s, data, root, errs, warns, char_ok)
-        _check_props(where, s["props"], errs, warns, "props", v2=_is_v2(data))
+        sloc = s.get("background") or s.get("location")
+        _check_props(where, s["props"], errs, warns, "props", v2=_is_v2(data), loc=sloc)
         _check_props(where, s["effects"], errs, warns, "effects")
+        if _is_v2(data) and isinstance(s.get("bg"), dict) and isinstance(s["bg"].get("place"), list):
+            _check_place_surface(where, sloc, s["bg"]["place"], warns)
+        if _is_v2(data) and isinstance(s.get("bg"), dict) and (s["bg"].get("photo") is not None
+                                                               or s["bg"].get("tv") is not None):
+            _check_bg_screens(where, s["bg"], data, errs, warns)
         for j, ph in enumerate(s["phases"]):
             pw = f"{where}, phase {j + 1}"
             for k in ph:
@@ -917,7 +1427,8 @@ def check_episode(data, root=ROOT):
             if "cast" in ph:
                 _check_cast(pw, ph["cast"], data, root, errs, warns, char_ok)
             if "props" in ph:
-                _check_props(pw, ph["props"], errs, warns, "props", v2=_is_v2(data))
+                _check_props(pw, ph["props"], errs, warns, "props", v2=_is_v2(data),
+                             loc=ph.get("background") or ph.get("location") or sloc)
             if "effects" in ph:
                 _check_props(pw, ph["effects"], errs, warns, "effects")
         for x in s["sfx"]:
@@ -981,6 +1492,10 @@ def check_episode(data, root=ROOT):
                 warns.extend(inf["warn"])
         except Exception:       # pragma: no cover - a check must never break loading
             pass
+    if probe and not errs and _is_v2(data) and compat.rev(data) >= 2:
+        _held_fit_warns(data, root, warns)
+    if probe and not errs and _is_v2(data):
+        _placed_warns(data, root, warns)
     return errs, warns
 
 
@@ -1047,6 +1562,19 @@ def _check_framing(where, s, data, root, errs, warns, char_ok):
         mk = pov.get("mask", "none") if isinstance(pov, dict) else pov
         if mk not in framing.POV_MASKS:
             errs.append(f"{where}: pov mask {_allowed(mk, framing.POV_MASKS)}")
+        if isinstance(pov, dict):
+            for k in pov:
+                if k not in POV_KEYS:
+                    warns.append(f"{where}: pov has no key '{k}' (keys: {', '.join(sorted(POV_KEYS))})")
+            if pov.get("style") is not None and str(pov["style"]) not in POV_STYLES:
+                warns.append(f"{where}: pov style {_allowed(pov['style'], POV_STYLES)} (classic used)")
+            if pov.get("screen") is not None:
+                from . import screens
+                if mk != "phone":
+                    warns.append(f"{where}: a pov screen needs mask: phone (screen ignored)")
+                else:
+                    screens.check_spec(f"{where}, pov screen", pov["screen"], set(data.get("characters") or []),
+                                       errs, warns, "pov")
         if isinstance(pov, dict) and pov.get("of") is not None and not char_ok(pov["of"]):
             errs.append(f"{where}: pov of '{pov['of']}' is not a character")
         if size not in (None, "pov"):
@@ -1130,7 +1658,7 @@ def _check_sfx_sound(where, x, root, errs, warns):
 
 def validate_episode(data, root=None):
     """Human-readable errors ([] if OK). Warnings (unknown keys etc.) are available via check_episode."""
-    return check_episode(data, root or ROOT)[0]
+    return check_episode(data, root or ROOT, probe=False)[0]
 
 
 def episode_warnings(data, root=None):

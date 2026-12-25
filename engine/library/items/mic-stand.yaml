@@ -1,0 +1,24 @@
+# placed on the floor: a full-size stand (PLACE_R px per unit, an adult's hand radius); the mic reaches an adult's
+# mouth. `flip: true` turns the mic the other way
+id: mic-stand
+aliases: [microphone-stand, mike-stand, stand-mic, mic-on-stand]
+family: placed
+summary: a microphone on a floor stand at mouth height (stage show, school function, open mic)
+params: {color: 2a2a33}
+draw:
+  shapes:
+    - {line: [[0, -3.2], [-3.0, 0]], stroke: ink, width: 2.6}
+    - {line: [[0, -3.2], [3.0, 0]], stroke: ink, width: 2.6}
+    - {line: [[0, -3.2], [-3.0, 0]], stroke: param:color, width: 1.2}
+    - {line: [[0, -3.2], [3.0, 0]], stroke: param:color, width: 1.2}
+    - {rrect: [-.24, -27.0, .48, 24.4, .2], fill: param:color, ink: 1}
+    - {rrect: [-.42, -15.5, .84, .8, .2], fill: 6f7782, ink: .8}
+    - {rrect: [-.4, -27.5, .8, 1.1, .2], fill: 6f7782, ink: .8}
+    - group:
+        - {capsule: [[0, .2], [0, 2.3], .32, .26], fill: param:color, ink: 1}
+        - {circle: [0, -.55, .72], fill: 9aa3ad, ink: 1}
+        - {line: [[-.5, -.8], [.5, -.8]], stroke: 6f7782, width: .5}
+        - {line: [[-.6, -.5], [.6, -.5]], stroke: 6f7782, width: .5}
+        - {line: [[-.5, -.2], [.5, -.2]], stroke: 6f7782, width: .5}
+      translate: [0, -29.5]
+      rotate: -.45

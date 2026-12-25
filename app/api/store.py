@@ -108,6 +108,41 @@ def load_episode(ep_id: str) -> dict:
         raise UnsafeError(f"Episode file {p.name} is invalid: {e}")
 
 
+MISSING_SOUND_RE = re.compile(r"sfx sound '([^']+)' is not in My sounds")
+
+
+def missing_sound_ids(msg: str) -> list[str]:
+    """Ids of My sounds an episode error names as missing (usually: deleted), in order, no repeats."""
+    out: list[str] = []
+    for sid in MISSING_SOUND_RE.findall(str(msg or "")):
+        if sid not in out and not sid.startswith("builtin."):
+            out.append(sid)
+    return out
+
+
+def load_episode_without_sounds(ep_id: str, sids: list[str]) -> dict:
+    """The episode as it loads with the sfx of these (deleted) sounds left out, or EpisodeError / UnsafeError when
+    something else is wrong too. Only for SHOWING a reel that waits for Restore sound (its title, its lines):
+    never saved, never rendered."""
+    p = episode_file(ep_id)
+    if not p:
+        raise NotFound(f"Episode '{ep_id}' not found")
+    raw = read_raw_file(p)
+    gone = set(sids)
+    for s in raw.get("shots") or []:
+        if isinstance(s, dict) and isinstance(s.get("sfx"), list):
+            s["sfx"] = [x for x in s["sfx"] if not (isinstance(x, dict) and x.get("sound") in gone)]
+            if not s["sfx"]:
+                s.pop("sfx")
+    raw["_dir"] = str(p.parent.resolve())
+    errs, warns = eng.rooted("schema", "check_episode")(raw)
+    if errs:
+        raise UnsafeError(f"Episode file {p.name} is invalid: {errs[0]}")
+    out = eng.rooted("schema", "normalize_episode")(raw)
+    out["_warnings"] = warns
+    return out
+
+
 def episode_summary(ep_id: str) -> dict:
     p = episode_file(ep_id)
     out = {"id": ep_id, "file": p.name if p else None}
@@ -123,6 +158,12 @@ def episode_summary(ep_id: str) -> dict:
                    converted=_fresh_count(ep_id, data), ok=True)
     except Exception as e:  # noqa: BLE001
         out.update(ok=False, error=str(e).splitlines()[0])
+        try:   # the reel list still shows its title (e.g. a reel that waits for a deleted sound), never the id
+            raw = read_raw_file(p) if p else {}
+            if isinstance(raw.get("title"), str) and raw["title"].strip():
+                out.update(title=raw["title"].strip(), genre=raw.get("genre"))
+        except Exception:  # noqa: BLE001
+            pass
     return out
 
 
@@ -143,6 +184,118 @@ def validate(data: dict, with_root: bool = True, allow_empty: bool = False) -> l
     if allow_empty and is_empty_reel(data):
         errs = [e for e in errs if EMPTY_SHOTS_ERR not in str(e)]
     return errs
+
+
+def _leaf_end(node) -> int:
+    """Where a node's own text ends (a block collection ends at its last leaf, not at the next line's token: the
+    comments and blank lines after it stay outside)."""
+    if isinstance(node, yaml.MappingNode) and not node.flow_style and node.value:
+        return _leaf_end(node.value[-1][1])
+    if isinstance(node, yaml.SequenceNode) and not node.flow_style and node.value:
+        return _leaf_end(node.value[-1])
+    return node.end_mark.index
+
+
+def _dump_at(value, node) -> str | None:
+    """value written in the place of node: one flow line for a flow node, a block indented to the node's column, a
+    plain scalar for a scalar."""
+    if isinstance(node, yaml.ScalarNode) and isinstance(value, (str, int, float, bool)):
+        t = yaml.safe_dump(value, allow_unicode=True, width=10 ** 6)
+        t = t[:-5] if t.endswith("\n...\n") else t
+        return t.strip() if "\n" not in t.strip() else None
+    if not isinstance(value, (dict, list)) or not isinstance(node, (yaml.MappingNode, yaml.SequenceNode)) \
+            or not value:
+        return None
+    if node.flow_style:
+        return yaml.safe_dump(value, sort_keys=False, allow_unicode=True, default_flow_style=True,
+                              width=10 ** 6).strip()
+    block = yaml.safe_dump(value, sort_keys=False, allow_unicode=True, width=110).rstrip("\n")
+    return block.replace("\n", "\n" + " " * node.start_mark.column)
+
+
+def _patch_node(node, old, new, spans: list) -> bool:
+    """Collect the text edits (start, end, replacement) that turn node (read as `old`) into `new`, touching only
+    what changed: a mapping or list is entered, a key added to a block mapping (an item added to a block list) is
+    written after its last line, anything else changed is written again in its own style. False: not possible."""
+    if old == new:
+        return True
+    if isinstance(node, yaml.MappingNode) and isinstance(old, dict) and isinstance(new, dict) \
+            and set(old) <= set(new) and (set(old) == set(new) or not node.flow_style):
+        keys = {k.value: v for k, v in node.value if isinstance(k, yaml.ScalarNode)}
+        if set(keys) == set(old) and len(keys) == len(node.value):
+            for k in old:
+                if old[k] != new[k] and not _patch_node(keys[k], old[k], new[k], spans):
+                    return False
+            more = {k: new[k] for k in new if k not in old}
+            if more:
+                rep = _dump_at(more, node)
+                if rep is None:
+                    return False
+                at = _leaf_end(node)
+                spans.append((at, at, "\n" + " " * node.start_mark.column + rep))
+            return True
+    if isinstance(node, yaml.SequenceNode) and isinstance(old, list) and isinstance(new, list) \
+            and len(node.value) == len(old) and (len(new) == len(old) or (len(new) > len(old) > 0
+                                                                            and not node.flow_style)):
+        for n, a, b in zip(node.value, old, new):
+            if a != b and not _patch_node(n, a, b, spans):
+                return False
+        if len(new) > len(old):
+            rep = _dump_at(new[len(old):], node)
+            if rep is None:
+                return False
+            at = _leaf_end(node)
+            spans.append((at, at, "\n" + " " * node.start_mark.column + rep))
+        return True
+    rep = _dump_at(new, node)
+    if rep is None:
+        return False
+    spans.append((node.start_mark.index, _leaf_end(node), rep))
+    return True
+
+
+def patch_yaml_text(text: str, old: dict, new: dict) -> str | None:
+    """The episode text with only the changed values rewritten (a key added to a cast entry, a prop added to a
+    shot, a name added to `characters`), so its comments, flow lines and key order stay as the owner wrote them.
+    None when that cannot be done safely (a top-level key removed, a value that would not stay one line, an
+    anchor): the caller writes the whole file instead. The result always reads back as `new`, else None."""
+    try:
+        root = yaml.compose(text, Loader=yaml.SafeLoader)
+    except yaml.YAMLError:
+        return None
+    if not isinstance(root, yaml.MappingNode) or root.flow_style or not set(old) <= set(new):
+        return None
+    spans: list = []
+    if not _patch_node(root, old, new, spans):
+        return None
+    out = text
+    for a, b, rep in sorted(spans, key=lambda x: (x[0], x[1]), reverse=True):
+        out = out[:a] + rep + out[b:]
+    try:
+        return out if yaml.safe_load(out) == new else None
+    except yaml.YAMLError:
+        return None
+
+
+def save_episode_edit(path: Path, text: str, old: dict, new: dict, ep_id: str) -> list[str]:
+    """Save an edit of an episode read from `text`: only the changed parts are rewritten (patch_yaml_text), else the
+    whole file (save_episode). Returns validation errors (warnings)."""
+    if "id" in new:
+        new = dict(new, id=ep_id)                     # as save_episode writes it (the file's name is the id)
+    patched = patch_yaml_text(text, old, new) if path.suffix in (".yaml", ".yml") else None
+    if patched is None:
+        return save_episode(new, ep_id)
+    dest = safe_join(settings.episodes, ep_id + ".yaml")
+    with _lock:
+        tmp = dest.with_name(f".{ep_id}.tmp.yaml")
+        tmp.write_text(patched, encoding="utf-8")
+        tmp.replace(dest)
+        if path != dest and path.exists():
+            path.unlink()
+    try:
+        return validate(new, allow_empty=True)
+    except Exception as e:  # noqa: BLE001
+        return [f"Could not validate: {e}"]
 
 
 def save_episode(data: dict, ep_id: str | None = None) -> list[str]:

@@ -15,6 +15,8 @@ Telemetry (the sidecar's per-frame `contacts`, engine/contact.py telemetry):
   face box, and none inside the other's torso (shoulders to hips); the hands making a give or a handshake with
   that partner (while the action runs) and both huggers (while the hug runs) are the intended contact and are
   left out. A free arm (a hand held at the chest, a supporting hand, a gesture) never lands on a partner.
+* mouth: no held item covers its holder's talking mouth (the mouth centre or the lower lip inside the item's box)
+  for MOUTH_RUN frames in a row.
 
 Pixels (render each layer alone at the output size, the same layers the picture uses):
 * handshake: both characters draw ink at the shared point (within 1 px), and the two hand masks touch;
@@ -89,10 +91,17 @@ def check(tel):
             hg.append(_hug(s, n, rows))
         else:
             ss.append(_sit(s, kind, n, rows))
+    mo = mouth_cover(frames)
+    if tel.get("engine_rev") == 1 and mo["fail"]:
+        # an older reel (engine/compat.py engine_rev 1) holds items where it always did: the mouth rule came with
+        # Stage 0 (its hold keeps items under the mouth), so here it is advisory, not a failure
+        mo = dict(mo, advisory=True)
+        mo["pass"] = True
     rep = {"handshake": hs, "give": gv, "hug": hg, "sit_stand": ss,
            "held": {"grips": held_n, "max_d": round(held_max, 3), "fail": held_bad[:20], "pass": not held_bad},
-           "limbs": limbs(frames)}
-    rep["pass"] = all(x["pass"] for x in hs + gv + hg + ss) and rep["held"]["pass"] and rep["limbs"]["pass"]
+           "limbs": limbs(frames), "mouth": mo}
+    rep["pass"] = all(x["pass"] for x in hs + gv + hg + ss) and rep["held"]["pass"] and rep["limbs"]["pass"] and \
+        rep["mouth"]["pass"]
     rep["summary"] = {
         "handshake_max_dist": max([x["max_dist"] for x in hs if x["contact_frames"]] or [None], key=lambda v: v or 0),
         "handshake_contact_frames": sum(x["contact_frames"] for x in hs),
@@ -176,6 +185,47 @@ def limbs(frames):
                                                 "side": "RL"[i], "into": b["id"], "where": where,
                                                 "pt": [round(p[0], 1), round(p[1], 1)]})
     hits = {k: {"frames": len(v), "first": v[0], "last": v[-1]} for k, v in runs.items()}
+    return {"checks": n, "fail": bad, "hits": hits, "pass": not bad}
+
+
+MOUTH_RUN = 3          # frames in a row a held item may cover its talking holder's mouth before it fails
+
+
+def mouth_cover(frames):
+    """A held item over its own holder's talking mouth (a closed notebook held up at the chin while the character
+    talks): the mouth centre or the lower lip (rig record joint `mouth`) inside the item's box on MOUTH_RUN or more
+    frames in a row -> {checks, fail: [...], hits: {key: frames}, pass}."""
+    n = 0
+    runs, cur = {}, {}
+    for fr in frames:
+        held = {}
+        for o in fr.get("objs") or ():
+            if o.get("kind") == "held" and o.get("holder") and o.get("box"):
+                held.setdefault(o["holder"], []).append(o)
+        now = set()
+        for c in fr.get("chars", ()):
+            mp = ((c.get("rig") or {}).get("j") or {}).get("mouth")
+            if not mp or not c.get("talk") or c.get("opacity", 1) <= .05:
+                continue
+            for o in held.get(c["id"], ()):
+                n += 1
+                if any(_inside(p, o["box"]) for p in mp):
+                    key = (fr["s"], c["id"], o["id"])
+                    now.add(key)
+                    run = cur.get(key)
+                    if run is not None and run[1] == fr["f"] - 1:
+                        run[1] = fr["f"]
+                    else:
+                        run = cur[key] = [fr["f"], fr["f"]]
+                        runs.setdefault(key, []).append(run)
+    bad, hits = [], {}
+    for (s, who, item), rs in runs.items():
+        for f0, f1 in rs:
+            if f1 - f0 + 1 >= MOUTH_RUN:
+                hits.setdefault(f"shot {s} {who}: {item} over the mouth", 0)
+                hits[f"shot {s} {who}: {item} over the mouth"] += f1 - f0 + 1
+                if len(bad) < 20:
+                    bad.append({"s": s, "who": who, "item": item, "from_f": f0, "to_f": f1, "frames": f1 - f0 + 1})
     return {"checks": n, "fail": bad, "hits": hits, "pass": not bad}
 
 

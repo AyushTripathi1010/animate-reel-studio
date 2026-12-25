@@ -1,0 +1,18 @@
+id: bottle
+aliases: [water-bottle, botal, pani-ki-botal]
+family: held
+summary: a plastic water bottle, plain label, no brand (colour and cap params)
+sort: 100
+hold: [0, -.6]
+box: [-.85, -2.7, .85, 2.1]
+grips2: [[-1.0, .4], [1.0, .4]]
+params: {color: 9fd8f2, cap: 2f7fd6, label: f4f4f4}
+physics: {shape: box, w: 1.6, h: 4.8, density: .9, bounce: .3, friction: .6, material: plastic, order: 20}
+draw:
+  shapes:
+    - {rrect: [-.42, -2.3, .84, .9, .15], fill: param:color, ink: 1}
+    - {rrect: [-.75, -1.6, 1.5, 3.6, .38], fill: param:color, ink: 1}
+    - {rrect: [-.68, -.35, 1.36, 1.05, .05], fill: param:label}
+    - {line: [[-.68, -.35], [.68, -.35]], stroke: {of: param:color, darker: .75}, width: .5}
+    - {line: [[-.4, -1.25], [-.4, -.55]], stroke: white, width: .9, alpha: .7}
+    - {rrect: [-.47, -2.65, .94, .45, .12], fill: param:cap, ink: 1}

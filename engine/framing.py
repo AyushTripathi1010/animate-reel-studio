@@ -49,7 +49,8 @@ import zlib
 import cairo
 import numpy as np
 
-from . import W, H, rig, flat, bg2, stage2, camera
+from . import W, H, rig, flat, bg2, stage2, camera, compat
+from . import items as items_mod
 from .anim import val, active
 from . import telemetry as tel_mod
 
@@ -91,13 +92,17 @@ BANDS = {
 BAND_SCALED = ("full", "medium", "two-shot")      # G15: face bands that scale with the head share (rig.face_band_k)
 
 
-def face_band(sz, C=None):
+def face_band(sz, C=None, cu_k=1.0):
     """(lo, hi) face band of a size for a character (the full / medium / two-shot bands scale by
-    rig.face_band_k: a realistic, smaller-headed figure keeps the same body framing)."""
+    rig.face_band_k: a realistic, smaller-headed figure keeps the same body framing). cu_k: a close-up's scale
+    (measure()["cu_k"]: a realistic figure showing a held item keeps the cartoon close-up's body framing, so the
+    item has room beside its small head; rig_record band_k_cu)."""
     lo, hi = BANDS[sz]["face"]
     if C is not None and sz in BAND_SCALED:
         k = rig.face_band_k(C)
         return lo * k, hi * k
+    if sz == "close-up" and cu_k < 1.0:
+        return lo * cu_k, hi * cu_k
     return lo, hi
 
 
@@ -120,14 +125,23 @@ CULL_NEAR = .5                    # a layer nearer than half the subject distanc
 FRAME_INSET = .02                 # medium: gesture hands stay this share of the width inside the frame edge
 MEDIUM_HANDS_FACE = .255          # ... unless the face would drop below this share of H (band .24-.38)
 MEDIUM_KNEE_MARGIN = 1.02         # ... or the knees would come within 2 % of the frame bottom
+MEDIUM_KNEE_HELD = .008           # engine_rev 2: a medium pulled back for a held item keeps the knees this share of H
+#                                   under the frame (measured through the camera, focus_shift)
 WIDE_FIG_REACH = .44              # wide: tallest figure's screen bounds at the move's full reach (band <= .45)
 INSERT_PAGE_ASPECT = .7           # G15: an insert item at least this wide for its height is framed as a page
+INSERT_SCREEN_FILL = .96          # Stage 0d: a phone held screen-out in an insert fills this share of the safe box
 INSERT_PAGE_FRAME_W = .98        # G15: a page insert's page (rollers included) spans this share of the frame width
 INSERT_FACE_CLEAR = .02           # G15: a page insert keeps the reader's chin this share of H above the frame top
 KEY_GESTURES = ("point-up", "abhaya", "explain")   # G15: teaching gestures whose raised hand is key action
 BAND_MARGIN = .005                # the solver aims this far inside a size band (shares of H / W)
+CLOSE_HELD_BAND = .008           # engine_rev 2: a close-up's held-item pull-back stops this far inside the band
+CLOSE_HELD_PAD = .03             # a close-up keeps a held item this share of the face width inside the safe box
+MEDIUM_HELD_PAD = .03            # engine_rev 2: ... and a medium (its pull-back for a held item)
+SET_PULL = .9                     # Stage 0c: a set's edge pulls a medium / two-shot / close-up back at most this share
 HELD_PULL = .88                   # G14: a wide / full pulls back at most to this share to keep held objects safe
 ACTION_LEAN_U = (.3, .4, .5)      # sit / stand: where in the action the head dips lowest (extra framing samples)
+CLIP_STEP = .1                    # Stage 0c: an action clip's span is measured every this many seconds ...
+CLIP_SAMPLES = 24                 # ... at most this many times per clip use
 REACH_STEPS = 6                   # bisection steps when a camera move is fitted to the size band (solve)
 OTS_FG_W = .30                    # over the shoulder: the foreground's visible share of the width (band .18-.42)
 OTS_FG_Y = .70                    # ... its head centre at this share of the height
@@ -200,10 +214,45 @@ def spec(shot):
     if not size:
         alias = TYPE_ALIAS.get(shot.get("type") or "close-up", {"size": "close-up"})
         size = alias["size"]
+    if size == "medium" and isinstance(shot.get("action"), list) and clip_partner(shot):
+        # a two-person clip (a push, a slap, a ruler: a hand landing on a partner an arm away; a hug) on the framed
+        # character: a medium frames one figure, so the doer would hit empty air or the partner's face would be cut
+        # by the frame edge. Framed as the pair's two-shot (the partner stays in)
+        size = "two-shot"
     cam = shot.get("camera") if isinstance(shot.get("camera"), dict) else {}
     return {"size": size, "angle": ang, "framing": "camera" if is_camera(shot) else "staged", "alias": alias,
             "roll": aopt.get("roll", cam.get("roll")), "keystone": aopt.get("keystone"),
             "lens": cam.get("lens"), "height": aopt.get("height")}
+
+
+def _focus_one(shot):
+    """The one character a shot is framed on: its focus when that names one person, else its speaker, else its first
+    cast member (as _focus picks)."""
+    f = shot.get("focus")
+    if isinstance(f, dict):
+        f = f.get("who")
+    if isinstance(f, list):
+        f = f[0] if len(f) == 1 else None
+    if isinstance(f, str):
+        return f
+    if shot.get("speaker"):
+        return shot["speaker"]
+    first = next((e for e in shot.get("cast") or [] if isinstance(e, dict) and e.get("who")), None)
+    return first["who"] if first else None
+
+
+def clip_partner(shot, who=None):
+    """The partner of the shot's framed character in a two-person clip (clip syntax), when both are in the cast."""
+    who = who or _focus_one(shot)
+    if not who:
+        return None
+    try:
+        from . import clips as clips_mod
+        p = clips_mod.verb_partner(shot, who)
+    except Exception:
+        return None
+    cast = {e.get("who") for e in shot.get("cast") or [] if isinstance(e, dict)}
+    return p if p and who in cast and p in cast else None
 
 
 def _focus(view, ids, speaker, size):
@@ -475,6 +524,86 @@ def _stage(R, shot, view, t, d, m, bgname, bgp, style=None, cam=None):
                              walk_off=(lambda st: walk_off(cam, st)) if cam is not None else None)
 
 
+CLOSE_FIT = .97                   # closeup_held_fits: the share of the safe box the face and the item may span
+MEDIUM_FIT = .975                 # medium_held_fits: the share of the room a held item may use (the sway, a mood change)
+
+
+def _held_pose_boxes(C, item, params, tight):
+    """(face box, [key-action boxes of what the hands hold], knee y, close-up band scale) of this body holding this
+    item at rest, by the current rules (engine_rev 2), in a medium (`tight` False: held up at the chest) or a
+    close-up (shown). The band scale is measure()["cu_k"]: a realistic figure showing the item keeps the cartoon
+    close-up's body framing (rig band_k_cu)."""
+    prev = compat._CUR[0]
+    compat._CUR[0] = compat.CURRENT
+    try:
+        two = items_mod.is_two_hand(item)
+        if tight:
+            gesture = None if two else "hold"
+        else:
+            gesture = None if two else ("hold-up" if rig.hold_up_ok(item, params) else "hold")
+        if not two and items_mod.carry_side(item) and not items_mod.lifted(item, params):
+            gesture = "none"
+        pose = rig.make_pose(C, item=item, gesture=gesture, carry_up=not tight, tight=tight,
+                             item_params={item: dict(params)} if params else None)
+        J = rig.solve(C, pose)
+        a = rig.anchors(C, J, pose)
+    finally:
+        compat._CUR[0] = prev
+    keys = a.get("held_key") or {}
+    bk = rig.face_band_k(C)
+    cu_k = bk if bk < 1.0 and (pose.get("shown") or pose.get("raised_tight")) else 1.0
+    return a["face"], [keys.get(i, b) for i, (_, b) in enumerate(a["held"])], \
+        (J["knee"]["R"][1] + J["knee"]["L"][1]) / 2, cu_k
+
+
+def closeup_held_fits(C, item, params=None):
+    """True: a close-up has room for this body's held item with its face inside the safe box, the face at the
+    close-up band's lower edge (the most a close-up pulls back for a held item): the item shown beside the chin
+    fits, a broom, a tray or a suitcase held below the frame does not (engine/schema.py warns: use medium / full)."""
+    if C.get("kind") != "human" or not item:
+        return True
+    if items_mod.hangs(item, params):
+        return False
+    fb, hbs, _k, cu_k = _held_pose_boxes(C, item, params, True)
+    if not hbs:
+        return True
+    U = fb
+    for b in hbs:
+        U = _union(U, b)
+    S = _safe_region((0.0, 0.0, float(W), float(H)))
+    mag = (face_band("close-up", C, cu_k)[0] + CLOSE_HELD_BAND) * H / max(1.0, fb[3] - fb[1])
+    return (U[3] - U[1]) * mag <= (S[3] - S[1]) * CLOSE_FIT and (U[2] - U[0]) * mag <= (S[2] - S[0]) * CLOSE_FIT
+
+
+def medium_held_fits(C, item, params=None):
+    """True: a medium (frame bottom between the hips and the knees) has room for this body's held item under its
+    face inside the safe box (engine_rev 2: the knees measured where the camera puts them, focus_shift). With the
+    face top at the safe box's top, the item's lowest key point at its bottom and the knees MEDIUM_KNEE_HELD under
+    the frame, the item's reach under the face top must be at most (safe height) / (frame to safe bottom) times the
+    knees' reach under it. False for a hanging item (a suitcase: its grip end is at the hip) and for a short body's
+    big head over a tall item (a kid's tiffin, a newspaper): engine/schema.py warns (use full or close-up)."""
+    if C.get("kind") != "human" or not item:
+        return True
+    if items_mod.hangs(item, params):
+        return False
+    fb, hbs, K, _cu = _held_pose_boxes(C, item, params, False)
+    if not hbs:
+        return True
+    F, B = fb[1], max(b[3] for b in hbs)
+    S = _safe_region((0.0, 0.0, float(W), float(H)))
+    room = (S[3] - S[1]) / (H * (1 + MEDIUM_KNEE_HELD) - S[3])
+    if B - F > MEDIUM_FIT * room * max(1e-6, K - B):
+        return False
+    # ... and across: at the least a medium may magnify (the knees under the frame with the face at the safe box's
+    # top, or the band's lower edge) the face and the item fit the safe box's width (a barbell held across)
+    mag = max((H * (1 + MEDIUM_KNEE_HELD) - S[1]) / max(1.0, K - F),
+              (face_band("medium", C)[0] + BAND_MARGIN) * H / max(1.0, fb[3] - fb[1]))
+    U = fb
+    for b in hbs:
+        U = _union(U, b)
+    return (U[2] - U[0]) * mag <= (S[2] - S[0]) * MEDIUM_FIT
+
+
 def walk_off(cam, st):
     """S6 `walk: {from: off-left}`: design x on the character's layer just past the frame's left and right edges
     (the camera at rest), plus half the figure and a margin, so the walker starts (or ends) fully off screen."""
@@ -509,10 +638,11 @@ def measure(st):
     hx_, hy_ = r["head"][0] - ox, r["head"][1] - oy
     fa = a["face"]
     out = {"face_min": (fa[2] - fa[0], fa[3] - fa[1]), "face": mv(a["face"]), "body": mv(a["body"]), "hands": [mv(h) for h in a["hands"]],
-           "held": [mv(b) for _, b in a["held"]], "crown": r["crown"] - oy, "ground": st["root"][1] - oy,
+           "held": [mv((a.get("held_key") or {}).get(i, b)) for i, (_, b) in enumerate(a["held"])], "crown": r["crown"] - oy, "ground": st["root"][1] - oy,
            "page_text": mv(a["page_text"]) if a.get("page_text") else None,
+           "phone_screen": mv(a["phone_screen"]) if a.get("phone_screen") else None,
            "head": (hx_, hy_), "k": k, "lam": k / stage2.K0, "who": st["who"], "i": st["i"], "C": C,
-           "root_x": st["root"][0] - ox}
+           "root_x": st["root"][0] - ox, "cu_k": float(r.get("band_k_cu") or 1.0) if compat.modern() else 1.0}
     rx, ry = C.get("head_rx", 70) * k, C.get("head_ry", 78) * k
     s = C.get("hs", 1.0) * k
     if C["kind"] == "human":
@@ -629,6 +759,8 @@ def _merge(a, b):
     out["held"] = [hb] if hb else []
     if a.get("page_text") or b.get("page_text"):
         out["page_text"] = _union(a.get("page_text"), b.get("page_text"))
+    if a.get("phone_screen") or b.get("phone_screen"):
+        out["phone_screen"] = _union(a.get("phone_screen"), b.get("phone_screen"))
     out["crown"] = min(a["crown"], b["crown"])
     return out
 
@@ -949,7 +1081,19 @@ def _solve_one(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask, owner, wi
         by_who.setdefault(cast_rest[i]["who"], cast_rest[i])
     who, part, detail = _focus(view, [w for w in ids if w != owner], shot.get("speaker") if shot.get("speaker") != owner
                                else None, sz)
-    if sz == "two-shot" and len(who) == 2 and not _explicit_pair(view):
+    vp_ = None
+    if sz == "two-shot" and who and not _explicit_pair(view) and isinstance(shot.get("action"), list):
+        # a two-person clip's partner is the pair (a push, a slap: the other person is where the hand lands)
+        try:
+            from . import clips as clips_mod
+            vp_ = clips_mod.verb_partner(shot, who[0])
+        except Exception:
+            vp_ = None
+        if vp_ in ids and vp_ != owner and vp_ != who[0]:
+            who = [who[0], vp_]
+        else:
+            vp_ = None
+    if sz == "two-shot" and len(who) == 2 and not _explicit_pair(view) and vp_ is None:
         # the default partner is the speaker's nearest neighbour in the same row (not the first cast entry, who may
         # stand at the far end: the pair would not fit the 9:16 width at a two-shot's face size; and not someone in
         # a back row, who would read as a small background figure next to the speaker)
@@ -996,6 +1140,8 @@ def _solve_one(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask, owner, wi
         out["held"] = [_shift_box(b, dy) for b in ms["held"]]
         if ms.get("page_text"):
             out["page_text"] = _shift_box(ms["page_text"], dy)
+        if ms.get("phone_screen"):
+            out["phone_screen"] = _shift_box(ms["phone_screen"], dy)
         for k_ in ("crown", "ground", "chest", "pelvis", "knee"):
             out[k_] = ms[k_] + dy
         out["head"] = (ms["head"][0], ms["head"][1] + dy)
@@ -1073,6 +1219,7 @@ def _solve_one(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask, owner, wi
         Mag, anchor, target = 1.0, (W / 2, yh), (vx + vw / 2, vy + vh * .45)
         sub_boxes, soft_boxes, frame_boxes, held_boxes = [], [], [], []
         soft_floor = held_floor = None
+        held_knee = held_tight = None
         page_clear = False
     else:
         f = foc[0] if foc else None
@@ -1082,6 +1229,8 @@ def _solve_one(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask, owner, wi
         frame_boxes = []
         held_boxes = []                         # G14: held objects (key action) kept in the safe box when that fits
         soft_floor = held_floor = None
+        held_knee = None                        # engine_rev 2 medium: (x, knee y, layer, old floor) (focus_shift)
+        held_tight = None                       # engine_rev 2 close-up: the held boxes without the sway pad
         page_clear = False                      # G15: a page insert whose reader's face is framed off the top
         if sz == "wide":
             allm = [SH[i] for i in sorted(SH) if SH[i]["who"] != owner]
@@ -1166,6 +1315,18 @@ def _solve_one(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask, owner, wi
                 held_boxes = [(hb, f["lam"]) for hb in f["held"] + f.get("key_raised", [])]
                 held_floor = max((face_band("medium", f["C"])[0] + BAND_MARGIN) * vh / max(1.0, box_h(f["face"])),
                                  MEDIUM_KNEE_MARGIN * ((vy + vh) - (S[1] + vh * .02)) / max(1.0, f["knee"] - top))
+                if compat.modern(R) and f["C"].get("kind", "human") == "human":
+                    # engine_rev 2: the knees are checked where the camera puts them (focus_shift), not by a floor
+                    # that assumes the face at its target height: a short body (a kid's big head over short legs)
+                    # may lift its face to the safe box's top, the knees still under the frame (a low angle puts
+                    # them lower still). Without the held object, the old floor holds
+                    held_knee = (f["head"][0], f["knee"], f["lam"], held_floor)
+                    held_floor = (face_band("medium", f["C"])[0] + BAND_MARGIN) * vh / max(1.0, box_h(f["face"]))
+                    # ... aimed MEDIUM_HELD_PAD of the face width inside (the sampled poses miss a little of a mood
+                    # change's sway: a pair of dumbbells at the chest sat 2 px under the safe box's edge)
+                    pd_ = MEDIUM_HELD_PAD * box_w(f["face"])
+                    held_boxes = [((hb[0] - pd_, hb[1] - pd_, hb[2] + pd_, hb[3] + pd_), lm_)
+                                  for hb, lm_ in held_boxes]
             if sz == "medium" and (f["gesture_hands"] or f.get("arm_boxes")):
                 # a medium keeps a gesture's hands inside the frame (not the safe box: body language, not key
                 # action) when that fits without leaving the size band: pull back down to MEDIUM_HANDS_FACE at
@@ -1185,6 +1346,8 @@ def _solve_one(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask, owner, wi
         elif sz in ("close-up", "ots", "pov"):
             fb = f["face"]
             tgt = TARGET["close-up"] if sz == "close-up" else TARGET[sz]
+            if sz == "close-up":
+                tgt *= f.get("cu_k", 1.0)      # a realistic figure showing a held item (face_band cu_k)
             if sz == "pov" and mask == "phone":
                 tgt = .34
             Mag = tgt * vh / max(1.0, box_h(fb))
@@ -1194,6 +1357,22 @@ def _solve_one(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask, owner, wi
                 tx = (S[0] + S[2]) / 2 + (.08 * vw) * (1 if _ots_side(SH, f, view, owner) < 0 else -1)
             target = (tx, S[1] + vh * (.02 if sz == "close-up" else .05))
             sub_boxes = [(fb, f["lam"])]
+            if sz == "close-up" and f["held"] and compat.modern(R):
+                # a held object is key action here too (rig: beside the chin, a raised one at the ear): pull back
+                # inside the close-up band and shift until it is in the safe box with the face
+                # (the measured poses miss a little of the body's sway: aim CLOSE_HELD_PAD of the face width inside)
+                pd_ = CLOSE_HELD_PAD * box_w(fb)
+                held_boxes = [((hb[0] - pd_, hb[1] - pd_, hb[2] + pd_, hb[3] + pd_), f["lam"]) for hb in f["held"]]
+                if compat.modern(R):
+                    held_tight = [(hb, f["lam"]) for hb in f["held"]]     # (the last try: no pad, below)
+                held_floor = (face_band("close-up", f["C"], f.get("cu_k", 1.0))[0] + BAND_MARGIN) * vh / \
+                    max(1.0, box_h(fb))
+                if compat.modern(R) and f.get("face_min"):
+                    # engine_rev 2: the band's lower edge holds on every frame: against the smallest sampled face,
+                    # not the union of the shot's faces (a mood change moves the head: the union is taller, and
+                    # the pull-back for a held mic went past the band's edge), with CLOSE_HELD_BAND to spare
+                    held_floor = max(held_floor, (face_band("close-up", f["C"], f.get("cu_k", 1.0))[0] +
+                                                  CLOSE_HELD_BAND) * vh / max(1.0, f["face_min"][1]))
         else:                                   # ecu / insert
             sub_boxes_page = None
             sb, kind = _subject_box(sz, [f] if f is not None else [None], part, detail_box) if (f is not None or
@@ -1205,17 +1384,24 @@ def _solve_one(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask, owner, wi
             else:
                 Mag = TARGET["insert"] * min(vw / max(1.0, box_w(sb)), vh / max(1.0, box_h(sb) * 1.25))
                 target = ((S[0] + S[2]) / 2, (S[1] + S[3]) / 2)
-                if kind == "item" and box_w(sb) >= INSERT_PAGE_ASPECT * box_h(sb):
+                phone_ = (f or {}).get("phone_screen") if kind == "item" else None
+                if kind == "item" and (phone_ or box_w(sb) >= INSERT_PAGE_ASPECT * box_h(sb)):
                     # G15: a page (an open scroll, a sheet held wide) is the whole shot: the page with its rollers
                     # fills the frame's width (INSERT_PAGE_FRAME_W) and its written area (the key action: the
-                    # text) fits the safe box; the move's growth zr included (a push-in ends there)
-                    tb = (f or {}).get("page_text") or sb
-                    Mag = max(Mag, min(INSERT_PAGE_FRAME_W * vw / max(1.0, box_w(sb)),
-                                       (S[2] - S[0]) / max(1.0, box_w(tb)),
-                                       (S[3] - S[1]) / max(1.0, box_h(tb))) / zr)
+                    # text) fits the safe box; the move's growth zr included (a push-in ends there).
+                    # Stage 0d: a phone held screen-out is read the same way: its body fills INSERT_SCREEN_FILL of
+                    # the safe box (the cradling hands may leave the frame)
+                    tb = phone_ or (f or {}).get("page_text") or sb
+                    if phone_:
+                        Mag = max(Mag, INSERT_SCREEN_FILL * min((S[2] - S[0]) / max(1.0, box_w(tb)),
+                                                                (S[3] - S[1]) / max(1.0, box_h(tb))) / zr)
+                    else:
+                        Mag = max(Mag, min(INSERT_PAGE_FRAME_W * vw / max(1.0, box_w(sb)),
+                                           (S[2] - S[0]) / max(1.0, box_w(tb)),
+                                           (S[3] - S[1]) / max(1.0, box_h(tb))) / zr)
                     if tb is not sb:
                         sub_boxes_page = [(tb, lam_s)]
-                        frame_boxes = [(sb, lam_s)]
+                        frame_boxes = [] if phone_ else [(sb, lam_s)]
                     if f is not None and f.get("face"):
                         # ... and an insert shows the page, not its reader: raise the page (its writing not above
                         # the safe box) until the reader's face is wholly above the frame's top edge, never cut at
@@ -1233,7 +1419,8 @@ def _solve_one(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask, owner, wi
             sub_boxes = sub_boxes_page or [(sb, lam_s)]
     fband = (BANDS.get(sz) or {}).get("face")
     if fband and foc and sz != "pov" and not page_clear:
-        fband = face_band(sz, foc[0]["C"]) if sz in BAND_SCALED else fband
+        fband = face_band(sz, foc[0]["C"], foc[0].get("cu_k", 1.0)) if sz in BAND_SCALED + ("close-up",) \
+            else fband
         # the face stays under the band's top through the move (a push-in or a zoom-punch grows it by zr)
         fh = max(box_h(x["face"]) for x in (foc if sz == "two-shot" else foc[:1]))
         Mag_hi = (fband[1] - BAND_MARGIN) * vh / (zr * max(1.0, fh))
@@ -1269,10 +1456,12 @@ def _solve_one(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask, owner, wi
     frame_v = (vx, vy, vx + vw, vy + vh - 1.0)
     use_soft = [bool(soft_boxes)]
     use_held = [bool(held_boxes) and held_floor is not None]
+    held_best = [False]     # engine_rev 2 medium: the held item does not fit; it is placed as far in as it can go
 
-    def focus_shift(cam):
+    def focus_shift(cam, ranges=False):
         """-> (dx, dy) that brings every subject box into the allowed region (the safe box through the whole
-        camera move; soft boxes: the frame), (0, 0) if inside, None if too big."""
+        camera move; soft boxes: the frame), (0, 0) if inside, None if too big. ranges: -> the shifts that keep
+        every subject box allowed instead, (lo_x, hi_x, lo_y, hi_y) (None if too big)."""
         rolled = rest_dyn(cam)
         lo_x, hi_x, lo_y, hi_y = -1e9, 1e9, -1e9, 1e9
         boxes = [(b, lm, S) for b, lm in sub_boxes] + [(b, lm, frame_v) for b, lm in frame_boxes] + \
@@ -1287,18 +1476,42 @@ def _solve_one(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask, owner, wi
                 return None
             lo_x, hi_x = max(lo_x, allowed[0] - sb_[0]), min(hi_x, allowed[2] - sb_[2])
             lo_y, hi_y = max(lo_y, allowed[1] - sb_[1]), min(hi_y, allowed[3] - sb_[3])
+        if (use_held[0] or held_best[0]) and held_knee is not None:
+            # the knees stay MEDIUM_KNEE_HELD of the frame height under its bottom edge wherever the shift puts them
+            ky = then(cam.layer(held_knee[2]), rolled).transform_point(held_knee[0], held_knee[1])[1]
+            lo_y = max(lo_y, vy + vh * (1 + MEDIUM_KNEE_HELD) - ky)
         if lo_x > hi_x + .5 or lo_y > hi_y + .5:
             return None
+        if ranges:
+            return lo_x, hi_x, lo_y, hi_y
         dx = 0.0 if lo_x <= 0 <= hi_x else (lo_x if lo_x > 0 else hi_x)
         dy = 0.0 if lo_y <= 0 <= hi_y else (lo_y if lo_y > 0 else hi_y)
+        if held_best[0]:
+            # the held item as far into the safe box as the faces and the knees let it go (no jump to the faces'
+            # own placement: a shot a little longer or shorter framed its item 40 px further out)
+            need = 0.0
+            for b, lm in held_boxes:
+                allowed = move_region(S, cam.Q, zr, pdx, pdy)
+                sb_ = box_through(then(cam.layer(lm), rolled), b)
+                if sb_[3] > allowed[3]:
+                    need = min(need, allowed[3] - sb_[3])
+                elif sb_[1] < allowed[1]:
+                    need = max(need, allowed[1] - sb_[1])
+            if need:
+                dy = min(max(need, lo_y), hi_y)
         return dx, dy
     offx, ty = 0.0, target[1]
+    modern_ = compat.modern(R)                  # Stage 0 rules (engine/compat.py): older reels keep the old solve
     cam = None
     best = None
+    safe_mag = None                             # the first (largest) Mag that framed the subject safely
     for _ in range(60):
         cam = make(Mag, offx, ty)
         fs_ = focus_shift(cam)
         if fs_ is None:
+            if held_best[0]:
+                held_best[0] = False            # (no shift keeps the faces and the knees: as before)
+                continue
             if use_soft[0]:
                 if Mag * .97 >= soft_floor:
                     Mag *= .97                  # pull back (inside the band) until the gesture's hands fit
@@ -1309,7 +1522,18 @@ def _solve_one(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask, owner, wi
                 if Mag * .97 >= held_floor:
                     Mag *= .97                  # pull back (inside the band) until the held object is safe
                     continue
+                if (held_knee is not None or held_tight is not None) and Mag * .99 >= held_floor:
+                    Mag *= .99                  # (engine_rev 2: the last steps finer, to the band's edge)
+                    continue
+                if held_tight is not None:
+                    # engine_rev 2 close-up: at the band's edge, the held item without the sway pad (the sampled
+                    # poses' union already holds most of a mood change's sway) before the face decides alone
+                    held_boxes, held_tight = held_tight, None
+                    continue
                 use_held[0] = False             # it does not fit: the faces' safety decides alone
+                if held_knee is not None:
+                    Mag = max(Mag, held_knee[3])    # (the knees under the frame, by the medium's own floor)
+                    held_best[0] = True         # ... and the item as far in as they allow
                 continue
             Mag *= .96
             continue
@@ -1318,6 +1542,8 @@ def _solve_one(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask, owner, wi
             ty += fs_[1]
             continue
         best = cam                              # subject safe (set bounds may still be violated)
+        if safe_mag is None:
+            safe_mag = Mag
         rolled, _ = cam.dyn(0.0, 1.0)
         viol = _set_violation(cam, rolled)
         if viol is None:
@@ -1330,6 +1556,19 @@ def _solve_one(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask, owner, wi
         if fs2 is not None and abs(fs2[0]) < .01 and abs(fs2[1]) < .01:
             offx, ty = offx + viol[0], ty + viol[1]
             continue
+        if sz not in ("wide", "full") and Mag * .97 < safe_mag * SET_PULL and modern_:
+            # Stage 0c roster: a set drawn no wider than the frame (a fallback set, an unknown location) cannot
+            # hold a pair spread by a reach clip (a push, a ruler hit) at the subject's size: pulling back only
+            # shows more past its edge (the camera collapsed to two tiny figures on an empty floor). The size
+            # keeps its framing: the picture moves toward the set as far as the subject's safe box allows, and the
+            # rest of the edge shows
+            rg = focus_shift(cam, ranges=True)
+            if rg is not None:
+                offx += min(max(viol[0], min(0.0, rg[0])), max(0.0, rg[1]))
+                ty += min(max(viol[1], min(0.0, rg[2])), max(0.0, rg[3]))
+                cam = make(Mag, offx, ty)
+                best = cam
+            break
         Mag *= 1.04 if sz in ("wide", "full") else .97
         if Mag > 40 or Mag < .2:
             break
@@ -1403,6 +1642,8 @@ def _solve_one(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask, owner, wi
                          wide_pull, reach, aim_pull)
         if alt.line_why != "no-room" and alt.band_ok:
             return alt
+    frame_pictures(cam, SH, owner, bgp, d)
+    frame_placed(cam, SH, owner, bgp, zr, pdx, pdy)
     clear_set(cam, SH, owner, bgp, d)
     cam.track = None
     if is_track(shot):
@@ -1715,6 +1956,268 @@ def _set_figure_ids(cam, SH, owner):
     return [i for i, ms in SH.items() if not (ms["who"] == owner or i in cam.cull)]
 
 
+PIC_PAD = .04          # a picture (TV screen, family photo) keeps this share of the frame width clear of every figure
+PIC_EDGE = .04         # ... and of the frame's side edges
+PIC_PAN = 400.0        # a shot's own static `shift` is moved at most this much to clear its picture (shift units)
+PIC_SHIFT = (-1600.0, 1600.0)   # the pan range searched when the shot gives no `shift`
+PIC_STEP = 10.0
+
+
+def frame_pictures(cam, SH, owner, bgp, d):
+    """Stage 0d: a shot that shows a picture on the set (`bg: {tv: ...}`, `bg: {photo: ...}`: locations
+    .picture_pieces) gets it in frame and clear of the cast: the camera pans the whole set (the `shift`, so nothing
+    moves against the rest of the room: the TV stays on its cabinet). Nothing changes when every picture is already
+    inside the frame and clear. With no `shift` the nearest pan that shows them clear is used (the home TV is off
+    frame at rest); a static `shift` is moved at most PIC_PAN; an animated `shift` is kept. When no pan clears them
+    the one that hides the least of them (off the frame or behind a figure) is used. cam.pic_shift: the shift to draw with (None: unchanged);
+    cam.pic_why: 'clear' | 'panned' | 'covered' | 'off-frame'."""
+    cam.pic_shift, cam.pic_why = None, None
+    if not isinstance(bgp, dict) or (bgp.get("tv") is None and bgp.get("photo") is None) or cam.detail:
+        return
+    from . import locations as locs
+    if not locs.has(cam.bg):
+        return
+    pics = locs.picture_pieces(cam.bg, bgp)
+    if not pics:
+        return
+    s0 = bgp.get("shift", 0)
+    if not isinstance(s0, (int, float)) or isinstance(s0, bool):
+        return
+    s0 = float(s0)
+    figs = _set_figures(cam, SH, owner)
+    full_w = then(cam.layer(cam.lam_w, cam.shift_w), rest_dyn(cam))
+    vx, vy, vw, vh = cam.vp
+    pad, edge = PIC_PAD * vw, PIC_EDGE * vw
+    covers = [(f[0] - pad, f[1] - pad, f[2] + pad, f[3] + pad) for _, f in figs]
+
+    def scr(b, s):
+        dx = s * .6                                  # the wall layer moves with 0.6 of the shift (locations._piece_dx)
+        sb_ = box_through(full_w, (b[0] + dx, b[1], b[2] + dx, b[3]))
+        return keystone_box(sb_, *cam.keystone) if cam.keystone else sb_
+
+    def area(b):
+        return max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1])
+
+    def cost(s):
+        """-> (off-frame share, covered share) summed over the pictures."""
+        off = hid = 0.0
+        for pc in pics:
+            sb = scr(pc["box"], s)
+            a = area(sb) or 1.0
+            inner = (max(sb[0], vx + edge), max(sb[1], vy), min(sb[2], vx + vw - edge), min(sb[3], vy + vh))
+            off += 1.0 - area(inner) / a
+            for cb in covers:
+                hid += area((max(sb[0], cb[0]), max(sb[1], cb[1]), min(sb[2], cb[2]), min(sb[3], cb[3]))) / a
+        return off, hid
+    off0, hid0 = cost(s0)
+    if off0 < 1e-6 and hid0 < 1e-6:
+        cam.pic_why = "clear"
+        return
+    # a picture above or below the frame (a close-up under a high TV) cannot be panned into view: leave the shot
+    if all(scr(pc["box"], s0)[3] <= vy or scr(pc["box"], s0)[1] >= vy + vh for pc in pics):
+        cam.pic_why = "off-frame"
+        return
+    lo, hi = (s0 - PIC_PAN, s0 + PIC_PAN) if "shift" in bgp else PIC_SHIFT
+    n = int((hi - lo) / PIC_STEP)
+    cands = sorted({round(lo + k * PIC_STEP, 3) for k in range(n + 1)}, key=lambda s: (abs(s - s0), s))
+    best, best_k = None, None
+    for s in cands:
+        off, hid = cost(s)
+        k_ = (round(off + hid, 3), abs(s - s0))
+        if best_k is None or k_ < best_k:
+            best, best_k = s, k_
+        if off < 1e-6 and hid < 1e-6:
+            break
+    if best is None or abs(best - s0) < 1e-6:
+        cam.pic_why = "covered"
+        return
+    cam.pic_shift = best
+    cam.pic_why = "panned" if best_k[0] < 1e-6 else "covered"
+    bgp["shift"] = best                              # the set pieces cleared next (fans) see the same pan
+
+
+PLACE_EDGE = .02           # a placed item (the bell on the counter) keeps this share of the width inside the side edges
+PLACE_PAD = .02            # ... this share of the height inside the safe box's top and bottom (when it cheats)
+PLACE_CHEAT = .6           # ... and the set may be cheated up / down by at most this share of the frame height for it
+PLACE_STEP = 2.0           # cheat search step (screen design units)
+PLACE_FACE_PAD = .04       # a face hides a placed item behind it with this share of the face's height around it
+PLACE_SIZES = ("wide", "full", "medium", "two-shot", "close-up")     # sizes that show the set around the cast
+
+
+def _placed_seen(b, rects, ells, n=16):
+    """Share of box b that no rectangle of `rects` and no ellipse (cx, cy, rx, ry) of `ells` hides (n x n/2 grid)."""
+    rs = [c_ for c_ in rects if _meets(b, c_)]
+    es = [e for e in ells if e[0] + e[2] > b[0] and e[0] - e[2] < b[2] and e[1] + e[3] > b[1] and e[1] - e[3] < b[3]]
+    if not rs and not es:
+        return 1.0
+    m = max(2, n // 2)
+    seen = 0
+    for i in range(n):
+        x = b[0] + (i + .5) * (b[2] - b[0]) / n
+        for j in range(m):
+            y = b[1] + (j + .5) * (b[3] - b[1]) / m
+            if any(c_[0] <= x <= c_[2] and c_[1] <= y <= c_[3] for c_ in rs):
+                continue
+            if any(((x - e[0]) / max(e[2], 1e-6)) ** 2 + ((y - e[1]) / max(e[3], 1e-6)) ** 2 <= 1.0 for e in es):
+                continue
+            seen += 1
+    return seen / (n * m)
+
+
+def frame_placed(cam, SH, owner, bgp, zr=1.0, pdx=0.0, pdy=0.0):
+    """Props stage: the items a shot sets on the location (`props: [{name: reception-bell, surface: counter}]`:
+    locations.placed_items) are asked for, so the shot shows them. A low or high angle moves the set against the
+    cast (the counter behind a medium's subject rises off the frame top at a high angle, sinks behind the blurred
+    fg plant at a low one). When an item is not wholly in the picture (inside the side edges, between the safe box's
+    top and bottom through the camera move, clear of the fg layer and of every face) and no figure has its feet in
+    the frame, the camera cheats the whole set (wall and floor together, as clear_lines does) up or down by the
+    smallest amount, up to PLACE_CHEAT of the frame height, that shows every item, keeping the frame on the drawn
+    set and (when it can) strong set lines off big faces; failing that, the cheat that hides the least. cam.placed:
+    the items (telemetry objs kind 'placed'); cam.place_why: None (no items), 'clear', 'cheated', 'partial',
+    'feet-visible' or 'no-room' (the direction check's layers item then reports the item not in the picture)."""
+    from . import locations as locs
+    cam.placed, cam.place_why = [], None
+    if not locs.has(cam.bg) or cam.view != "front":
+        return
+    s0 = bgp.get("shift", 0) if isinstance(bgp, dict) else 0
+    if not isinstance(s0, (int, float)) or isinstance(s0, bool):
+        s0 = 0.0
+    cam.placed = [dict(r, shift=float(s0)) for r in locs.placed_items(cam.bg, bgp)]
+    if not cam.placed or cam.size not in PLACE_SIZES or cam.detail:
+        return
+    vx, vy, vw, vh = cam.vp
+    rolled = rest_dyn(cam)
+    figs = [(fb, fig) for (fb, fig), i in zip(_set_figures(cam, SH, owner), _set_figure_ids(cam, SH, owner))
+            if not (cam.fg and i in cam.fg)]
+    S = cam.S
+    ex0, ex1 = vx + PLACE_EDGE * vw, vx + vw * (1 - PLACE_EDGE)
+    # where an item may stand, in order of preference: inside the safe box with PLACE_PAD to spare, inside it, in
+    # the frame (above the safe box: under the platform's top bar, still drawn); through the camera move
+    targets = [move_region(T_, cam.Q, zr, pdx, pdy) for T_ in (
+        (ex0, S[1] + PLACE_PAD * vh, ex1, S[3] - PLACE_PAD * vh), (ex0, S[1], ex1, S[3]),
+        (ex0, vy + PLACE_PAD * vh, ex1, vy + vh * (1 - PLACE_PAD)))]
+    ells = [((fb[0] + fb[2]) / 2, (fb[1] + fb[3]) / 2, (fb[2] - fb[0]) / 2 + PLACE_FACE_PAD * (fb[3] - fb[1]),
+             (fb[3] - fb[1]) / 2 + PLACE_FACE_PAD * (fb[3] - fb[1])) for fb, _ in figs]
+    covers = []
+    if locs.has_fg(cam.bg, cam.size, bgp) and vw >= W - .5 and vh >= H - .5:
+        for b in locs.fg_boxes(cam.bg):
+            covers.append(keystone_box(b, *cam.keystone) if cam.keystone else b)
+    full_w = then(cam.layer(cam.lam_w, cam.shift_w), rolled)
+
+    def scr(r, dy_s):
+        b = r["box"]
+        dx = r["k"] * r["shift"]
+        sb_ = box_through(full_w, (b[0] + dx, b[1], b[2] + dx, b[3]))
+        sb_ = (sb_[0], sb_[1] + dy_s, sb_[2], sb_[3] + dy_s)
+        return keystone_box(sb_, *cam.keystone) if cam.keystone else sb_
+
+    def side_out(s_):
+        """Share of the items' widths past the side edges (through the camera move) with the set panned to s_."""
+        out = 0.0
+        for r in cam.placed:
+            sb = scr(dict(r, shift=s_), 0.0)
+            out += 1.0 - max(0.0, min(sb[2], targets[1][2]) - max(sb[0], targets[1][0])) / max(1e-6, sb[2] - sb[0])
+        return out
+    # an item past a side edge (a desk at the set's far end, out of a medium's narrower view): the camera pans the
+    # whole set (its `shift`, as frame_pictures does: the item stays on its piece) by the least that brings every
+    # item in; a static `shift` the shot gives moves at most PIC_PAN, an animated one or a pan for a picture is kept
+    cam.place_pan = None
+    if side_out(float(s0)) > 1e-3 and getattr(cam, "pic_shift", None) is None and isinstance(bgp, dict) and \
+            isinstance(bgp.get("shift", 0), (int, float)) and not isinstance(bgp.get("shift", 0), bool):
+        lo, hi = (s0 - PIC_PAN, s0 + PIC_PAN) if "shift" in bgp else PIC_SHIFT
+        cands_s = sorted({round(lo + k_ * PIC_STEP, 3) for k_ in range(int((hi - lo) / PIC_STEP) + 1)},
+                         key=lambda v: (abs(v - s0), v))
+        best_s, best_o = float(s0), side_out(float(s0))
+        for s_ in cands_s:
+            o_ = side_out(s_)
+            if o_ < best_o - 1e-6:
+                best_s, best_o = s_, o_
+            if o_ < 1e-3:
+                break
+        if best_s != s0:
+            bgp["shift"] = best_s                    # drawn with this pan (the set pieces cleared next see it too)
+            cam.place_pan = best_s
+            for r in cam.placed:
+                r["shift"] = best_s
+    if any(scr(r, 0.0)[2] <= targets[1][0] or scr(r, 0.0)[0] >= targets[1][2] for r in cam.placed):
+        cam.place_why = "off-side"                   # no pan brings it in (the direction check and schema say so)
+        return
+    costs = {}
+
+    def cost(dy_s, ti):
+        """Hidden share summed over the items: outside target ti's band, and behind the fg layer or a face (a
+        face is its head's ellipse). An item past a side edge is not the cheat's to fix (a set moved up or down
+        does not bring it in: engine/locations.surface_problem warns): only its part inside is measured."""
+        if (dy_s, ti) in costs:
+            return costs[(dy_s, ti)]
+        T = targets[ti]
+        out = 0.0
+        for r in cam.placed:
+            sb = scr(r, dy_s)
+            h = max(1e-6, sb[3] - sb[1])
+            iy = max(0.0, min(sb[3], T[3]) - max(sb[1], T[1])) / h
+            x0, x1 = max(sb[0], T[0]), min(sb[2], T[2])
+            if x1 <= x0:
+                continue
+            out += 1.0 - iy * _placed_seen((x0, sb[1], x1, sb[3]), covers, ells)
+        costs[(dy_s, ti)] = out
+        return out
+    if cost(0.0, 1) < 1e-3:
+        cam.place_why = "clear"
+        return
+    if any(fig[3] < vy + vh * (1 + LINE_FEET_MARGIN) and fig[2] > vx and fig[0] < vx + vw for _, fig in figs):
+        cam.place_why = "feet-visible"          # the set cannot move under a figure standing on its floor
+        return
+    faces = [fb for fb, _ in figs if vx <= (fb[0] + fb[2]) / 2 <= vx + vw and vy <= (fb[1] + fb[3]) / 2 <= vy + vh]
+    bands = {pad: line_bands(faces, vh, pad) for pad in (LINE_RETRY_PAD, LINE_SOLVE_PAD)}
+    lines = getattr(cam, "lines", None) or []
+
+    def line_hit(dy_s, pad=LINE_SOLVE_PAD):
+        for b0, b1, fb in bands[pad]:
+            xc = (fb[0] + fb[2]) / 2
+            for ln in lines:
+                ya, yb = sorted((_line_y(full_w, ln["y0"], xc) + dy_s, _line_y(full_w, ln["y1"], xc) + dy_s))
+                if vy <= yb and ya <= vy + vh and yb > b0 and ya < b1:
+                    return True
+        return False
+    n = int(PLACE_CHEAT * vh / PLACE_STEP)
+    cands = [0.0] + sorted({k_ * PLACE_STEP * sg for k_ in range(1, n + 1) for sg in (1.0, -1.0)},
+                           key=lambda v: (abs(v), v))
+    mw = cam.m(cam.lam_w) * math.hypot(rolled.xx, rolled.yx)
+    sw0, sd0 = cam.shift_w, getattr(cam, "set_dy", 0.0) or 0.0
+    hit0 = line_hit(0.0)            # a tangent clear_lines already left in (feet visible, no room)
+
+    def try_(dy_s):
+        if not dy_s:
+            return True
+        dyw = dy_s / max(mw, 1e-6)
+        cam.shift_w, cam.set_dy = sw0 + dyw, sd0 + dyw
+        if _set_violation(cam, rolled) is None:
+            return True
+        cam.shift_w, cam.set_dy = sw0, sd0
+        return False
+
+    def done(dy, why):
+        cam.place_why = why
+        if dy and not hit0 and line_hit(dy):
+            cam.line_why = "no-room"            # left in for the item, reported as a known tangent
+    # the strong set lines stay off big faces (clear_lines, with the wider margin first: the acting moves the face)
+    # unless no target can be met without a tangent: the item is asked for, so the line is then left in
+    tiers = [(ti, pad) for ti in (0, 1) for pad in (LINE_RETRY_PAD, LINE_SOLVE_PAD, None)] + \
+        [(2, pad) for pad in (LINE_RETRY_PAD, LINE_SOLVE_PAD, None)]
+    for ti, pad in tiers:
+        for dy in cands:
+            if cost(dy, ti) < 1e-3 and (pad is None or not line_hit(dy, pad)) and try_(dy):
+                done(dy, "clear" if not dy else "cheated")
+                return
+    c0 = cost(0.0, 2)
+    best = min(cands, key=lambda v: (round(cost(v, 2), 2), abs(v)))
+    if cost(best, 2) < c0 - .05 and try_(best):
+        done(best, "partial")
+        return
+    cam.place_why = "no-room"
+
+
 def clear_set(cam, SH, owner, bgp, d):
     """S7 set-piece clearance (bg2.set_pieces): thin pieces keep off every visible face, small floor pieces off every
     figure, for the whole shot. The camera move (zoom, pan, roll) and the keystone apply to every layer alike, so the
@@ -1923,7 +2426,8 @@ def band_eval(cam, SH, foc, zr, pdx, pdy):
             fhm = fh_ * sh_
             fw_ = (fbm[2] - fbm[0]) / vw
             human = ms["C"].get("kind", "human") == "human"
-            lo, hi = face_band(sz, ms["C"]) if sz in BAND_SCALED else BANDS[sz]["face"]
+            lo, hi = face_band(sz, ms["C"], ms.get("cu_k", 1.0)) if sz in BAND_SCALED + ("close-up",) \
+                else BANDS[sz]["face"]
             ok_f = lo + tol <= fhm and fh_ <= hi - tol
             if not human and sz in ("medium", "close-up"):
                 ok_f = ok_f or (fhm >= lo * .8 + tol and fw_ >= .7 + tol and fh_ <= hi - tol)
@@ -2142,6 +2646,8 @@ def _pane_cam(R, si, d, shot, view, vp, j, maskinfo, bgname, bgp, style):
     cache = R.setdefault("_framing", {})
     if key in cache:
         return cache[key]
+    if "rev" in R:
+        compat.use(R)               # the poses measured below follow this reel's engine revision (engine/compat.py)
     sp = spec(view)
     mask, owner = maskinfo if maskinfo else (None, None)
     if sp["angle"] == "top":
@@ -2152,6 +2658,15 @@ def _pane_cam(R, si, d, shot, view, vp, j, maskinfo, bgname, bgp, style):
         return cam
     rest = {}
     samples = {round(min(.35, d * .5), 4), round(d * .5, 4), round(max(0.0, d - .15), 4)}
+    # a mood change overshoots its new pose (the body leans, a raised item swings out further) and dips back before
+    # it (anticipation): the framing measures both extremes too (a medium's raised belan left the safe box at the
+    # overshoot peak between the sampled times)
+    from . import acting
+    try:
+        if compat.modern(R):
+            samples.update(acting.extreme_times(shot, d, R))
+    except Exception:
+        pass
     # a sit / stand leans the body forward and down mid-action: the framing measures that lean too
     from . import contact
     for a in contact.actions(shot, d):
@@ -2170,6 +2685,20 @@ def _pane_cam(R, si, d, shot, view, vp, j, maskinfo, bgname, bgp, style):
         samples.update(round(a + k * SEG_SAMPLE, 4) for k in range(int(dk / SEG_SAMPLE) + 1))
         samples.update(round(a + x["at"] + x["dur"] * u, 4) for x in contact.actions(shot, d)
                        if x["kind"] in ("sit", "stand") for u in ACTION_LEAN_U if a <= x["at"] + x["dur"] * u <= a + dk)
+    # Stage 0c roster: an action clip (`do:`, a clip verb) swings the arms out and up between the sampled times (a
+    # raised hand left the top of a full shot mid-swing): the framing measures the clip's whole span too
+    # (a cut-planner piece measures only the clip span inside its own stretch of the shot's clock)
+    w0, w1 = (float(sg["t0"]), min(d, float(sg["t0"]) + float(sg["d"]))) if sg else (0.0, d)
+    try:
+        from . import clips as clips_mod
+        for inst in clips_mod.instances(shot, d, R["out"].fps if R.get("out") else None):
+            if inst.get("e") is None:
+                continue
+            a0, a1 = max(w0, inst["at"]), min(w1, inst["at"] + inst["dur"])
+            n_ = int(min(CLIP_SAMPLES, max(2, math.ceil((a1 - a0) / CLIP_STEP))))
+            samples.update(round(a0 + (a1 - a0) * j / n_, 4) for j in range(n_ + 1) if a1 > a0)
+    except Exception:
+        pass
     samples = sorted(samples)
     for ts in samples:
         for st in _stage(R, shot, view, ts, d, .3 if shot.get("speaker") else 0.0, bgname, bgp, style):
@@ -2202,6 +2731,8 @@ def build_scene(c, R, si, t, d, m, tel=None, info=None):
         bgname = pv.get("background") or shot.get("background") or preset["backgrounds"].get("default", "gradient")
         bgp = dict(pv.get("bg") or {})
         cam = _pane_cam(R, si, d, shot, pv, vp, j, maskinfo, bgname, bgp, style)
+        if getattr(cam, "pic_shift", None) is not None:
+            bgp["shift"] = cam.pic_shift                # Stage 0d: the camera pans the set to show its TV / photo
         L, cast, rec = _pane_layers(R, si, t, d, m, shot, pv, vp, j, cam, bgname, bgp, style)
         layers += L
         all_cast += cast
@@ -2214,7 +2745,15 @@ def build_scene(c, R, si, t, d, m, tel=None, info=None):
         from . import locations as _locs
         wall = _locs.wall_colour(bgn) or (bg2.CLASSROOM["wall"] if bgn == "classroom" else bg2.HOME["wall"]
                                           if bgn == "home" else "1c1a24")
-        if mask and mask != "none":
+        pv_ = view.get("pov") if isinstance(view.get("pov"), dict) else (shot.get("pov") if isinstance(
+            shot.get("pov"), dict) else {})
+        scr = pv_.get("screen")
+        if mask == "phone" and (scr is not None or str(pv_.get("style", "")).lower() == "modern"):
+            # Stage 0d: the generic modern smartphone (no home button, no logo) and its screen (engine/screens.py)
+            from . import screens
+            layers.append(("overlay", "pov-phone", lambda cc, sp=scr, ow=owner, oc=oC, wl=wall:
+                           screens.draw_pov_phone(cc, sp, ow, oc, wl, t)))
+        elif mask and mask != "none":
             layers.append(("overlay", f"pov-{mask}", lambda cc, mk=mask, oc=oC, wl=wall:
                            draw_pov_mask(cc, mk, t, oc, wl)))
     if layout:
@@ -2351,7 +2890,9 @@ def _pane_layers(R, si, t, d, m, shot, view, vp, j, cam, bgname, bgp, style):
             if abs(rel) * cam.m(lam_c) < 2.0:
                 st["entering"] = False
         shown.append(st)
-    order = stage2.draw_order([s for s in shown if not s.get("back")]) + [s for s in shown if s.get("back")]
+    # an over-the-shoulder foreground is drawn last; a cast `back: true` figure (Stage 0c) stands in the scene
+    fg_ = [s for s in shown if s.get("back") and not s.get("back_cast")]
+    order = stage2.draw_order([s for s in shown if s not in fg_]) + fg_
     subj = then(cam.truck(cam.lam_s, tdx), cam.layer(cam.lam_s, (cam.g_s - cam.A[1]) * (cam.Rh - 1)))
     plist = list(view.get("props") or [])
     by_id = {}
@@ -2363,7 +2904,8 @@ def _pane_layers(R, si, t, d, m, shot, view, vp, j, cam, bgname, bgp, style):
             out.append(("prop", f"{p.get('name')}#{k_}", _wrap(lambda cc, p=p: props_mod.draw_prop(cc, p, t, d, ctx),
                                                               then(subj, dyn), clip)))
     floor_line = cam.stand
-    shadowed = [s for s in order if not s.get("back") and stage2.shadow_for(s, view, floor_line) is not None]
+    shadowed = [s for s in order if (not s.get("back") or s.get("back_cast"))
+                and stage2.shadow_for(s, view, floor_line) is not None]
     if shadowed:
         def draw_sh(cc, sts=tuple(shadowed)):
             for st in sts:
@@ -2404,6 +2946,7 @@ def _pane_layers(R, si, t, d, m, shot, view, vp, j, cam, bgname, bgp, style):
                                                               then(subj, dyn), clip)))
     from . import locations as locs
     loc_rec = None
+    fgM = None
     if locs.has(bgname):
         # G9: the location's foreground layer (desk edge, pole, branch): in front of the cast, blurred, screen
         # anchored with depth parallax on camera moves; never in inserts, ECUs, POVs, OTS or split panes
@@ -2420,7 +2963,7 @@ def _pane_layers(R, si, t, d, m, shot, view, vp, j, cam, bgname, bgp, style):
         loc_rec = {"id": locs.get(bgname)["id"], "wall_M": wall_M, "life": locs.life_state(bgname, t)}
     return out, shown, {"dyn": dyn, "subj": then(subj, dyn), "absent": absent, "wall_M": wall_M,
                         "mv": cam.move_state(t, d, m, si),
-                        "floor_M": floor_M, "tdx": tdx, "loc": loc_rec, "grip": grip_rec}
+                        "floor_M": floor_M, "tdx": tdx, "loc": loc_rec, "grip": grip_rec, "fg_M": fgM}
 
 
 def view_extent(cam, vp, d, m=0.0, si=0, n=9):
@@ -2640,9 +3183,10 @@ def _telemetry(c, tel, R, shot, view, recs, t, d, layout):
                 boxes[nm] = tel_mod.box_r(tel_mod.matrix_box(WM, b))
         tel["loc"] = {"id": lr["id"], "life": lr["life"], "boxes": boxes, "must_show": list(L_["must_show"]) if L_ else []}
     chars, objs = [], []
-    for cam, shown, prec in recs:
+    for j_, (cam, shown, prec) in enumerate(recs):
         vx, vy, vw, vh = cam.vp
         frame_px = (vx * k, vy * k, (vx + vw) * k, (vy + vh) * k)
+        n_chars = len(chars)
         for st in shown:
             if cam.view == "top":
                 from . import topview
@@ -2663,7 +3207,7 @@ def _telemetry(c, tel, R, shot, view, recs, t, d, layout):
                   "ht": round(float(st["ht"]), 3),
                   "height": st["C"]["height"], "rig": tel_mod.rig_out(Mo, a["rig"]),
                   "ground": tel_mod.r1(Mo.transform_point(st["root"][0], st["root"][1])[1]), "pane": st.get("pane", 0)}
-            if st.get("floor") is not None and not st.get("back"):
+            if st.get("floor") is not None and (not st.get("back") or st.get("back_cast")):
                 fl = then(prec.get("floor_M") or prec.get("wall_M") or
                           then(cam.layer(cam.lam_w, cam.shift_w), prec["dyn"]), base)
                 fy_ = fl.transform_point(st["root"][0], st["floor"])[1]
@@ -2694,7 +3238,9 @@ def _telemetry(c, tel, R, shot, view, recs, t, d, layout):
                     wr["floor_gap"] = [tel_mod.r1(Mo.transform_point(x, gy)[0] - flM.transform_point(x, gy)[0])
                                        for x in wr["foot_x"]]
                 ch["walk"] = wr
-            if st.get("back"):
+            if st.get("back_cast"):
+                ch["back"] = True               # Stage 0c: a back view standing in the scene (not a foreground)
+            elif st.get("back"):
                 ch["back"] = True
                 ch["fg"] = True
                 # the silhouette (back of the head and the shoulders) as drawn, clipped to the frame as a polygon
@@ -2713,12 +3259,37 @@ def _telemetry(c, tel, R, shot, view, recs, t, d, layout):
                 if key is not None:
                     ch["key"] = tel_mod.box_r(bx(key))
             chars.append(ch)
-            for name, b in a["held"]:
+            for i_, (name, b) in enumerate(a["held"]):
                 objs.append({"id": name, "kind": "held", "box": tel_mod.box_r(bx(b)), "holder": st["who"],
                              "pane": st.get("pane", 0)})
+                if i_ in (a.get("held_key") or {}):
+                    objs[-1]["key_box"] = tel_mod.box_r(bx(a["held_key"][i_]))   # a hanging item's grip end
                 if name == "scroll" and a.get("page_text"):
                     # G15: the key action of an open page is its writing (key_action_safe checks this box)
                     objs[-1]["key_box"] = tel_mod.box_r(bx(a["page_text"]))
+        if getattr(cam, "placed", None) and cam.view != "top" and prec.get("wall_M") is not None:
+            # Props stage: the items the shot set on the location (frame_placed), where they are drawn, and the
+            # share of each in the picture: inside the frame, clear of the fg layer and of every face
+            Mw = then(prec["wall_M"], base)
+            ells = [((f_[0] + f_[2]) / 2, (f_[1] + f_[3]) / 2, (f_[2] - f_[0]) / 2, (f_[3] - f_[1]) / 2)
+                    for f_ in (c_.get("face") for c_ in chars[n_chars:]) if f_]
+            covers = []
+            if prec.get("fg_M") is not None:
+                from . import locations as locs
+                Mf = then(prec["fg_M"], base)
+                covers += [_ks_px(tel_mod.matrix_box(Mf, b), cam, k) for b in locs.fg_boxes(cam.bg)]
+            for r in cam.placed:
+                b, dx = r["box"], r["k"] * r["shift"]
+                pb = _ks_px(tel_mod.matrix_box(Mw, (b[0] + dx, b[1], b[2] + dx, b[3])), cam, k)
+                ix = max(0.0, min(pb[2], frame_px[2]) - max(pb[0], frame_px[0]))
+                iy = max(0.0, min(pb[3], frame_px[3]) - max(pb[1], frame_px[1]))
+                area = max(1e-6, (pb[2] - pb[0]) * (pb[3] - pb[1]))
+                seen = ix * iy / area * _placed_seen((max(pb[0], frame_px[0]), max(pb[1], frame_px[1]),
+                                                      min(pb[2], frame_px[2]), min(pb[3], frame_px[3])),
+                                                     covers, ells) if ix * iy > 0 else 0.0
+                objs.append({"id": r["id"], "kind": "placed", "on": r["on"], "box": tel_mod.box_r(pb),
+                             "holder": None, "pane": j_, "seen": round(float(seen), 3),
+                             "why": getattr(cam, "place_why", None)})
         if cam.detail and cam.view != "top":
             dd = bg2.detail_box(cam.bg, cam.detail)
             if dd is not None:
@@ -2822,6 +3393,8 @@ def _key_box(st, cam, a):
     sb, kind = _subject_box(cam.size, [ms], part, None)
     if kind == "item" and cam.size == "insert" and ms.get("page_text") and sb == ms["held"][0]:
         sb = ms["page_text"]                # G15: a page's key feature is its writing (the rollers may reach the edges)
+    elif kind == "item" and cam.size == "insert" and ms.get("phone_screen") and sb == ms["held"][0]:
+        sb = ms["phone_screen"]             # Stage 0d: a phone held screen-out: the phone (the hands may leave the frame)
     return (sb[0] + ox, sb[1] + oy, sb[2] + ox, sb[3] + oy)
 
 

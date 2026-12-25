@@ -1,0 +1,15 @@
+# back: the bag (side: far) is drawn behind the torso (it shows past the back in a 3/4 or side view; bk is the
+# back's offset), the straps (side: near) over the chest. Seen from behind the bag is drawn over the back.
+id: backpack
+aliases: [school-bag, bag, bagpack, rucksack]
+family: worn
+attach: back
+summary: a school bag on the back (straps over the shoulders; colour param)
+params: {color: 2f6fd1}
+draw:
+  shapes:
+    - {rrect: [{bk: 1.05, tw: -.72}, {T: .04}, {tw: 1.44}, {T: .72}, {tw: .26}], fill: param:color, ink: 1, side: far}
+    - {rrect: [{bk: 1.05, tw: -.5}, {T: .42}, {tw: 1.0}, {T: .28}, {tw: .14}], fill: {of: param:color, darker: .82}, ink: .8, side: far}
+    - {line: [[{bk: 1.05, tw: -.3}, {T: .5}], [{bk: 1.05, tw: .3}, {T: .5}]], stroke: {of: param:color, lighter: .3}, width: .7, side: far}
+    - {line: [[{tw: -.5}, {T: .0}], [{tw: -.56}, {T: .46}]], stroke: {of: param:color, darker: .72}, width_u: .13, view: [front, side]}
+    - {line: [[{tw: .5}, {T: .0}], [{tw: .56}, {T: .46}]], stroke: {of: param:color, darker: .72}, width_u: .13, view: [front, side]}

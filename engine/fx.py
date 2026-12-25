@@ -7,7 +7,7 @@ Shot key `fx:` is a list of accents placed by time and position:
       - {id: dust-cloud, at: 0.8s, x: 300, y: 1150}
       - {id: rain}                      # ambient accents last the whole shot by default
 
-Ids (FX): pow, impact-star, dust-cloud, sweat, rain, fog, fireflies, sparkles, hearts.
+Ids (FX): pow, impact-star, dust-cloud, sweat, rain, fog, fireflies, sparkles, hearts, stink-cloud, spray (`dir`).
 Every accent is drawn here in the engine's own flat style (one ink colour, flat fills, a darker flat band for
 shade, no gradients, 12 fps line boil on the comic hits). Nothing is copied from any effect pack.
 
@@ -28,10 +28,10 @@ from .flat import INK, TAU, src, darker, lighter, smooth_path, poly_path, ell_pa
 
 # id -> default life (s); None = until the end of the shot (ambient)
 LIFE = {"pow": .5, "impact-star": .36, "dust-cloud": .8, "sweat": None, "rain": None, "fog": None,
-        "fireflies": None, "sparkles": None, "hearts": 1.6}
+        "fireflies": None, "sparkles": None, "hearts": 1.6, "stink-cloud": 1.6, "spray": .45}
 FX = list(LIFE)
 SCREEN_DEFAULT = {"rain", "fog", "fireflies", "sparkles"}
-PARTS = ("face", "head", "hand", "body", "feet")
+PARTS = ("face", "head", "hand", "body", "feet", "cheek")      # cheek: Stage 0c, the cheek towards `_toward`
 FX_KEYS = {"id", "at", "dur", "end", "x", "y", "of", "part", "dx", "dy", "scale", "color", "colors", "text",
            "count", "seed", "space", "layer", "sound", "area", "ground", "wind", "intensity", "alpha", "dir",
            "body", "hit", "hand"}
@@ -52,6 +52,9 @@ def window(p, d):
     """-> (t0, t1) seconds of an accent inside a shot of length d."""
     try:
         t0 = tsec(p.get("at", 0), d) or 0.0
+        if p.get("_fps"):                    # a clip's fx: its start on the frame grid, as the clip's own (clips._start)
+            t0 = math.ceil(t0 * float(p["_fps"]) - 1e-6) / float(p["_fps"])
+        t0 += float(p.get("_plus", 0.0) or 0.0)            # _plus: a clip's cue offset
     except (TypeError, ValueError):
         t0 = 0.0
     t0 = max(0.0, min(d, t0))
@@ -254,6 +257,54 @@ def dust_cloud(c, tl, life, p, s, seed, frame_t):
             ell_path(c, x, y, rr, rr); src(c, darker(base, .62)); c.fill()
 
 
+def stink_cloud(c, tl, life, p, s, seed, frame_t):
+    """Stage 0b (fart, bad smell): a green cloud of wobbly puffs that swells, drifts up and fades, with three wavy
+    smell lines rising from it. Comic and flat: nothing is drawn but the cloud."""
+    rng = random.Random(seed)
+    u = tl / max(life, 1e-3)
+    if u >= 1:
+        return
+    base = p.get("color", "a6c94a")
+    dark = darker(base, .8)
+    R = 46.0 * s * (.55 + .6 * _ease_out(min(1.0, u * 1.6)))
+    fade = 1.0 - max(0.0, u - .6) / .4
+    rise = -36.0 * s * u
+    c.push_group()
+    puffs = []
+    for k in range(6):
+        a = k / 6 * TAU + rng.uniform(-.3, .3)
+        wob = 1 + .08 * math.sin(frame_t * 9 + k)
+        puffs.append((math.cos(a) * R * .62, math.sin(a) * R * .38 + rise, R * .5 * rng.uniform(.8, 1.1) * wob))
+    for x, y, r in puffs:
+        ell_path(c, x, y, r, r * .85); fill_ink(c, None, 3.2 * s)
+    for x, y, r in puffs:
+        ell_path(c, x, y, r, r * .85); src(c, dark); c.fill()
+        ell_path(c, x - r * .1, y - r * .12, r * .78, r * .62); src(c, base); c.fill()
+    for k in (-1, 0, 1):
+        x0 = k * R * .45
+        pts = [(x0 + 7 * s * math.sin(frame_t * 8 + j * 1.3 + k), rise - R * .5 - j * 10 * s) for j in range(6)]
+        smooth_path(c, pts, close=False); c.set_line_width(4.2 * s); src(c, dark); c.set_line_cap(cairo.LINE_CAP_ROUND); c.stroke()
+    c.pop_group_to_source()
+    c.paint_with_alpha(max(0.0, min(1.0, fade)))
+
+
+def spray(c, tl, life, p, s, seed, frame_t):
+    """Stage 0b (a sneeze): a quick cone of droplets bursting forward (dir: +1 right / -1 left), shrinking away."""
+    rng = random.Random(seed)
+    u = tl / max(life, 1e-3)
+    if u >= 1:
+        return
+    sd = 1.0 if float(p.get("dir", 1) or 1) >= 0 else -1.0
+    col = p.get("color", "cfe9ff")
+    for k in range(int(p.get("count", 14))):
+        a = rng.uniform(-.5, .5)
+        dist = (20 + 150 * _ease_out(u) * rng.uniform(.5, 1.1)) * s
+        x, y = sd * math.cos(a) * dist, math.sin(a) * dist + 30 * s * u * u
+        r = (5.5 - 4 * u) * s * rng.uniform(.6, 1.2)
+        if r > .4:
+            ell_path(c, x, y, r, r); fill_ink(c, col, 2.0 * s)
+
+
 def sweat(c, tl, life, p, s, seed, frame_t, box=None):
     """Drops popping from the sides of a face box (x0, y0, x1, y1, rest coords) and sliding off; loops."""
     rng = random.Random(seed)
@@ -424,7 +475,7 @@ def hearts(c, tl, life, p, s, seed, frame_t):
 
 
 DRAW = {"pow": pow_, "impact-star": impact_star, "dust-cloud": dust_cloud, "sweat": sweat, "rain": rain, "fog": fog,
-        "fireflies": fireflies, "sparkles": sparkles, "hearts": hearts}
+        "fireflies": fireflies, "sparkles": sparkles, "hearts": hearts, "stink-cloud": stink_cloud, "spray": spray}
 BOXED = {"sweat", "sparkles"}         # these use the anchor's box (sweat round a face, sparkles over a body)
 
 
@@ -488,7 +539,7 @@ def check(where, fx, v2, errs, warns, cast_ids=()):
             errs.append(f"{fw}: unknown fx id '{p.get('id')}'. Allowed: {', '.join(FX)}")
             continue
         for k in p:
-            if k not in FX_KEYS:
+            if k not in FX_KEYS and not str(k).startswith("_"):
                 warns.append(f"{fw}: unknown key '{k}' (ignored)")
         for k in ("at", "end"):
             if k in p:

@@ -1,0 +1,9 @@
+id: hug
+kind: verb
+builtin: hug
+summary: the contact verb hug as a clip name (lean in, arms wrap, a squeeze with two back pats, release)
+aliases: [gale-milna, jhappi, embrace, jaadu-ki-jhappi]
+tags: [family, love, friends]
+roles: [a, b]
+dur: 2.2
+space: close

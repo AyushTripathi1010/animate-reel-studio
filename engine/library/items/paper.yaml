@@ -1,0 +1,11 @@
+id: paper
+aliases: [sheet, page, document]
+family: held
+summary: a ruled sheet with a red circle
+legacy: true
+sort: 30
+hold: [0, -1.6]
+box: [-1.75, -2.25, 1.75, 2.05]
+grips2: [[-1.72, -.1], [1.72, -.1]]
+physics: {shape: box, w: 3.4, h: 4.2, density: .25, bounce: .05, friction: .9, material: soft, order: 2}
+draw: {code: paper}

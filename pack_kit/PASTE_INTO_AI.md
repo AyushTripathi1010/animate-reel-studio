@@ -116,7 +116,25 @@ publish:
   Studio makes a clean (bleeped) and an uncensored version. In twins `beep` is per language like `text`.
 - **Hands:** a `held` item takes one hand. With `held`, use a one-hand gesture (`point`, `wave`, `facepalm`, `fist`,
   `thumbs-up`, `chin`, `scratch-head`, `salute`, `hand-on-neck`, `point-up`, `phone`); the catalog's two-hand
-  gestures hide the held item.
+  gestures hide the held item. One item in each hand: `held: {right: bottle, left: phone}`; the empty hand makes a
+  one-hand gesture, and with BOTH hands full use `gesture: none` (any other gesture hides an item; `phone` with a
+  phone is fine). The catalog's "carried in both hands" items (`broom`, `plate`, `newspaper`, `laptop`, `tray`,
+  `barbell`, ...) are held alone (`held: newspaper`). An item with states (catalog "item states") takes one as
+  `held: {item: book, state: open}` or `held: {right: {item: ring-box, state: open}, left: bouquet}`.
+- **Worn for one shot:** `wear: [headphones, sunglasses]` (catalog "worn items"); a colour as
+  `{item: cap, color: "1f6fd1"}`, the watch on the right wrist as `{item: watch, hand: right}`. Jobs: `police-cap`,
+  `nurse-cap`, `stethoscope`, `whistle`; music: `headphones`, `earphones`.
+- **Objects in the set:** `props: [{name: matka, surface: <surface of that location>, at: -0.5}]` puts a catalog
+  item on a surface the shot's location HAS (the catalog lists them: office `desk`, chai_tapri `stall`, classroom
+  `teacher_desk`): `{name: laptop, surface: desk}` in the office, `{name: kettle, surface: stall}` at the chai
+  tapri. A missing counter / desk / table / stall is replaced by another one there; a location with none (home,
+  street) draws nothing, so use `{name: mic-stand, x: 600, y: 1000}` on the floor instead. Write `surface:`,
+  never `on:`.
+- **Things that fly, fall and bounce:** `physics: {bodies: [{item: ball, x: 200, y: 300, v: [500, -600]}]}` on the
+  line or shot (catalog physics items: `ball`, `brick`, `box`, `chalk`, `debris`, `slipper`, `book` ...). A body
+  starts at `x, y` (frame 720 x 1280) or `from: <who>` (that person's hand; `release: true` lets go of what they
+  hold), flies with `v: [vx, vy]` px a second, at `at: "0.4s"`; `count: 6` makes a burst of `debris`;
+  `heads: [pappu]` lets it bounce off a head. `from` and `heads` must be in that shot.
 - **Length:** speech runs about 2.6 words a second and every line adds about half a second. For `target_seconds: T`
   write about 2 x T words of dialogue in total (20 s: about 40 words; 30 s: about 60 words, 8-12 lines). The Studio
   warns when its estimate is more than 25 % off the target.
@@ -139,6 +157,14 @@ Prop text is part of each reel, never of the character. Give it on the held item
 `text: {hindi: ["मनसा चिन्तितं कार्यं"], english: ["manasa chintitam karyam", "Plan in silence."]}` (Sanskrit first
 in the English twin is fine). A plain list means the same text in both languages. Chanakya's scroll carries the
 episode's shloka.
+
+### Phone screens, TV and family photos
+Readable phone: `size: pov, pov: {mask: phone, of: pappu, screen: {screen: incoming-call, caller: mummy, answer:
+"2.2s"}}` (catalog "screens": `on-call`, `call-ended`, `missed-calls`, `notification`, `lock-screen`, `chat` with
+`messages: [{from: me | <id>, text}]`, `payment-done`). In a hand: `held: {item: phone, screen: {...}}` (`gesture:
+phone` = at the ear); its text reads only in `size: insert`. Names come from the reel: `contacts: {mummy: {hinglish:
+Maa, hindi: "माँ"}}` at reel level, else the character's name; a name that is not a character ("Boss") is fine. Wall
+photo: `photo: [dadi, pappu, mummy]` (1-4); TV: `tv: [mummy]`. Ring, message and payment sounds are automatic.
 
 <!-- long -->
 ### Shots mode (only when you need exact control)
@@ -262,7 +288,7 @@ It comes at the very end of this message, after the catalog.
 
 ---
 
-# Reel Studio catalog (version 67759e)
+# Reel Studio catalog (version 344c3c)
 
 Use only these values. Anything else is replaced by the nearest value or dropped. Values marked *planned* are accepted and drawn with a fallback until that engine stage.
 
@@ -318,6 +344,7 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - `gym`
 - `home` details: calendar, clock, photo, plant, sofa, window
 - `hospital` details: ward_door, opd_sign, waiting_seats
+- `hotel_reception` details: reception_board, clocks, reception
 - `jungle_clearing` details: banyan, flat_stone
 - `kids_room` details: window, star_poster, bookshelf, bed
 - `metro_coach` details: window, route_map, seats, handrail
@@ -342,12 +369,12 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 ## Values
 
 - emotions: `idle`, `happy`, `angry`, `scared`, `shocked`, `smug`, `sad`, `cry`, `love`, `determined`, `confused`, `suspicious`, `evil`, `laugh`, `embarrassed`, `secretive`, `dead`, `calm`, `gentle`, `smile`, `knowing`, `stern`, `meditative`, `grin`, `shock`, `thinking`, `shy`
-- gestures: `none`, `point`, `point-up`, `hands-up`, `wave`, `facepalm`, `fist`, `shrug`, `thumbs-up`, `phone`, `texting`, `namaste`, `pray`, `clap`, `snatch`, `chin`, `akimbo`, `salute`, `cower`, `belly`, `arms-crossed`, `scratch-head`, `hand-on-neck`, `open-arms`, `hold`, `hands-low`, `hold-rail`, `hand-on-hip`, `abhaya`, `gyan`, `dhyana`, `scroll-read`, `explain`
+- gestures: `none`, `point`, `point-up`, `hands-up`, `wave`, `facepalm`, `fist`, `shrug`, `thumbs-up`, `phone`, `texting`, `namaste`, `pray`, `clap`, `snatch`, `chin`, `akimbo`, `salute`, `cower`, `belly`, `arms-crossed`, `scratch-head`, `hand-on-neck`, `open-arms`, `hold`, `hands-low`, `hold-rail`, `hand-on-hip`, `abhaya`, `gyan`, `dhyana`, `scroll-read`, `explain`, `hold-ears`, `raise-hand`
 - sizes: `wide`, `full`, `medium`, `close-up`, `ecu`, `insert`, `two-shot`, `ots`, `pov`, `split`
 - angles: `eye`, `low`, `high`, `dutch`, `top`
 - cameras: `static`, `push-in`, `pull-out`, `pan-left`, `pan-right`, `shake`, `zoom-punch`, `slow-zoom`, `slow-push`, `punch-in`, `snap-zoom-out`, `pan`, `whip-pan`, `track`
 - transitions: `cut`, `whoosh-cut`, `flash`, `fade-black`, `glitch`, `iris`, `whip-pan`, `match-cut`, `object-wipe`, `smash-cut`, `sound-lead`
-- held: `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup`
+- held: `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup`, `bottle`, `steel-bottle`, `glass`, `mic`, `broom`, `cricket-bat`, `plate`, `ruler`, `belan`, `tv-remote`, `newspaper`, `notebook`, `pen`, `laptop`, `tray`, `kettle`, `lathi`, `dumbbell`, `barbell`, `umbrella`, `bouquet`, `ring-box`, `baby-bottle`, `frying-pan`, `spatula`, `suitcase`, `slipper`, `book`
 - chairs: `plastic`, `stool`, `wooden`, `seat`, `stone`
 - actions: `give`, `handshake`, `hug`, `sit`, `stand`
 - positions: `center`, `left`, `right`, `far-left`, `far-right`, `front`, `back`, `back-left`, `back-right`
@@ -356,7 +383,7 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - effects: `dark-overlay`, `tint`, `vignette`, `flash-pulse`, `desaturate`, `grain`, `red-pulse`, `speaker-echo`, `phone-voice`, `reverb`, `robot-voice`
 - instruments: `pluck`, `piano`, `pad`, `drone`, `pulse`, `none`
 - ambience: `classroom`, `office`, `home`, `street`, `metro`, `train`, `station`, `market`, `forest`, `jungle`, `temple`, `ashram`, `river`, `rain`, `night`, `wind`, `crowd`, `cafe`, `hospital`, `rooftop`, `drone`
-- two-hand gestures (they hide a `held` item; with `held` use a one-hand gesture): `akimbo`, `arms-crossed`, `belly`, `clap`, `cower`, `hands-low`, `hands-up`, `namaste`, `open-arms`, `pray`, `shrug`, `snatch`, `texting`
+- two-hand gestures (no `held` item is drawn while they play; with `held` use a one-hand gesture, which the free hand makes; `texting` / `hold` show one item): `akimbo`, `arms-crossed`, `belly`, `clap`, `cower`, `dhyana`, `gyan`, `hands-low`, `hands-up`, `hold-ears`, `namaste`, `open-arms`, `pray`, `scroll-read`, `shrug`, `snatch`
 - background_people kind: `generic`, `office`, `students`, `commuters`, `devotees`; pose: `standing`, `seated`, `walking`
 
 ## Looks (for new characters)
@@ -392,7 +419,7 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - `cloud` (nature): puffs: 2/5
 - `cobweb` (horror)
 - `cooler` (fixtures)
-- `counter` (furniture)
+- `counter` (furniture): kind: plain/reception
 - `crowd` (people): count: 1/20, pose: standing/seated/walking, kind: generic/office/students/commuters/devotees, acts: list, xs: list, desks: bool
 - `cupboard` (furniture)
 - `curtain` (fixtures)
@@ -405,12 +432,13 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - `fire` (nature): kind: campfire/yajna_kund/diya/torch, size: 0.5/2
 - `floor` (built) full width: surface: tiles/wood/stone/carpet/mud/metal/marble, lines: bool
 - `flowers` (nature): count: 1/12
-- `frame` (fixtures): kind: photo/plate/mirror/painting, garland: bool
+- `frame` (fixtures): kind: photo/plate/mirror/painting, garland: bool, photo: cast, mood: text
 - `grass` (nature): count: 1/12
 - `ground` (nature) full width: surface: grass/dirt/sand/stone/mud/road/track
 - `handrail` (fixtures): straps: 0/10
 - `hills` (nature) full width: ridges: 1/4
 - `hut` (built): style: tile/tin/thatch
+- `item` (object): item: item, scale: 0.2/6
 - `lamp` (fixtures): kind: street/ceiling/table/lantern/tube/bulb, on: bool
 - `light_patch` (fixtures): strength: 0/1
 - `map` (built): kind: route/city/world
@@ -441,7 +469,7 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - `table` (furniture): kind: office/dining/card/tea/chowki, cloth: bool
 - `tree` (nature): kind: neem/peepal/banyan/palm/pine/mango/bare, sway: bool
 - `tulsi` (fixtures)
-- `tv` (fixtures): on: bool, cover: bool
+- `tv` (fixtures): on: bool, cover: bool, screen: screen
 - `vehicle` (transport): kind: scooter/bike/car/auto/bus/metro/cycle/cart
 - `wall` (built) full width: pattern: plain/tiles/bricks/panels/stone/cracked/stripes, skirting: bool, dado: 0/1280, cornice: bool
 - `water` (nature) full width: kind: river/lake/pond/sea, flow: bool
@@ -462,15 +490,33 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - camera moves: `static`, `push-in`, `slow-push`, `slow-zoom`, `pull-out`, `punch-in`, `snap-zoom-out`, `zoom-punch`, `pan`, `pan-left`, `pan-right`, `track`, `shake`, `whip-pan`
 - transitions: `cut`, `whoosh-cut`, `flash`, `fade-black`, `glitch`, `iris`, `whip-pan`, `match-cut`, `object-wipe`, `smash-cut`, `sound-lead` (avoid `flash`, `glitch`, `iris`)
 - emotions: `idle`, `happy`, `angry`, `scared`, `shocked`, `smug`, `sad`, `cry`, `love`, `determined`, `confused`, `suspicious`, `evil`, `laugh`, `embarrassed`, `secretive`, `dead`, `calm`, `gentle`, `smile`, `knowing`, `stern`, `meditative`; aliases: `grin`->`happy`, `shock`->`shocked`, `thinking`->`confused`, `shy`->`embarrassed`
-- gestures: `none`, `point`, `point-up`, `hands-up`, `wave`, `facepalm`, `fist`, `shrug`, `thumbs-up`, `phone`, `texting`, `namaste`, `pray`, `clap`, `snatch`, `chin`, `akimbo`, `salute`, `cower`, `belly`, `arms-crossed`, `scratch-head`, `hand-on-neck`, `open-arms`, `hold`, `hands-low`, `hold-rail`, `hand-on-hip`, `abhaya`, `gyan`, `dhyana`, `scroll-read`, `explain`
-- held: `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup`; chairs: `plastic`, `stool`, `wooden`, `seat`, `stone`
+- gestures: `none`, `point`, `point-up`, `hands-up`, `wave`, `facepalm`, `fist`, `shrug`, `thumbs-up`, `phone`, `texting`, `namaste`, `pray`, `clap`, `snatch`, `chin`, `akimbo`, `salute`, `cower`, `belly`, `arms-crossed`, `scratch-head`, `hand-on-neck`, `open-arms`, `hold`, `hands-low`, `hold-rail`, `hand-on-hip`, `abhaya`, `gyan`, `dhyana`, `scroll-read`, `explain`, `hold-ears`, `raise-hand`
+- held: `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup`, `bottle`, `steel-bottle`, `glass`, `mic`, `broom`, `cricket-bat`, `plate`, `ruler`, `belan`, `tv-remote`, `newspaper`, `notebook`, `pen`, `laptop`, `tray`, `kettle`, `lathi`, `dumbbell`, `barbell`, `umbrella`, `bouquet`, `ring-box`, `baby-bottle`, `frying-pan`, `spatula`, `suitcase`, `slipper`, `book`; chairs: `plastic`, `stool`, `wooden`, `seat`, `stone`
 - looks: `center`, `camera`, `left`, `right`, `up`, `down`, `up-left`, `up-right`, `down-left`, `down-right`, `auto`, `at:<id>`; positions: `center`, `left`, `right`, `far-left`, `far-right`, `front`, `back`, `back-left`, `back-right`
 - actions: `give` (from, to, item, at, dur); `handshake` (offer, at, hesitate, bounces, hold); `hug` (at, dur); `sit` (at, dur, chair); `stand` (at, dur)
-- fx accents: `pow`, `impact-star`, `dust-cloud`, `sweat`, `rain`, `fog`, `fireflies`, `sparkles`, `hearts`; insert kinds: `bar_chart`, `count_up`, `scale_compare`, `timeline`; insert boxes: `top`, `middle`, `bottom`, `full`
-- physics items: `phone`, `paper`, `note`, `tiffin`, `key`, `cup`, `report-card`, `book`, `ball`, `chalk`, `slipper`, `box`, `brick`, `debris`
+- fx accents: `pow`, `impact-star`, `dust-cloud`, `sweat`, `rain`, `fog`, `fireflies`, `sparkles`, `hearts`, `stink-cloud`, `spray`; insert kinds: `bar_chart`, `count_up`, `scale_compare`, `timeline`; insert boxes: `top`, `middle`, `bottom`, `full`
+- physics items: `phone`, `paper`, `note`, `tiffin`, `key`, `cup`, `report-card`, `book`, `ball`, `chalk`, `slipper`, `box`, `brick`, `debris`, `bottle`, `mic`, `broom`, `cricket-bat`, `plate`, `ruler`, `belan`, `tv-remote`, `steel-bottle`, `glass`, `newspaper`, `notebook`, `pen`, `laptop`, `tray`, `kettle`, `lathi`, `dumbbell`, `barbell`, `umbrella`, `bouquet`, `ring-box`, `baby-bottle`, `frying-pan`, `spatula`, `suitcase`
+- held items (one per hand: `held: {right: .., left: ..}`): `phone`, `report-card`, `paper`, `tiffin`, `note`, `key`, `cup`, `scroll`, `bottle`, `steel-bottle`, `glass`, `mic`, `broom`, `cricket-bat`, `plate`, `ruler`, `belan`, `tv-remote`, `newspaper`, `notebook`, `pen`, `laptop`, `tray`, `kettle`, `lathi`, `dumbbell`, `barbell`, `umbrella`, `bouquet`, `ring-box`, `baby-bottle`, `frying-pan`, `spatula`, `suitcase`, `slipper`, `book`; carried in both hands: `broom`, `cricket-bat`, `plate`, `newspaper`, `laptop`, `tray`, `barbell`
+- worn items (`wear: [..]` per shot): `backpack` (back), `cap` (head), `earphones` (ears), `garland` (neck), `glasses` (face), `headphones` (ears), `lollipop` (mouth), `nurse-cap` (head), `police-cap` (head), `stethoscope` (neck), `sunglasses` (face), `watch` (wrist), `whistle` (mouth)
+- placed items (shot `props: [{name, surface: <piece>, at}]` or `{name, x, y}`): any item; only placed: `matka`, `mic-stand`, `reception-bell`
+- item states (`held: {item: book, state: open}`, also in `wear` / `props`; the first is the look in a hand): `tiffin`: closed / open; `glass`: full / empty; `notebook`: closed / open; `laptop`: open / closed; `tray`: tea / empty; `umbrella`: closed / open; `ring-box`: closed / open; `suitcase`: carry / trolley; `slipper`: held; `book`: closed / open
+- carried at the side, arm down (no gesture needed; `hold` / `texting` keep it down, an open umbrella's shaft beside the face): `umbrella`, `suitcase`
+- raised to hit with `gesture: fist` (the hand holding it rises beside the head; any other gesture leaves it at the waist): `ruler`, `belan`, `lathi`, `frying-pan`, `spatula`, `slipper`
+- surfaces to set an item on (`props: [{name, surface: <one of these>}]`; a missing counter / desk / table / stall is replaced by another one of these, none at all: not drawn): `building_entrance`: security_desk (off frame); `chai_tapri`: stall, bench, front_table (off frame); `classroom`: teacher_desk, front_desk; `home`: shoe_rack (off frame); `hotel_reception`: key_rack, reception; `kids_room`: bookshelf; `office`: far_desks, desk; `park`: bench
+- what each item is: `phone`: a phone (dark slab, blue screen); `report-card`: an exam copy with a big red score and a cross; `paper`: a ruled sheet with a red circle; `tiffin`: a steel tiffin carrier (three tins, clamp rods and a carry grip); state open: the top tin open on rice and sabzi; `note`: a folded chit with a pencil heart; `key`: a brass house key on a ring with a red tag; `cup`: a kulhad (clay cup) of chai with steam; `scroll`: a rolled scroll (closed); with cast `scroll:` it opens and shows its text (engine/scroll.py); `bottle`: a plastic water bottle, plain label, no brand (colour and cap params); `steel-bottle`: a steel water bottle with a dark screw cap (no label, no brand); `glass`: a clear glass of water (state empty: no water); `mic`: a handheld microphone (school function, singing, a reporter); `broom`: a soft grass broom (jhaadu) held in both hands; drawn from data; `cricket-bat`: a plain willow cricket bat, no sticker or brand; both hands on the handle; `plate`: a steel thali with rice, dal and sabzi; carried in both hands or placed on a table; `ruler`: a teacher's wooden ruler (scale), held at one end, hanging from the hand; `gesture: fist` raises it to hit; blank ticks, no numbers; `belan`: a wooden belan (rolling pin) held by one handle: rolling rotis, or mummy's warning (`gesture: fist` raises it to hit); `tv-remote`: a TV remote held out to change the channel (blank buttons, no brand); `newspaper`: a newspaper spread open in both hands (papa at breakfast); grey blocks for print, nothing readable; `notebook`: a spiral notebook (closed, or open with blank ruled lines); pair it with a pen in the other hand; `pen`: a ball pen held to write or to point (pair it with the notebook in the other hand); `laptop`: an open laptop (screen facing the camera, plain dark screen, no logo) carried in both hands or set on a desk; state closed; `tray`: a steel serving tray carried in both hands with two glasses of chai (state empty: nothing on it); `kettle`: a steel kettle carried by its top handle (pouring chai); `lathi`: a police lathi (bamboo stick) held at the grip end, hanging from the hand; `gesture: fist` raises it to swing; `dumbbell`: a gym dumbbell gripped at the bar (one hand, or one in each hand with held {right: dumbbell, left: dumbbell}); plain plates, no numbers; `barbell`: a barbell with big plates gripped in both hands at the chest (gym scripts; plain plates, no numbers); `umbrella`: an umbrella, closed (furled, carried by the J handle, hanging down) or open (canopy over the holder's head, shaft beside the face); `bouquet`: a bouquet of roses in a paper cone (proposals, birthdays, apologies); `ring-box`: a small velvet ring box, closed or open with a ring inside (proposal on one knee); `baby-bottle`: a baby's feeding bottle with milk and a teat (plain marks, no numbers); `frying-pan`: a black frying pan held by its handle, hanging below the hand (cooking, or the pan-clang gag: `gesture: fist` raises it to hit); pair it with the spatula; `spatula`: a steel spatula (palta) for stirring and flipping; pair it with the frying pan; `gesture: fist` raises it; `suitcase`: a suitcase carried by its top handle at the side (state trolley: handle pulled out, wheels on the floor); `slipper`: a hawai chappal; in a hand the sole faces out; `gesture: fist` raises it beside the head to hit; thrown it flies and bonks (the mummy-throws-chappal gag); `book`: a hardback book; in a hand closed (plain cover, blank label) or open (state open, ruled pages); falls and bonks as physics; `backpack`: a school bag on the back (straps over the shoulders; colour param); `ball`: a rubber ball (physics; colour param); `box`: a taped cardboard box (physics; colour param); `brick`: a red brick (physics; colour param); `cap`: a plain cap with a visor (no logo; colour param); `chalk`: a stick of chalk (physics; colour param); `earphones`: wired earphones, a bud in each ear and the wires hanging down to the chest (colour param); `garland`: a marigold garland round the neck (weddings, welcomes, a garlanded winner); `glasses`: reading glasses for one shot (a character's permanent glasses are a look accessory); `headphones`: over-ear headphones (band over the head, a cup on each ear; colour param); `lollipop`: a lollipop stick out of the mouth corner (the smoking-free cool pose); `matka`: a clay water pot (matka); place it on the floor or a surface piece; `mic-stand`: a microphone on a floor stand at mouth height (stage show, school function, open mic); `nurse-cap`: a white nurse cap on top of the head with a plain blue stripe (no cross or emblem); `police-cap`: a khaki police peaked cap with a dark band, a plain gold badge (no emblem or words) and a black visor; `reception-bell`: a hotel reception bell set on a counter (ding!); props [{name: reception-bell, surface: counter}]; `stethoscope`: a doctor's stethoscope draped round the neck (light tubes, a silver chest piece); `sunglasses`: dark sunglasses for one shot (the cool pose; no brand); `watch`: a wrist watch (the left wrist; hand: right for the right one); `whistle`: a whistle at the corner of the mouth (police, PT teacher, referee)
+- item aliases: `phone`: mobile, cellphone, smartphone, mobile-phone; `report-card`: marksheet, result-card, exam-copy; `paper`: sheet, page, document; `tiffin`: dabba, lunchbox, tiffin-box; `note`: chit, letter; `key`: keys, house-key; `cup`: kulhad, chai, tea-cup; `scroll`: palm-leaf, manuscript; `bottle`: water-bottle, botal, pani-ki-botal; `steel-bottle`: steel-water-bottle, metal-bottle, flask, thermos; `glass`: glass-of-water, tumbler, gilaas, steel-glass, water-glass; `mic`: microphone, mike; `broom`: jhaadu, jhadu, jharu; `cricket-bat`: bat, cricket; `plate`: thali, steel-plate; `ruler`: scale, wooden-scale, teacher-scale, foot-ruler; `belan`: rolling-pin, velan, bellan; `tv-remote`: remote, remote-control, tv-ka-remote; `newspaper`: akhbar, paper-reading, news-paper, akhbaar; `notebook`: copy, register, spiral-notebook, diary, kitaab-copy; `pen`: ballpen, ball-pen, pencil, kalam; `laptop`: notebook-computer, computer, laptop-computer; `tray`: serving-tray, thaal, chai-tray; `kettle`: chai-kettle, tea-kettle, ketli, teapot; `lathi`: police-lathi, danda, stick, baton, police-stick; `dumbbell`: dumbell, dumble, weight, gym-weight, dumbbells; `barbell`: barbel, rod-weight, gym-rod, weightlifting-bar; `umbrella`: chhata, chhatri, chata, brolly; `bouquet`: flowers, flower-bouquet, guldasta, roses, phool; `ring-box`: ring, engagement-ring, anguthi, ring-case; `baby-bottle`: feeding-bottle, milk-bottle, doodh-ki-botal; `frying-pan`: pan, tawa-pan, kadhai, fry-pan, frypan; `spatula`: palta, karchi, turner, flipper; `suitcase`: trolley-bag, trolley, luggage, attachi, attaichi, travel-bag; `slipper`: chappal, hawai-chappal, flip-flop; `book`: kitaab, kitab, textbook, novel; `backpack`: school-bag, bag, bagpack, rucksack; `ball`: cricket-ball, football; `box`: carton, parcel; `cap`: baseball-cap, topi, hat; `earphones`: earphone, earbuds, ear-phones, handsfree; `garland`: mala, haar, jaimala, marigold-garland; `glasses`: specs, spectacles, chashma; `headphones`: headphone, headset, earphones-big; `lollipop`: candy, lolly; `matka`: water-pot, ghada, clay-pot; `mic-stand`: microphone-stand, mike-stand, stand-mic, mic-on-stand; `nurse-cap`: nurse-hat, sister-cap; `police-cap`: police-hat, peaked-cap, khaki-cap, constable-cap; `reception-bell`: bell, hotel-bell, counter-bell, service-bell, desk-bell, ding-bell; `stethoscope`: doctor-stethoscope; `sunglasses`: shades, goggles, dark-glasses; `watch`: wristwatch, ghadi, smartwatch; `whistle`: seeti, pt-whistle, referee-whistle
+- action clips, one person (cast `do:`; cast `do: [drink, {clip: chew, at: 1.2s, dur: 2s}, {clip: wave, at: 3s}]` (one person; any gesture name plays once with anticipation and settle)): one-off `burp` (aka dakaar, belch, dakar), `clap` (aka clapping, applause, taali), `drink` (with cup; aka sip, peena, chai-peena), `eat` (aka khana, khao, bite), `facepalm-slap` (aka self-slap, forehead-slap, facepalm-hit), `fart` (aka paad, gas, toot), `fist` (aka fist-pump, punch-air, mukka), `gulp` (aka nervous-gulp, thook-nigalna, swallow), `hold-ears` (aka kaan-pakdo, ear-hold, hold-ear), `namaste` (aka pranam, namaskar, greet), `put-on-headphones` (aka headphones-on, wear-headphones, headphone-lagana), `raise-hand` (aka hand-up, raise, haath-uthao), `scratch-head` (aka head-scratch, sir-khujana, scratch), `sneeze` (aka chheenk, chhink, achoo), `throw-chappal` (with slipper; aka chappal-fenkna, throw-slipper, throw), `wave` (aka hello, bye, hi); loops (repeat to `dur`, `times`, or the shot end): `barbell-press` (with barbell; aka bench-press, press, weightlifting), `bicep-curl` (with dumbbell; aka curl, dumbbell-curl, biceps), `chew` (aka chewing, chabana, munch), `cry-hard` (aka rona, sob, crying), `dance-bhangra` (aka bhangra, punjabi-dance, balle-balle), `dance-disco` (aka disco, retro-dance, point-dance), `ear-squats` (aka uthak-baithak, sit-ups-ears, punishment-squats), `laugh-hard` (aka hasna, lol, rofl), `read` (with book; aka reading, padhna, study), `sing` (with mic; aka singing, gaana, karaoke), `squat` (aka squats, baithak, sit-up-down), `talk-on-phone` (with phone; aka phone-call, phone-pe-baat, call), `typing` (aka type, typing-keyboard, keyboard)
+- two-person clips (shot `action: [{clip: slap, who: [pappu, bunty], at: 0.6s}]` (who: [first role, second role]) or `roles: {slapper: pappu, victim: bunty}`; both people stay in the picture (a line with one is framed as their two-shot, any mood)): `handshake` (offerer > taker; aka hath-milana, shake-hands, haath-milao), `hug` (a > b; aka gale-milna, jhappi, embrace), `push` (pusher > pushed; aka dhakka, shove, dhakka-dena), `ruler-hit` (teacher > student; with ruler; aka ruler, ruler-maar, scale-se-maar), `slap` (slapper > victim; aka thappad, chanta, jhapad)
+- what each clip is: `barbell-press`: pressing a barbell from the chest up over the head and down again (standing press), straining at the top; `bicep-curl`: biceps curls with a dumbbell, the elbow pinned at the side, a strained face at the top of each curl; `burp`: a loud burp after a meal, the chest puffs out, the mouth pops open, then an embarrassed or smug face; `chew`: chewing with the mouth opening and closing, the head bobbing a little (loops until its end); `clap`: both hands clap in front of the chest, again and again; `cry-hard`: crying hard, streams of tears, shoulders heaving with sobs, a hand wiping the eyes; `dance-bhangra`: bhangra-style dance, both arms up with hands open, shoulders bouncing, knees lifting in turn; `dance-disco`: disco dance, one finger points up to the sky then down across the body, the other hand on the hip, hips swaying; `drink`: raise a held cup, glass or bottle to the lips, tip the head back and gulp, then lower it with a satisfied face; `ear-squats`: punishment sit-ups (uthak-baithak) holding both ears with crossed arms, squatting down and up; `eat`: pinch a bite, put it in the mouth and chew it with a happy face (food from a plate, tiffin or hand); `facepalm-slap`: the hand swings up and slaps the own forehead (what did I do), the head knocked back, eyes shut; `fart`: a sneaky fart, one knee lifts a little, a strained face then sweet relief, a green stink cloud behind (comic, nothing shown); `fist`: a fist pumped beside the shoulder (victory, anger); with a strike item it raises the item to hit; `gulp`: a nervous swallow when caught out, eyes wide, a sweat drop, the head bobs down with an audible gulp; `handshake`: the contact verb handshake as a clip name (offer, hesitate, clasp, two or three bounces, release); `hold-ears`: punishment pose, the arms crossed in front of the chin, each hand holding the opposite ear (kaan pakadna); `hug`: the contact verb hug as a clip name (lean in, arms wrap, a squeeze with two back pats, release); `laugh-hard`: laughing hard, doubled over with a hand on the belly, the other slapping the knee, rocking back and forth; `namaste`: palms pressed together at the chest with a small respectful bow, eyes softly closed, then back; `push`: both hands shove the partner's chest, the partner staggers back off balance; `put-on-headphones`: both hands lift headphones over the head and settle them on the ears, then a happy nod (they stay on); `raise-hand`: one hand raised straight up, palm forward (asking to speak, "present sir", volunteering); `read`: reading an open book (or notebook, paper) held in front of the chest, head down, eyes moving, a page turned; `ruler-hit`: the teacher raises a ruler and smacks the student's held-out palm, the student snatches the hand back and winces; `scratch-head`: one hand scratches the top of the head (confused, thinking); `sing`: singing into a hand-held mic, the free arm out with feeling, swaying to the music (karaoke, stage); `slap`: an open-hand slap across the partner's cheek, the head snaps away with a red hand mark (slapstick); `sneeze`: the build-up of a sneeze (head back, aah, aah) then a big choo forward with a spray, hand at the nose; `squat`: bodyweight squats, the hips drop deep with the arms out in front for balance, then stand up again; `talk-on-phone`: on a phone call, the phone at the ear, the free hand explaining, nodding and shifting weight while talking; `throw-chappal`: wind up behind the head and hurl a chappal (or any held thing) forward, it flies off (mummy's weapon); `typing`: both hands tap a keyboard in front of the body, fingers busy, head down at the screen (office, laptop); `wave`: one hand raised beside the head, waving side to side (hello / bye)
+- screens (phone, TV, photo frame; names from the reel, Latin or Devanagari): `call-ended` (caller*, photo, mood, declined, text, since, ended, elapsed, duration; aka call-end, ended, declined); `chat` (with*, photo, messages*, group, typing, seen, header; aka messages, message, texting); `incoming-call` (caller*, photo, mood, label, wallpaper, wallpaper2, answer, decline, ring; aka call-in, incoming, call); `lock-screen` (clock, date, notes, photo, mood, wallpaper, wallpaper2, battery; aka lock, lockscreen, locked); `missed-calls` (calls*, label, wallpaper, wallpaper2; aka missed, missed-call, missed-calls-list); `notification` (title*, text, app, at, until, clock, wallpaper, wallpaper2; aka notify, banner, notification-banner); `on-call` (caller*, photo, mood, since, elapsed, muted, speaker, end, wallpaper, wallpaper2; aka ongoing-call, call-on, in-call); `payment-done` (amount*, to, status, at, ref; aka payment, pay, paid); `portrait` (of*, mood, bg; aka photo, family-photo, picture) (* required)
+- where a screen goes: pov: shot `size: pov, pov: {mask: phone, of: <id>, screen: {screen: <id>, ...}}` (readable); held: cast `held: {item: phone, screen: {...}}` (text reads only in `size: insert` + `focus: {who, part: item}`; `gesture: phone` holds it at the ear); tv: shot `bg: {tv: {screen: portrait, of: [<id>]}}` or `bg: {tv: [<id>]}`; frame: shot `bg: {photo: [<id>, ...]}` (1-4 characters in the location's photo frame)
+- caller names: episode `contacts: {<id>: <name> | {hinglish, hindi, english}, _by: {<owner>: {<id>: <name>}}}` (default: the character's name); phone sounds (automatic): `ringtone`, `vibrate`, `connect`, `call-end`, `msg-in`, `msg-out`, `ping`, `pay-ok`, `pay-fail`
+- face marks on any mood (cast `marks: tears` | `marks: [sweat, blush]` | `marks: [{mark: stars, start: 0.4s, end: 2s}]` | `marks: none` (the mood's own mark off) | `marks: [-vein, sweat]`): `tears`: tear drops falling from the eyes (aka tear, crying, cry); `tear-stream`: two streams of tears down the cheeks (crying hard) (aka tears-stream, stream, river); `sweat`: a sweat drop sliding down the temple (nervous, caught) (aka sweat-drop, sweating, paseena); `blush`: pink cheeks (shy, in love, pleased) (aka blushing, shy, sharma); `vein`: the red anger cross on the temple (aka anger, anger-vein, angry-vein); `lines`: shock lines fanning out above the head (aka shock, shock-lines, shocked); `question`: a question mark beside the head (confused) (aka ?, confused, question-mark); `slap-mark`: a red hand print on the cheek (just slapped) (aka slap, hand-print, thappad); `stars`: small stars circling the head (dizzy after a hit) (aka dizzy, dizzy-stars, star); `zzz`: Z letters rising from the head (asleep, bored) (aka sleep, sleeping, z)
+- back view: cast `back: true` (drawn from behind in any shot size; no face)
+- examples (one line each): held: `- {who: pappu, held: {right: bottle, left: phone}}`; held_state: `- {who: riya, held: {item: book, state: open}}`; wear: `- {who: bunty, wear: [headphones, {item: cap, color: "1f6fd1"}, {item: watch, hand: right}]}`; place: `props: [{name: matka, surface: table, at: -0.5}]`; do: `- {who: chintu, do: [drink, {clip: chew, at: 1.2s, dur: 2s}]}`; verb: `action: [{clip: slap, who: [mummy, pappu], at: 0.6s}]`; screen: `pov: {mask: phone, screen: {screen: incoming-call, caller: Boss}}`; marks: `- {who: pappu, mood: angry, marks: [tears, {mark: stars, start: 1s}]}`; back: `- {who: riya, back: true}`
 - sound events (automatic): `footstep` (every foot plant of a cast `walk:` (surface from the location floor)); `contact` (contact actions: contact-tap (give), contact-pat (hug), contact-plop (sit), contact-creak (chair)); `door-open` (a `door` prop whose `open` animates (creak)); `door-shut` (a `door` prop that closes (thud)); `phone-buzz` (a `phone` prop with `buzz:` (vibrate until that time)); `thunder` (a `lightning` prop flash); `hit` (a camera `shake` (and fx `pow` / `impact-star`)); `poof` (fx `dust-cloud`); `impact` (a physics body landing (sound by material)); `transition` (whip-pan whoosh, smash-cut hit (preset `direction.transition_sfx`)); `climax-hit` (the optional hit after the climax silence (`sound: {climax: {hit: ...}}`)); `sfx` (a written `sfx:` entry)
 - ambience: `classroom`, `office`, `home`, `street`, `metro`, `train`, `station`, `market`, `forest`, `jungle`, `temple`, `ashram`, `river`, `rain`, `night`, `wind`, `crowd`, `cafe`, `hospital`, `rooftop`, `drone`; surfaces: `wood`, `tile`, `metal`, `soft`, `carpet`; impact materials: `plastic`, `metal`, `wood`, `soft`, `clay`, `rubber`, `chalk`, `stone`
-- synth sfx: `tone`, `slide`, `thud`, `whoosh`, `noise`, `riser`, `chord`, `heartbeat`, `beep`, `bell`, `glitch`, `wind`, `sub-drop`, `hit`, `file`; music instruments: `pluck`, `piano`, `pad`, `drone`, `pulse`, `none`
+- synth sfx: `tone`, `slide`, `thud`, `whoosh`, `noise`, `riser`, `chord`, `heartbeat`, `beep`, `bell`, `glitch`, `wind`, `sub-drop`, `hit`, `buzz`, `file`; music instruments: `pluck`, `piano`, `pad`, `drone`, `pulse`, `none`
 - craft version 2: the importer writes `craft_version: 2` on every NEW reel, which turns on the genre craft numbers (rhythm, hook, edit budget, loop default, caption mode, craft); a pack never writes it and an existing reel keeps its own
 - genre rhythm (avg/max shot, max gap, end tail, s) and loop default: `comedy` (2.2/3.0, 0.4, 0.8, loop true); `drama` (3.0/4.5, 0.8, 1.0, loop false); `facts` (2.5/3.5, 0.4, 0.8, loop true); `horror` (3.5/5.0, 1.5, 1.0, loop false); `kids` (2.5/3.5, 0.5, 0.8, loop true); `motivational` (3.5/5.0, 0.6, 1.0, loop false); `mythology` (4.0/6.0, 0.8, 1.0, loop false); `romance` (3.0/4.5, 0.8, 1.0, loop false); `thriller` (2.5/4.0, 0.8, 0.8, loop false)
 - genre presets (direction keys): `comedy` (light, mood_palette, rim_color); `drama` (mood_palette); `facts` (light, mood_palette, rim_color); `horror` (light, mood_palette, rim_color); `kids` (mood_palette); `motivational` (mood_palette); `mythology` (light, mood_palette, rim_color); `romance` (light, mood_palette, rim_color); `thriller` (mood_palette)
@@ -521,7 +567,6 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - poses `reading-scroll` (G15) -> held: paper
 - poses `seated-stone` (G15) -> seated on a stool
 - poses `padmasana` (G15) -> seated on a stool, gesture pray
-- held `scroll` (G15) -> paper
 - held `cards` (G9) -> note
 - shoes `khadau` (G15) -> sandals
 - species_animal `cat` (later) -> dog
@@ -587,7 +632,7 @@ Use only these values. Anything else is replaced by the nearest value or dropped
 - shoes: sneakers, color #f2f0ea
 
 ## Voice
-- the character's own voice in the Studio (packs never change it) (locked)
+- the character's own voice in the Studio (packs never change it)
 
 ## Emotions and poses
 - emotions: every catalog emotion
@@ -876,7 +921,7 @@ The mouth must stay realistic in every expression: at least 8 mouth shapes with 
 - accessories: name #moustache, color #231916, name #necklace, color #e8b830
 
 ## Voice
-- the character's own voice in the Studio (packs never change it) (locked)
+- the character's own voice in the Studio (packs never change it)
 
 ## Emotions and poses
 - emotions: every catalog emotion
@@ -907,7 +952,7 @@ The mouth must stay realistic in every expression: at least 8 mouth shapes with 
 - accessories: name #moustache, color #d8d5d0, name #tie, color #8a1f2b
 
 ## Voice
-- the character's own voice in the Studio (packs never change it) (locked)
+- the character's own voice in the Studio (packs never change it)
 
 ## Emotions and poses
 - emotions: every catalog emotion
@@ -969,7 +1014,7 @@ The mouth must stay realistic in every expression: at least 8 mouth shapes with 
 - accessories: name #round-glasses, color #2b2030, name #moustache, color #2a2028, name #tie, color #8a1f2b
 
 ## Voice
-- the character's own voice in the Studio (packs never change it) (locked)
+- the character's own voice in the Studio (packs never change it)
 
 ## Emotions and poses
 - emotions: every catalog emotion

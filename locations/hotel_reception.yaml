@@ -1,0 +1,41 @@
+# Hotel reception (lobby): a reception counter on screen (a bell and a register can stand on its top: props
+# [{name: reception-bell, surface: counter}]), the key rack and a row of clocks on the wall behind, a RECEPTION
+# board, a waiting sofa, plants and a glass door.
+location: 1
+id: hotel_reception
+name: Hotel reception
+tags: [indoor, hotel, work, day]
+fallback: office
+light: {time: indoor-day, dir: upper-left}
+palette: {wall: "eadcc4", ceiling: "f6efe2", floor: "b8a58a", trim: "f7f1e6", metal: "b9b2a6", accent: "c0483e",
+          main: "7a3e2e", sky: "a9d8f2", wood: "8a5a3a", dark: "3a2e2a", light: "f4ecdc", foliage: "5f9a45"}
+set: {extent: [-1400, 2200], stand_y: 905, horizon_y: 560}
+layers:
+  bg:
+    haze: 0.16
+    pieces:
+      - {piece: wall, name: wall, x: 360, y: 820, w: 720, h: 760, color: wall, color2: "d8c6a6", params: {pattern: panels, dado: 780, skirting: true}}
+      - {piece: ceiling, name: ceiling, x: 360, y: 60, w: 720, h: 1160, color: ceiling, color2: wall, params: {lights: panel, cornice: true}}
+      - {piece: sign, name: reception_board, x: 520, y: 395, w: 260, h: 60, color: main, color2: light, detail: true, params: {text: "RECEPTION"}}
+      - {piece: clock, name: clocks, x: 410, y: 482, w: 56, h: 56, repeat: {n: 3, dx: 110}, detail: true}
+      - {piece: shelf, name: key_rack, x: 520, y: 690, w: 260, h: 150, color: wood, params: {items: files}}
+      - {piece: frame, name: painting, x: 130, y: 470, w: 150, h: 110, color: wood}
+      - {piece: door, name: glass_door, x: -260, y: 820, w: 220, h: 440, color: "9fc3d3", params: {style: glass}}
+      - {piece: sofa, name: lobby_sofa, x: 1120, y: 820, w: 300, h: 150, color: main}
+      - {piece: plant, name: lobby_plant_far, x: 960, y: 820, w: 100, h: 220, color: foliage}
+  mg:
+    pieces:
+      - {piece: floor, name: floor, x: 360, y: 2700, w: 720, h: 1880, color: floor, params: {surface: marble, lines: true}}
+      - {piece: counter, name: reception, x: 520, y: 905, w: 360, h: 225, color: wood, color2: "efe6d6", detail: true,
+         params: {kind: reception}}
+      - {piece: plant, name: lobby_plant, x: -30, y: 905, w: 110, h: 240, color: foliage}
+  fg:
+    depth: 1.4
+    blur: 10
+    pieces:
+      - {piece: plant, name: front_plant, x: 730, y: 1500, w: 400, h: 560, color: foliage}
+life:
+  - {type: passerby, layer: bg, kind: person, every: 4.0, dir: right, y: 818}
+  - {type: clock_tick, target: clocks}
+must_show: [reception, key_rack, clocks]
+ambience: office-hum

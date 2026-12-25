@@ -1,0 +1,43 @@
+# hand frame with the holder's body: hu (up to the top of the head), hb (across to beside the head on the hand's side,
+# where a shaft from the hand clears the head), ha (that shaft's lean): open, it is held at the chest (lift), the
+# shaft rises clear of the head in a turn too and the canopy, tilted with it, covers the head, on every body
+id: umbrella
+aliases: [chhata, chhatri, chata, brolly]
+family: held
+summary: an umbrella, closed (furled, carried by the J handle, hanging down) or open (canopy over the holder's head, shaft beside the face)
+sort: 322
+hold: [0, 0]
+hold_up: false
+carry: side
+lift: [open]           # open: held up at the chest (the elbow bent), the shaft clear of the head
+box: [-1.0, -1.2, 1.0, 10.4]
+grips2: [[-.5, -.2], [.5, -.2]]
+states: [closed, open]
+params: {color: 2f5fb8, handle: 3b2a1e}
+physics: {shape: box, w: 1.4, h: 11.0, density: .5, bounce: .2, friction: .7, material: cloth, order: 44}
+draw:
+  shapes:
+    # closed: carried by the hook, hanging down from the hand (never across the face)
+    - {path: [[M, 0, .4], [L, 0, -.5], [C, 0, -1.3, -1.0, -1.3, -1.0, -.5]], stroke: ink, width: 3.0, cap: round, when: {state: [default, closed]}}
+    - {path: [[M, 0, .4], [L, 0, -.5], [C, 0, -1.3, -1.0, -1.3, -1.0, -.5]], stroke: param:handle, width: 1.5, cap: round, when: {state: [default, closed]}}
+    - {line: [[0, .3], [0, 10.4]], stroke: ink, width: 2.2, when: {state: [default, closed]}}
+    - {line: [[0, .3], [0, 10.4]], stroke: 9aa1ab, width: 1.0, when: {state: [default, closed]}}
+    - {poly: [[0, 9.8], [.6, 7.4], [.5, 2.8], [0, 2.1], [-.5, 2.8], [-.6, 7.4]], fill: param:color, ink: 1, when: {state: [default, closed]}}
+    - {line: [[0, 9.6], [.18, 2.8]], stroke: {of: param:color, darker: .75}, width: .6, when: {state: [default, closed]}}
+    - {rrect: [-.62, 5.2, 1.24, .45, .15], fill: {of: param:color, darker: .7}, ink: .8, when: {state: [default, closed]}}
+    # open: the J handle under the hand
+    - {path: [[M, 0, .2], [L, 0, 1.2], [C, 0, 1.95, -1.0, 1.95, -1.0, 1.15]], stroke: ink, width: 3.0, cap: round, when: {state: open}}
+    - {path: [[M, 0, .2], [L, 0, 1.2], [C, 0, 1.95, -1.0, 1.95, -1.0, 1.15]], stroke: param:handle, width: 1.5, cap: round, when: {state: open}}
+    # open: the shaft from the hand to the canopy over the head
+    - {line: [[0, .3], [{hb: 1}, {hu: -1, r: -2.9}]], stroke: ink, width: 2.2, when: {state: open}}
+    - {line: [[0, .3], [{hb: 1}, {hu: -1, r: -2.9}]], stroke: 9aa1ab, width: 1.0, when: {state: open}}
+    - group:
+        - {path: [[M, -7.4, 0], [C, -7.2, -5.6, 7.2, -5.6, 7.4, 0], [C, 6.8, -.9, 5.6, -.9, 4.95, 0], [C, 4.3, -.9, 3.1, -.9, 2.47, 0], [C, 1.85, -.9, .6, -.9, 0, 0], [C, -.6, -.9, -1.85, -.9, -2.47, 0], [C, -3.1, -.9, -4.3, -.9, -4.95, 0], [C, -5.6, -.9, -6.8, -.9, -7.4, 0], [Z]], fill: param:color, ink: 1}
+        - {path: [[M, -2.2, -4.0], [C, -1.4, -3.0, -1.0, -1.6, 0, 0], [C, 1.0, -1.6, 1.4, -3.0, 2.2, -4.0], [C, 1.2, -4.25, -1.2, -4.25, -2.2, -4.0], [Z]], fill: {of: param:color, lighter: .25}}
+        - {path: [[M, 0, -4.2], [C, -2.6, -3.0, -4.2, -1.6, -4.95, 0]], stroke: {of: param:color, darker: .72}, width: .7}
+        - {path: [[M, 0, -4.2], [C, 2.6, -3.0, 4.2, -1.6, 4.95, 0]], stroke: {of: param:color, darker: .72}, width: .7}
+        - {line: [[0, -4.2], [0, -4.9]], stroke: ink, width: 1.6}
+      translate: [{hb: 1}, {hu: -1, r: -2.7}]
+      rotate: {ha: .55}
+      scale: [1.18, 1.12]
+      when: {state: open}

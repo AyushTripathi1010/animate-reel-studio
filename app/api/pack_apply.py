@@ -9,6 +9,7 @@ import copy
 import json
 import shutil
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import yaml
@@ -126,6 +127,11 @@ def apply(pending_id: str, *, mode: str = "new", reels_only: list[str] | None = 
     with cast._lock, reels._lock:
         out = _apply(plan, pid, keys, voices or {}, st)
     shutil.rmtree(pack_v3.pending_dir(pending_id), ignore_errors=True)
+    for eid in out.get("episodes") or []:
+        try:
+            settle_upgrades(eid)
+        except Exception as e:  # noqa: BLE001 (the reel is imported either way; Review pack changes stays)
+            out.setdefault("warnings", []).append(f"{eid}: pack parts left for later ({e})")
     return out
 
 
@@ -507,39 +513,88 @@ def upgrade_ready(voc, up: dict) -> bool:
     return voc.planned_value(sec, wanted) is None
 
 
+@contextmanager
+def _engine_root():
+    """During a trial check, the engine's location search starts at the data root (pack locations live in
+    <root>/locations/_user), as it does in a render. Restored afterwards; with the usual setup (data root = repo)
+    nothing changes."""
+    ctx = None
+    try:
+        ctx = getattr(eng.get("locations"), "_CTX", None)
+    except Exception:  # noqa: BLE001
+        pass
+    if not isinstance(ctx, dict) or Path(ctx.get("root") or "") == Path(settings.root):
+        yield
+        return
+    old = ctx.get("root")
+    ctx["root"] = Path(settings.root)
+    try:
+        yield
+    finally:
+        ctx["root"] = old
+
+
 def _trial_ok(schema, before: dict, trial: dict) -> bool:
     try:
-        errs, warns = schema.check_episode(trial, settings.root)
-        _e0, warns0 = schema.check_episode(before, settings.root)
+        with _engine_root():
+            errs, warns = schema.check_episode(trial, settings.root)
+            _e0, warns0 = schema.check_episode(before, settings.root)
     except Exception:  # noqa: BLE001
         return False
     return not errs and len(warns) <= len(warns0)
+
+
+def _shot_no(up: dict) -> int | None:
+    """The 1-based shot number an upgrade changes (its op path is ["shots", index, ...]), for people."""
+    for op in up.get("ops") or []:
+        path = op.get("path") if isinstance(op, dict) else None
+        if isinstance(path, list) and len(path) > 1 and path[0] == "shots" and isinstance(path[1], int):
+            return path[1] + 1
+    return None
 
 
 def upgrades_status(eid: str) -> dict:
     meta = pack_v3.load_reel_pack_meta(eid) or {}
     ups = meta.get("upgrades") or []
     if not ups:
-        return {"episode": eid, "pending": 0, "ready": [], "waiting": [], "temporary_look": []}
+        return {"episode": eid, "pending": 0, "ready": [], "for_pictures": [], "waiting": [], "temporary_look": []}
     p = store.episode_file(eid)
     if not p:
         raise store.NotFound(f"Episode '{eid}' not found")
     data = store.read_raw_file(p)
-    ready, waiting = [], []
+    ready, for_pictures, waiting = [], [], []
     schema = eng.get("schema")
     voc = pack_vocab.live()
+    pics = _waiting_for_pictures(eid)
     for i, up in enumerate(ups):
         trial = copy.deepcopy(data)
         ok = upgrade_ready(voc, up) and apply_ops(trial, up) and _trial_ok(schema, data, trial)
         row = {"index": i + 1, "stage": up.get("stage"), "section": up.get("section"), "wanted": up.get("wanted"),
-               "used": up.get("used"), "shot": up.get("shot")}
-        (ready if ok else waiting).append(row)
+               "used": up.get("used"), "shot": up.get("shot"), "shot_no": _shot_no(up)}
+        if ok and _wanted_id(up) in pics:
+            for_pictures.append(row)     # not a change to review: it switches on by itself with its last picture
+        else:
+            (ready if ok else waiting).append(row)
     temp = [c for c in meta.get("temporary_look") or [] if not store.character_file(c).exists()]
-    return {"episode": eid, "pending": len(ups), "ready": ready, "waiting": waiting, "temporary_look": temp}
+    return {"episode": eid, "pending": len(ups), "ready": ready, "for_pictures": for_pictures, "waiting": waiting,
+            "temporary_look": temp}
 
 
-def apply_upgrades(eid: str) -> dict:
-    """Apply every upgrade the engine can now render (each checked on its own; guards keep user edits)."""
+def _waiting_for_pictures(eid: str) -> set[str]:
+    """Ids of the pack's places / objects that still miss a picture (their shots keep a stand-in until then)."""
+    return {s["id"] for s in reel_slots(eid) if s.get("status") == "empty"}
+
+
+def _wanted_id(up: dict) -> str | None:
+    w = up.get("wanted")
+    if isinstance(w, dict):
+        w = w.get("item") or w.get("value")
+    return w if isinstance(w, str) else None
+
+
+def apply_upgrades(eid: str, which=None) -> dict:
+    """Apply every upgrade the engine can now render (each checked on its own; guards keep user edits).
+    which: optional filter (upgrade dict -> bool); the others are left for later."""
     meta = pack_v3.load_reel_pack_meta(eid) or {}
     ups = meta.get("upgrades") or []
     p = store.episode_file(eid)
@@ -550,6 +605,9 @@ def apply_upgrades(eid: str) -> dict:
     left, done = [], []
     voc = pack_vocab.live()
     for up in ups:
+        if which is not None and not which(up):
+            left.append(up)
+            continue
         trial = copy.deepcopy(data)
         if upgrade_ready(voc, up) and apply_ops(trial, up) and _trial_ok(schema, data, trial):
             data = trial
@@ -563,12 +621,31 @@ def apply_upgrades(eid: str) -> dict:
                                   if not store.character_file(c).exists()]
         _atomic(reel_meta_path(eid), "# Reel pack data for this reel (docs/PACK_V3_SPEC.md 12.3).\n" + _dump(meta))
         reels.clear_index()
-    return {"episode": eid, "applied": len(done), "left": len(left)}
+    return {"episode": eid, "applied": len(done), "left": len(left),
+            "changes": [{"section": u.get("section"), "wanted": u.get("wanted"), "used": u.get("used"),
+                         "shot_no": _shot_no(u)} for u in done]}
+
+
+def settle_upgrades(eid: str, only_ids: set[str] | None = None) -> dict:
+    """Apply the upgrades the app can draw now, except those for a place or object of the pack that still waits
+    for a picture (its stand-in looks better than an empty place). Called right after an import: the pack's own
+    new places and objects exist only once it is written, so the plan had to use stand-ins and the reel would
+    otherwise open with 'pack changes' to review. And after a picture upload (only_ids: the place / object of
+    that picture): a place switches to the pack's own pictures when the last one is added."""
+    waits = _waiting_for_pictures(eid)
+
+    def which(up: dict) -> bool:
+        w = _wanted_id(up)
+        if w in waits:
+            return False
+        return only_ids is None or w in only_ids
+    return apply_upgrades(eid, which)
 
 
 # ------------------------------------------------------------------ image slots (6.6, R29)
 def reel_slots(eid: str) -> list[dict]:
-    """Image slots of the locations / props the reel's pack created: [{slot, status, prompt, size, ...}]."""
+    """Image slots of the locations / props the reel's pack created: [{slot, name, status, prompt, size, ...}]
+    (name: the location's / prop's own name, for people; slot: the id the API takes)."""
     meta = pack_v3.load_reel_pack_meta(eid) or {}
     pid = (meta.get("pack") or {}).get("id")
     rec = load_import(pid) if pid else None
@@ -586,6 +663,7 @@ def reel_slots(eid: str) -> list[dict]:
                 continue
             f = safe_join(loc_assets(lid), f"{layer}.png")
             out.append({"slot": f"{lid}/{layer}", "kind": "location", "id": lid, "layer": layer,
+                        "name": str(doc.get("name") or lid.replace("_", " ").replace("-", " ").capitalize()),
                         "status": "filled" if f.exists() else "empty", "prompt": img.get("prompt", ""),
                         "size": img.get("size"), "chroma": img.get("chroma"), "alpha": img.get("alpha")})
     for prid in rec.get("props") or []:
@@ -597,6 +675,7 @@ def reel_slots(eid: str) -> list[dict]:
         if isinstance(img, dict):
             f = safe_join(prop_assets(), prid + ".png")
             out.append({"slot": f"props/{prid}", "kind": "prop", "id": prid, "layer": "prop",
+                        "name": str(doc.get("name") or prid.replace("_", " ").replace("-", " ").capitalize()),
                         "status": "filled" if f.exists() else "empty", "prompt": img.get("prompt", ""),
                         "size": img.get("size"), "chroma": img.get("chroma"), "alpha": True})
     return out

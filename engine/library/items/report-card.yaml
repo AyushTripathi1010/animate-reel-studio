@@ -1,0 +1,11 @@
+id: report-card
+aliases: [marksheet, result-card, exam-copy]
+family: held
+summary: an exam copy with a big red score and a cross
+legacy: true
+sort: 20
+hold: [0, -1.6]
+box: [-1.75, -2.25, 1.75, 2.05]
+grips2: [[-1.72, -.1], [1.72, -.1]]
+physics: {shape: box, w: 3.4, h: 4.2, density: .25, bounce: .05, friction: .9, material: soft, order: 7}
+draw: {code: report-card}

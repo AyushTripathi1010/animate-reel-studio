@@ -1,0 +1,13 @@
+# head frame, `each: true`: drawn once per ear (the far ear's copy behind the head), mirrored for the left one
+id: earphones
+aliases: [earphone, earbuds, ear-phones, handsfree]
+family: worn
+attach: ears
+summary: wired earphones, a bud in each ear and the wires hanging down to the chest (colour param)
+params: {color: f4f4f4}
+draw:
+  shapes:
+    - {path: [[M, .02, .12], [C, .06, {ry: .5}, -.05, {ry: .95}, -.32, {ry: 1.42}]], stroke: ink, width: 1.7, each: true}
+    - {path: [[M, .02, .12], [C, .06, {ry: .5}, -.05, {ry: .95}, -.32, {ry: 1.42}]], stroke: param:color, width: .8, each: true}
+    - {rrect: [-.05, .02, .12, .3, .05], fill: param:color, ink: .7, each: true}
+    - {circle: [.0, .05, .12], fill: param:color, ink: .8, each: true}

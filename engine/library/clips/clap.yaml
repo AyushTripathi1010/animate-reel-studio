@@ -1,0 +1,18 @@
+# Legacy periodic gesture (was a code branch in rig.gesture_targets): the terms keep the old sums bit-identical.
+id: clap
+kind: gesture
+legacy: true
+summary: both hands clap in front of the chest, again and again
+aliases: [clapping, applause, taali]
+tags: [celebration, audience]
+cycle: 0.349066        # pi / 9: the palms meet twice per sine period
+hands:
+  main:
+    to: chest
+    x: [{px: 10}, {amp: 26, f: 9, abs: true}]
+    y: [{k: 0.25, u: torso}]
+    hand: palm
+  other: {mirror: true}
+sound:
+  # only when played with `do:` (a cast `gesture: clap` stays silent, as before): the palms meet at u = 0
+  - {u: 0.0, name: clip-clap, synth: {type: hit, dur: 0.05, decay: 30, vol: 0.35, smooth: 2, seed: 5}}

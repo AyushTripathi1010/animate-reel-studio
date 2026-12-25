@@ -1,0 +1,15 @@
+# wrist frame: origin at the wrist, x along the forearm towards the hand, y across it. ww: the wrist width;
+# r: the hand radius (the watch sits a little up the forearm, clear of the hand).
+# `wear: [{item: watch, hand: right}]` (default: the left wrist)
+id: watch
+aliases: [wristwatch, ghadi, smartwatch]
+family: worn
+attach: wrist
+summary: "a wrist watch (the left wrist; hand: right for the right one)"
+params: {color: 2a2a33, face: f2f2ee}
+draw:
+  shapes:
+    - {rrect: [{r: -1.3}, {ww: -.62}, {r: .62}, {ww: 1.24}, {r: .12}], fill: param:color, ink: .8}
+    - {rrect: [{r: -1.36}, {ww: -.4}, {r: .74}, {ww: .8}, {r: .16}], fill: param:face, ink: .8}
+    - {line: [[{r: -1.0}, 0], [{r: -1.0}, {ww: -.22}]], stroke: ink, width: .5}
+    - {line: [[{r: -1.0}, 0], [{r: -1.15}, 0]], stroke: ink, width: .5}

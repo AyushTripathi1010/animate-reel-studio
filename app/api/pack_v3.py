@@ -641,9 +641,14 @@ def engine_check(reels: list, ctx: Ctx) -> None:
             try:
                 errs, _w = check(data, settings.root)
             except Exception as e:  # noqa: BLE001
-                errs = [f"engine check failed: {type(e).__name__}: {e}"]
+                errs, _w = [f"engine check failed: {type(e).__name__}: {e}"], []
             for e in errs[:10]:
                 ctx.add("E", "S99", f"[{lang}] engine: {e}", r.src)
+            for w in _w:
+                # the engine's framing advice: a shot size that cannot show a held item (a raised strike item in
+                # a close-up, an item standing on the floor in a medium) -> "use `size: ...`"
+                if "use `size:" in w:
+                    ctx.add("W", "S12", f"[{lang}] {w}", r.src)
             if errs:
                 r.error = True
 
@@ -757,8 +762,9 @@ def report(plan: Plan, st: dict, pending_id: str) -> dict:
     clash = None
     already = False
     if prev:
-        if prev.get("hash") == plan.hash:
-            already = True
+        into = st.get("into") if isinstance(st, dict) else None
+        if prev.get("hash") == plan.hash and (not into or into in (prev.get("episodes") or [])):
+            already = True      # the same pack into the same reels (into ANOTHER reel it is a new import)
         elif prev.get("title") != plan.manifest.get("title") or sorted(prev.get("keys") or []) != sorted(
                 r.key for r in plan.reels):
             clash = {"pack_id": pid, "title": prev.get("title"), "keys": prev.get("keys") or [],
@@ -804,7 +810,8 @@ def summary_line(rep: dict) -> str:
     bits = [f"{n} reel{'s' if n != 1 else ''}" + (f" ({eps} videos)" if eps != n else ""),
             f"{len(rep['characters_new'])} new character{'s' if len(rep['characters_new']) != 1 else ''}",
             f"{len(rep['locations_new'])} new location{'s' if len(rep['locations_new']) != 1 else ''}",
-            f"{c['F']} fixes", f"{c['W']} warnings", f"{c['E']} errors"]
+            f"{c['F']} fix{'es' if c['F'] != 1 else ''}", f"{c['W']} warning{'s' if c['W'] != 1 else ''}",
+            f"{c['E']} error{'s' if c['E'] != 1 else ''}"]
     return " · ".join(bits)
 
 

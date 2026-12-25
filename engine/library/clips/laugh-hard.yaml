@@ -1,0 +1,26 @@
+id: laugh-hard
+kind: loop
+summary: laughing hard, doubled over with a hand on the belly, the other slapping the knee, rocking back and forth
+aliases: [hasna, lol, rofl, haha, crack-up, laugh-out-loud]
+tags: [happy, comedy]
+cycle: 0.9
+mood: laugh
+arms:
+  main:
+    - {u: 0.0, to: belly, dx: 0.55, dy: 0.0, units: sw, hand: open}
+    - {u: 1.0, to: belly, dx: 0.55, dy: 0.0, units: sw, hand: open}
+  other:
+    - {u: 0.0, to: hip, dx: 0.6, dy: 0.1, units: sw, hand: open}
+    - {u: 0.55, to: knee, dx: 0.1, dy: -0.25, units: torso, hand: open, ease: snap}
+    - {u: 0.7, to: hip, dx: 0.7, dy: 0.0, units: sw, hand: open}
+    - {u: 1.0, to: hip, dx: 0.6, dy: 0.1, units: sw, hand: open}
+body:
+  - {u: 0.0, lean: -0.05, hp: 0.2, bob: 0.0}
+  - {u: 0.3, lean: -0.08, hp: 0.25, bob: 4.0}
+  - {u: 0.55, lean: 0.12, hp: -0.1, crouch: 0.15, bob: 0.0}
+  - {u: 0.8, lean: 0.06, hp: 0.05, crouch: 0.08, bob: 3.0}
+  - {u: 1.0, lean: -0.05, hp: 0.2, bob: 0.0}
+face:
+  - {from: 0.0, to: 1.0, eyes: closed, mouth: grin}
+sound:
+  - {u: 0.55, name: clip-knee-slap, synth: {type: hit, dur: 0.06, decay: 30, vol: 0.3, smooth: 4, seed: 31}}

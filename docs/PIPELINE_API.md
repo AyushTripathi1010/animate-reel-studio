@@ -24,6 +24,8 @@ One call per full page run. `lite=1` (for the 1.5 s fragments) drops only the bu
     "setup":   {"state": "done", "missing": [{"key": "ffmpeg", "label": "ffmpeg", "fix": "brew"}], "job": null},
     "episode": {"state": "done", "id": "ep1", "title": "Test", "genre": "comedy", "lines": 2,
                 "errors": [], "summary": "Test · 2 lines · comedy",
+                "missing_sounds": [],   // deleted sounds the reel still uses: [{id, name, shots, can_restore,
+                                        // in_trash, days_left}]; title and lines still filled in (state error)
                 "domain": "school_comedy", "domain_label": "School comedy",   // sidecar, or guessed from the genre
                 "domain_guessed": true, "has_notes": false, "brief": "school_comedy"},  // brief: id or null
     "cast": {"state": "done", "summary": "2 voices locked · Bunty, Pappu",
@@ -71,7 +73,7 @@ One call per full page run. `lite=1` (for the 1.5 s fragments) drops only the bu
                "stale": ["uncensored"],           // wanted variants that are missing or out of date
                "changed": [],                     // line ids whose audio differs from the last uncensored render
                "has_beeps": false, "paused": false, "error": null,
-               "summary": null},                  // "Up to date · uncensored + clean"
+               "summary": null},                  // "Up to date" ("Up to date · uncensored + beeped" with two)
     "publish": {"state": "locked", "caption": "...", "hashtags": "#comedy ...", "saved": false}
   }
 }
@@ -86,9 +88,14 @@ One call per full page run. `lite=1` (for the 1.5 s fragments) drops only the bu
 | episode | `ready` (no episode / no lines) · `error` (validation errors) · `done` |
 | cast | `locked` (no episode, script errors) · `ready` (also a reel with no lines yet) · `running` (every missing voice is being made) · `error` (two speakers share a voice) · `done` (every speaker's voice exists and is locked) |
 | record | `locked` · `ready` · `done` |
-| process | `locked` (voices not done or no usable take) · `running` · `error` · `paused` · `waiting` (Autopilot will start it, or takes still missing) · `stale` (manual: some converted lines are out of date) · `ready` (manual: lines to do) · `done` |
-| render | `locked` (lines not all fresh) · `running` · `error` · `paused` · `waiting` (Autopilot) · `stale` (manual, an old video exists) · `ready` (manual, no video yet) · `done` |
+| process | `locked` (no usable take, or work to do while the voices are not all locked) · `running` · `error` · `paused` · `waiting` (Autopilot will start it, or takes still missing) · `stale` (manual: some converted lines are out of date) · `ready` (manual: lines to do) · `done` |
+| render | `locked` (lines not all fresh, or no video yet while the voices are not all locked) · `running` · `error` · `paused` · `waiting` (Autopilot) · `stale` (manual, an old video exists) · `ready` (manual, no video yet) · `done` |
 | publish | `locked` · `ready` |
+
+Unlocking a voice changes nothing by itself: a finished Clean & voice step stays `done` and a finished video stays
+`done` (watchable, downloadable) until the voice really changes. Work that would need the voices waits until
+**Lock all voices**: lines to voice make Clean & voice `locked` (and the video `locked`, as after any changed line);
+a video to make again for another reason (a sound added meanwhile) shows as `stale`, still watchable.
 | line `raw` | `missing` `ok` `warn` `accepted` |
 | line `clean` | `missing` `stale` `fresh` `running` `failed` |
 | line `voice` | `missing` `stale` `fresh` `running` `failed` |
@@ -99,10 +106,10 @@ One call per full page run. `lite=1` (for the 1.5 s fragments) drops only the bu
 
 `next_step()` is pure: the first card in `order` whose state is `ready`, `error`, `stale` or `paused`; otherwise the
 first `running` / `waiting` card; otherwise `publish`. Exactly one card is next. `next.text` is the short label for the
-Next strip, e.g. `New reel`, `Paste the script`, `Make a voice for Bunty`, `Pick another voice for Bunty or Pappu`,
-`Lock the voices`, `Record line 3 of 11`, `Check line 2: too loud`,
-`Converting starts in 12 s`, `Clean 11 takes`, `Working: cleaning + converting (~40 s)`, `Some lines failed: try again`,
-`Paused: resume cleaning + converting`, `Update the video (2 lines changed)`, `Download and post`.
+Next strip, e.g. `New reel`, `Paste a script`, `Pick a voice for Bunty`, `Pick another voice for Bunty or Pappu`,
+`Lock all voices`, `Record line 3 of 11`, `Check line 2: too loud`,
+`Clean & voice starts in 12 s`, `Clean 11 takes`, `Clean & voice 11 lines`, `Working: Clean & voice (~40 s left)`, `Clean & voice failed on some lines: try again`,
+`Paused: resume Clean & voice`, `Update video (2 lines changed)`, `Download and post`.
 
 ## Actions
 
@@ -126,7 +133,7 @@ Next strip, e.g. `New reel`, `Paste the script`, `Make a voice for Bunty`, `Pick
 | POST `/api/characters/{cid}/voice/upload?style=` | multipart `file`, form `permission=true` | meta + `quality` + `remade`; 409 locked / busy. A new **normal** voice removes a whisper made from the old one ("Make whisper from normal"; backup kept) and makes it again (`remade: ["whisper"]`); uploaded / generated style voices are kept. Same for `voice/generate` |
 | POST `/api/characters/{cid}/voice/whisperize` | — | job (audio queue): makes `<cid>__whisper.wav` from the normal voice |
 | DELETE `/api/characters/{cid}/voice?style=whisper\|loud` | — | removes that style (lines fall back to normal) |
-| POST `/api/characters/{cid}/voice/lock` | `{locked}` | meta ("Lock for all reels": one global voice per character); unlocking adds `autopilot_off: [ep]` (Autopilot switched off in every reel that uses the character). **409** `{detail: {message, conflict}}` when locking a voice another cast member of a shared reel has. The lock covers every style. |
+| POST `/api/characters/{cid}/voice/lock` | `{locked}` | meta (the **Lock voice** button: one global voice per character); unlocking adds `autopilot_off: [ep]` (Autopilot switched off in every reel that uses the character). **409** `{detail: {message, conflict}}` when locking a voice another cast member of a shared reel has. The lock covers every style. |
 | PUT `/api/characters/{cid}/voice/engine` | `{engine, opts: {steps?, cfg?}}` | meta; 409 while locked, 400 unknown / not installed |
 | GET `/api/voice-fx/presets`, POST `/api/characters/{cid}/voice/fx-preview` / `fx-apply`, PUT `/api/characters/{cid}/fx`, GET `/api/voice-library`, GET `/api/voice-library/{id}.wav`, POST `/api/characters/{cid}/voice/from-library` | see docs/VOICE_FX.md | voice tweaks, line effect, voice library. The voice meta has `fx` (`{preset, params}` or null) and `fx_hash`; `cast.chars[]` has `fx` |
 | GET `/api/health` | — | `{ok, api_version, ...}`; the UI shows "Engine room updated · restart run.sh" when `api_version` is older than it needs |

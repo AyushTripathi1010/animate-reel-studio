@@ -15,11 +15,11 @@ import streamlit as st
 
 from . import api, flow
 
-DIALOGS = ("sounds", "sound_delete")
+DIALOGS = ("sounds", "sound_delete", "cues")
 VIEWS = {"reel": "This reel", "library": "Library", "add": "Add sounds"}
-ORIGIN_FILTER = {"": "All", "own": "My recordings", "free-library": "Free library", "copied": "Copied",
+ORIGIN_FILTER = {"": "All origins", "own": "My recordings", "free-library": "Free library", "copied": "Copied",
                  "builtin": "Built-in"}
-SORTS = {"new": "Newest", "name": "Name", "used": "Most used"}
+SORTS = {"new": "Newest first", "name": "By name", "used": "Most used first"}
 ORIGIN_KINDS = ["own", "free-library", "copied"]
 PAGE = 15
 COPIED_NOTE = ("Kept out of your videos. When you use it, the render lists the exact time so you can add it in "
@@ -32,6 +32,8 @@ def show(name: str, d: dict, P: dict, ep: str | None):
         sounds_dialog(d.get("ep") or ep, d)
     elif name == "sound_delete" and d.get("sid"):
         delete_dialog(d["sid"], d.get("back") or {})
+    elif name == "cues" and d.get("ep"):
+        cues_dialog(d["ep"], d.get("variant") or "uncensored", d.get("bust") or "")
     else:
         _dismiss()
 
@@ -96,6 +98,10 @@ def fmt_dur(x) -> str:
     return f"{x:.1f} s" if x < 60 else f"{int(x // 60)}:{int(x % 60):02d}"
 
 
+CUE_BADGE = ('<span class="snd-b cue" title="Not inside the video: the Cue sheet says when to add it in the '
+             'Instagram or YouTube editor">Cue only</span>')
+
+
 def _badges(s: dict) -> str:
     b = []
     if s.get("builtin"):
@@ -108,7 +114,7 @@ def _badges(s: dict) -> str:
     if s.get("origin_kind") == "copied":
         b.append('<span class="snd-b">Copied</span>')
     if s.get("bake") == "never":
-        b.append('<span class="snd-b cue">Cue only</span>')
+        b.append(CUE_BADGE)
     if s.get("rights_override"):
         b.append('<span class="snd-b ok">Rights noted</span>')
     return "".join(b)
@@ -124,15 +130,28 @@ def reel_sfx(ep: str) -> dict:
     return api.cached(f"sounds:sfx:{ep}", 10.0, lambda: api.get(f"/api/episodes/{ep}/sfx") or {})
 
 
-def shot_label(sh: dict) -> str:
+def char_name(cid) -> str:
+    """A character id as the owner knows it ('sir' -> 'Sharma Sir'): the name every other screen shows."""
+    if not cid:
+        return ""
+    from .dialogs_cast import roster
+    for c in roster().get("characters") or []:
+        if isinstance(c, dict) and c.get("id") == cid and c.get("name"):
+            return str(c["name"])
+    return str(cid).replace("_", " ").title()
+
+
+def shot_label(sh: dict, short: bool = False) -> str:
+    """'Shot 2 · Bunty: "Arre yaar!"' (never the internal id). short=True cuts a long line for a dropdown."""
     line = str(sh.get("dialogue") or "").strip()
-    who = sh.get("speaker") or ""
-    if len(line) > 30:
-        line = line[:29] + "…"
-    sid = sh.get("id") or f"{sh.get('n', 0):02d}"
+    who = str(sh.get("speaker_name") or "").strip() or char_name(sh.get("speaker"))
+    if short and len(line) > 60:
+        line = line[:59] + "…"
+    n = sh.get("n")
+    head = f"Shot {n}" if n else "Shot"
     if who and line:
-        return f'{sid} · {who}: "{line}"'
-    return f"{sid} · {line}" if line else str(sid)
+        return f'{head} · {who}: "{line}"'
+    return f"{head} · {line}" if line else f"{head} · no line (picture only)"
 
 
 def _after_reel_write(ep: str):
@@ -154,7 +173,9 @@ def sounds_dialog(ep: str | None, d: dict):
     opts = [v for k, v in VIEWS.items() if k != "reel" or ep]
     if st.session_state.get("snd_view") not in opts:
         st.session_state["snd_view"] = "Library"
-    view = st.segmented_control("View", opts, key="snd_view", label_visibility="collapsed") or "Library"
+    # required: pressing the view that is already open keeps it open (it used to unselect it and show the Library)
+    view = st.segmented_control("View", opts, key="snd_view", label_visibility="collapsed",
+                                required=True) or "Library"
     flow.flash_errors()
     for m in s.pop("toast", []) or []:
         st.toast(m)
@@ -173,8 +194,9 @@ def library_view(ep: str | None, s: dict):
     c1, c2, c3 = st.columns([3, 1.4, 1.2])
     q = c1.text_input("Search", key="snd_q", placeholder="Search name, tag, description", label_visibility="collapsed")
     origin = c2.selectbox("Origin", list(ORIGIN_FILTER), key="snd_origin", format_func=ORIGIN_FILTER.get,
-                          label_visibility="collapsed")
-    sort = c3.selectbox("Sort", list(SORTS), key="snd_sort", format_func=SORTS.get, label_visibility="collapsed")
+                          label_visibility="collapsed", help="Where the sound came from")
+    sort = c3.selectbox("Sort", list(SORTS), key="snd_sort", format_func=SORTS.get, label_visibility="collapsed",
+                        help="Order of the list")
     pick = st.pills("Category", list(cats), key="snd_cats", selection_mode="multi", format_func=cats.get,
                     label_visibility="collapsed") or []
     key = (q, origin, sort, tuple(pick), tuple(st.session_state.get("snd_tags") or []))
@@ -191,7 +213,13 @@ def library_view(ep: str | None, s: dict):
     rows = data.get("sounds") or []
     total = int(data.get("total") or 0)
     if s.get("shot") and ep:
-        flow.muted(f"Adding to shot {s['shot']}: open a sound's menu and press Add")
+        try:
+            sh = next((x for x in reel_sfx(ep).get("shots") or [] if x.get("id") == s["shot"]), None)
+        except api.ApiError:
+            sh = None
+        st.html('<div class="rs-okl">&#10140;&nbsp;Adding to ' + flow.esc(shot_label(sh, short=True) if sh else
+                                                                   "the chosen shot")
+                + ': press Add to this shot on a sound, then Add sound to shot.</div>')
     if not rows:
         flow.muted("No sounds match. Add your own in Add sounds.")
     with st.container(key="snd_list", gap="small"):
@@ -200,13 +228,59 @@ def library_view(ep: str | None, s: dict):
     if total > PAGE:
         p = s.get("page", 0)
         a, b, c = st.columns([1, 2, 1])
-        if a.button("Prev", key="snd_prev", disabled=p == 0):
+        if a.button("Previous page", key="snd_prev", disabled=p == 0):
             s["page"] = p - 1
             st.rerun()
         b.html(f'<div class="snd-page">{p * PAGE + 1}-{min(total, (p + 1) * PAGE)} of {total}</div>')
-        if c.button("Next", key="snd_next", disabled=(p + 1) * PAGE >= total):
+        if c.button("Next page", key="snd_next", disabled=(p + 1) * PAGE >= total):
             s["page"] = p + 1
             st.rerun()
+    deleted_sounds()
+
+
+def trash_rows() -> list[dict]:
+    """GET /api/sounds/trash: deleted sounds that can still be restored (30 days)."""
+    try:
+        return api.cached("sounds:trash", 10.0, lambda: api.get("/api/sounds/trash") or {}).get("trash") or []
+    except api.ApiDown:
+        raise
+    except api.ApiError:
+        return []
+
+
+def restore_button(sid: str, name: str, key: str, disabled: bool = False, primary: bool = False):
+    if st.button("Restore sound", key=key, icon=":material/restore_from_trash:", disabled=disabled,
+                 type="primary" if primary and not disabled else "secondary",
+                 help="A sound with this id exists again: rename or delete that one first" if disabled else
+                 f"Puts {name} back in My sounds, with its name, tags and edits; reels that use it work again"):
+        if flow.act("POST", f"/api/sounds/{quote(sid)}/restore", ok=f"Restored {name}") is not None:
+            _invalidate()
+            api.invalidate("sounds:trash")
+            api.invalidate("sounds:sfx:")
+            api.invalidate("pipe:")
+            st.rerun()
+
+
+def deleted_sounds():
+    """The bottom of the Library: deleted sounds, kept 30 days, each with Restore sound."""
+    rows = trash_rows()
+    if not rows:
+        return
+    with st.expander(f"Deleted sounds · {len(rows)} (kept for 30 days)", icon=":material/delete:",
+                     key="snd_trash"):
+        flow.muted("Sounds you deleted stay here for 30 days, then they are gone for good. Restore one to use it "
+                   "again; reels that still use it work again.")
+        for r in rows:
+            used = r.get("used_in") or []
+            bits = [f"{r.get('days_left', 0)} day{'s' if r.get('days_left') != 1 else ''} left"]
+            if used:
+                bits.append("still in " + ", ".join(str(u.get("title") or u.get("ep")) for u in used[:3]))
+            with st.container(horizontal=True, vertical_alignment="center", gap="small", key=f"snd_tr_{_k(r['id'])}"):
+                st.html(f'<div class="vl"><div class="nm">{flow.esc(r.get("name") or r["id"])}</div>'
+                        f'<div class="rs-muted">{flow.esc(" · ".join(bits))}</div></div>')
+                st.space("stretch")
+                restore_button(r["id"], r.get("name") or r["id"], f"snd_tr_rs_{_k(r['id'])}",
+                               disabled=not r.get("can_restore"))
 
 
 def sound_row(ep: str | None, r: dict, s: dict):
@@ -226,17 +300,18 @@ def sound_row(ep: str | None, r: dict, s: dict):
             st.audio(api.media_url(r["audio"]))
         acts = st.container(horizontal=True, gap="small")
         if ep and not r.get("audition_only"):
-            with acts.popover("Add to reel", icon=":material/add:"):
+            with acts.popover("Add to this shot" if s.get("shot") else "Add to reel", icon=":material/add:",
+                              help="Pick the shot and the moment this sound plays"):
                 add_form(ep, r, s)
         if not r.get("builtin"):
-            with acts.popover("Details", icon=":material/edit_note:"):
+            with acts.popover("Name and tags", icon=":material/edit_note:", help="Change the name, category and tags"):
                 details_form(r)
             if acts.button("Edit sound", key=f"snd_reedit_{k}", icon=":material/content_cut:"):
                 out = flow.act("POST", f"/api/sounds/{quote(sid)}/reedit")
                 if out and out.get("draft"):
                     s["draft"] = out["draft"]["draft_id"]
                     st.rerun()
-            if acts.button("Delete", key=f"snd_del_{k}", icon=":material/delete:"):
+            if acts.button("Delete sound", key=f"snd_del_{k}", icon=":material/delete:", help="Asks first"):
                 from .dialogs import open_dialog
                 back = st.session_state.get("dialog") or {}
                 open_dialog("sound_delete", sid=sid, label=r.get("name"),
@@ -261,18 +336,20 @@ def add_form(ep: str, r: dict, s: dict):
         flow.muted("This reel has no shots yet")
         return
     ids = [sh.get("id") for sh in shots]
-    labels = {sh.get("id"): shot_label(sh) for sh in shots}
+    labels = {sh.get("id"): shot_label(sh, short=True) for sh in shots}
     pre = s.get("shot") if s.get("shot") in ids else ids[0]
     shot = st.selectbox("Shot", ids, index=ids.index(pre), key=f"snd_add_shot_{k}", format_func=labels.get)
     at = st.number_input("At (s)", value=0.0, step=0.1, key=f"snd_add_at_{k}",
                          help="Seconds from the start of the shot; negative = from the end")
     vol = st.slider("Volume (dB)", -24.0, 12.0, float(r.get("gain_db") or 0.0), 0.5, key=f"snd_add_vol_{k}")
     if r.get("bake") == "never":
-        flow.warn_line("Cue only: it stays out of the video; the render lists the time to add it in the app")
-    if st.button("Add", key=f"snd_add_go_{k}", type="primary", icon=":material/add:"):
+        flow.warn_line("Copied sound: it stays out of your video. After Make video, the Cue sheet (step 6) says "
+                       "when to add it in the Instagram or YouTube editor.")
+    if st.button("Add sound to shot", key=f"snd_add_go_{k}", type="primary", icon=":material/add:"):
+        n = next((sh.get("n") for sh in shots if sh.get("id") == shot), None)
         out = flow.act("POST", f"/api/episodes/{ep}/shots/{quote(str(shot))}/sfx",
                        json={"sound": sid, "at": round(float(at), 2), "gain_db": round(float(vol), 1)},
-                       ok=f"Added {r.get('name') or sid} to shot {shot}")
+                       ok=f"Added {r.get('name') or sid} to shot {n or shot}")
         if out is not None:
             _after_reel_write(ep)
             s.setdefault("toast", []).extend(str(w) for w in out.get("warnings") or [])
@@ -316,12 +393,16 @@ def delete_dialog(sid: str, back: dict):
         if used:
             parts = []
             for u in used:
-                sh = ", ".join(u.get("shots") or [])
-                parts.append(f"{u.get('title') or u.get('ep')}" + (f" (shots {sh})" if sh else ""))
-            flow.warn_line("Used in: " + "; ".join(parts) + ". Deleting breaks those reels until you remove it "
-                           "or restore it.")
-        else:
-            flow.muted("Not used in any reel. It goes to the trash for 30 days.")
+                nums = [int(x) for x in u.get("shot_n") or [] if str(x).isdigit()] or \
+                    [int(m) for x in u.get("shots") or [] if (m := str(x).split("_", 1)[0]).isdigit()]
+                where = (f"shot {nums[0]}" if len(nums) == 1 else
+                         "shots " + ", ".join(str(n) for n in nums)) if nums else ""
+                parts.append(f"{u.get('title') or u.get('ep')}" + (f" ({where})" if where else ""))
+            flow.warn_line("Used in: " + "; ".join(parts) + ". If you delete it, those reels stop working (their "
+                           "video cannot be made) until you restore it: each of them then shows a Restore sound "
+                           "button.")
+        flow.muted("It goes to Deleted sounds (at the bottom of Sounds > Library) for 30 days: press Restore sound "
+                   "there to bring it back.")
         flow.flash_errors()
         a, b = st.columns(2)
         if a.button("Delete anyway" if used else "Move to trash", key="snd_del_go", type="primary",
@@ -332,7 +413,7 @@ def delete_dialog(sid: str, back: dict):
                 open_dialog("sounds", **{**back, "view": back.get("view") or "library"})
                 st.session_state.pop("snd", None)
                 st.rerun()
-        if b.button("Cancel", key="snd_del_no", width="stretch"):
+        if b.button("Keep the sound", key="snd_del_no", width="stretch"):
             open_dialog("sounds", **{**back, "view": back.get("view") or "library"})
             st.session_state.pop("snd", None)
             st.rerun()
@@ -387,7 +468,12 @@ def add_view(ep: str | None, s: dict):
         off = parse_start(start)
         if off is None:
             flow.err("Start at: write mm:ss or seconds")
-        if st.button("Import", key="snd_import", type="primary", icon=":material/upload:", disabled=not up or off is None):
+        why = ("Import sounds turns on when files are chosen: press Upload above (or drag files onto it)."
+               if not up else "Fix Start at first." if off is None else "")
+        if why:
+            flow.muted(why)
+        if st.button("Import sounds", key="snd_import", type="primary", icon=":material/upload:",
+                     disabled=bool(why), help=why or "Read the chosen files; each one becomes a draft to edit below"):
             files = [("files", (f.name, f.getvalue())) for f in up or []]
             with st.spinner("Reading the files…"):
                 res = _post_files(files, "upload", off or 0.0)
@@ -452,29 +538,39 @@ def drafts_list(s: dict):
             name = (dv.get("suggest") or {}).get("name") or dv.get("original_name") or "Sound"
             sub = [fmt_dur(dv.get("duration")), str(dv.get("original_format") or ""),
                    {"recording": "recorded"}.get(dv.get("how"), "")]
+            edit_of = dv.get("replace")   # a re-edit of a sound already in My sounds (saving overwrites it)
             a.html(f'<div class="snd-name"><b>{flow.esc(name)}</b> '
                    f'<span class="snd-sub">{flow.esc(dv.get("original_name") or "")}</span></div>'
-                   f'<div class="snd-sub">{flow.esc(" · ".join(x for x in sub if x))}</div>')
+                   f'<div class="snd-sub">{flow.esc(" · ".join(x for x in sub if x))}</div>'
+                   + (f'<div class="rs-warnl">&#9998;&nbsp;Unfinished edit of {flow.esc(name)} (already in My '
+                      'sounds). Finishing saves over it; discarding keeps the saved sound as it is.</div>'
+                      if edit_of else ""))
+            info = set(dv.get("info") or [])
             for msg in dv.get("messages") or []:
-                a.html(f'<div class="rs-warnl">&#9888;&nbsp;{flow.esc(msg)}</div>')
+                a.html(f'<div class="rs-infol"><span class="rs-i">i</span>{flow.esc(msg)}</div>' if msg in info
+                       else f'<div class="rs-warnl">&#9888;&nbsp;{flow.esc(msg)}</div>')
             with b:
                 st.audio(api.media_url(dv["audio"]))
             dup = dv.get("duplicate_of")
             row = st.container(horizontal=True, gap="small")
             if dup and did not in keep:
                 row.html(f'<span class="rs-warnl">Already in My sounds as \'{flow.esc(dup.get("name"))}\'</span>')
-                if row.button("Skip", key=f"snd_skip_{did}"):
+                if row.button("Skip this file", key=f"snd_skip_{did}"):
                     if flow.act("DELETE", f"/api/sounds/drafts/{did}") is not None:
                         api.invalidate("sounds:drafts")
                         st.rerun()
-                if row.button("Keep both", key=f"snd_keep_{did}"):
+                if row.button("Keep both sounds", key=f"snd_keep_{did}"):
                     keep.append(did)
                     st.rerun()
                 continue
-            if row.button("Edit & save", key=f"snd_edit_{did}", type="primary", icon=":material/content_cut:"):
+            if row.button("Finish editing" if edit_of else "Edit & save", key=f"snd_edit_{did}", type="primary",
+                          icon=":material/content_cut:",
+                          help=f"Opens the editor; Save there replaces {name} in My sounds" if edit_of else
+                          "Opens the editor: trim, name and tag it, then save it to My sounds"):
                 s["draft"] = did
                 st.rerun()
-            if row.button("Discard", key=f"snd_discard_{did}"):
+            if row.button("Discard changes" if edit_of else "Discard this draft", key=f"snd_discard_{did}",
+                          help=f"{name} in My sounds stays as it is" if edit_of else "Throws this file away"):
                 if flow.act("DELETE", f"/api/sounds/drafts/{did}") is not None:
                     api.invalidate("sounds:drafts")
                     st.rerun()
@@ -573,12 +669,12 @@ def edit_view(ep: str | None, s: dict):
         raise
     except api.ApiError as e:
         flow.err(f"Draft: {e}")
-        if st.button("Back", key="snd_back_err"):
+        if st.button("Back to the list", key="snd_back_err"):
             s.pop("draft", None)
             st.rerun()
         return
     top = st.container(horizontal=True, vertical_alignment="center")
-    if top.button("Back", key="snd_back", icon=":material/arrow_back:"):
+    if top.button("Back to the list", key="snd_back", icon=":material/arrow_back:"):
         s.pop("draft", None)
         s.pop("preview", None)
         st.rerun()
@@ -592,10 +688,10 @@ def edit_view(ep: str | None, s: dict):
     edit0 = dv.get("edit") or {}
     tr = sug.get("trim") or [0.0, dur]
     s0 = float(edit0.get("start", tr[0]) or 0.0)
-    e0 = float(edit0.get("end") if edit0.get("end") is not None else tr[1])
+    # editing a saved sound: its end None means the whole original (never the trim suggested for a new upload)
+    e0 = float(edit0.get("end") if edit0.get("end") is not None else (dur if replace and edit0 else tr[1]))
     s0, e0 = max(0.0, min(s0, dur)), max(0.0, min(e0, dur))
-    for msg in dv.get("messages") or []:
-        flow.warn_line(msg)
+    flow.note_lines(dv.get("messages"), dv.get("info"))
     try:
         pk = api.cached(f"sounds:peaks:{did}", 300.0, lambda: api.get(f"{dv['peaks_url']}?bins=300") or {})
     except api.ApiDown:
@@ -614,7 +710,7 @@ def edit_view(ep: str | None, s: dict):
                          placeholder="auto")
     vol = st.slider("Volume (dB)", -24.0, 12.0, float(edit0.get("gain_db") or 0.0), 0.5, key=f"snd_vol_{k}",
                     help="On top of the automatic level for the category")
-    dn = st.segmented_control("Noise reduction", ["off", "light", "strong"], key=f"snd_dn_{k}",
+    dn = st.segmented_control("Noise reduction", ["off", "light", "strong"], key=f"snd_dn_{k}", required=True,
                               default=edit0.get("denoise") or "off", format_func=str.title,
                               help="For sounds recorded from a phone speaker") or "off"
     use_cleaned = False
@@ -650,7 +746,7 @@ def edit_view(ep: str | None, s: dict):
     cl = list(cats)
     cat = b.selectbox("Category", cl, index=cl.index(sug["category"]) if sug.get("category") in cl else 0,
                       key=f"snd_cat_{k}", format_func=cats.get)
-    if st.button("Preview", key=f"snd_prev_{k}", icon=":material/play_arrow:"):
+    if st.button("Preview the edit", key=f"snd_prev_{k}", icon=":material/play_arrow:"):
         out = flow.act("POST", f"/api/sounds/drafts/{did}/preview", json={"category": cat, "edit": edit})
         if out:
             s["preview"] = {"did": did, **out}
@@ -660,8 +756,7 @@ def edit_view(ep: str | None, s: dict):
         st.audio(api.media_url(pv["audio"]))
         st.html(f'<div class="snd-sub">{fmt_dur(pv.get("duration"))} · peak {pv.get("peak_dbfs")} dBFS · loudness '
                 f'{pv.get("lufs_m_max")} LUFS</div>')
-        for msg in pv.get("messages") or []:
-            flow.warn_line(msg)
+        flow.note_lines(pv.get("messages"), pv.get("info"))
     try:
         all_tags = sorted(((api.cached("sounds:tags", 30.0, lambda: api.get("/api/sounds?limit=100&origin=own,"
                                                                             "free-library,copied") or {})
@@ -685,9 +780,9 @@ def edit_view(ep: str | None, s: dict):
     if s.get("dup") and s["dup"].get("did") == did:
         flow.warn_line(f"Already in My sounds as '{s['dup'].get('name')}'")
     row = st.container(horizontal=True, gap="small")
-    go = row.button("Save", key=f"snd_save_{k}", type="primary", disabled=not ok, icon=":material/save:")
+    go = row.button("Save sound", key=f"snd_save_{k}", type="primary", disabled=not ok, icon=":material/save:")
     go_add = bool(ep) and not replace and row.button("Save and add to reel", key=f"snd_saveadd_{k}", disabled=not ok)
-    if s.get("dup") and s["dup"].get("did") == did and row.button("Keep both", key=f"snd_keep2_{k}"):
+    if s.get("dup") and s["dup"].get("did") == did and row.button("Keep both sounds", key=f"snd_keep2_{k}"):
         s["dup_ok"] = did
         body["allow_duplicate"] = True
         go = True
@@ -720,21 +815,112 @@ def edit_view(ep: str | None, s: dict):
 
 
 # ------------------------------------------------------------------ This reel
+def missing_rows(ep: str, err: str) -> list[dict]:
+    """The deleted sounds a reel still uses, as the pipeline gives them ({id, name, shots, can_restore, in_trash,
+    days_left}): from the trash, plus ids the error names that are past their 30 days."""
+    import re
+    named = []
+    for sid in re.findall(r"sfx sound '([^']+)' is not in My sounds", err or ""):
+        if sid not in named:
+            named.append(sid)
+    out = []
+    for r in trash_rows():
+        if any(u.get("ep") == ep for u in r.get("used_in") or []) or r["id"] in named:
+            out.append({"id": r["id"], "name": r.get("name") or r["id"], "in_trash": True,
+                        "can_restore": bool(r.get("can_restore")), "days_left": r.get("days_left"),
+                        "shots": [n for u in r.get("used_in") or [] if u.get("ep") == ep
+                                  for n in u.get("shot_n") or []]})
+    have = {r["id"] for r in out}
+    out += [{"id": sid, "name": sid, "in_trash": False, "can_restore": False, "shots": []}
+            for sid in named if sid not in have]
+    return out
+
+
+def remove_missing_button(ep: str, r: dict, key: str, primary: bool = False):
+    name = r.get("name") or r["id"]
+    if st.button("Remove it from this reel", key=key, icon=":material/playlist_remove:",
+                 type="primary" if primary else "secondary",
+                 help=f"Takes {name} out of every shot of this reel; everything else in the reel stays"):
+        if flow.act("POST", f"/api/episodes/{ep}/sounds/{quote(r['id'])}/remove",
+                    ok=f"Removed {name} from this reel") is not None:
+            _invalidate()
+            api.invalidate("sounds:sfx:")
+            api.invalidate("pipe:")
+            st.rerun()
+
+
+def deleted_in_reel(ep: str, err: str, where: str = "snd", rows: list[dict] | None = None) -> bool:
+    """The reel names a sound that was deleted, so it cannot be read: one plain sentence, then each such sound
+    with the two ways back: Restore sound (main) or Remove it from this reel. -> True when it showed something."""
+    rows = rows if rows is not None else missing_rows(ep, err)
+    if not rows:
+        return False
+    one = len(rows) == 1
+    st.html('<div class="rs-warnl">&#9888;&nbsp;This reel uses ' + ("a sound" if one else f"{len(rows)} sounds") +
+            ' you deleted, so the next steps wait and no video can be made. Restore the sound (it comes back '
+            'with its name and edits), or remove it from this reel.</div>')
+    for r in rows:
+        nums = r.get("shots") or []
+        shots_ = f" (shot{'s' if len(nums) != 1 else ''} {', '.join(str(n) for n in nums)})" if nums else ""
+        if r.get("can_restore"):
+            sub = f"deleted · {r.get('days_left', 0)} days left to restore it"
+        elif r.get("in_trash"):
+            sub = "deleted · a new sound has its id, so it cannot be restored: remove it from this reel"
+        else:
+            sub = "deleted more than 30 days ago, so it cannot be restored: remove it from this reel"
+        with st.container(horizontal=True, vertical_alignment="center", gap="small",
+                          key=f"{where}_miss_{_k(r['id'])}"):
+            st.html(f'<div class="vl"><div class="nm">{flow.esc(r.get("name") or r["id"])}{flow.esc(shots_)}</div>'
+                    f'<div class="rs-muted">{flow.esc(sub)}</div></div>')
+            st.space("stretch")
+            if r.get("can_restore"):
+                restore_button(r["id"], r.get("name") or r["id"], f"{where}_miss_rs_{_k(r['id'])}", primary=True)
+            remove_missing_button(ep, r, f"{where}_miss_rm_{_k(r['id'])}", primary=not r.get("can_restore"))
+    return True
+
+
 def reel_view(ep: str, s: dict):
-    data = reel_sfx(ep)
+    try:
+        data = reel_sfx(ep)
+    except api.ApiDown:
+        raise
+    except api.ApiError as e:
+        if not deleted_in_reel(ep, str(e)):
+            raise
+        return
     shots = data.get("shots") or []
-    for sid in data.get("sounds_missing") or []:
-        flow.err(f"'{sid}' is not in My sounds any more: remove it or restore it")
+    missing = data.get("sounds_missing") or []
+    if missing:
+        gone = {r["id"]: r for r in trash_rows()}
+        for sid in missing:
+            t = gone.get(sid)
+            with st.container(horizontal=True, vertical_alignment="center", gap="small", key=f"snd_miss_{_k(sid)}"):
+                if t and t.get("can_restore"):
+                    st.html(f'<div class="rs-warnl">&#9888;&nbsp;{flow.esc(t.get("name") or sid)} was deleted from '
+                            'My sounds. Restore it, or remove it from its shots below.</div>')
+                    restore_button(sid, t.get("name") or sid, f"snd_miss_rs_{_k(sid)}")
+                else:
+                    st.html(f'<div class="rs-warnl">&#9888;&nbsp;The sound "{flow.esc(sid)}" is not in My sounds '
+                            'any more and cannot be restored: remove it from its shots below, or pick another '
+                            'sound.</div>')
     if not shots:
         flow.muted("This reel has no shots yet")
+    else:
+        flow.muted("Every shot of the reel in order (a shot is one camera view; most have one line). Press Add sound "
+                   "on a shot to pick a sound for it. Change a sound's time (seconds from the start of the shot) or "
+                   "volume, then press the tick to save.")
     with st.container(height=480 if len(shots) > 4 else "content", key="snd_reel", gap="small"):
         for sh in shots:
             with st.container(key=f"snd_shot_{sh.get('id')}", border=True):
                 hdr = st.container(horizontal=True, vertical_alignment="center")
                 hdr.html(f'<div class="snd-shot">{flow.esc(shot_label(sh))}</div>')
-                if hdr.button("Add sound", key=f"snd_addto_{sh.get('id')}", icon=":material/add:"):
+                if hdr.button("Add sound", key=f"snd_addto_{sh.get('id')}", icon=":material/add:",
+                              help="Opens the library to pick a sound for this shot"):
                     _goto("library", shot=sh.get("id"))
                     st.rerun()
+                if sh.get("sfx"):
+                    st.html('<div class="snd-cols"><span>Sound</span><span>At (s)</span><span>Volume (dB)</span>'
+                            '<span>Listen</span><span>Save · Remove</span></div>')
                 for r in sh.get("sfx") or []:
                     sfx_row(ep, sh, r)
     try:
@@ -744,18 +930,19 @@ def reel_view(ep: str, s: dict):
     except api.ApiError:
         cu = {}
     if cu.get("cues_text"):
-        st.html('<div class="snd-h">Not in the video (cues)</div>')
-        st.code(cu["cues_text"], language=None)
+        st.html('<div class="snd-h">Copied sounds: not inside the last video (add them in the Instagram or YouTube '
+                'editor)</div>')
+        st.code(human_cues(ep, cu["cues_text"], "uncensored"), language=None, wrap_lines=True)
     if cu.get("credits_text"):
-        st.html('<div class="snd-h">Credits</div>')
-        st.code(cu["credits_text"], language=None)
+        st.html('<div class="snd-h">Credits (paste into the caption)</div>')
+        st.code(cu["credits_text"], language=None, wrap_lines=True)
 
 
 def sfx_row(ep: str, sh: dict, r: dict):
     shot = str(sh.get("id"))
     k = f"{shot}_{r['i']}"
     cols = st.columns([2.4, 1, 1.6, 1.8, 1.4], vertical_alignment="center")
-    badge = {"never": '<span class="snd-b cue">Cue only</span>', "missing": '<span class="snd-b cue">Missing</span>'
+    badge = {"never": CUE_BADGE, "missing": '<span class="snd-b cue">Missing</span>'
              }.get(r.get("bake"), "")
     cols[0].html(f'<div class="snd-name">{flow.esc(r.get("label") or "")} {badge}</div>')
     try:
@@ -786,25 +973,138 @@ def sfx_row(ep: str, sh: dict, r: dict):
 
 
 # ------------------------------------------------------------------ Video card
-def video_cues(ep: str, variant: str, bust):
-    """Under the Video card stats: 'N sounds to add in the app' + the cue sheet, and the credits."""
+def _cues(ep: str, variant: str, bust) -> dict:
+    return api.cached(f"sounds:cues:{ep}:{variant}:{bust}", 30.0,
+                      lambda: api.get(f"/api/episodes/{ep}/cues?variant={variant}") or {})
+
+
+def cue_count(ep: str, variant: str, bust) -> int:
+    """How many copied (cue-only) sounds the owner must add in the Instagram or YouTube editor."""
     try:
-        cu = api.cached(f"sounds:cues:{ep}:{variant}:{bust}", 30.0,
-                        lambda: api.get(f"/api/episodes/{ep}/cues?variant={variant}") or {})
+        cu = _cues(ep, variant, bust)
+    except api.ApiDown:
+        raise
+    except api.ApiError:
+        return 0
+    n = len(cu.get("cues") or [])
+    if not n and cu.get("cues_text"):
+        n = sum(1 for ln in cu["cues_text"].splitlines() if ln[:2].strip().isdigit())
+    return n
+
+
+def human_cues(ep: str, text: str, variant: str = "") -> str:
+    """The engine's cue sheet in the owner's words: the reel's title instead of its id, 'Shot 4' instead of
+    'shot 04_sir', the character's name instead of its id, and the editor named (not 'the app')."""
+    import re
+    if not text:
+        return text
+    P = st.session_state.get("_P_run") or {}
+    title = flow.sec(P, "episode").get("title") if flow.sec(P, "episode").get("id") == ep else None
+    try:
+        shots = reel_sfx(ep).get("shots") or []
+    except api.ApiDown:
+        raise
+    except api.ApiError:
+        shots = []
+    num = {str(sh.get("id")): sh.get("n") for sh in shots if sh.get("id")}
+    spk_of = {str(sh.get("id")): str(sh.get("speaker") or "") for sh in shots if sh.get("id")}
+    from .sec_render import exists
+    vids = (flow.sec(P, "render").get("videos") or {}) if flow.sec(P, "episode").get("id") == ep else {}
+    one_version = bool(vids) and not exists(vids.get("clean"))   # no beeped version: no need to name the version
+    spk_ids = {str(sh.get("speaker")) for sh in shots if sh.get("speaker")}
+
+    def k_(x) -> str:   # the engine writes str(id).title() ('Vikram_Boss'): compare ids without case or '_'
+        return re.sub(r"[\s_]+", " ", str(x or "")).strip().lower()
+    names = {k_(i): (next((sh.get("speaker_name") for sh in shots
+                           if sh.get("speaker") == i and sh.get("speaker_name")), None)
+                     or char_name(i)) for i in spk_ids}
+    word = {"uncensored": "uncensored video", "clean": "beeped video"}
+    out = []
+    total = None        # the video's length (from the first line): no cue may end after the video does
+
+    def clamp(m) -> str:
+        def sec(mm, ss):
+            return int(mm) * 60 + float(ss)
+        a, b = sec(m.group(2), m.group(3)), sec(m.group(4), m.group(5))
+        if total is None or b <= total + 0.05:
+            return m.group(0)
+        b = max(a, total)
+        return f"{m.group(1)}{m.group(2)}:{m.group(3)} - {int(b // 60):02d}:{b % 60:04.1f}"
+    for i, ln in enumerate(text.splitlines()):
+        if i == 0 and ln.startswith("Sounds to add in the app:"):
+            m = re.match(r"Sounds to add in the app: (.*?)(?: \((\w+)(, [\d.]+ s)?\))?$", ln)
+            if m and m.group(3):
+                total = float(m.group(3).strip(", s"))
+            if m:
+                vw = word.get(m.group(2), m.group(2)) if m.group(2) else ""
+                if one_version and m.group(2) == "uncensored":
+                    vw = "video"
+                ln = (f"Sounds to add in the Instagram or YouTube editor: {title or m.group(1)}" +
+                      (f" ({vw}{m.group(3) or ''})" if m.group(2) else ""))
+        # where the sound goes: the engine names the line of the same shot (the sound plays DURING it) or, for a
+        # shot nobody speaks in, the line of an earlier shot (the sound comes AFTER it)
+        ln = re.sub(r"\bshot (\S+) \(after ([^:()]+): ",
+                    lambda m: f"shot {m.group(1)} (" + (
+                        "during " if spk_of.get(m.group(1)) and k_(spk_of[m.group(1)]) == k_(m.group(2))
+                        else "after ") +
+                    f"{names.get(k_(m.group(2))) or char_name(m.group(2).lower())}'s line: ", ln)
+        ln = re.sub(r"\bshot (\S+)", lambda m: f"Shot {num[m.group(1)]}" if m.group(1) in num else
+                    f"Shot {int(m.group(1).split('_', 1)[0])}" if m.group(1).split("_", 1)[0].isdigit()
+                    else m.group(0), ln)
+        ln = re.sub(r"^(\s*)(\d+):(\d\d(?:\.\d+)?) - (\d+):(\d\d(?:\.\d+)?)", clamp, ln)
+        out.append(ln)
+    return "\n".join(out) + ("\n" if text.endswith("\n") else "")
+
+
+def video_cues(ep: str, variant: str, bust):
+    """Under the Video card stats: 'N copied sounds to add in the Instagram or YouTube editor' + the cue sheet,
+    and the credits."""
+    try:
+        cu = _cues(ep, variant, bust)
     except api.ApiDown:
         raise
     except api.ApiError:
         return
-    n = len(cu.get("cues") or [])
-    if not n and cu.get("cues_text"):
-        n = sum(1 for ln in cu["cues_text"].splitlines() if ln[:2].strip().isdigit())
+    n = cue_count(ep, variant, bust)
     if not (n or cu.get("credits_text")):
         return
     row = st.container(horizontal=True, gap="small", vertical_alignment="center")
     if n:
-        row.html(f'<div class="rs-warnl">&#9888;&nbsp;{n} sound{"s" if n != 1 else ""} to add in the app</div>')
-        with row.popover("Cue sheet", key="vid_cues"):
-            st.code(cu.get("cues_text") or "", language=None)
-    if cu.get("credits_text"):
-        with row.popover("Credits", key="vid_credits"):
-            st.code(cu["credits_text"], language=None)
+        row.html(f'<div class="rs-warnl">&#9888;&nbsp;{n} copied sound{"s" if n != 1 else ""} to add in the '
+                 'Instagram or YouTube editor</div>')
+    if n or cu.get("credits_text"):
+        if row.button("Cue sheet" if n else "Sound credits", key="vid_cues", icon=":material/list_alt:",
+                      help="The exact times to add the copied sounds in Instagram or YouTube, and the credits to "
+                           "paste in the caption"):
+            from .dialogs import open_dialog
+            open_dialog("cues", ep=ep, variant=variant, bust=str(bust))
+            st.rerun(scope="app")
+
+
+@st.dialog("Cue sheet and credits", width="large", on_dismiss=_close)
+def cues_dialog(ep: str, variant: str, bust: str = ""):
+    """Every line in full (wrapped, never cut off), with a copy button and a .txt download."""
+    try:
+        cu = _cues(ep, variant, bust)
+    except api.ApiDown:
+        raise
+    except api.ApiError as e:
+        flow.err(str(e))
+        return
+    text, credits = human_cues(ep, cu.get("cues_text") or "", variant), cu.get("credits_text") or ""
+    vname = "beeped" if variant == "clean" else variant
+    if text:
+        st.html('<div class="snd-h">Copied sounds: not inside your video</div>')
+        flow.muted("These sounds were copied from other videos, so they are not inside your video. Open the "
+                   "Instagram or YouTube editor and add each one at the time shown. Copy: the icon at the top "
+                   "right of the box.")
+        st.code(text, language=None, wrap_lines=True)
+        st.download_button("Download cue sheet (.txt)", text, file_name=f"{ep}_{vname}_cues.txt",
+                           mime="text/plain", key="cue_dl", icon=":material/download:", on_click="ignore")
+    if credits:
+        st.html('<div class="snd-h">Credits (paste into the caption)</div>')
+        st.code(credits, language=None, wrap_lines=True)
+        st.download_button("Download credits (.txt)", credits, file_name=f"{ep}_{vname}_credits.txt",
+                           mime="text/plain", key="cue_cr_dl", icon=":material/download:", on_click="ignore")
+    if not (text or credits):
+        flow.muted("Nothing to add: every sound is inside the video.")

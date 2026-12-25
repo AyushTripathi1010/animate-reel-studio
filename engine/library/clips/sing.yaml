@@ -1,0 +1,23 @@
+id: sing
+kind: loop
+summary: singing into a hand-held mic, the free arm out with feeling, swaying to the music (karaoke, stage)
+aliases: [singing, gaana, karaoke, sing-mic, mic-gaana]
+tags: [music, party, stage]
+cycle: 1.6
+item: {accept: [mic], default: mic}
+arms:
+  main:
+    - {u: 0.0, to: mouth, dx: 2.2, dy: 2.9, units: hand_r, hand: grip, rot: 0.25}
+    - {u: 0.5, to: mouth, dx: 2.3, dy: 3.0, units: hand_r, hand: grip, rot: 0.3}
+    - {u: 1.0, to: mouth, dx: 2.2, dy: 2.9, units: hand_r, hand: grip, rot: 0.25}
+  other:
+    - {u: 0.0, to: shoulder, dx: 0.6, dy: 0.25, units: U, hand: open-up, elbow: down}
+    - {u: 0.5, to: shoulder, dx: 0.7, dy: -0.05, units: U, hand: open-up, elbow: down}
+    - {u: 1.0, to: shoulder, dx: 0.6, dy: 0.25, units: U, hand: open-up, elbow: down}
+body:
+  - {u: 0.0, lean_x: -0.04, hp: 0.12, tilt: 0.0}
+  - {u: 0.5, lean_x: 0.04, hp: 0.2, tilt: 0.06}
+  - {u: 1.0, lean_x: -0.04, hp: 0.12, tilt: 0.0}
+face:
+  - {from: 0.0, to: 0.45, mouth: wide, eyes: closed}
+  - {from: 0.45, to: 1.0, mouth: round, eyes: closed}

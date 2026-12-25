@@ -33,7 +33,7 @@ LINE_KEYS = {"speaker", "text", "dialogue", "style", "emotion", "mood", "directi
              "background", "beep", "caption", "lang", "say", "shot", "size", "angle", "gesture", "held", "action",
              "sfx", "reaction", "punch", "pause_before", "min_seconds", "silent", "voiceover", "walk", "enter",
              "exit", "seated", "chair", "pose", "camera", "focus", "transition", "background_people", "texts",
-             "position", "look", "who", "id", "props", "effects"}
+             "position", "look", "who", "id", "props", "effects", "wear", "photo", "tv", "do", "marks", "back"}
 
 
 @dataclass
@@ -68,6 +68,28 @@ class ReelPlan:
 
 
 # ------------------------------------------------------------------ id resolution (R01, R28, O9, R24)
+def _held_gesture_msg(held, gesture, voc):
+    """F8 / R03: what a cast entry's gesture does not show of its held items (engine rig.held_hidden: one rule for
+    the importer, the checker and the drawing), or ""."""
+    rig, items = V._engine("rig"), V._engine("items")
+    g = gesture if isinstance(gesture, str) else "none"
+    if rig is not None and hasattr(rig, "held_hidden") and items is not None:
+        h = held
+        if isinstance(held, dict):
+            h = items.held_sides(held)
+            if h is None:
+                h = held.get("item") if held.get("item") != "scroll" else None
+        try:
+            return rig.held_hidden(g, h) if h else ""
+        except Exception:  # noqa: BLE001
+            return ""
+    hn = held if isinstance(held, str) else None
+    if hn and g in voc.v.get("two_handed", ()):
+        return (f"gesture '{g}' uses both hands, so the held '{hn}' is not drawn while it plays (use a one-hand "
+                f"gesture or `gesture: none`)")
+    return ""
+
+
 def resolve_char(v, ctx: Ctx, where: str, domain: str | None = None):
     """-> character id, ('people', kind) for unnamed background people, or None (dropped)."""
     if v is None or isinstance(v, bool):
@@ -172,6 +194,12 @@ def resolve_location(v, ctx: Ctx, where: str):
         if hit:
             out = (hit[0], hit[0], None)
     if out is None:
+        # a misspelt catalog / pack location (hotel_recepton) before a word synonym (hotel -> ...)
+        close = difflib.get_close_matches(sid, list(ctx.new_locs) + [k for k in voc.locations], 1, 0.85)
+        if close and close[0] != sid:
+            ctx.loc_alias[raw] = None
+            return resolve_location(close[0], ctx, where)
+    if out is None:
         words = [w for w in re.split(r"[\s_\-]+", raw.lower()) if w]
         for w in words + [" ".join(words)]:
             t = V.SYN["locations"].get(w)
@@ -274,14 +302,328 @@ def norm_simple(field_: str, v, ctx: Ctx, where: str, ups: list, key: str, defau
     return m.value
 
 
+USE_SKIP = ("item", "id", "name", "hand", "text", "open")
+
+
+def item_use(item_id, prm: dict, ctx: Ctx, where: str, label: str):
+    """Per-use params of an item ({state: open, color: ..}) with the state read the engine's way (exact, else the
+    nearest of the item's states, F S04; unknown: dropped, W R03)."""
+    items = V._engine("items")
+    if not prm or items is None:
+        return dict(prm or {})
+    st = prm.get("state")
+    fixed = items.fix_state(item_id, dict(prm))
+    if st is not None and fixed.get("state") != st:
+        e = items.get(item_id)
+        if fixed.get("state"):
+            ctx.add("F", "S04", f"{label} '{item_id}' state '{st}' -> '{fixed['state']}'", where, frm=st,
+                    to=fixed["state"])
+        else:
+            ctx.add("W", "R03", f"{label} '{item_id}' has no state '{st}' (dropped; states: "
+                                f"{', '.join(e['states']) if e and e['states'] else 'none'})", where, frm=st)
+    return fixed
+
+
+SCREEN_PEOPLE = ("caller", "with", "to", "title", "from", "of", "photo")
+# words a reel writes as a contact or a chat side, never a typo of a character id ("Papa" is not "pappu")
+SCREEN_WORDS = {"me", "them", "you", "i", "all", "papa", "paapa", "maa", "ma", "mom", "mum", "dad", "daddy", "boss",
+                "beta", "didi", "bhai", "bhaiya", "bhaiyya", "sir", "madam", "mam", "maam", "unknown", "private",
+                "bank", "office", "home", "ghar", "team", "family", "group", "dost", "jaan", "babu", "chacha",
+                "chachi", "mama", "mami", "nana", "nani", "dada", "bua", "tau", "tai", "sis", "bro"}
+
+
+def _edits(a: str, b: str) -> int:
+    """Edit distance (insert, delete, change, swap of two neighbours) between two short words."""
+    if a == b:
+        return 0
+    la, lb = len(a), len(b)
+    if abs(la - lb) > 3:
+        return 9
+    d = [[0] * (lb + 1) for _ in range(la + 1)]
+    for i in range(la + 1):
+        d[i][0] = i
+    for j in range(lb + 1):
+        d[0][j] = j
+    for i in range(1, la + 1):
+        for j in range(1, lb + 1):
+            d[i][j] = min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] != b[j - 1]))
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                d[i][j] = min(d[i][j], d[i - 2][j - 2] + 1)
+    return d[la][lb]
+
+
+def _near_char(raw: str, ctx: Ctx, limit: int):
+    """The one character whose id or yaml name is nearest to `raw` within `limit` edits -> (id, 'id' | 'name') or
+    None (none that close, or two equally close)."""
+    low = raw.strip().lower()
+    key = slug_id(raw, re.compile(r".*"), 40) or low
+    best: dict = {}
+    for cid in ctx.known_chars():
+        nm = ctx.voc.char_name(cid) if cid in ctx.voc.characters else (ctx.new_chars.get(cid) or {}).get("name")
+        cands = [(_edits(key, cid), "id")]
+        if isinstance(nm, str) and nm.strip():
+            cands.append((_edits(low, nm.strip().lower()), "name"))
+        dd, how = min(cands, key=lambda c: (c[0], c[1] != "name"))   # as near to the name: read as the name
+        if dd <= limit:
+            best.setdefault(dd, []).append((cid, how))
+    if not best:
+        return None
+    hits = best[min(best)]
+    return hits[0] if len(hits) == 1 else None
+
+
+def screen_person(v, ctx: Ctx, where: str = "", slot: str = "caller"):
+    """A person named on a screen: a character id when it is one (id, or exactly a character's name), else the text as
+    written (a contact with no character: 'Boss', 'Papa', 'Unknown'). Never adds a guest.
+    Typos: a picture slot (`photo`, a portrait's `of`: slot 'cast') always means a character, so it snaps to the
+    nearest one (F R01) or warns that no face is drawn (W R01). A name slot (caller, with, from, title, a contacts key)
+    snaps when written like an id (lower case, one word) 1-2 edits from a character id or name, or like a name 1-2
+    edits from a character's yaml name; text 1-2 edits from an id but written as a name ('Pappo') is kept and warned
+    (W R01: write the id to draw that face). Contact words ('Papa', 'Boss', 'me', 'them') and the reel's own
+    contacts keys are never read as typos."""
+    if not isinstance(v, str):
+        return v
+    raw = v.strip()
+    if raw in ctx.char_alias and isinstance(ctx.char_alias[raw], str):
+        return ctx.char_alias[raw]
+    known = ctx.known_chars()
+    sid = slug_id(raw, re.compile(r".*"), 40)
+    if raw in known:
+        return raw
+    if sid in known and (raw.lower() == raw or slot == "cast"):
+        return sid
+    hits = set()
+    for cid in known:                       # exactly a character's own name ("Mummy" -> mummy), any case
+        nm = ctx.voc.char_name(cid) if cid in ctx.voc.characters else (ctx.new_chars.get(cid) or {}).get("name")
+        if isinstance(nm, str) and nm.strip().lower() == raw.lower():
+            hits.add(cid)
+    if len(hits) == 1:
+        return hits.pop()
+    if not raw or raw.lower() in SCREEN_WORDS or raw in ctx.contact_keys or sid in ctx.contact_keys:
+        return raw
+    if not re.search(r"[A-Za-z]", raw) or len(re.sub(r"[^a-z]", "", raw.lower())) < 3:
+        if slot == "cast":
+            ctx.add("W", "R01", f"screen {slot_label(slot)} '{raw}' is not a character (no face drawn)", where,
+                    frm=raw)
+        return raw
+    short = len(sid or raw) <= 4
+    if slot == "cast":
+        near = _near_char(raw, ctx, 1 if short else max(2, len(sid or raw) // 3))
+        if near:
+            ctx.add("F", "R01", f"screen {slot_label(slot)} '{raw}' -> character '{near[0]}' (nearest match)", where,
+                    frm=raw, to=near[0])
+            return near[0]
+        ctx.add("W", "R01", f"screen {slot_label(slot)} '{raw}' is not a character (no face drawn; characters are "
+                            f"written by id)", where, frm=raw)
+        return raw
+    near = _near_char(raw, ctx, 1 if short else 2)
+    if not near:
+        return raw
+    idlike = raw.lower() == raw and " " not in raw
+    if idlike or near[1] == "name":
+        ctx.add("F", "R01", f"screen {slot} '{raw}' -> character '{near[0]}' (nearest match; its face and contact "
+                            f"name are drawn)", where, frm=raw, to=near[0])
+        return near[0]
+    ctx.add("W", "R01", f"screen {slot} '{raw}' is shown as written; it is close to character '{near[0]}' (write "
+                        f"'{near[0]}' to draw that face)", where, frm=raw)
+    return raw
+
+
+def slot_label(slot: str) -> str:
+    return "photo" if slot == "cast" else slot
+
+
+def norm_screen(spec, ctx: Ctx, where: str, host: str = "pov"):
+    """A phone / TV screen spec (engine/screens.py) read the engine's way: the screen name by id, alias or nearest
+    match (F S04), param names by nearest match, people as character ids where they are characters. An unknown screen
+    is dropped (W R03)."""
+    scr = V._engine("screens")
+    if scr is None:
+        return spec
+    sid = scr.spec_id(spec)
+    if sid is None:
+        ctx.add("W", "R03", f"screen without a name (dropped; screens: {', '.join(scr.ids())})", where)
+        return None
+    i, how = scr.resolve_id(sid)
+    if i is None:
+        ctx.add("W", "R03", f"screen '{sid}' is not in the catalog (dropped; screens: {', '.join(scr.ids())})", where,
+                frm=sid)
+        return None
+    if how == "nearest":
+        ctx.add("F", "S04", f"screen '{sid}' -> '{i}'", where, frm=sid, to=i)
+    e = scr.get(i)
+    out = {"screen": i}
+    known = set(e["params"]) | {"notify", "battery", "elapsed", "group"}
+    for k, x in (spec.items() if isinstance(spec, dict) else []):
+        if k in ("screen", "app", "widget", "id"):
+            continue
+        k2 = k
+        if k not in known:
+            near = difflib.get_close_matches(str(k).lower(), sorted(known), 1, .7)
+            if near and near[0] not in spec:
+                ctx.add("F", "S04", f"screen '{i}' param '{k}' -> '{near[0]}'", where, frm=k, to=near[0])
+                k2 = near[0]
+            else:
+                ctx.add("W", "S03", f"screen '{i}' has no param '{k}' (dropped; params: "
+                                    f"{', '.join(sorted(e['params']))})", where, frm=k)
+                continue
+        p = e["params"].get(k2) or {}
+        w2 = f"{where} > screen {i}"
+        if p.get("type") == "cast":
+            x = [screen_person(y, ctx, w2, "cast") for y in (x if isinstance(x, list) else [x])][:4]
+        elif p.get("type") == "portrait" or k2 in ("of", "photo"):
+            x = ([screen_person(y, ctx, w2, "cast") for y in x][:4] if isinstance(x, list)
+                 else screen_person(x, ctx, w2, "cast"))
+        elif p.get("type") == "name" or k2 in SCREEN_PEOPLE:
+            x = [screen_person(y, ctx, w2, k2) for y in x] if isinstance(x, list) else screen_person(x, ctx, w2, k2)
+        elif p.get("type") == "list" and isinstance(x, list):
+            x = [({a: (screen_person(b, ctx, w2, a) if a in SCREEN_PEOPLE else b) for a, b in r.items()}
+                  if isinstance(r, dict) else r) for r in x]
+        out[k2] = x
+    if isinstance(out.get("notify"), (list, dict)):
+        nt = out["notify"] if isinstance(out["notify"], list) else [out["notify"]]
+        out["notify"] = [({a: (screen_person(b, ctx, f"{where} > notify", "title") if a == "title" else b)
+                           for a, b in n.items()} if isinstance(n, dict) else n) for n in nt]
+    for k, p in e["params"].items():
+        if p.get("required") and out.get(k) in (None, ""):
+            ctx.add("W", "S03", f"screen '{i}' needs '{k}'", where)
+    return out
+
+
+def norm_bg_screens(bg: dict, ctx: Ctx, where: str) -> dict:
+    """bg: {photo: [names], tv: <screen>}: characters by id, the tv screen read like any screen."""
+    out = dict(bg)
+    if bg.get("photo") is not None:
+        ph = bg["photo"]
+        if isinstance(ph, (list, str)):
+            out["photo"] = [screen_person(x, ctx, f"{where} > photo", "cast")
+                            for x in (ph if isinstance(ph, list) else [ph])][:4]
+        elif isinstance(ph, dict):
+            def one(v):
+                if isinstance(v, list):
+                    return [screen_person(x, ctx, f"{where} > photo", "cast") for x in v][:4]
+                if isinstance(v, str):
+                    return screen_person(v, ctx, f"{where} > photo", "cast")
+                if isinstance(v, dict) and v.get("of") is not None:
+                    return dict(v, of=one(v["of"]))
+                return v
+            out["photo"] = one(ph) if "of" in ph else {k: one(v) for k, v in ph.items()}
+    tv = bg.get("tv")
+    if tv is not None:
+        scr = V._engine("screens")
+        if isinstance(tv, (list, str)) and not (scr and isinstance(tv, str) and
+                                                 scr.resolve_id(tv)[1] in ("exact", "alias")):
+            tv = {"screen": "portrait", "of": tv if isinstance(tv, list) else [tv]}
+        t2 = norm_screen(tv, ctx, where, "tv")
+        if t2 is None:
+            out.pop("tv", None)
+        else:
+            out["tv"] = t2
+    return out
+
+
+ENGINE_REV = 2      # engine/compat.py CURRENT: the revision every imported (new) reel is written with
+
+
+def norm_engine_rev(v, ctx: Ctx, where: str):
+    """A reel's `engine_rev` (engine/compat.py): 1 keeps the framing / holding rules of reels made before Stage 0,
+    2 (the default for every new reel) the current ones."""
+    if v is None:
+        return ENGINE_REV
+    try:
+        n = int(str(v).strip().lstrip("vVrR"))
+    except ValueError:
+        n = None
+    if n not in (1, 2):
+        ctx.add("W", "S04", f"engine_rev '{v}' is not 1 or 2 ({ENGINE_REV} used)", where)
+        return ENGINE_REV
+    return n
+
+
+def norm_contacts(v, ctx: Ctx, where: str):
+    """contacts: {who: name | {hinglish, hindi, english}, _by: {owner: {who: name}}} (how phones name people in this
+    reel): keys read as character ids (exact or a character's name), names kept as written."""
+    if v is None:
+        return None
+    if not isinstance(v, dict):
+        ctx.add("W", "S03", "contacts must be a mapping {character: name} (ignored)", where)
+        return None
+
+    def name(x, w):
+        if isinstance(x, dict):
+            m = {k: str(y) for k, y in x.items() if k in ("hinglish", "hindi", "english") and y not in (None, "")}
+            return m or None
+        if isinstance(x, (str, int, float)) and str(x).strip():
+            return as_text(str(x), ctx, w, 40, "contact name")
+        ctx.add("W", "S03", "a contact name is a text or {hinglish, hindi, english} (dropped)", w)
+        return None
+
+    def key(k):
+        r = screen_person(str(k), ctx, f"{where} > contacts", "contacts key")
+        if r == str(k) and r not in ctx.known_chars():
+            return slug_id(str(k), re.compile(r".*"), 40) or str(k)
+        return r
+    out = {}
+    for k, x in v.items():
+        if k == "_by" and isinstance(x, dict):
+            by = {}
+            for ow, m in x.items():
+                if isinstance(m, dict):
+                    by[key(ow)] = {key(a): n for a, b in m.items() if (n := name(b, f"{where} > contacts"))}
+            if by:
+                out["_by"] = by
+            continue
+        n = name(x, f"{where} > contacts")
+        if n is not None:
+            out[key(k)] = n
+    return out or None
+
+
+def screen_chars(shot: dict, known: set) -> list:
+    """Characters a shot's screens show (caller faces, photos): the episode must load their rigs."""
+    found = []
+
+    def walk(x):
+        if isinstance(x, str):
+            if x in known and x not in found:
+                found.append(x)
+        elif isinstance(x, list):
+            for y in x:
+                walk(y)
+        elif isinstance(x, dict):
+            for k, y in x.items():
+                if k in SCREEN_PEOPLE or isinstance(y, (list, dict)):
+                    walk(y)
+    pov = shot.get("pov")
+    if isinstance(pov, dict):
+        walk(pov.get("screen"))
+    for c in shot.get("cast") or []:
+        if isinstance(c, dict) and isinstance(c.get("held"), dict):
+            walk(c["held"].get("screen"))
+    bg = shot.get("bg")
+    if isinstance(bg, dict):
+        walk(bg.get("photo"))
+        walk(bg.get("tv"))
+    return found
+
+
 def norm_held(v, ctx: Ctx, where: str, ups: list, entry: dict, shot: dict):
-    """held: name | {item, text, open} -> engine held name (+ upgrade, + caption fallback for text)."""
+    """held: name | {item, text, open} | {item, state, <param>} -> engine held name, or {item, state, ..} for a
+    per-use state / colour (+ upgrade, + caption fallback for text)."""
     voc = ctx.voc
     text = None
     open_ = None
+    use = {}
     if isinstance(v, dict):
         text = v.get("text")
         open_ = v.get("open")
+        use = {k: x for k, x in v.items() if k not in USE_SKIP}
+        if use.get("screen") is not None:               # Stage 0d: a phone with a live screen
+            sc = norm_screen(use["screen"], ctx, where, "held")
+            if sc is None:
+                use.pop("screen")
+            else:
+                use["screen"] = sc
         v = v.get("item") or v.get("name") or "paper"
     name = str(v).strip()
     sid = slug_id(name)
@@ -296,7 +638,13 @@ def norm_held(v, ctx: Ctx, where: str, ups: list, entry: dict, shot: dict):
         held = used
         wanted = sid
     else:
-        m = voc.match("held", name, None)
+        # the engine's own reading first (items.resolve_use: bottel -> bottle, bell is the reception bell, which
+        # no hand holds); a name it does not draw may still be a planned held item (upgraded later)
+        m, hint = voc.item_match("held", name)
+        if m.value is None:
+            mp = voc.match("held", name, None)
+            if mp.how == "planned":
+                m = mp
         held = m.value
         wanted = m.wanted if m.how == "planned" else held
         if m.how == "planned":
@@ -305,7 +653,8 @@ def norm_held(v, ctx: Ctx, where: str, ups: list, entry: dict, shot: dict):
         elif m.how in ("synonym", "fuzzy", "contains"):
             ctx.add("F", "S04", f"held '{name}' -> '{held}'", where, frm=name, to=held)
         elif held is None:
-            ctx.add("W", "R03", f"held item '{name}' is not in the catalog (dropped)", where, frm=name)
+            ctx.add("W", "R03", f"held item '{name}' is not in the catalog (dropped{'; ' + hint if hint else ''})",
+                    where, frm=name)
             return None
     full = {"item": wanted}
     if text is not None:
@@ -319,7 +668,119 @@ def norm_held(v, ctx: Ctx, where: str, ups: list, entry: dict, shot: dict):
             ups.append({"section": "held", "wanted": full if len(full) > 1 else wanted, "used": held,
                         "stage": stage, "set": {"held": full if len(full) > 1 else wanted},
                         "unset": {"held": held}})
+    if use and held and text is None and held != "scroll":
+        use = item_use(held, use, ctx, where, "held")
+        if use:
+            return {"item": held, **use}
     return held
+
+
+HAND_KEYS = {"right": "right", "r": "right", "left": "left", "l": "left"}
+
+
+def is_hand_map(v) -> bool:
+    return isinstance(v, dict) and (any(str(k).lower() in HAND_KEYS for k in v)
+                                    or str(v.get("hand", "")).lower() in HAND_KEYS)
+
+
+def norm_held_hands(v: dict, ctx: Ctx, where: str):
+    """held: {right: bottle, left: phone} | {item: bottle, hand: left} -> {right: id, left: id} (one item per
+    hand; names by catalog, alias or nearest match)."""
+    voc = ctx.voc
+    pairs = [(HAND_KEYS[str(k).lower()], x) for k, x in v.items() if str(k).lower() in HAND_KEYS]
+    if not pairs and v.get("item"):
+        pairs = [(HAND_KEYS[str(v["hand"]).lower()], {k: x for k, x in v.items() if k != "hand"})]
+    out = {}
+    for hand, name in pairs:
+        use = {}
+        if isinstance(name, dict):              # {right: {item: book, state: open}}
+            use = {k: x for k, x in name.items() if k not in USE_SKIP}
+            name = name.get("item") or name.get("id") or name.get("name")
+            if not name:
+                continue
+        m, hint = voc.item_match("held", name)
+        if m.value is None or m.how in ("planned", "default", "none"):
+            ctx.add("W", "R03", f"held item '{name}' ({hand} hand) is not in the catalog (dropped"
+                                f"{'; ' + hint if hint else ''})", where, frm=name)
+            continue
+        if m.how in ("synonym", "fuzzy", "contains"):
+            ctx.add("F", "S04", f"held '{name}' -> '{m.value}'", where, frm=name, to=m.value)
+        use = item_use(m.value, use, ctx, where, "held") if use else {}
+        out[hand] = {"item": m.value, **use} if use else m.value
+    return out or None
+
+
+def norm_wear(v, ctx: Ctx, where: str):
+    """wear: name | [name | {item, <param>: value}] -> the same with catalog ids (alias / nearest match)."""
+    voc = ctx.voc
+    out = []
+    for x in as_list(v):
+        prm = {}
+        if isinstance(x, dict):
+            prm = {k: y for k, y in x.items() if k not in ("item", "id", "name")}
+            x = x.get("item") or x.get("id") or x.get("name")
+        if not x:
+            continue
+        m, hint = voc.item_match("worn", x)
+        if m.value is None or m.how in ("planned", "default", "none"):
+            hint = hint or "worn items: " + ", ".join(voc.v.get("worn", []))
+            ctx.add("W", "R03", f"worn item '{x}' is not in the catalog (dropped; {hint})", where, frm=x)
+            continue
+        if m.how in ("synonym", "fuzzy", "contains"):
+            ctx.add("F", "S04", f"wear '{x}' -> '{m.value}'", where, frm=x, to=m.value)
+        prm = item_use(m.value, prm, ctx, where, "wear") if prm else prm
+        out.append({"item": m.value, **prm} if prm else m.value)
+    return out or None
+
+
+MARK_OFF = ("none", "off", "no", "clear")
+
+
+def mark_match(name: str, voc):
+    """A face-mark name -> Match, read the way the engine reads it (engine/marks.resolve: exact, alias, nearest at
+    the engine's own cutoff), so the importer keeps every mark the renderer would draw ('sweet' -> sweat); the
+    vocabulary match (pack synonyms) is the fallback for a name the engine does not read."""
+    mm = V._engine("marks")
+    if mm is not None:
+        try:
+            mid, how = mm.resolve(name)
+        except Exception:  # noqa: BLE001
+            mid, how = None, None
+        if mid is not None and mid in voc.allowed("marks"):
+            exact = str(name).strip() == mid
+            return V.Match(mid, "exact" if exact else {"alias": "synonym", "nearest": "fuzzy"}.get(how, "normalised"))
+    return voc.match("marks", name)
+
+
+def norm_marks(v, ctx: Ctx, where: str):
+    """Cast `marks:` (Stage 0c face-mark switch): a mark name, `none`, `-<mark>`, {mark, start, end} or a list ->
+    the same with catalog ids (alias / nearest match); unknown names are dropped with a warning."""
+    voc = ctx.voc
+    out = []
+    for x in (as_list(v) if not isinstance(v, dict) else [v]):
+        prm = {}
+        if isinstance(x, dict):
+            prm = {k: y for k, y in x.items() if k in ("start", "end")}
+            x = x.get("mark") or x.get("id") or x.get("name")
+        if not isinstance(x, str) or not x.strip():
+            continue
+        s = x.strip()
+        if s.lower() in MARK_OFF:
+            out.append({"mark": "none", **prm} if prm else "none")
+            continue
+        off = s.startswith("-")
+        m = mark_match(s[1:] if off else s, voc)
+        if m.value is None or m.how in ("planned", "default", "none"):
+            ctx.add("W", "R03", f"face mark '{x}' is not in the catalog (dropped; marks: "
+                                f"{', '.join(voc.allowed('marks'))})", where, frm=x)
+            continue
+        if m.how in ("synonym", "fuzzy", "contains"):
+            ctx.add("F", "S04", f"mark '{x}' -> '{m.value}'", where, frm=x, to=m.value)
+        nm = ("-" if off else "") + m.value
+        e = {"mark": nm, **prm} if prm else nm
+        if e not in out:                       # 'teers' and 'tars' both read as tears: one entry
+            out.append(e)
+    return out or None
 
 
 def norm_walk(w, ctx: Ctx, where: str):
@@ -392,6 +853,92 @@ def voc_pos(voc, name):
                 "back": 360, "back-left": 150, "back-right": 580}.get(name)
 
 
+DO_KEYS = ("at", "dur", "times", "speed", "sfx")
+
+
+def clip_lookup(voc, name, fam: str = "clips"):
+    """(clip id, how) of a name in one clip family (clips: one-person, clip_verbs: two-person): the vocabulary match,
+    then the engine's own nearest match (engine/library.py: ids and aliases, typos like 'drnik' or 'slpa')."""
+    m = voc.match(fam, name)
+    if m.value and m.how != "none" and m.value in voc.allowed(fam):
+        return m.value, m.how
+    cm = V._engine("clips")
+    pool = voc.allowed(fam)
+    if cm is not None and pool:
+        try:
+            cid, how = cm.library.nearest("clips", str(name), pool=pool)
+        except Exception:  # noqa: BLE001
+            cid, how = None, None
+        if cid in pool:
+            return cid, how
+    return None, None
+
+
+def clip_match(name, ctx: Ctx, where: str, fam: str = "clips"):
+    """A clip name (Stage 0b, engine/library/clips) -> its id by id, alias or nearest match (typos), else None;
+    a one-person `do:` also takes any gesture name (played once with anticipation and settle)."""
+    voc = ctx.voc
+    if name is None or isinstance(name, bool):
+        return None
+    cid, how = clip_lookup(voc, name, fam)
+    if cid is not None:
+        if how not in ("exact", "normalised"):
+            ctx.add("F", "S04", f"clip '{name}' -> '{cid}'", where, frm=str(name), to=cid)
+        return cid
+    if fam == "clips":
+        g = voc.match("gestures", name)
+        if g.value and g.how in ("exact", "normalised", "synonym", "fuzzy") and g.value != "none":
+            if g.how not in ("exact", "normalised"):
+                ctx.add("F", "S04", f"clip '{name}' -> gesture '{g.value}'", where, frm=str(name), to=g.value)
+            return g.value
+    return None
+
+
+def norm_do(v, ctx: Ctx, where: str) -> list:
+    """Cast `do:` (Stage 0b action clips): a clip name, {clip, at, dur, times, speed, sfx} or a list of them."""
+    out = []
+    for j, x in enumerate(as_list(v) if not isinstance(v, dict) else [v]):
+        dw = f"{where} > do {j + 1}"
+        if isinstance(x, str):
+            x = {"clip": x}
+        if not isinstance(x, dict):
+            ctx.add("W", "S04", "a do entry must be a clip name or {clip, at, dur} (dropped)", dw)
+            continue
+        nm = x.get("clip") or x.get("id") or x.get("name")
+        if nm is None and len(x) >= 1:
+            nm = next((k for k in x if k not in DO_KEYS), None)          # {drink: {at: 1s}} / {drink: 1s}
+            if nm is not None and isinstance(x[nm], dict):
+                x = {**x[nm], **{k: x[k] for k in x if k != nm}}
+            elif nm is not None and x[nm] is not None:
+                x = {"at": x[nm], **{k: x[k] for k in x if k != nm}}
+        cid = clip_match(nm, ctx, dw)
+        if cid is None:
+            vb = clip_match(nm, ctx, dw, "clip_verbs") if nm is not None else None
+            if vb:
+                ctx.add("W", "R03", f"'{vb}' is a two-person clip: put it in the shot's action list "
+                                    f"(action: [{{clip: {vb}, who: [a, b]}}]) (dropped)", dw)
+            else:
+                ctx.add("W", "R03", f"clip '{nm}' is not available (dropped): use one of "
+                                    f"{', '.join(ctx.voc.allowed('clips'))} or a gesture", dw, frm=str(nm))
+            continue
+        e = {"clip": cid}
+        for tk in ("at", "dur"):
+            if tk in x:
+                t = time_spec(x[tk], ctx, dw, f"do.{tk}")
+                if t is not None:
+                    e[tk] = t
+        if "times" in x and not isinstance(x["times"], bool):
+            n = as_int(x["times"], 1, 50, None, ctx, dw, "do.times")
+            if n is not None:
+                e["times"] = n
+        if isinstance(x.get("speed"), (int, float)) and not isinstance(x["speed"], bool):
+            e["speed"] = max(.25, min(4.0, float(x["speed"])))
+        if "sfx" in x:
+            e["sfx"] = as_bool(x["sfx"])
+        out.append(e)
+    return out
+
+
 def norm_cast_entry(e, ctx: Ctx, where: str, shot: dict, domain):
     voc = ctx.voc
     if isinstance(e, str):
@@ -417,10 +964,29 @@ def norm_cast_entry(e, ctx: Ctx, where: str, shot: dict, domain):
             g = norm_simple("gestures", x, ctx, cw, ups, "gesture", "none")
             if g:
                 out["gesture"] = g
+        elif k == "held" and is_hand_map(x):
+            h = norm_held_hands(x, ctx, cw)
+            if h:
+                out["held"] = h
         elif k == "held":
             h = norm_held(x, ctx, cw, ups, out, shot)
             if h:
                 out["held"] = h
+        elif k in ("do", "clip", "clips", "actions", "doing"):
+            d = norm_do(x, ctx, cw)
+            if d:
+                out.setdefault("do", []).extend(d)
+        elif k == "wear":
+            w = norm_wear(x, ctx, cw)
+            if w:
+                out["wear"] = w
+        elif k in ("marks", "mark", "face_marks", "face_mark", "face-marks"):
+            mk = norm_marks(x, ctx, cw)
+            if mk is not None:
+                out["marks"] = mk
+        elif k in ("back", "back_view", "back-view", "from_behind", "back_to_camera"):
+            if as_bool(x):
+                out["back"] = True
         elif k == "pose":
             m = voc.match("poses", x)
             pose = m.wanted if m.how == "planned" else (m.value or str(x))
@@ -516,6 +1082,76 @@ def norm_look(x, ctx: Ctx, where: str, domain):
 
 
 # ------------------------------------------------------------------ actions, sfx, beeps, props
+ACT_TIME_KEYS = ("at", "dur", "since", "hesitate", "hold", "bounces", "offer", "with", "chair", "sfx", "who", "roles",
+                 "times", "speed")
+
+
+def is_clip_name(voc, name) -> bool:
+    """Is a shot action key a Stage 0b clip name (id, alias or a near typo)? Quiet: nothing is reported."""
+    if not isinstance(name, str) or len(name.strip()) < 3:
+        return False
+    return any(clip_lookup(voc, name, fam)[0] for fam in ("clip_verbs", "clips"))
+
+
+def clip_people(a) -> list:
+    """The characters a normalised two-person clip action names ({clip, who: [a, b]} or {clip, roles: {..}})."""
+    if not isinstance(a, dict) or "clip" not in a:
+        return []
+    who = list(a["roles"].values()) if isinstance(a.get("roles"), dict) else a.get("who")
+    return [x for x in (who if isinstance(who, list) else []) if isinstance(x, str)]
+
+
+def clip_action(a: dict, name, ctx: Ctx, where: str, speaker, shot: dict, domain):
+    """A shot action naming a Stage 0b clip: a two-person verb -> {clip, who: [a, b], at, dur}; a one-person clip
+    -> the cast entry's `do:` (returns None, the clip is queued on the shot for the cast merge)."""
+    verb = clip_match(name, ctx, where, "clip_verbs")
+    if verb is None:
+        cid = clip_match(name, ctx, where)
+        if cid is None:
+            ctx.add("W", "R03", f"clip '{name}' is not available (dropped): two-person clips are "
+                                f"{', '.join(ctx.voc.allowed('clip_verbs'))}", where, frm=str(name))
+            return None
+        w = a.get("who") if a.get("who") is not None else speaker
+        who = resolve_char(w[0] if isinstance(w, list) and w else w, ctx, where, domain)
+        if not isinstance(who, str):
+            ctx.add("W", "R03", f"clip '{cid}' needs who: <character> (dropped)", where)
+            return None
+        d = norm_do([{"clip": cid, **{k: a[k] for k in DO_KEYS if k in a}}], ctx, where)
+        if d:
+            shot.setdefault("_dos", []).append((who, d[0]))
+            ctx.add("F", "S04", f"action '{cid}' -> {who}'s cast do:", where)
+        return None
+    e = {"clip": verb}
+    roles = a.get("roles")
+    if isinstance(roles, dict):
+        rr = {str(r): resolve_char(x, ctx, where, domain) for r, x in roles.items()}
+        if not all(isinstance(x, str) for x in rr.values()):
+            return None
+        e["roles"] = rr
+    else:
+        w = a.get("who")
+        if w is None and a.get("with") is not None:
+            w = [speaker, a["with"]]
+        if isinstance(w, str):
+            w = [speaker, w] if speaker and w != speaker else [w]
+        who = [resolve_char(x, ctx, where, domain) for x in (w or [])][:2]
+        if len(who) != 2 or not all(isinstance(x, str) for x in who) or who[0] == who[1]:
+            ctx.add("W", "R03", f"{verb} needs two different characters: who: [a, b] (dropped)", where)
+            return None
+        e["who"] = who
+    for tk in ("at", "dur"):
+        if tk in a:
+            t = time_spec(a[tk], ctx, where, f"action.{tk}")
+            if t is not None:
+                e[tk] = t
+    if isinstance(a.get("speed"), (int, float)) and not isinstance(a["speed"], bool):
+        e["speed"] = max(.25, min(4.0, float(a["speed"])))
+    if "sfx" in a:
+        e["sfx"] = as_bool(a["sfx"])
+    e.setdefault("at", "0.35s")
+    return e
+
+
 def norm_actions(v, ctx: Ctx, where: str, speaker, shot: dict, domain):
     voc = ctx.voc
     out = []
@@ -526,6 +1162,11 @@ def norm_actions(v, ctx: Ctx, where: str, speaker, shot: dict, domain):
         if not isinstance(a, dict):
             continue
         a = dict(a)
+        if "clip" in a or "do" in a:
+            ce = clip_action(a, a.get("clip", a.get("do")), ctx, aw, speaker, shot, domain)
+            if ce:
+                out.append(ce)
+            continue
         verb = None
         for k in list(a):
             if k in ("at", "dur", "since", "hesitate", "hold", "bounces", "offer", "with", "chair", "sfx"):
@@ -541,6 +1182,17 @@ def norm_actions(v, ctx: Ctx, where: str, speaker, shot: dict, domain):
                 verb = (k, "look")
                 break
         if verb is None:
+            ck = next((k for k in a if k not in ACT_TIME_KEYS and is_clip_name(voc, k)), None)
+            if ck is not None:                        # Stage 0b: `slap: [a, b]`, `drink: pappu`
+                val = a.pop(ck)
+                if isinstance(val, dict):
+                    a = {**val, **a}
+                elif val is not None:
+                    a["who"] = val
+                ce = clip_action(a, ck, ctx, aw, speaker, shot, domain)
+                if ce:
+                    out.append(ce)
+                continue
             names = [k for k in a if k not in ("at", "dur", "since", "hesitate", "hold")]
             ctx.add("W", "R03", f"action '{names[0] if names else '?'}' is not available (dropped): use one of "
                                 f"{', '.join(voc.v['actions'])}, a gesture or a walk", aw,
@@ -695,9 +1347,11 @@ def norm_sfx(v, ctx: Ctx, where: str, genre: str):
                                         "video", sw)
             else:
                 words = set(re.split(r"[^a-z0-9]+", n)) - {""}
-                ranked = sorted(mine, key=lambda sid: (-len(words & (set(mine[sid].get("tags") or [])
-                                                                    | set(re.split(r"[^a-z0-9]+", sid)))),
-                                                       -difflib.SequenceMatcher(None, n, sid).ratio()))[:5]
+                # only sounds that go INTO the video: a copied (cue-only) sound is never offered as a stand-in
+                bakeable = [sid for sid in mine if mine[sid].get("bake") != "never"]
+                ranked = sorted(bakeable, key=lambda sid: (-len(words & (set(mine[sid].get("tags") or [])
+                                                                        | set(re.split(r"[^a-z0-9]+", sid)))),
+                                                           -difflib.SequenceMatcher(None, n, sid).ratio()))[:5]
                 extra = f"; or a My sounds id such as {', '.join(ranked)}" if ranked else ""
                 ctx.add("W", "R03", f"sfx '{n}' is not available for {genre} (dropped): use one of "
                                     f"{', '.join(sorted(names))}{extra}", sw, frm=n)
@@ -708,6 +1362,178 @@ def norm_beep(v):
     if is_lang_map(v):
         return {k: [str(w) for w in as_list(x) if str(w).strip()] for k, x in lang_map(v).items()}
     return [str(w if not isinstance(w, dict) else w.get("word", "")) for w in as_list(v) if str(w).strip()]
+
+
+PHYS_NUM = ("x", "y", "spin", "angle", "size", "scale", "mass", "bounce", "friction", "count", "speed", "spread")
+
+
+def _num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def norm_physics(ph, ctx: Ctx, where: str, shot: dict):
+    """A shot's `physics:` block (engine format 2, EPISODE_FORMAT.md "Inserts, physics and FX"): things that fly,
+    fall and bounce. Data only: every key is checked against the engine's own key sets (engine/physics.PHYS_KEYS,
+    BODY_KEYS), a body's item is read the way the engine reads it (engine/physics.body_item: id, alias, then the
+    nearest physics item: `bal` -> `ball`, F R03), `from` / `heads` are characters of the shot's cast. Unknown keys
+    -> W S03, an unknown item or a bad value -> W R03, dropped. -> the block, or None (nothing left)."""
+    phys = V._engine("physics")
+    items_mod = V._engine("items")
+    pw = f"{where} > physics"
+    if isinstance(ph, list):                              # a bare list of bodies
+        ph = {"bodies": ph}
+    if not isinstance(ph, dict):
+        ctx.add("W", "R03", "physics must be a mapping {bodies: [{item, x, y | from, v, at}]} (dropped)", pw)
+        return None
+    pkeys = set(phys.PHYS_KEYS) if phys is not None else {"bodies", "floor", "walls", "gravity", "surfaces", "seed",
+                                                           "substeps", "sound", "heads"}
+    bkeys = set(phys.BODY_KEYS) if phys is not None else {"id", "item", "at", "x", "y", "from", "hand", "v", "spin",
+                                                           "release", "count", "speed", "layer", "sound"}
+    pool = list(getattr(phys, "ITEMS", []) or [])
+    cast_ids = [c.get("who") for c in shot.get("cast") or [] if isinstance(c, dict) and c.get("who")]
+
+    def who_of(v, wh, key):
+        r = resolve_char(v, ctx, wh, None)
+        if not isinstance(r, str):
+            ctx.add("W", "R03", f"physics {key} '{v}' is not a character (dropped)", wh)
+            return None
+        if cast_ids and r not in cast_ids:
+            ctx.add("W", "R03", f"physics {key} '{r}' is not in the shot's cast (dropped)", wh)
+            return None
+        return r
+
+    out = {}
+    for k, v in ph.items():
+        if k == "bodies":
+            continue
+        if k not in pkeys:
+            ctx.add("W", "S03", f"physics key '{k}' is not used (dropped)", pw)
+        elif k in ("gravity", "substeps", "seed"):
+            if _num(v):
+                out[k] = v
+            else:
+                ctx.add("W", "R03", f"physics {k} must be a number (dropped)", pw)
+        elif k == "floor":
+            if v == "ground" or _num(v):
+                out[k] = v
+            else:
+                ctx.add("W", "R03", "physics floor must be a y in design px (0-1280) or 'ground' (dropped)", pw)
+        elif k == "surfaces":
+            sf = [s for s in as_list(v) if isinstance(s, list) and len(s) == 4 and all(_num(q) for q in s)]
+            if len(sf) != len(as_list(v)):
+                ctx.add("W", "R03", "physics surfaces are [x0, y0, x1, y1] in design px (the others dropped)", pw)
+            if sf:
+                out[k] = sf
+        elif k == "heads":
+            hd = [r for r in (who_of(x, pw, "heads") for x in as_list(v)) if r]
+            if hd:
+                out[k] = hd
+        elif k in ("walls", "sound"):
+            out[k] = as_bool(v)
+    bodies = []
+    for j, b in enumerate(as_list(ph.get("bodies"))):
+        bw = f"{pw} > body {j + 1}"
+        if isinstance(b, str):
+            b = {"item": b}
+        if not isinstance(b, dict):
+            ctx.add("W", "R03", "a physics body is a mapping {item, x, y | from, v, at} (dropped)", bw)
+            continue
+        name = str(b.get("item") or "box").strip()
+        iid, how = (items_mod.resolve(name, pool) if items_mod is not None and pool else (name, "exact"))
+        if iid is None:
+            ctx.add("W", "R03", f"physics item '{name}' is not in the catalog (dropped; physics items: "
+                                f"{', '.join(pool)})", bw, frm=name)
+            continue
+        if how not in ("exact", None) and iid != name:
+            ctx.add("F", "R03", f"physics item '{name}' -> '{iid}'", bw, frm=name, to=iid)
+        q = {"item": iid}
+        for k, v in b.items():
+            if k == "item" or str(k).startswith("_"):
+                continue
+            if k not in bkeys:
+                ctx.add("W", "S03", f"physics body key '{k}' is not used (dropped)", bw)
+            elif k in PHYS_NUM:
+                if _num(v):
+                    q[k] = v
+                else:
+                    ctx.add("W", "R03", f"physics body {k} must be a number (dropped)", bw)
+            elif k == "v":
+                if isinstance(v, list) and len(v) == 2 and all(_num(x) for x in v):
+                    q[k] = v
+                else:
+                    ctx.add("W", "R03", "physics body v must be [vx, vy] in design px per second (dropped)", bw)
+            elif k == "at":
+                t = time_spec(v, ctx, bw, "at")
+                if t is not None:
+                    q[k] = t
+            elif k == "from":
+                who = who_of(v.get("who") if isinstance(v, dict) else v, bw, "from")
+                if who:
+                    q[k] = dict(v, who=who) if isinstance(v, dict) else who
+            elif k in ("release", "sound"):
+                q[k] = as_bool(v)
+            elif k == "hand":
+                if str(v).strip().lower() in ("right", "left", "r", "l", "0", "1"):
+                    q[k] = str(v).strip().lower()
+                else:
+                    ctx.add("W", "R03", f"physics body hand '{v}' is not right or left (dropped)", bw)
+            elif k == "layer":
+                if v in ("front", "back"):
+                    q[k] = v
+                else:
+                    ctx.add("W", "R03", f"physics body layer '{v}' is not front or back (dropped)", bw)
+            elif isinstance(v, (str, int, float)) and not isinstance(v, bool):     # id, color
+                q[k] = str(v)[:40] if isinstance(v, str) else v
+        if q.get("release") and not q.get("from"):
+            ctx.add("W", "R03", "physics body release needs from: <character> (release dropped)", bw)
+            q.pop("release")
+        bodies.append(q)
+    if not bodies:
+        ctx.add("W", "R03", "physics without a body it can draw (dropped)", pw)
+        return None
+    out["bodies"] = bodies
+    if phys is not None:                    # the engine's own check: what it would refuse is not written
+        errs, warns = [], []
+        try:
+            phys.check(pw, out, True, errs, warns, tuple(cast_ids))
+        except Exception:  # noqa: BLE001 - the render's own check still runs
+            errs = []
+        if errs:
+            for e in errs:
+                ctx.add("W", "R03", f"{e} (physics dropped)", pw)
+            return None
+    return out
+
+
+def physics_in_cast(ph: dict, cast_ids: list, ctx: Ctx, where: str, say: bool):
+    """The physics block with only the characters of the shot's final cast in `from` / `heads` (the engine refuses
+    a body thrown by someone who is not in the shot): the others W R03, dropped. -> the block or None."""
+    if not cast_ids:
+        return ph
+    pw = f"{where} > physics"
+    out = dict(ph)
+    if out.get("heads"):
+        hd = [w for w in out["heads"] if w in cast_ids]
+        for w in out["heads"]:
+            if w not in cast_ids and say:
+                ctx.add("W", "R03", f"physics heads '{w}' is not in the shot's cast (dropped)", pw)
+        out["heads"] = hd
+        if not hd:
+            out.pop("heads")
+    bodies = []
+    for j, b in enumerate(out.get("bodies") or []):
+        fr = b.get("from")
+        who = fr.get("who") if isinstance(fr, dict) else fr
+        if who and who not in cast_ids:
+            if say:
+                ctx.add("W", "R03", f"physics from '{who}' is not in the shot's cast (body dropped)",
+                        f"{pw} > body {j + 1}")
+            continue
+        bodies.append(b)
+    if not bodies:
+        return None
+    out["bodies"] = bodies
+    return out
 
 
 def norm_props(v, ctx: Ctx, where: str, shot: dict, ups: list):
@@ -726,8 +1552,12 @@ def norm_props(v, ctx: Ctx, where: str, shot: dict, ups: list):
         if p.get("text") is not None:
             shot.setdefault("_prop_text", []).append(list_value(p.pop("text"), ctx, pw, 120, "prop text"))
             ctx.add("I", "R05", "prop text arrives with engine stage G9: shown as the shot's caption until then", pw)
+        # an item of the registry (engine/library/items), read the way the engine reads it (nearest match)
+        im_id, im_how = voc.item_nearest(n)
         if n in voc.v["props"]:
             q = {"name": n}
+        elif im_id and im_how in ("exact", "alias"):
+            q = {"name": im_id}
         elif sid in ctx.new_props or sid in voc.pack_props:
             P = ctx.new_props.get(sid) or voc.pack_props[sid]
             fb = P["fallback"]
@@ -741,7 +1571,17 @@ def norm_props(v, ctx: Ctx, where: str, shot: dict, ups: list):
         else:
             m = voc.match("props", n)
             hm = voc.match("held", n)
-            if m.value and m.how != "none":
+            close = m.value and m.how not in ("none", "contains")
+            if close and im_id:     # a typo near both a drawn prop and an item: the closer spelling wins
+                r = lambda x: difflib.SequenceMatcher(None, V.norm_word(n), V.norm_word(x)).ratio()  # noqa: E731
+                close = r(m.value) >= r(im_id)
+            if close:
+                ctx.add("F", "R03", f"prop '{n}' -> '{m.value}'", pw, frm=n, to=m.value)
+                q = {"name": m.value}
+            elif im_id:
+                ctx.add("F", "R03", f"prop '{n}' -> item '{im_id}'", pw, frm=n, to=im_id)
+                q = {"name": im_id}
+            elif m.value and m.how == "contains":
                 ctx.add("F", "R03", f"prop '{n}' -> '{m.value}'", pw, frm=n, to=m.value)
                 q = {"name": m.value}
             elif hm.how == "planned":
@@ -752,9 +1592,24 @@ def norm_props(v, ctx: Ctx, where: str, shot: dict, ups: list):
             else:
                 ctx.add("W", "R03", f"prop '{n}' is not available (dropped)", pw, frm=n)
                 continue
-        for k in ("x", "y", "scale", "start", "end", "layer", "of", "color"):
+        for k in ("x", "y", "scale", "start", "end", "layer", "of", "color", "surface", "at", "flip"):
             if k in p:
                 q[k] = time_spec(p[k], ctx, pw, k) if k in ("start", "end") else p[k]
+        if p.get("state") is not None and q["name"] not in voc.v["props"]:
+            st = item_use(q["name"], {"state": p["state"]}, ctx, pw, "prop").get("state")   # read the engine's way
+            if st:
+                q["state"] = st
+        if q.get("surface") and q["name"] not in voc.v["props"]:
+            # the item stands on ONE surface piece of the shot's location: say when it has none (not drawn), only
+            # a stand-in, or one off the frame (engine/locations.surface_problem, the renderer's own choice)
+            loc = (shot.get("_loc") or (None, None, None))[1]
+            L = V._engine("locations")
+            try:
+                pr = L.surface_problem(loc, str(q["surface"]), q["name"]) if L is not None and loc else ""
+            except Exception:  # noqa: BLE001 - the engine's check at render time still warns
+                pr = ""
+            if pr:
+                ctx.add("W", "R03", pr, pw)
         out.append(q)
     return out
 
@@ -825,10 +1680,17 @@ def norm_reel(raw: dict, key: str, src: str, ctx: Ctx, man: dict, taken: dict, i
     # reel-level fields
     known = {"key", "id", "title", "part", "language", "languages", "domain", "genre", "target_seconds", "captions",
              "cast", "extras", "locations", "logline", "hook", "ending", "next", "direction", "music", "lines",
-             "shots", "publish", "background_people", "twin_of", "notes", "description", "audio"}
+             "shots", "publish", "background_people", "twin_of", "notes", "description", "audio", "contacts",
+             "engine_rev"}
+    rev_key = "engine_rev" if "engine_rev" in raw else next(
+        (k for k in raw if k not in known and difflib.get_close_matches(str(k).strip().lower().replace("-", "_"),
+                                                                        ["engine_rev"], 1, .75)), None)
     for k in raw:
-        if k not in known:
+        if k == rev_key and k != "engine_rev":
+            ctx.add("F", "S03", f"key '{k}' read as 'engine_rev'", where)
+        elif k not in known:
             ctx.add("W", "S03", f"unknown key '{k}' (ignored)", where)
+    engine_rev = norm_engine_rev(raw.get(rev_key) if rev_key else None, ctx, where)
     asked = as_int(raw.get("target_seconds"), 10, 90, None, ctx, where, "target_seconds") or man.get(
         "target_seconds")
     target = asked or V.GENRE_SECONDS.get(genre, 35)
@@ -848,6 +1710,11 @@ def norm_reel(raw: dict, key: str, src: str, ctx: Ctx, man: dict, taken: dict, i
     direction = raw.get("direction") if isinstance(raw.get("direction"), str) else (
         raw.get("notes") if isinstance(raw.get("notes"), str) else None)
     music = norm_music(raw.get("music"), ctx, where)
+    ctx.contact_keys = set()
+    contacts = norm_contacts(raw.get("contacts"), ctx, where)
+    # free contacts the reel names (papa_boss: Boss): a caller written that way is that contact, not a typo
+    ctx.contact_keys = {k for k in (contacts or {}) if k != "_by"} | {
+        a for m in ((contacts or {}).get("_by") or {}).values() if isinstance(m, dict) for a in m}
     # default location
     default_loc = None
     for lv in as_list(raw.get("locations")):
@@ -907,7 +1774,8 @@ def norm_reel(raw: dict, key: str, src: str, ctx: Ctx, man: dict, taken: dict, i
         return plan
     finish(plan, protos, ctx, rc, man, target=target, asked=asked, captions=captions, logline=logline, hook=hook,
            hook_card=hook_card,
-           ending=ending, direction=direction, music=music, publish=raw.get("publish"))
+           ending=ending, direction=direction, music=music, publish=raw.get("publish"), contacts=contacts,
+           engine_rev=engine_rev)
     if raw.get("audio"):
         plan.audio = {}
     return plan
@@ -1080,6 +1948,12 @@ def shots_mode(shots: list, ctx: Ctx, where: str, rc: dict) -> list:
                 ent = {"who": who}
                 cast.append(ent)
             ent["walk"] = w
+        for who, d in p.pop("_dos", []):
+            ent = next((c for c in cast if c["who"] == who), None)
+            if ent is None:
+                ent = {"who": who}
+                cast.append(ent)
+            ent.setdefault("do", []).append(d)
         if not cast and p.get("speaker") and not p.get("_vo"):
             cast = [{"who": p["speaker"]}]
         p["cast"] = cast
@@ -1201,6 +2075,10 @@ def apply_common(p: dict, s: dict, ctx: Ctx, sw: str, rc: dict, first: bool):
                             "until then", sw)
     if s.get("props") is not None:
         p["props"] = norm_props(s["props"], ctx, sw, p, shot_ups)
+    if s.get("physics") is not None:
+        phx = norm_physics(s["physics"], ctx, sw, p)
+        if phx:
+            p["physics"] = phx
     if s.get("effects") is not None:
         eff = []
         for e in as_list(s["effects"]):
@@ -1262,10 +2140,23 @@ def apply_common(p: dict, s: dict, ctx: Ctx, sw: str, rc: dict, first: bool):
         if s.get(k) is not None:
             if k in voc.v["shot_keys"]:
                 p[k] = s[k]
+                if k == "pov" and isinstance(s[k], dict) and s[k].get("screen") is not None:
+                    sc = norm_screen(s[k]["screen"], ctx, sw, "pov")      # Stage 0d: the POV phone's screen
+                    p[k] = dict(s[k])
+                    if sc is None:
+                        p[k].pop("screen")
+                    else:
+                        p[k]["screen"] = sc
+                        p[k].setdefault("mask", "phone")
                 if k in ("split", "phases"):
                     ctx.add("I", "S03", f"'{k}' is copied as written (engine format 2)", sw)
             else:
                 ctx.add("W", "S03", f"shot key '{k}' is not used (dropped)", sw)
+    for k in ("photo", "tv"):
+        if s.get(k) is not None:                                  # Stage 0d: a family photo / a screen on the TV
+            bgx = norm_bg_screens({k: s[k]}, ctx, sw)
+            if bgx.get(k) is not None:
+                p.setdefault("bg", {})[k] = bgx[k]
     if s.get("react") is not None:
         if "react" in voc.v["shot_keys"]:
             p["react"] = s["react"]
@@ -1273,7 +2164,7 @@ def apply_common(p: dict, s: dict, ctx: Ctx, sw: str, rc: dict, first: bool):
             ctx.add("I", "R05", "react (group reaction) arrives with engine stage G7: dropped until then", sw)
     known = LINE_KEYS | {"cast", "dialogue", "type", "lead_in", "tail", "captions", "music", "over", "pov", "split",
                          "phases", "pass", "light", "rim", "zoom_punch", "cross", "notes", "react", "emotion", "mood",
-                         "speaker"}
+                         "speaker", "photo", "tv", "physics"}
     for k in s:
         if k not in known and not str(k).startswith("_"):
             ctx.add("W", "S03", f"key '{k}' is not used (dropped)", sw)
@@ -1446,7 +2337,7 @@ def lines_mode(lines: list, ctx: Ctx, where: str, rc: dict) -> list:
             p["_error"] = True
         apply_common(p, {k: x for k, x in L.items() if k not in ("speaker", "text", "with", "to", "reaction",
                                                                "punch", "location", "bg", "background", "silent",
-                                                               "emotion", "mood", "gesture", "held", "pose",
+                                                               "emotion", "mood", "gesture", "held", "wear", "pose", "do", "marks", "back",
                                                                "seated", "chair", "walk", "enter", "exit",
                                                                "position", "look", "shot", "size", "voiceover")},
                      ctx, lw, rc, idx == 0)
@@ -1483,23 +2374,33 @@ def lines_mode(lines: list, ctx: Ctx, where: str, rc: dict) -> list:
         else:
             size = "medium"
         if walkers and not hint:
-            size = "full" if len(scene_cast) <= 3 else "wide"
+            # the engine's `full` frames one figure head to feet (the focus): a newcomer walking in to people already
+            # there is a `wide`, so everyone in the shot's cast is seen; `full` when the walkers are alone
+            size = "full" if all(c in walkers for c in scene_cast) else "wide"
         if vo and not hint:
             size = "wide" if not with_ else ("medium" if len(with_) == 1 else "wide")
         if size in TWO_PERSON and not (to and to in scene_cast) and not others:
             size = "medium"
         addressee = to if to in scene_cast else (others[0] if others else None)
-        partners = []
+        partners, verb_pair, own_pair = [], False, False
         for a in p.get("action") or []:
             if isinstance(a.get("give"), dict):
                 partners += [a["give"].get("from"), a["give"].get("to")]
             for kind in ("handshake", "hug"):
                 if isinstance(a.get(kind), list):
                     partners += a[kind]
+            if clip_people(a):
+                verb_pair = True
+                own_pair = own_pair or spk in clip_people(a)
+                partners += clip_people(a)
         partners = [x for x in dict.fromkeys(partners) if x and x != spk]
-        if partners and size in ("close-up", "ecu", "insert") and not hint and spk:
-            # a contact action needs both people in frame (A4)
-            size, addressee = "ots", partners[0]
+        if partners and not hint and spk and (size in ("close-up", "ecu", "insert") or (
+                own_pair and size in ("medium", "ots", "full"))):
+            # a contact action needs both people in frame (A4); a two-person clip (a slap) lands on the partner's
+            # face, which an over-the-shoulder turns away: a two-shot shows the contact side by side. The speaker's
+            # own two-person clip (a push, a slap, a ruler: a hand landing an arm away) is a two-shot whatever the
+            # line's mood: a medium frames one figure and would show the doer hitting empty air
+            size, addressee = ("two-shot" if verb_pair else "ots"), partners[0]
         # cast (A5)
         if vo:
             members = [c for c in with_ if c in scene_cast] or []
@@ -1528,6 +2429,8 @@ def lines_mode(lines: list, ctx: Ctx, where: str, rc: dict) -> list:
                     cand = CYCLE[(k + step) % len(CYCLE)]
                     if cand in TWO_PERSON and not addressee:
                         continue
+                    if partners and cand in ("close-up", "ecu", "insert"):
+                        continue  # a contact action keeps both people in frame (A4)
                     size = cand
                     break
                 if size in ("close-up", "ecu"):
@@ -1542,8 +2445,8 @@ def lines_mode(lines: list, ctx: Ctx, where: str, rc: dict) -> list:
             p["over"] = addressee
         cast = []
         domain = rc["domain"]
-        sp_entry_src = {k: L[k] for k in ("gesture", "held", "pose", "seated", "chair", "walk", "enter", "exit",
-                                          "position", "look") if k in L}
+        sp_entry_src = {k: L[k] for k in ("gesture", "held", "wear", "pose", "seated", "chair", "walk", "enter", "exit",
+                                          "position", "look", "do", "marks", "back") if k in L}
         if emo_v is not None:
             sp_entry_src["mood"] = emo_v
         for c in members:
@@ -1558,10 +2461,18 @@ def lines_mode(lines: list, ctx: Ctx, where: str, rc: dict) -> list:
                     if ups:
                         ce["_ups"] = ups
             if c in walkers and "walk" not in ce:
+                # the side of the walker's mark (the cast stands left to right in members order), so a newcomer
+                # never walks through the people already there
                 side = ce.get("enter") if ce.get("enter") in ("left", "right") else (
-                    "right" if len(cast) % 2 == 0 else "left")
+                    "left" if 2 * members.index(c) + 1 < len(members) else "right")
                 ce["walk"] = {"from": f"off-{side}", "to": "mark"}
             cast.append(ce)
+        for who, d in p.pop("_dos", []):
+            ent = next((c for c in cast if c["who"] == who), None)
+            if ent is None:
+                ctx.add("W", "R03", f"clip '{d['clip']}': {who} is not on screen in this line (dropped)", lw)
+                continue
+            ent.setdefault("do", []).append(d)
         if vo and not cast:
             cast = [{"who": spk, "opacity": 0.0}]
         p["cast"] = cast
@@ -1655,6 +2566,7 @@ def finish(plan: ReelPlan, protos: list, ctx: Ctx, rc: dict, man: dict, **kw):
             for kind in ("sit", "stand"):
                 if kind in a:
                     refs.append(("action", a[kind]))
+            refs += [("action", x) for x in clip_people(a)]
         cam = p.get("camera")
         if isinstance(cam, dict) and cam.get("who"):
             refs.append(("camera", cam["who"]))
@@ -1764,11 +2676,20 @@ def finish(plan: ReelPlan, protos: list, ctx: Ctx, rc: dict, man: dict, **kw):
                                     "used": u["used"], "shot": sid,
                                     "ops": [{"path": ["shots", k, "action", ai], "set": u["set"],
                                              "unset": u["unset"]}]})
+            if p.get("physics"):
+                ids_ = [c.get("who") for c in p.get("cast") or [] if isinstance(c, dict) and c.get("who")]
+                ph = physics_in_cast(p["physics"], ids_ or ([spk] if spk else []), ctx, sw, lang == languages[0])
+                if ph:
+                    p["physics"] = ph
+                else:
+                    p.pop("physics")
             for kk in ("direction", "style", "size", "angle", "camera", "transition", "min_seconds", "lead_in", "tail",
                        "sfx", "captions", "music", "props", "effects", "focus", "over", "action", "pov", "split",
-                       "phases", "pass", "light", "rim", "zoom_punch", "cross", "notes", "react"):
+                       "phases", "pass", "light", "rim", "zoom_punch", "cross", "notes", "react", "physics"):
                 if kk in p and p[kk] not in (None, [], ""):
                     out[kk] = p[kk]
+            if isinstance(p.get("bg"), dict) and p["bg"]:
+                out["bg"] = dict(out.get("bg") or {}, **p["bg"])        # Stage 0d: photo / tv
             if out.get("style") and not spk:
                 out.pop("style")
             if spk and p.get("beep"):
@@ -1799,12 +2720,10 @@ def finish(plan: ReelPlan, protos: list, ctx: Ctx, rc: dict, man: dict, **kw):
             cast = []
             for j, c in enumerate(p.get("cast") or []):
                 c = dict(c)
-                hn = c.get("held") if isinstance(c.get("held"), str) else None
-                if hn and lang == languages[0] and c.get("gesture") in voc.v.get("two_handed", ()) \
-                        and not (hn.startswith("phone") and c["gesture"] in ("texting", "phone")):
-                    ctx.add("W", "R03", f"{c.get('who')}: gesture '{c['gesture']}' uses both hands, so the held "
-                                        f"'{hn}' is not shown while it plays (use a one-hand gesture with a held "
-                                        f"item)", sw)
+                if lang == languages[0] and c.get("held"):
+                    msg = _held_gesture_msg(c.get("held"), c.get("gesture"), voc)
+                    if msg:
+                        ctx.add("W", "R03", f"{c.get('who')}: {msg}", sw)
                 cups = c.pop("_ups", []) or []
                 for u in cups:
                     if isinstance(u.get("set", {}).get("held"), dict):
@@ -1884,7 +2803,15 @@ def finish(plan: ReelPlan, protos: list, ctx: Ctx, rc: dict, man: dict, **kw):
             for w in [s.get("speaker")] + [c["who"] for c in s.get("cast") or []]:
                 if w and w not in chars:
                     chars.append(w)
+        for s in shots:
+            for w in screen_chars(s, ctx.known_chars()):       # Stage 0d: faces on screens need their rigs
+                if w not in chars:
+                    chars.append(w)
         ep["characters"] = chars
+        if kw.get("contacts"):
+            ep["contacts"] = kw["contacts"]
+        # a new reel renders with the current engine rules (engine/compat.py; reels made before Stage 0 keep theirs)
+        ep["engine_rev"] = kw.get("engine_rev") or ENGINE_REV
         if plan.stand_ins:
             ep["character_defs"] = {cid: copy.deepcopy(V.CHANAKYA_STANDIN) for cid in plan.stand_ins
                                     if cid == "chanakya"}

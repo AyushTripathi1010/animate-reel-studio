@@ -1,0 +1,11 @@
+id: key
+aliases: [keys, house-key]
+family: held
+summary: a brass house key on a ring with a red tag
+legacy: true
+sort: 60
+hold: [0, -1.05]
+box: [-.75, -1.45, .75, 1.65]
+grips2: [[-.55, -.85], [.55, -.85]]
+physics: {shape: box, w: 1.1, h: 2.6, density: 2.5, bounce: .3, friction: .5, material: metal, order: 5}
+draw: {code: key}

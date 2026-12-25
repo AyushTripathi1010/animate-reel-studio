@@ -52,7 +52,7 @@ image slots), `pack_images.py` + `pack_image_worker.py` (images), `tools/export_
 
 | # | Rule (final) |
 |---|---|
-| R1 | Chanakya before G15: the importer writes `character_defs: {chanakya: <stand-in v2 look from catalog parts>}` into every episode that uses him, records the upgrade "remove the stand-in when `characters/chanakya.yaml` exists" (`unset character_defs.chanakya`), never writes `characters/chanakya.yaml`, and the Reel card shows "chanakya: temporary look". Item I `R07`. |
+| R1 | Chanakya before G15: the importer writes `character_defs: {chanakya: <stand-in v2 look from catalog parts>}` into every episode that uses him, records the upgrade "remove the stand-in when `characters/chanakya.yaml` exists" (`unset character_defs.chanakya`), never writes `characters/chanakya.yaml`, and the Story card shows "Chanakya has a temporary look until the app can draw the one the pack asked for". Item I `R07`. |
 | R2 | All v3 per-reel data is stored in **`episodes/<ep>.pack.yaml`** (pack id, key, language, hash, twins, series, part, stand-ins, temporary looks, background people, line meta (`lang`, `say`), upgrades). The `reels.py` sidecar `<ep>.reel.yaml` keeps its schema (domain, extras). `.pack.yaml` is a store sidecar suffix and is deleted with the episode. |
 | R3 | Roster origin and guest flags live in `packs/<pack_id>/import.json` (characters created by the pack) and `roster/guests.yaml` (`{guests: {id: {pack, scope, auto}}}`); `roster/roster.yaml` keeps role + tags only. |
 | R4 | Publish keeps **caption and hashtags** only. `publish.title` becomes the caption's first line (blank line, then the caption). `cover`, `pinned_comment`, `credits` are ignored (I `S03`). |
@@ -73,8 +73,8 @@ image slots), `pack_images.py` + `pack_image_worker.py` (images), `tools/export_
 | R19 | In a v3 pack **every bare time number means seconds** (W `S07` once per field). The engine meaning (fraction of the shot) applies only to engine-native episodes pasted as they are (F `P01d`). |
 | R20 | YAML: JSON is tried first; then a core-schema loader (only `true`/`false` are booleans; `no`, `on`, `08`, `1:30`, dates stay strings); duplicate keys give W `P10` (last wins); no aliases or anchors; on a parse error curly quotes are fixed and text lines re-quoted (F `P07q`). |
 | R21 | Language keys accept synonyms (`hi`, `hin`, `devanagari`, `en`, `eng`, `text_hi`, ...); sibling keys (`text_hi`, `text_en`) are folded into a map (F `S06f`). With no language, the `chanakya_motivation` domain defaults to twins (F `S06t`). |
-| R22 | Lines mode: the scene cast is the cumulative union of speakers and `with` ids; `with` is inherited until changed; a newcomer mid-scene walks in (`walk: {from: off-<enter side>, to: mark}`, size `full`); `pause_before` becomes `lead_in`. The S1 result (section 16) is a test. |
-| R23 | Auto-shots: two-person sizes are skipped when only one person is on screen; a contact action (`give`, `handshake`, `hug`) turns a close-up into an over-the-shoulder; the end-of-reel reaction is only for comedy, drama, kids and romance; `voiceover: true` lines show the listeners (or nobody, speaker at opacity 0); generated shot ids never collide with ids the author gave. |
+| R22 | Lines mode: the scene cast is the cumulative union of speakers and `with` ids; `with` is inherited until changed; a newcomer mid-scene walks in (`walk: {from: off-<enter side>, to: mark}`; size `wide` when anyone else is already in the scene, so every cast member is drawn through the walk, `full` when the walkers are alone: the engine's `full` frames one figure head to feet); `pause_before` becomes `lead_in`. The S1 result (section 16) is a test. |
+| R23 | Auto-shots: two-person sizes are skipped when only one person is on screen; a contact action (`give`, `handshake`, `hug`) or a two-person clip verb (`action: {clip: slap, who: [a, b]}`) turns a close-up (an angry, loud or punch line) into a shot that keeps both people (an over-the-shoulder for a contact action, a two-shot for a clip verb, so the contact on the partner's face is seen); a clip verb of the speaker's own also turns a medium, an over-the-shoulder or a full (any mood, no `size:` written) into a two-shot, and a written `size: medium` is drawn by the engine as the pair's two-shot (a medium frames one figure: the doer would push or slap empty air); and the neighbour rule never steps it back to a close-up; every character a clip verb names is in the shot's cast (F `R04` adds a missing one); the end-of-reel reaction is only for comedy, drama, kids and romance; `voiceover: true` lines show the listeners (or nobody, speaker at opacity 0); generated shot ids never collide with ids the author gave. |
 | R24 | `background_people` (and generic words like "students", "colleagues" used as speakers or `with`) never invent character ids; they are stored as background people (planned G9, I `R05`). |
 | R25 | Pieces may be placed by zone (`at: back-wall | floor | ceiling | left | right | center | far-left | far-right | foreground-*`, `size: small | medium | large | full`) instead of coordinates. Floors and ground go to `mg`; sky, walls, ceiling, mountains, hills, buildings, sun, moon and clouds go to `bg` (moved with F). |
 | R26 | Images: `image.file` and `image.stand_y` are not used (the slot is `<location>/<layer>`). Defaults per layer: `bg` opaque; `mg` / `fg` alpha, keyed from chroma `00ff00` (magenta `ff00ff` when the prompt shows plants or green), size 1152x2048; all layers of a location share one aspect. |
@@ -93,7 +93,7 @@ image slots), `pack_images.py` + `pack_image_worker.py` (images), `tools/export_
 | O5 | `music:` is `preset` (default) \| `none` \| `{instrument, volume}`. |
 | O6 | `ending:` is `resolve` \| `cliffhanger` \| `loop` \| `sentence-loop` (IMPROVEMENTS S7 brought `loop` back as an engine feature, engine/loop_end.py); `ambience` is one of the catalog list (planned G11). |
 | O7 | Colour resolution: palette role -> catalog colour name -> hex -> default. |
-| O8 | Upgrades are offered automatically: the Reel card shows "Upgrades ready" when the engine can draw a recorded upgrade (feature present and the trial episode adds no error or warning); one click applies all ready ones. `slow-push` maps to `slow-zoom`. |
+| O8 | Upgrades are applied by themselves where that is safe, and offered otherwise. Right after an import every upgrade the engine can already draw is applied (`pack_apply.settle_upgrades`: the pack's own new props and places exist only once it is written, so the plan had to use stand-ins), except for a place or prop of the pack that still has an empty picture slot: its stand-in stays until the **last** picture of that place / prop is uploaded (`POST /api/reels/{ep}/slots/drop` then applies its upgrades and returns them as `switched`). `GET /api/reels/{ep}/pack` reports those as `upgrades.for_pictures` (never as `ready`); the Pack pictures dialog offers **No image AI? Use this place now** (`POST /api/reels/{ep}/upgrades/apply` with `{only: [id]}`) to switch them at once. Whatever is left and ready (for example a G-stage feature that shipped later) shows on the Story card's From the pack row as **Review pack changes · N** (N = the changes as listed, one per kind of change); it lists each change in plain words (shots, from what to what) and **Apply these changes** applies all ready ones except places / props waiting for pictures. Pack pictures count in the render fingerprint (`pictures_sha`), so a new or replaced picture makes the video out of date. `slow-push` maps to `slow-zoom`. |
 | O9 | An unknown speaker id becomes an auto guest (W `R01g`): a new character with the default look and role Guest. |
 | O10 | Before G9 a pack location renders as its `fallback` (transport places fall back to `plain` tinted by the palette when no better match); the report says "drawn as X until G9". |
 | O11 | Updating an imported reel keeps takes: a take follows its line (same speaker + same text) to the new line id with a two-phase rename; takes of removed lines move to `raw/<ep>/.orphans/`. |
@@ -107,12 +107,13 @@ API (final, 127.0.0.1 only): `GET /api/pack-kit/{paste|short|prompt|catalog|fix_
 `POST /api/packs/check` (`{text, pending_id?, into?}`), `POST /api/packs/check-zip`, `GET /api/packs/pending/{id}`,
 `POST /api/packs/apply` (`{pending_id, mode: new|update, reels?, voices?}`), `POST /api/packs/{pack_id}/undo`,
 `GET /api/packs/{pack_id}`, `GET /api/reels/{ep}/pack`, `GET /api/reels/{ep}/slots`, `POST /api/reels/{ep}/slots/drop`
-(`files[]`, optional `slot`), `POST /api/reels/{ep}/upgrades/apply`. `POST /api/episodes/import-pack` forwards a v3
+(`files[]`, optional `slot`), `POST /api/reels/{ep}/upgrades/apply` (optional `{only: [place or prop id]}`). `POST /api/episodes/import-pack` forwards a v3
 zip to the checker (nothing written until Apply); v1 / v2 episode packs import as before. `API_VERSION` = 3.
 
-UI (final): New reel has two tabs, Blank and From AI (Copy prompt -> paste the answer -> Check -> result panel ->
-Apply). The Reel card has Paste pack (optionally "Into this reel"), Import pack (zip; a v3 zip shows the same result
-panel), an Images chip (slots with prompt, size and uploader; multi-file drop), "Upgrades ready" and the temporary
+UI (final): New reel has two tabs, Blank and From AI (Step 1 Copy the prompt -> Step 2 paste the answer, Check the
+pack -> Step 3 result panel -> Create the reel). The Story card has Paste AI pack and Import pack file; both fill THIS
+reel (`into` on `/api/packs/check`, `/api/packs/check-zip` and `new_id` on `/api/episodes/import-pack`; a v3 zip shows
+the same result panel, then Fill this reel with the pack), an Images chip (slots with prompt, size and uploader; multi-file drop), "Upgrades ready" and the temporary
 look note. The result panel shows the status, the counts, new characters with their proposed voices, new locations
 with their fallback, empty image slots, upgrades, a Details expander, Copy fix request, the pack-id choice on a
 clash, and Apply / Apply n of m.
@@ -141,7 +142,7 @@ like its clean copy.
 | F5 | **Series parts**: a series reel without `part:` gets its 1-based place in `pack.reels` (so ids `<series>_p1`, `_p2` and `next` links work without `part:`). |
 | F6 | **Reel ids** (unchanged, now in PROMPT.md): keys are labels inside the pack; the id comes from the reel `title` (series: series name + `_p<n>`; twins: + `_hi` / `_en`). |
 | F7 | **background_people kinds** are a catalog list: `generic`, `office`, `students`, `commuters`, `devotees`; poses `standing`, `seated`, `walking`. Other words map by synonym or word containment (`office_crowd` → `office`, F `S04`), else `generic` with W `S04`. G9 draws these kinds. |
-| F8 | **Held item + two-hand gesture**: a cast entry whose `gesture` is in the engine's `contact.TWO_HANDED` set while it holds an item is W `R03` (the item is not drawn while the gesture plays; `texting` / `phone` with a phone are fine). The catalog lists the two-hand gestures. |
+| F8 | **Held item + gesture**: a cast entry whose `gesture` does not show one of its held items is W `R03`, by the engine's own rule (`rig.held_hidden`, the one the drawing uses): a two-hand gesture (`rig.HIDE_HELD`, listed in the catalog) hides every held item; `texting` / `hold` show one item; with both hands full (`held: {right: .., left: ..}`) a one-hand gesture hides the gesturing hand's item (`phone` with a phone is fine); a two-hand item (`broom`) next to another item hides the other. With one item, a one-hand gesture is made by the free hand (no warning). |
 | F9 | **Creatures and animals**: `look` parts other than `height` and `colors` (hair, top, bottom, shoes, face, accessories, build, skin) are not drawn for `kind: creature` / `animal` and are now W `S03` (before: dropped silently). A creature's `look.skin` becomes `colors.skin`. PROMPT.md: a ghost that looks like a person (white saree, long hair) is `kind: human` with a pale skin hex. |
 | F10 | **PROMPT.md clarifications**: one reel = one video; reuse catalog characters (a ghost: `chudail`) unless the user asks for a new one; characters only talked about are not speakers or `with`; outside the code block only questions or `IMAGE` lines; straight quotes; swear words stay in `text` and are listed in `beep` exactly as written; on screen = speaker + `with` (put `to` in `with`), `with` given again at every reel start and location change; reactors need no line; flags default to false; `scope: reel` unless the user says the character comes back; `seat: true` only on seat pieces, sat on with `seated: true, chair: seat`; colours are quoted hex or a catalog name. |
 | F11 | **UI**: status `ok` with warnings shows "Ready · n warnings to check"; report items labelled Error / Warning / Fixed / Note. |
@@ -283,7 +284,7 @@ any-name.zip                       (one wrapping folder is unwrapped, as today)
 
 | Situation | How |
 |---|---|
-| The AI can make images (ChatGPT, Gemini) | The user downloads them and either (a) uploads each onto its **slot** in the Studio (Reel card → Images), or (b) zips them as `images/<location_id>/<layer>.png` (an **image top-up zip**: a zip with only `images/` is matched to the open reel's pack and fills slots). |
+| The AI can make images (ChatGPT, Gemini) | The user downloads them and either (a) uploads each onto its **slot** in the Studio (Story card → Images), or (b) zips them as `images/<location_id>/<layer>.png` (an **image top-up zip**: a zip with only `images/` is matched to the open reel's pack and fills slots). |
 | Text-only AI | The pack still names every image with its exact prompt (section 6.6). Slots stay empty; the location renders from its stand-in pieces or its `fallback` (S8). |
 | AI gives URLs or base64 | Ignored (W `A06`). The Studio never downloads anything and never decodes base64 from a pack. |
 
@@ -369,6 +370,7 @@ Unknown top-level keys → W `S03` (ignored). A pack produces at most 24 reels a
 | `lines` | list | one of | — | 1-120 items (4.2) | spoken and silent shots via auto-shotting (4.4) |
 | `shots` | list | one of | — | 1-150 items (4.3) | episode `shots` |
 | `publish` | map | no | preset template | section 9 | `episodes/<ep>.publish.yaml` |
+| `engine_rev` | int | no | `2` | `1`, `2` (a key spelt close to it, `engin_rev`, `engine-rev`, `engine_revision`, is read as it: F `S03`; another value: W `S04`, `2` used) | episode `engine_rev`: every imported reel is a new reel and renders with the current engine rules (`2`); `1` keeps the rules of reels made before Stage 0 (EPISODE_FORMAT.md, Engine revisions). AIs need not write it |
 
 Neither `lines` nor `shots` → E `S01`. Both → `shots` used, `lines` ignored (F `S05`).
 
@@ -393,7 +395,10 @@ Each item is one beat. Spoken items need `speaker` + `text`; a silent beat has `
 | `shot` | str | no | auto (4.4) | from catalog: `shot.sizes` | size hint for this line's shot |
 | `angle` | str | no | `eye` | from catalog: `shot.angles` | — |
 | `gesture` | str | no | from the emotion (engine default pose) | from catalog: `gestures` | the speaker's gesture |
-| `held` | str | no | — | from catalog: `held_items` | the speaker holds it |
+| `held` | str or map | no | — | from catalog: `held_items`; one item per hand `{right: bottle, left: phone}` or `{item, hand}`; a state from catalog `items.states`: `{item: book, state: open}`, `{right: {item: ring-box, state: open}, left: bouquet}` | the speaker holds it (Stage 0a: names by alias or nearest match, F `S04`; a misspelt state is read as the item's nearest state, F `S04`, an unknown one dropped, W `R03`) |
+| `wear` | list | no | — | from catalog `items.worn`: names or `{item, <param>: value}` (`color`, the watch's `hand`, `state` from `items.states`) | the speaker wears them in this line's shot (engine cast `wear`) |
+| `marks` | str or list | no | — | from catalog `engine.marks.ids`: a name, `none`, `-<mark>`, `{mark, start, end}` or a list | comic face marks on the speaker's face, on any emotion (engine cast `marks`, Stage 0c) |
+| `back` | bool | no | false | — | the speaker is drawn from behind (engine cast `back`, Stage 0c) |
 | `action` | map | no | — | one contact verb (catalog `actions`); `from` defaults to the speaker; times as strings | engine `action: [...]` |
 | `sfx` | list | no | — | `[{name, at: "0.2s"}]` from catalog `sound.sfx` | engine `sfx` |
 | `reaction` | map | no | — | `{<listener id>: <emotion>}` | listeners' moods; reaction shot mood |
@@ -419,6 +424,10 @@ allowed key sets are read from the **live** engine, so keys added by later stage
 | `emotion` (shot level) | Alias: the speaker's cast `mood` when the speaker's entry has none (F). |
 | cast `emotion` | Alias of `mood` (F). |
 | cast `pose` | `planned` values only (catalog `poses`, e.g. `padmasana`, `seated-stone`): fallback per catalog + upgrade. |
+| cast `held` with hands | `{right: <item>, left: <item>}` or `{item: <item>, hand: right|left}` (Stage 0a): one item per hand, each matched against `held_items` the way the engine reads it (id, alias, then the nearest id or alias: `bottel` → `bottle`, F `S04`). Unknown → W `R03`, dropped; the message says what to write instead: a worn item named as held (`lolipop` → "use wear: [lollipop]"), a close catalog name ("did you mean …?") or the list of held items. |
+| cast / line `wear` | A name or a list of names / `{item, <param>: value}` from catalog `items.worn` (Stage 0a; matched as `held` above: `hedfones` → `headphones`, F `S04`; unknown → W `R03`, dropped, with a held item's "use held: …", a "did you mean …?" or the list of worn items). |
+| `props` item | Any name of the item registry (catalog `items`) is a placed prop: `{name: matka, x, y, scale}` on the floor or `{name: matka, surface: <location piece name>, at: -1..1}` on a piece's top (`surface`, not `on`: `on` means `of`). Alias / nearest match → F `R03` (read exactly as the engine reads it: `engine/items.resolve`, so `kettel` → `kettle`, `polis-cap` → `police-cap`; a short name only matches a word of about its length). A `surface` the shot's location does not have → W `R03` (`engine/locations.surface_problem`: not drawn, a stand-in counter / desk / table / stall, or a piece off the frame). The camera keeps a placed item in the picture (it cheats the set up / down, or pans it, engine/framing.frame_placed); when the framed shot still loses it (a full / wide at a low or high angle, past the cheat's limit) the engine check warns, W `S12` "the <item> on the <piece> is not in the picture ...: use `size: ...` or `angle: eye`" (a dry run framed as the render; the direction check's `layers` item reports the same). `state:` is read like a held item's (nearest state, F `S04`). A location piece `{piece: item, params: {item: <id>}}` matches its `item` param the same way. |
+| `physics` | Things that fly, fall and bounce (engine format 2, `EPISODE_FORMAT.md` "Inserts, physics and FX"): `physics: {bodies: [{item: ball, x: 200, y: 300, v: [500, -600], at: "0.4s"}], heads: [pappu]}`; a bare list is read as `bodies`. Keys and body keys are the engine's (`engine/physics.PHYS_KEYS`, `BODY_KEYS`); others → W `S03`, dropped. A body's `item` is read as the engine reads it (catalog `engine.items.physics`: id, alias, then the nearest: `brik` → `brick`, F `R03`; unknown → W `R03`, body dropped). `from: <who>` (that person's hand; `release: true` lets go of the held item) and `heads` must be in the shot's cast (else W `R03`, dropped); numbers (`x`, `y`, `spin`, `count`, `speed` ...) must be numbers and `v` a pair (else W `R03`, dropped); `at` is a time. A block the engine would refuse is dropped with its reason (W `R03`). Also on a line in lines mode. |
 | cast `held` as map | `{item: scroll, text: [...] or {hindi: [...], english: [...]}, open: {at, dur}}` (planned G15). Prop text is per-reel data (A2): a plain list is the same in both twins; a map gives each twin its own lines (the Hindi twin in Devanagari, the English twin in English, optionally the Sanskrit first); a twin missing a language is E `S06`. Until G15: fallback `held: paper` + the text as this shot's `caption` with `captions: true` + upgrade. |
 | `lang`, `say` | Line meta (as in 4.2), moved to the sidecar. |
 | times | Strings with units (2.6). The importer writes the engine form (numbers in seconds for `lead_in`, `tail`, `min_seconds`, `sfx.at`; time specs elsewhere). |
@@ -716,7 +725,8 @@ catalog range → clamped (F).
 | | `seat_row` | `count` 2-8, `style` metro/bus/waiting; seat-capable |
 | | `table` | `kind` office/dining/card/tea/chowki, `cloth` bool |
 | | `desk` | `monitor` bool |
-| | `counter`, `shelf`, `cabinet`, `cupboard`, `bed` | shelf `items` books/bottles/files/pots |
+| | `counter` | `kind` plain/reception (a hotel front desk: front panel, accent band, kickplate; `plain` draws as before); a placed item's `surface: counter` |
+| | `shelf`, `cabinet`, `cupboard`, `bed` | shelf `items` books/bottles/files/pots |
 | | `mat` | `kind` dari/chatai/rug |
 | fixtures | `pole` | vertical grab pole (floor to ceiling) |
 | | `handrail` | horizontal overhead rail, `straps` 0-10 |
@@ -920,7 +930,7 @@ The first line is `Catalog <catalog_version> (Reel Studio reel pack v3)`.
 | locations (reserved ids: packs reference them, never define them) | G9: `metro_platform` → `street`, `hospital` → `office`, `building_entrance` → `street`, `chai_tapri` → `street`, `park` → `mountains`, `kids_room` → `home`, `temple_courtyard` → `temple`; G15: `ashram` → `temple`, `jungle_clearing` → `forest`, `riverside_ghat` → `temple` | as listed |
 | pieces, life | all of section 6.4/6.5 (G9) | the location's `fallback` |
 | image layers | all (G9) | the location's `fallback` |
-| props | pack props (G9), `scroll` (G15), `cards` (G9 office kit) | the prop's `fallback`; `scroll` → held `paper`; `cards` → held `note` |
+| props | pack props (G9), `cards` (G9 office kit) | the prop's `fallback`; `cards` → held `note` (`held: scroll` is drawn since G15: no fallback) |
 | chairs | `seat` (G9: sit on a location seat piece) | `stool` |
 | gestures | `hold-rail` (G9: one hand up gripping the rail/strap above) | `none` |
 | poses | `padmasana`, `seated-stone`, `reading` (G15) | `padmasana` → `seated: true, chair: stool, gesture: pray`; `seated-stone` → `seated: true, chair: stool`; `reading` → `held: paper` |
@@ -986,9 +996,10 @@ The importer never lets an engine error through: any error left by `check_episod
 | S09 | F | id not in the id pattern | slugified, references rewritten |
 | S10 | E | hard limit exceeded (11.7) | names the limit |
 | S11 | W | soft limit (cast > 4 on screen, details not 2-4, > 5 hue families, > 15 hashtags) | — |
+| S12 | W | the engine says the shot size cannot show a held item: a raised strike item with no room in a close-up, an item standing on the floor (a trolley suitcase) or hanging at the hip (a suitcase, a furled umbrella) in a medium or close-up, an item the frame cuts in a medium or close-up (the engine frames the shot in a dry run, as the direction check's safe-box test: a broom, a cricket bat, a close-up of a ruler), a raised strike item a close-up cannot show clear of a wide head, a close-up of one item per hand (only the near hand's item is drawn) | the engine's message: "use `size: medium`" / "use `size: full` or `size: wide`" / "use `size: medium` to show both" |
 | S99 | E | the engine validator still fails after fixes | engine message (importer bug) |
 | R01 | F/E | unknown character id: fuzzy ≥ 0.85 and unique among catalog + pack ids → F; else E | "unknown character 'pappuu': did you mean pappu? Or define it under characters/" |
-| R02 | F/W | unknown location id: fuzzy/keyword → F; else the pack's default location → W | — |
+| R02 | F/W | unknown location id: a close spelling of a pack or catalog location first (`hotel_recepton` → `hotel_reception`, difflib ≥ 0.85), then keywords (`hotel`, `lobby`, `reception`, `front-desk` → `hotel_reception`) → F; else the pack's default location → W | — |
 | R03 | F/W | unknown prop, held item, action verb, gesture, sfx (a misspelled My sounds id, a bad `gain_db`); a cue-only My sound (W) | synonym / fuzzy over preset names, synth types and library ids → F; else dropped/`none` → W (sfx: the message lists up to 5 library ids); cue-only: kept, W "it becomes a cue, not part of the video" |
 | R04 | F | a `who`/`to`/`from`/`over`/`focus` not in the shot's cast | added to the cast (≤ 4) else the reference is dropped (W) |
 | R05 | I | planned value | fallback written, upgrade recorded |
@@ -1033,7 +1044,7 @@ Synonym tables (contract minimum; the build may add, never remove):
 | Field | Synonyms → catalog value |
 |---|---|
 | emotion | joy, joyful, excited, cheerful, glad, delighted, smiling, smile, grin → `happy`; laughing, hysterical → `laugh`; mad, furious, annoyed, irritated, rage, frustrated → `angry`; afraid, fear, fearful, terrified, panicked, panic, nervous, anxious, tense → `scared`; surprised, shock, stunned, astonished, amazed, gasp, disbelief → `shocked`; upset, unhappy, hurt, disappointed, gloomy, worried → `sad`; crying, sobbing, tearful, weeping → `cry`; proud, cocky, arrogant, sly, mischievous, teasing, sarcastic → `smug`; puzzled, thinking, thoughtful, unsure, curious → `confused`; skeptical, wary, doubtful, side-eye → `suspicious`; shy, awkward, sheepish, blushing → `embarrassed`; sneaky, conspiratorial, whispering → `secretive`; focused, serious, resolute, firm, motivated → `determined`; stern → `stern` (planned) ; loving, romantic, adoring → `love`; sinister, menacing, wicked → `evil`; fainted, defeated, dead inside → `dead`; neutral, normal, relaxed, plain, deadpan, bored → `idle`; calm, serene, peaceful, wise → `calm` (planned → `idle`) |
-| gesture | pointing → `point`; finger up, raise finger, index up → `point-up`; surrender → `hands-up`; waving → `wave`; clenched fist, shaking fist → `fist`; like → `thumbs-up`; on phone, calling, holding phone → `phone`; typing → `texting`; folded hands, greeting, pranam → `namaste`; praying → `pray`; clapping → `clap`; grab → `snatch`; hand on chin → `chin`; hands on hips → `akimbo`; cowering, shrinking → `cower`; holding belly → `belly`; folded arms, arms folded → `arms-crossed`; scratching head → `scratch-head`; rubbing neck → `hand-on-neck`; welcome, arms wide → `open-arms`; holding rail, holding strap → `hold-rail` (planned) |
+| gesture | pointing → `point`; finger up, raise finger, index up → `point-up`; surrender → `hands-up`; waving → `wave`; clenched fist, shaking fist, raise, raised, raise to hit, about to hit, threaten → `fist` (with a `strike` item held, e.g. a chappal or a ruler, the hand holding it raises it to hit); like → `thumbs-up`; on phone, calling, holding phone → `phone`; typing → `texting`; folded hands, greeting, pranam → `namaste`; praying → `pray`; clapping → `clap`; grab → `snatch`; hand on chin → `chin`; hands on hips → `akimbo`; cowering, shrinking → `cower`; holding belly → `belly`; folded arms, arms folded → `arms-crossed`; scratching head → `scratch-head`; rubbing neck → `hand-on-neck`; welcome, arms wide → `open-arms`; holding rail, holding strap → `hold-rail` (planned) |
 | size | ecu, xcu, extreme close up, extreme close-up → `ecu`; cu, close up → `close-up`; ms, mid shot, medium shot, waist → `medium`; ws, ls, long shot, establishing, establishing shot → `wide`; fs, full shot, head to toe → `full`; over the shoulder, over-shoulder → `ots`; two shot → `two-shot`; detail, cutaway → `insert`; point of view → `pov`; split screen → `split` |
 | angle | eye level, straight → `eye`; low angle, worm's eye → `low`; high angle → `high`; tilted, canted, dutch angle → `dutch`; bird's eye, overhead, top down → `top` |
 | camera | push, dolly in, zoom in → `push-in`; pull back, dolly out, zoom out → `pull-out`; punch in, snap zoom → `zoom-punch`; handheld → `shake`; follow, tracking → `track`; still, locked → `static`; whip pan → planned `whip-pan` |
@@ -1043,7 +1054,7 @@ Synonym tables (contract minimum; the build may add, never remove):
 | shoes | chappal, slippers, kolhapuri → `sandals`; shoes, boots, loafers → `formal`; sports shoes, trainers → `sneakers` |
 | hair | plait → `braid`; afro → `curly`; crew cut → `buzz`; pagdi, pagri, turban → `turban`; bald head, shaved → `bald`; shikha, choti, tuft → planned `shikha` |
 | accessories | specs, spectacles → `glasses`; chain, mangalsutra → `necklace`; scarf, chunni, stole → `dupatta`; id card, badge → `lanyard`; mustache → `moustache`; tika, tilak → `tilak`; sindoor/bindi → `bindi` |
-| held item | mobile, cellphone → `phone`; letter, chit, card → `note`; book, notebook, file, document → `paper`; marksheet, result → `report-card`; lunchbox, dabba → `tiffin`; chai, glass, kulhad, mug → `cup`; keys → `key`; scroll → planned `scroll` |
+| held item | mobile, cellphone → `phone`; letter, chit, card → `note`; book, notebook, file, document → `paper`; marksheet, result → `report-card`; lunchbox, dabba → `tiffin`; chai, glass, kulhad, mug → `cup`; keys → `key`; scroll, palm-leaf, manuscript → `scroll` (drawn since G15: a held name is read the engine's way, `engine/items.resolve_use`) |
 | location (keywords in the id or name) | school, college, class → `classroom`; house, living room, ghar → `home`; cubicle, workplace → `office`; road, market, bazaar, tapri, gali → `street`; bedroom (night) → `night-room`; jungle, woods → `forest`; mandir → `temple`; haveli, ruins → `abandoned-house`; hallway, corridor → `dark-corridor`; terrace, roof → `rooftop-sunrise`; stadium, ground, race → `track`; hills, himalaya → `mountains` |
 
 ### 11.5 Defaults and fallbacks by field
@@ -1156,7 +1167,7 @@ sounds): a pack refers to library sounds by id; new sounds are added only in the
   * sidecar `domain`/`extras` are updated from the pack; the user's later edits win when they differ from the last
     import (same hash rule);
   * characters, locations, props: 12.2.
-* **Import into the open reel** (Reel card → Import pack / Paste pack, `new_id = ep`): the pack must resolve to
+* **Import into the open reel** (Story card → Import pack file / Paste AI pack, `new_id = ep`): the pack must resolve to
   exactly one reel (else the dialog asks which reel key); the reel's existing lines are replaced only with "Replace
   lines" ticked (CAST_SPEC 8.3), using the take-keeping rule above; the sidecar gets `pack:`.
 * A reel deleted by the user and the pack imported again → created fresh.
@@ -1172,14 +1183,14 @@ content changed (12.3). The dialog shows the attempt number.
 Every substitution caused by a **planned** value (and every fallback of a new location/prop) is recorded:
 `{reel, path: "shots[3].background", wanted: "metro_coach", used: "street", reason: "planned:G9"}` in the reel sidecar
 `upgrades` and in `import.json`. On each catalog change (live catalog version differs from the one in `import.json`)
-the Studio re-checks upgrades: those now ready are listed on the Reel card ("3 upgrades ready: metro_coach,
+the Studio re-checks upgrades: those now ready are listed on the Story card ("3 upgrades ready: metro_coach,
 hold-rail, ...") with one **Upgrade** button that rewrites the affected keys in the raw episode/character files (the
 user's later edits to those keys win: a key whose current value differs from `used` is skipped). Rendered videos are
 marked stale by the existing fingerprint.
 
 ### 12.6 Undo
 
-**Undo import** (Reel card menu, only for the last import of a pack): deletes every file in `import.json.created` whose
+**Undo import** (Story card menu, only for the last import of a pack): deletes every file in `import.json.created` whose
 sha256 is unchanged and restores `updated` files from `packs/<pack_id>/backup/`. Takes recorded after the import are
 moved to `raw/<ep>/.orphans/`, never deleted. Characters used by another reel are kept.
 
@@ -1253,16 +1264,16 @@ If you no longer have the pack in this chat, ask me to paste it.
 | 1 | Studio header → **+ New reel** → tab **From AI** → **Copy AI prompt** (or open `pack_kit/PASTE_INTO_AI.md`) | copies the live kit (optionally with the chosen domain + cast) | 2 |
 | 2 | Any AI chat | paste the kit, then the script or idea under `MY REEL:`; answer at most 3 questions if the AI asks | paste |
 | 3 | AI chat | press the message's **Copy** button (or copy the code block) | 1 |
-| 4 | Studio, same tab | paste into **Paste pack** → checked automatically (dry run) → result panel: `2 reels · 1 new character · 1 new location · 3 fixes · 1 warning · 0 errors` | paste |
+| 4 | Studio, same tab | paste into the **From AI** tab and press **Check the pack** → (dry run) → result panel: `2 reels · 1 new character · 1 new location · 3 fixes · 1 warning · 0 errors` | paste |
 | 5 | if errors | **Copy fix request** → paste into the same chat → copy the answer → paste again (merges as a patch) → repeat | 3 per round |
-| 6 | **Apply** | reels, characters, roster, voices (proposed), locations, slots are created; the first reel opens | 1 |
-| 7 | Reel card → **Images** (only when slots exist) | each slot shows the prompt (Copy) and size; drop the generated image, or skip (stand-in renders) | optional |
+| 6 | **Create the reel** (New reel) / **Fill this reel with the pack** (Story card) | reels, characters, roster, voices (proposed), locations, slots are created; the first reel opens | 1 |
+| 7 | Story card → **Images** (only when slots exist) | each slot shows the prompt (Copy) and size; drop the generated image, or skip (stand-in renders) | optional |
 | 8 | Voices card | new characters already have a proposed voice: listen, **Lock** | 1 per new character |
 | 9 | Record card | record the lines (existing flow; `say` guide and direction shown per line) | — |
 | 10 | Autopilot | clean, convert, render, direction check (existing) | 0-1 |
 | 11 | Post card | caption, hashtags, cover prefilled from the pack | — |
 
-A zip from the AI (or the user's zip with images) goes into the **Import pack** uploader in the same tab (step 4).
+A zip from the AI (or the user's zip with images) goes into the **Or upload a pack .zip** uploader in the same tab (step 4).
 
 ### 14.2 UI (fits the single-page arrow flow; no instruction paragraphs)
 
@@ -1271,9 +1282,9 @@ A zip from the AI (or the user's zip with images) goes into the **Import pack** 
   include warnings toggle).
 * Result panel: one line of counts; then collapsible lists Errors (red), Fixes, Warnings, Not available yet; each item
   one line.
-* Reel card: `Images` chip when the reel's locations have empty slots (`n empty`), opening a dialog with one row per
-  slot (preview, prompt `st.code` with copy, size, uploader); `Upgrades ready` chip (12.5); `Paste pack` next to
-  `Import pack` (into this reel).
+* Story card: `Images` chip when the reel's locations have empty slots (`n empty`), opening a dialog with one row per
+  slot (preview, prompt `st.code` with copy, size, uploader); `Upgrades ready` chip (12.5); `Paste AI pack` next to
+  `Import pack file` (into this reel).
 
 ### 14.3 API (new, all under the existing app, 127.0.0.1 only)
 
@@ -1395,8 +1406,9 @@ publish:
 ```
 
 Result: one reel `phone_jama_karo` (format 2): `01_bunty` close-up with push-in (hook, A3), `s02` establishing wide
-(2+ in the scene, A3b), `03_pappu` OTS over Bunty (A4 rule 4) with the phone `give`, `04_sir` medium (3 in the
-scene, A4 rule 5) with `lead_in` 0.7, `s05` reaction close-up of Bunty, scared (A7). Report: 0 E, 0 W.
+(2+ in the scene, A3b), `03_pappu` OTS over Bunty (A4 rule 4) with the phone `give`, `04_sir` wide (Sir walks in
+to the two already there, R22) with `lead_in` 0.7, `s05` group reaction wide, Bunty scared and Pappu shocked (A7).
+Report: 0 E, 0 W.
 
 ### S2 Two existing characters, different domain
 
@@ -1494,7 +1506,7 @@ shots:
 ```
 
 Today (before G9): `location` → `background: street` (the fallback), `hold-rail` → `none`, `chair: seat` → `stool`;
-six upgrades recorded (I `R05`). After G9 the Reel card shows "Upgrades ready" and one click switches to the real coach.
+six upgrades recorded (I `R05`). After G9 the Story card shows "Review pack changes" and one click switches to the real coach.
 
 ### S4 New characters invented for the reel (office friends playing Uno)
 
@@ -1757,7 +1769,7 @@ locations/mars_base.yaml with pieces").
 ### S8 The AI cannot make images (text-only)
 
 Same as S6 but the bundle comes from a text-only chat. The `image.prompt` texts are in the pack; slots
-`railway_waiting_room/bg` and `/fg` are **empty** (I `A01`). The Reel card shows `Images · 2 empty`; each slot row has
+`railway_waiting_room/bg` and `/fg` are **empty** (I `A01`). The Story card shows `Images · 2 empty`; each slot row has
 the prompt (Copy), the size and an uploader. Until an image arrives the layer draws its stand-in pieces (after G9) or
 the location falls back to `abandoned-house` (before G9). Uploading later re-renders automatically (fingerprint).
 
@@ -1845,3 +1857,122 @@ original notes follow for history.
 5. Characters drawn from an uploaded reference image are out of scope (parts only). A pack's `ref_note` and any image
    the user gives are design notes for a human or a later engine stage.
 6. `lines` mode cannot express split screens, POV masks, phases or walks beyond `action`; those need `shots` mode.
+
+
+## Stage 0a: items (held, worn, thrown, placed)
+
+One registry, `engine/library/items/<id>.yaml`, holds every object (the 7 legacy held items, the scroll, the 14
+physics bodies and the new items); `tools/export_catalog.py` lists it in `catalog.json` `engine.items` (held, two_hand,
+worn with their attach point, placed, params, aliases, summary) and in CATALOG.md. Importer rules:
+
+| Field | Accepted | Importer |
+|---|---|---|
+| line / cast `held` | a name, `{right, left}`, `{item, hand}`, `{item, state}` (a hand value may be `{item, state}`); catalog `items.two_hand` are carried in both hands | read by `engine/items.resolve_use` (the engine's schema and render read it the same way): an exact id or alias of ANY registry item means that item, so a name of a placed or worn item is never bent to a held one (`bell` is the reception bell, not the `belan`; `mic-stnd` is the mic stand, not the `mic`): dropped, W `R03`, with "'reception-bell' is a placed item, not a held one: put it in the shot's props (`props: [{name: reception-bell}]`, on a piece: add `surface: counter`)". A misspelling → the closer of the nearest held item and the nearest registry item (`chapal` → `slipper`, `tifin` → `tiffin`), F `S04`; unknown → W `R03` dropped |
+| line / cast `wear` | names or `{item, <param>}` of `items.worn` | same reading (`polis-cap` → `police-cap`, never `cap`); one entry per attach point is expected (two hats are both drawn, the engine warns) |
+| shot / line `props` | catalog props, pack props (`props/<id>.yaml`, still first), then registry items | registry items keep `x`, `y`, `scale`, `flip`, `surface`, `at`, `color` |
+| location piece `item` | `params: {item: <registry id>, scale}` | `item` matched like `held` |
+
+Pack props (`props/<id>.yaml`) are read by the registry as items of family `prop` (`held_like` gives their grip);
+their drawing is unchanged.
+
+Item drawing (Stage Props): every new and upgraded item is data (shapes, `when: {state: [...]}`), the tiffin
+included (its closed look is a three-tin carrier with clamp rods and a grip, no code drawer). Keys an item file
+may carry besides `hold`, `box`, `states`, `carry: side` and `strike`: `lift: [<state>...]` (a side-carried item
+held at the chest in those states, the hand beside the head: the open umbrella), `place: {r}` (its size when
+placed: the reception bell reads at phone size), `state_hold: {<state>: [x, y]}` and `state_box: {<state>: [x0, y0,
+x1, y1]}` (a state gripped at another point or with another size: the open book is held at its lower edge, so the
+fist is on the spine, not on the pages; its box is the object the framing keeps in the safe box). Every `box` /
+`state_box` bounds the drawing it names (tests/test_engine_props_fit.py measures the ink): a plain hold reports the
+drawn item (telemetry `objs[].box`) and its grip end as the key action (`key_box`). `two_hand: {read: true}`: a page
+held up to read (the newspaper), its top under the lower lip, the fists at its side edges, the elbows down; its
+whole page is key action. Hand-frame variables in shapes: `hu`, `hx`, `hb`, `hf` and `ha`
+(the shaft's lean, radians; `rotate: {ha: .55}` tilts a canopy with it). The stethoscope's tubes are a light
+stroke over an ink outline, so they read on a dark suit and on a white coat.
+
+## Stage 0b: action clips
+
+One registry, `engine/library/clips/<id>.yaml`, holds every action clip: one-off moves (drink, sneeze, throw a
+chappal), loops (typing, dancing, bicep curls), played gestures (raise-hand, hold-ears) and two-person verbs (slap,
+ruler-hit, push; handshake and hug are the contact actions). `tools/export_catalog.py` lists them in `catalog.json`
+`engine.clips` (rows: id, kind, summary, aliases, item, roles; the `do` and verb keys; the syntax) and in CATALOG.md
+and PASTE_SHORT.md. A reel writes them the engine's way (EPISODE_FORMAT.md, Action clips):
+
+| Field | Accepted | Importer |
+|---|---|---|
+| line / cast `do` (also `clip`, `clips`) | a clip name, `{clip, at, dur, times, speed, sfx}`, `{<clip>: <at>}`, `{<clip>: {at, dur}}` or a list of these | the name by id, alias or nearest match (`drnik` -> `drink`, `chai-peena` -> `drink`, F `S04`; the engine's own `library.nearest`); any gesture name is also accepted (played once); a two-person clip named here is W `R03`, dropped, with "put it in the shot's action list"; unknown: W `R03`, dropped, with the list of clips; `at` / `dur` are v3 times (bare numbers are seconds, W `S07`) |
+| line / shot `action` `{clip: <verb>, who: [a, b]}` | `who: [a, b]` in role order, `roles: {<role>: <who>}`, or `with: <b>` (the speaker is `a`); `at`, `dur`, `speed`, `sfx` | the verb by id, alias or nearest match (`slpa` -> `slap`, `ruler` -> `ruler-hit`, F `S04`); names read as character ids; two different characters are required (W `R03`, dropped) |
+| line / shot `action` `{<clip>: ...}` | a clip name as the action key: `{slap: [a, b], at}`, `{drink: pappu}` | the same reading; a one-person clip becomes that character's cast `do:` (F `S04`; in lines mode the character must be on screen in the line, else W `R03`) |
+
+Clips are generic for every human character (the hand targets are measured on each body); a non-human character
+ignores them (the engine warns). Sound cues of a clip are synthesised on exact frames; `sfx: false` silences them.
+A two-person verb stands its characters at reach (the hitting hand just reaches the partner's cheek or palm) and
+draws the hitter in front of the partner for the whole shot; its hit pose, sound and fx share one frame. Played
+gestures blend in on the acting curve and back to the pose they came from. A clip file's keys (`via`, `overshoot`,
+`item_lift`, `wear.from`, fx `toward` / `back`, elbow rules) are described in EPISODE_FORMAT.md (Action clips); a
+file with a key in the wrong place (`tracks` in a one-person clip, `arms` at the top of a verb, a clip that moves
+nothing) loads with a warning. Pack clip names are read as above, so a new clip is accepted by name, alias or a
+near typo as soon as it is in the registry (`put-on-hedphones` -> `put-on-headphones`, `barbel-press` ->
+`barbell-press`).
+
+## Stage 0d: screens and portraits
+
+One registry, `engine/library/screens/<id>.yaml`, holds every screen (`incoming-call`, `on-call`, `call-ended`,
+`missed-calls`, `notification`, `lock-screen`, `chat`, `payment-done`, `portrait`); `tools/export_catalog.py` lists
+it in `catalog.json` `engine.screens` (ids, params, aliases, where each goes, the contacts form, the automatic phone
+sounds) and in CATALOG.md. A screen file may also carry `example:` (the values the Studio's Props & screens library
+draws its picture with, e.g. `{caller: mummy}`; the importer and the catalog do not read it). A reel writes them the
+engine's way (EPISODE_FORMAT.md, Screens and portraits):
+
+| Field | Accepted | Importer |
+|---|---|---|
+| reel `contacts` | `{<character or name>: <name> \| {hinglish, hindi, english}, _by: {<owner>: {<who>: <name>}}}` | keys read as character ids (an id, or exactly a character's name: `Mummy` -> `mummy`); names kept as written (at most 40 characters); copied to the episode |
+| line / shot `pov` | `{mask: phone, of, style, screen: {screen: <id>, ...}}` | the screen name by id, alias or nearest match (`incomming-call` -> `incoming-call`, F `S04`); param names by nearest match (`answr` -> `answer`, F `S04`; unknown: dropped, W `S03`); an unknown screen is dropped (W `R03`) and the phone stays; `mask: phone` is added when missing |
+| line / cast `held` | `{item: phone, screen: {...}}` | the screen read as above; it shows readable text only in `size: insert` + `focus: {who, part: item}` (the engine warns for a wider size) |
+| line / shot `photo` | `[<who>, ...]` (1-4), `<who>` or `{of: [...], mood}` | written as `bg: {photo: ...}`; names read as character ids |
+| line / shot `tv` | `[<who>]`, `<who>` or a screen `{screen: portrait, of: [...]}` | written as `bg: {tv: ...}`; a list or a name becomes a `portrait` screen |
+
+People named on a screen (`caller`, `with`, `to`, `title`, `from`, `of`, `photo`) become character ids when they are
+characters (an id, or exactly a character's name); anything else stays text ("Boss", "Papa", "Unknown") and never
+adds a guest. Typos are read by nearest match, with an import report item: a picture slot (`photo`, a portrait's
+`of`, a call's `photo`) always means characters, so `principl` -> `principal` (F `R01`), and a name no character is
+near is kept with W `R01` (no face drawn); a name slot (`caller`, `with`, `from`, `title`, a `contacts` key) snaps
+when it is written like an id (lower case, one word: `mumy` -> `mummy`) or like a name (`Riyaa` -> `riya`) 1-2
+edits from a character (1 edit for 4 letters or fewer), F `R01`; text written as a name that is only near an id is
+shown as written with W `R01` (write the id to draw that face). Contact words (`Papa`, `Maa`, `Boss`, `me`, `them`,
+...) and the reel's own `contacts` keys are never read as typos. Characters whose faces a screen shows are added to the episode's `characters` so their rigs load
+(they are not on stage, so they do not count towards the 4 on screen).
+
+## Stage 0c: face marks, back view and the roster check
+
+Two cast keys (EPISODE_FORMAT.md, Face marks and back view) and the catalog that lists every Stage 0 name.
+`tools/export_catalog.py` writes `catalog.json` `engine.marks` (ids, a short description of each, aliases and the
+syntax of `marks` and `back`) and `engine.examples` (one line of YAML per family: held, held with a state, wear,
+place, do, verb, screen, marks, back); CATALOG.md and PASTE_INTO_AI.md list them, PASTE_SHORT.md names every held,
+worn and placed-only item, every clip, screen and mark.
+
+| Field | Accepted | Importer |
+|---|---|---|
+| line / cast `marks` (also `mark`, `face_marks`) | a mark name, `none` (also `off`), `-<mark>`, `{mark, start, end}` or a list of these | each name read the engine's way (`engine/marks.resolve`: id, alias or nearest match at the engine's cutoff, so the importer keeps every mark the renderer would draw: `aansu` -> `tears`, `teers` -> `tears`, `sweet` -> `sweat`, `vien` -> `vein`, `dizzy` -> `stars`, `neend` -> `zzz`, F `S04`; a name the engine does not read falls back to the vocabulary match); a repeated mark is kept once; unknown: W `R03`, dropped, with the list of marks; `start` / `end` kept as written (engine time specs) |
+| line / cast `back` (also `back_view`, `from_behind`, `back_to_camera`) | `true` / `yes` | written as `back: true`; false or missing: the front view |
+
+Every name a pack may use comes from the engine registries, so a new item, clip, screen or mark is accepted by name,
+alias or a near typo as soon as it is in its registry, and the catalog lists it on the next export. Before a new
+registry entry ships, `tools/roster_check.py` renders it on every body type (normal, saree, kid, old, heavy and the
+Chanakya detail tier) as contact sheets and flags it automatically: an item off the hand or the body, not drawn,
+over the face or cut by the frame; a clip whose elbow or knee jumps, whose limbs stretch, whose face or hands leave
+the frame, whose held item leaves the hand, or whose two faces cover each other; a mark away from the head; a back
+view that moved or left the floor (engine/roster_gate.py; docs/PROPS_AND_ACTIONS.md is the owner-facing list).
+A two-person clip (slap, push, ruler-hit, hug, handshake) is rendered in four sets (home, office, street, gym) with
+the doer on the left and mirrored on the right, as a two-shot and as a `medium` on the doer (the importer's default
+size), and also fails on a partner that is not drawn, a collapsed camera (zoom under 0.5, or under 0.6
+of the same shot without the clip), a figure drawn under 20 % of the frame height, a hit star away from the contact,
+a slap hand off the cheek, or a struck item (a ruler) that misses the palm or runs on past it.
+
+Two-person clips in a pack's two-shot (the importer picks one for any line whose speaker does a clip verb, R23; a
+written `size: medium` is drawn as the pair's two-shot too, so the partner is always seen):
+the pair stands on one ground line (an explicit `position:` no longer puts a short partner's feet further back), and
+a set drawn no wider than the frame (an unknown location's fallback) never makes the camera pull back past 90 % of
+the subject framing: the picture slides toward the set as far as the faces' safe box allows and the edge shows
+instead of two tiny figures on an empty floor. A slap's hand lands on the cheek with the star on the contact (fx part
+`cheek`); a ruler's tip crosses the palm (arm key `strike`), whatever the teacher's and student's heights.
+

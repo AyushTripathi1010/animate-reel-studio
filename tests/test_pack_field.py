@@ -165,6 +165,20 @@ def test_held_item_with_a_two_hand_gesture_is_flagged(real_root):
     assert "both hands" in rep["fix_request"]
 
 
+def test_hand_map_items_with_gestures_are_flagged(real_root):
+    """Stage 0a: the same rule for `held: {right: .., left: ..}` (engine rig.held_hidden): a two-hand gesture hides
+    both items, a one-hand gesture with both hands full hides one; one item + a one-hand gesture is fine."""
+    lines = ("  - {speaker: bunty, text: \"Bhai yeh dekh!\", emotion: shocked, held: {right: botle, left: phone}, "
+             "gesture: namaste, with: [pappu]}\n"
+             "  - {speaker: pappu, text: \"Arre wah!\", emotion: happy, held: {right: bottle, left: phone}, "
+             "gesture: facepalm}\n"
+             "  - {speaker: pappu, text: \"Theek hai!\", emotion: happy, held: {left: phone}, gesture: facepalm}\n")
+    rep = pack_v3.submit_text(_mini(lines))
+    w = [i["msg"] for i in rep["items"] if i["code"] == "R03" and "drawn" in i["msg"]]
+    assert len(w) == 2, w
+    assert "namaste" in w[0] and "'bottle' and 'phone'" in w[0] and "needs a free hand" in w[1]
+
+
 def test_target_length_warning_and_tolerance(real_root):
     """Field test B, unclear point 4: the estimate is checked against target_seconds (+- 25 %)."""
     lines = ("  - {speaker: bunty, text: \"Bhai paper leak ho gaya, sach mein, maine khud dekha!\", "

@@ -69,7 +69,7 @@ settings = Settings()
 
 # Bumped whenever the UI needs routes or fields an older API does not have: the UI compares it with
 # GET /api/health and asks for a restart instead of breaking (the UI hot-reloads, the API does not).
-API_VERSION = 4
+API_VERSION = 5   # 5: the Props & screens library (app/api/library_api.py)
 
 HOST = "127.0.0.1"
 PORT = 8765

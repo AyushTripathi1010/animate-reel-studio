@@ -1,4 +1,5 @@
-"""Card 2: Voices. One row per cast member (speakers, in shots, added): voice picker, lock, + Character, Lock all."""
+"""Card 2: Cast & voices. One row per cast member (speakers, in shots, added): voice picker, Voice options,
+Lock voice; then Add character and Lock all voices."""
 from __future__ import annotations
 
 import base64
@@ -89,6 +90,21 @@ def status_of(c: dict, job: dict | None) -> tuple[str, str]:
     return "open", "Unlocked"
 
 
+def missing_style_tip(style: str, locked: bool) -> str:
+    """What a 'no loud' / 'no whisper' pill means and the real way to add that voice (a locked row has no Voice
+    options button, so it says Unlock voice first)."""
+    how = ("Generate (or Upload) with style loud" if style == "loud" else
+           "Whisper from normal (or Generate / Upload with style whisper)")
+    pre = "press Unlock voice, then Voice options > " if locked else "Voice options > "
+    return (f"This reel has {style} lines but no {style} voice yet, so the normal voice says them (fine to keep). "
+            f"To add one: {pre}{how}.")
+
+
+def missing_styles(c: dict) -> list[str]:
+    have = styles_of(c)
+    return [x for x in needed_styles(c) if x != "normal" and not have.get(x)] if c.get("has_voice") else []
+
+
 def style_marks(c: dict) -> str:
     have, need = styles_of(c), needed_styles(c)
     if not c.get("has_voice"):  # "No voice" says it already
@@ -100,7 +116,8 @@ def style_marks(c: dict) -> str:
         if have.get(s):
             spans.append(f'<span class="on">{s}</span>')
         elif s in need:
-            spans.append(f'<span class="miss" title="Uses the normal voice">{s}?</span>')
+            spans.append(f'<span class="miss" title="{flow.esc(missing_style_tip(s, bool(c.get("locked"))))}">'
+                         f'no {s}</span>')
     return f'<div class="vs">{"".join(spans)}</div>'
 
 
@@ -216,7 +233,8 @@ def row(ep: str, c: dict, i: int, jobs: dict, P: dict, lib: dict):
                 if play:
                     st.html(play, width="content")
                 st.html(f'<div class="st {status}"><i></i>{flow.esc(label)}</div>', width="content")
-                if st.button("Unlock", key=f"cast_unlock_{cid}", type="tertiary"):
+                if st.button("Unlock voice", key=f"cast_unlock_{cid}", type="tertiary",
+                             help="Change this voice again. Asks first: other reels may need their lines redone."):
                     dialogs.open_dialog("unlock_confirm", ep=ep, cid=cid)
                     st.rerun(scope="app")
             else:
@@ -224,19 +242,23 @@ def row(ep: str, c: dict, i: int, jobs: dict, P: dict, lib: dict):
                 k = f"cast_v_{cid}"
                 if st.session_state.get(k) not in opts:
                     st.session_state[k] = opts[0]
-                st.selectbox("Voice", opts, key=k, format_func=lambda o: labels.get(o, o),
+                st.selectbox(f"Voice for {name}", opts, key=k, format_func=lambda o: labels.get(o, o),
                              label_visibility="collapsed", on_change=_pick, args=(ep, c, opts),
-                             disabled=status == "busy")
+                             disabled=status == "busy",
+                             help="Pick a starred voice here, or Browse library for all of them")
                 if play:
                     st.html(play, width="content")
                 if status == "busy":
                     st.html(f'<div class="st busy"><i></i>{flow.esc(label)}</div>', width="content")
-                if st.button("", key=f"vchange_{cid}", icon=":material/tune:", type="tertiary", help="Voice"):
+                if st.button("Voice options", key=f"vchange_{cid}", icon=":material/tune:", type="tertiary",
+                             help="Browse, generate, upload or tweak this voice, make a whisper voice, pick the "
+                                  "engine"):
                     dialogs.open_dialog("voice", ep=ep, cid=cid)
                     st.rerun(scope="app")  # the row lives in a fragment; dialogs open at the end of a full run
                 if c.get("has_voice"):
-                    st.button("Lock for all reels", key=f"cast_lock_{cid}", icon=":material/lock:",
-                              on_click=_lock, args=(cid,), disabled=status == "busy")
+                    st.button("Lock voice", key=f"cast_lock_{cid}", icon=":material/lock:",
+                              on_click=_lock, args=(cid,), disabled=status == "busy",
+                              help=f"Keep this voice for {name} in every reel")
 
 
 def conflicts(chars: list[dict]) -> list[tuple[str, str]]:
@@ -263,7 +285,7 @@ def render(P: dict, ep, state: str, nxt, prev):
     cast = flow.sec(P, "cast")
     chars = [c for c in cast.get("chars") or [] if isinstance(c, dict) and c.get("id")]
     if state == "locked":
-        flow.locked_row("cast", f"{len(chars)} characters" if chars else "")
+        flow.locked_row("cast", f"{len(chars)} characters" if chars else "", P=P)
         return
     if not flow.is_open("cast", state, nxt):
         flow.done_row("cast", summary(chars, cast), nxt)
@@ -298,22 +320,34 @@ def render(P: dict, ep, state: str, nxt, prev):
             row_ = flow.head("cast", "running" if busy and state != "done" else state, sub, nxt)
             with row_:
                 flow.close_button("cast")
+            flow.hint("cast", flow.step_hint("cast", state, False))
             if not chars:
-                flow.muted("No characters")
+                flow.muted("No characters yet: add one below, or write lines in step 1.")
             with st.container(key="rs_tiles", gap="small"):
                 for j, c in enumerate(chars):
                     with flow.guard(c.get("name") or c["id"]):
                         row(ep, c, j, js, P, lib)
+            for c in chars:
+                for sty in missing_styles(c):
+                    flow.muted(f"{c.get('name') or c['id']} · no {sty}: " + missing_style_tip(sty, bool(c.get("locked"))))
             for kind, text in probs:
                 flow.err(text) if kind == "err" else flow.warn_line(text)
             with st.container(horizontal=True, vertical_alignment="center", gap="small"):
-                if st.button("Character", key="cast_add", icon=":material/person_add:", type="tertiary"):
+                if st.button("Add character", key="cast_add", icon=":material/person_add:", type="tertiary",
+                             help="Put another character from the library into this reel"):
                     dom = flow.sec(P, "episode").get("domain")
                     dialogs.open_dialog("roster", ep=ep, tag=dom)
                     st.rerun(scope="app")
                 st.space("stretch")
-                if unlocked:
-                    if st.button("Fix shared voice" if shared else "Lock all voices", type="primary",
+                if unlocked or missing:   # the button stays visible (disabled) and says what is missing
+                    why = (f"{', '.join(c.get('name') or c['id'] for c in missing)} still need"
+                           f"{'s' if len(missing) == 1 else ''} a voice: pick one on "
+                           f"{'its' if len(missing) == 1 else 'their'} row" if missing else
+                           "Two speakers share one voice: pick another voice for one of them" if shared else
+                           "Lock every voice of this reel and turn Autopilot on")
+                    if missing or shared:
+                        flow.muted(why)
+                    if st.button("Lock all voices", type="primary", help=why,
                                  icon=":material/lock:", key="lock_all", disabled=bool(missing) or shared):
                         lock_all(ep)
                         st.rerun(scope="app")

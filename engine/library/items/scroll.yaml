@@ -1,0 +1,7 @@
+id: scroll
+aliases: [palm-leaf, manuscript]
+family: held
+summary: a rolled scroll (closed); with cast `scroll:` it opens and shows its text (engine/scroll.py)
+sort: 80
+hold: [0, -.35]
+draw: {code: scroll}

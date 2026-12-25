@@ -21,6 +21,9 @@ characters entering or leaving the frame are not clamped while they move.
 import math
 
 from . import W, H, rig, flat, bg2, walk as walk_mod, eyeline, contact, acting
+from . import items as items_mod
+from . import marks as _marks
+from . import compat as _compat
 from .anim import val, tsec, is_anim
 from .shots import LOOKS
 
@@ -414,6 +417,15 @@ def place_cast(cast, shot, view, R, t, d, bgname=None, bgp=None, allowed=None, w
             ht = max(-1.0, min(1.0, float(val(entry["facing"], t, d))))
             f = max(-1.0, min(1.0, float(val(entry["facing"], max(0.0, t - eyeline.BODY_LEAD), d))))
             st["turn"] = None
+        if entry.get("back") is True and st["C"]["kind"] == "human":
+            # Stage 0c: a back view on any shot (cast `back: true`): drawn from behind (rig.draw_back), no face, the
+            # body square to the camera unless `facing:` turns it
+            st["back"] = st["back_cast"] = True
+            if "facing" not in entry:
+                f, ht = 0.0, 0.0
+                st["turn"] = None
+        if entry.get("marks") is not None:
+            st["marks_on"] = _marks.at(entry["marks"], t, d)     # Stage 0c face-mark switch (engine/marks.py)
         st["f"], st["ht"] = f, ht
         if "gesture_side" not in entry and res[1] and st.get("gesture") in AIM_GESTURES:
             # a gesture aimed at someone (a point, a wave) is made with the arm on the side the body faces: towards
@@ -450,10 +462,13 @@ def place_cast(cast, shot, view, R, t, d, bgname=None, bgp=None, allowed=None, w
         st["face"] = (st["x"], st["y"])
         st["s"] = 80 * k / 175          # legacy-equivalent scale for props anchored to a character (`of:`)
     hold_up = bool(R.get("v2")) and shot.get("size") == "medium"
+    tight = bool(R.get("v2")) and shot.get("size") == "close-up" and _compat.modern(R)   # Stage 0 (engine_rev 2)
     for st in out:
         st["type_gesture"] = tg
         if hold_up:
             st["hold_up"] = True
+        if tight:
+            st["tight"] = True               # a close-up: a held item beside the chin, a raised one at the ear
     # reach clearance first on the plain poses: the contact verbs build their before / after poses (where a hand
     # comes from and goes back to) from cleared poses, so an action never starts from a hand on the partner
     _reach_clearance(out)
@@ -637,7 +652,7 @@ def _clearance_lines(hum):
     two neighbours' reaches overlap, the gap between their bodies is split in proportion to the reaches (continuous
     with the no-overlap case, where the line is the neighbour's arm)."""
     res = {}
-    body, reach = {}, {}
+    body, reach, reach_v, shx = {}, {}, {}, {}
     for o in hum:
         af = o.get("act_from")
         if af and not 0.0 <= af["w"] <= 1.0:
@@ -656,7 +671,18 @@ def _clearance_lines(hum):
         b1 = max(a[2], max(sx) + w)
         ax = [p_[0] for s_ in "RL" for p_ in (J["elbow"][s_], J["hand"][s_])]
         body[id(o)] = (x + b0 * ko, x + b1 * ko)
+        shx[id(o)] = (min(sx), max(sx))
         reach[id(o)] = (max(0.0, b0 - (min(ax) - w)) * ko, max(0.0, (max(ax) + w) - b1) * ko)
+        ck = o.get("clip_kw") or {}
+        if o.get("_verb_with") and ck.get("arms"):
+            # G15: towards a two-person clip's partner the reach is the arms' own (the clip's arms left out,
+            # continuous at the clip's ends): a slap's fast wind-up does not sweep the partner's clearance line
+            # over its elbow in one frame (the elbow tucked in and out while the hand stood still)
+            o2 = dict(o, clip_kw={k_: v_ for k_, v_ in ck.items() if k_ not in ("arms", "own", "item_w", "item_lift")})
+            o2.pop("_posed", None)
+            pose2, J2 = posed(o2)
+            ax2 = [p_[0] for s_ in "RL" for p_ in (J2["elbow"][s_], J2["hand"][s_])]
+            reach_v[id(o)] = (max(0.0, b0 - (min(ax2) - w)) * ko, max(0.0, (max(ax2) + w) - b1) * ko)
     for st in hum:
         k = st["k"]
         x0, g0 = st["root"]
@@ -679,14 +705,23 @@ def _clearance_lines(hum):
             sg = 1 if dx > 0 else -1
             mine = body[id(st)][1 if sg > 0 else 0]                 # my body edge towards them
             theirs = body[id(o)][0 if sg > 0 else 1]                # their body edge towards me
-            ex_m = reach[id(st)][1 if sg > 0 else 0]
-            ex_t = reach[id(o)][0 if sg > 0 else 1]
+            pair = o["who"] in (st.get("_verb_with") or ())
+            ex_m = (reach_v if pair and id(st) in reach_v else reach)[id(st)][1 if sg > 0 else 0]
+            ex_t = (reach_v if pair and id(o) in reach_v else reach)[id(o)][0 if sg > 0 else 1]
             gap = sg * (theirs - mine)
             if ex_m + ex_t <= gap or ex_m + ex_t < 1e-6:
                 near = theirs - sg * ex_t                           # their arm (or body) edge
             else:
                 near = mine + sg * max(0.0, gap) * ex_m / (ex_m + ex_t)    # the overlap split by reach
-            clear.setdefault(sg, []).append((near - x0) / k - sg * CLEAR_GAP * C["hand_r"])
+            v = (near - x0) / k - sg * CLEAR_GAP * C["hand_r"]
+            if pair:
+                # G15: a two-person clip's partner reaches into this character's space on purpose (a slap's hand on
+                # the cheek): the line towards it is never passed as an overlap (rig._clear_elbows passes a line
+                # inside the shoulder): it stops at the shoulder, so the near elbow stays tucked at the side while
+                # the partner's arm or a turn moves the line across it (no elbow out-tucked-out flip)
+                edge = shx[id(st)][1 if sg > 0 else 0]
+                v = edge + sg * max(sg * (v - edge), 1e-3)
+            clear.setdefault(sg, []).append(v)
         if clear:
             # nearest first; the rig skips a line it cannot clear (someone overlapping) and stops at the next
             res[id(st)] = {s_: tuple(round(v, 3) for v in sorted(vs, key=lambda v: s_ * v))
@@ -881,6 +916,15 @@ def draw_order(cast):
         return s["root"][1] - (s.get("eoff") or (0.0, 0.0))[1]
     order = sorted(cast, key=lambda s: (s["z"], feet(s)))
     for st in [s for s in order if s.get("C") is not None and s["C"]["kind"] == "human"]:
+        over = st.get("_reach_over")
+        if over:
+            # Stage 0b: a two-person clip whose hand lands on the partner (a slap, a ruler on the palm, a push) is
+            # drawn in front of that partner for the whole shot, so the contact is seen (no order swap mid-shot)
+            i = order.index(st)
+            js = [j for j in range(i + 1, len(order)) if order[j]["who"] in over and order[j]["z"] == st["z"]]
+            if js:
+                order.insert(max(js), order.pop(i))
+            continue
         g = _pose_kw(st)["gesture"]
         if g not in REACH_GESTURES:
             continue
@@ -961,10 +1005,12 @@ def _pose_kw(st):
     if gesture is None and st.get("type_gesture") and st["C"]["kind"] == "human":
         gesture = st["type_gesture"]         # the shot type's natural pose (phone-screen: on the phone)
     item = st.get("held_item")
-    if item and (not given or gesture in (None, "none")):
+    if item and (not given or gesture in (None, "none")) and items_mod.carry_side(item):
+        gesture = "none"                     # a suitcase hangs from the lowered arm (engine/items.py `carry: side`)
+    elif item and (not given or gesture in (None, "none")):
         gesture = "hold"                     # holding something at the chest, fingers over it (an explicit
                                              # `gesture: none` must not drop the object: it would vanish)
-    if gesture == "hold" and st.get("hold_up") and rig.hold_up_ok(item):
+    if gesture == "hold" and st.get("hold_up") and rig.hold_up_ok(item, (st.get("item_params") or {}).get(item)):
         gesture = "hold-up"                  # G14: a medium shot shows a small held object at the upper chest (a
                                              # tall one, a report card, would cover the mouth: it stays at "hold")
     if st.get("act_gesture") is not None:
@@ -974,6 +1020,18 @@ def _pose_kw(st):
               clear=st.get("clear"))
     if st.get("hand_to"):
         kw["hand_to"] = st["hand_to"]
+        if st.get("_handoff"):
+            kw["own_to"] = True              # Stage 0b clip-syntax contact verb: hand off from the drawn own arm
+    if st.get("held_sides") and st["C"]["kind"] == "human":
+        kw["held"] = dict(st["held_sides"])  # one item per hand: {R: cup, L: phone} (engine/items.py)
+    if st.get("worn") and st["C"]["kind"] == "human":
+        kw["worn"] = st["worn"]              # per-shot worn items (cast `wear:`)
+    if st.get("item_params") and st["C"]["kind"] == "human":
+        kw["item_params"] = st["item_params"]
+    if st.get("tight") and st["C"]["kind"] == "human" and (item or st.get("held_sides")):
+        kw["tight"] = True
+    if st.get("hold_up") and (item or st.get("held_sides")) and st["C"]["kind"] == "human":
+        kw["carry_up"] = True                # G14 medium: an item in the free hand is carried at the chest  # per-use held item state / colours (`held: {item: book, state: open}`)
     if st.get("ext_grip"):
         kw["ext_grip"] = st["ext_grip"]
     if st.get("act_sit"):
@@ -992,6 +1050,8 @@ def _pose_kw(st):
         kw["face_add"] = st["face_add"]
     if st.get("listen"):
         kw["listen"] = True
+    if st.get("marks_on") and not st.get("back"):
+        kw["marks"] = st["marks_on"]         # Stage 0c: comic marks switched on / off by the cast entry
     if st.get("vis") is not None:
         kw["vis"] = st["vis"]                # S11 lip sync: the frame's mouth shape from the audio
         if st.get("fine"):
@@ -1013,6 +1073,8 @@ def _pose_kw(st):
         kw["lotus"] = True                   # G15: seated cross-legged on the ground
     if st.get("gt") is not None:
         kw["gt"] = st["gt"]
+    if st.get("clip_kw") and st["C"]["kind"] == "human":
+        kw["clip"] = st["clip_kw"]           # Stage 0b action clips (engine/clips.py)
     af = st.get("act_from")
     if af:
         ka = _pose_kw(dict(st, mood=af["mood"], gesture=af["gesture"] or "none", gesture_given=af["given"],
@@ -1023,6 +1085,13 @@ def _pose_kw(st):
             kw["act"]["keep_arms"] = True
         elif af.get("arm_cap"):             # B2 hook preroll into an authored gesture: the arm overshoot is capped
             kw["act"]["arm_cap"] = af["arm_cap"]
+    gp = (st.get("clip_kw") or {}).get("gesture") if st["C"]["kind"] == "human" else None
+    if gp and not kw.get("act") and gp[0] != kw.get("gesture"):
+        # Stage 0b: a gesture played with `do:` rides the acting blend (the arms swing round their joints from the
+        # current gesture to it and back: anticipation, overshoot, settle), as a mood key's gesture change does
+        kw["act"] = dict(mood=kw["mood"], gesture=kw["gesture"], emo=kw.get("emo"), w=gp[1])
+        kw["gesture"] = gp[0]
+        kw["clip"] = {k_: v_ for k_, v_ in kw["clip"].items() if k_ != "gesture"}
     for k in ("crouch", "weight", "stance_crouch"):
         if st.get(k) is not None:
             kw[k] = st[k]
@@ -1049,8 +1118,9 @@ def posed(st):
            st.get("stance_crouch"), repr(sorted(wp.items())) if wp else None,
            tuple(sorted(st["clear"].items())) if st.get("clear") else None,
            repr((st.get("hand_to"), st.get("ext_grip"), st.get("act_gesture"),
-                 sorted((st.get("act_sit") or {}).items()), st.get("lean_add"), st.get("grips"))),
-           st.get("_acting_key"))
+                 sorted((st.get("act_sit") or {}).items()), st.get("lean_add"), st.get("grips"),
+                 st.get("held_sides"), st.get("worn"), st.get("_handoff"))),
+           st.get("_acting_key"), repr(st.get("clip_kw")) if st.get("clip_kw") else None, st.get("marks_on"))
     hit = st.get("_posed")
     if hit is not None and hit[0] == key:
         return hit[1], hit[2]
@@ -1058,6 +1128,8 @@ def posed(st):
     pose = rig.make_pose(C, **_pose_kw(st))
     if st.get("back"):
         pose["back"] = True             # over-the-shoulder foreground (framing.as_back), kept across re-poses
+        if st.get("back_cast"):
+            pose["back_cast"] = True    # Stage 0c: a cast `back: true` (the detail tier draws its own back view)
     J = rig.solve(C, pose) if C["kind"] == "human" else None
     st["_posed"] = (key, pose, J)
     return pose, J
@@ -1082,15 +1154,19 @@ def anchors_for(st):
           "head": tp(r["head"]), "crown": ground + r["crown"] * k,
           "joints": {n: [tp(p) for p in v] for n, v in r["joints"].items()},
           "bones": {n: v * k for n, v in r["bones"].items()}}
-    for key in ("arm_fs", "arm_fs_u", "leg_fs", "scroll", "band_k"):   # G15: foreshortened limbs, the open scroll,
+    for key in ("arm_fs", "arm_fs_u", "leg_fs", "scroll", "band_k", "band_k_cu"):   # G15: foreshortened limbs, the open scroll,
         # face-band scale
         if r.get(key):
             rr[key] = r[key]
     out = {"face": tr(a["face"]), "body": tr(a["body"]), "hands": [tr(b) for b in a["hands"]],
            "feet": [tr(b) for b in a["feet"]], "held": [(n, tr(b)) for n, b in a["held"]],
            "gesture": pose.get("gesture", "none"), "rig": rr}
+    if a.get("held_key"):
+        out["held_key"] = {i: tr(b) for i, b in a["held_key"].items()}   # a hanging item's grip end (key action)
     if a.get("page_text"):
         out["page_text"] = tr(a["page_text"])       # G15: an open page's written area (key action)
+    if a.get("phone_screen"):
+        out["phone_screen"] = tr(a["phone_screen"])   # Stage 0d: a phone held screen-out (its body, bezel included)
     return out
 
 

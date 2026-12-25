@@ -1,0 +1,28 @@
+id: payment-done
+aliases: [payment, pay, paid, payment-success, payment-failed, upi, money-sent, transfer]
+summary: a payment screen (generic, no app brand) - a big tick that draws on (or a red cross), the amount in rupees, who it went to, a reference line
+sort: 80
+hosts: [pov, held]
+background: f3f6f4
+params:
+  amount: {type: number, required: true}
+  to: {type: name, summary: "a cast id or a name"}
+  status: {type: choice, default: ok, choices: [ok, fail]}
+  at: {type: time, default: 0.1}
+  ref: {type: text, default: "Ref 4821 0937"}
+draw:
+  - {rect: [0, 0, 360, H], fill: f3f6f4}
+  - {statusbar: dark}
+  - {tick: [180, 146, 60], ok: param:status, at: param:at, hosts: pov}
+  - {text: "₹{amount|inr}", box: [20, 226, 320, 72], size: 60, min: 36, bold: true, color: 1c1c22, hosts: pov}
+  - {text: {hinglish: "Paid to {to}", english: "Paid to {to}", hindi: "{to} को भेजे गए"}, box: [16, 300, 328, 72], size: 30, min: 26, lines: 2, color: 2c6e49, if: {status: ok, to: true}, hosts: pov}
+  - {text: {hinglish: "Payment successful", english: "Payment successful", hindi: "भुगतान सफल"}, box: [16, 300, 328, 72], size: 30, min: 26, color: 2c6e49, if: {status: ok, to: false}, hosts: pov}
+  - {text: {hinglish: "Payment failed", english: "Payment failed", hindi: "भुगतान विफल"}, box: [16, 300, 328, 72], size: 30, min: 26, bold: true, color: c0392b, if: {status: fail}, hosts: pov}
+  - {text: param:ref, box: [20, 380, 320, 36], size: 26, color: 6b7280, hosts: pov}
+  - {tick: [180, 130, 80], ok: param:status, at: param:at, hosts: held}
+  - {text: "₹{amount|inr}", box: [10, 240, 340, 110], size: 96, min: 68, bold: true, color: 1c1c22, hosts: held}
+sound:
+  - {tag: pay-ok, at: param:at, if: {status: ok}}
+  - {tag: pay-fail, at: param:at, if: {status: fail}}
+# the values the Studio's Props & screens library draws this screen with (engine/library_view.py)
+example: {amount: 500, to: Chaiwala}

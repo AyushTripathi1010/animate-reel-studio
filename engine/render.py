@@ -95,13 +95,20 @@ def prepare(episode, root=ROOT, fps=None, resolution=None):
     if spec.v2:
         from . import rig
         R["v2"] = True
+        from . import compat
+        R["rev"] = compat.rev(ep)           # older reels keep the framing / holding rules they were made with
+        compat.use(R)
         from . import scroll as scroll_mod
+        from . import items as items_mod
+        items_mod.resolve_episode(ep, compat.modern(R))       # Stage 0a: per-hand held items, `wear:` (ids by alias / nearest match)
+        from . import clips as clips_mod
+        clips_mod.resolve_episode(ep, spec.fps)       # Stage 0b: `do:` clip names, verb clips, clip fx / thrown items
         scroll_mod.resolve_episode(ep)      # G15: scroll text for the episode language
         from . import hook
         hook.prepare(R)             # B2 (craft_version 2): cold open, shot-1 hook defaults, the hook card
         from . import loop_end
         R["loop"] = loop_end.apply(ep, preset)  # S7 (craft_version 2): a loop's last shot takes shot 1's set-up
-        R["loc_warnings"] = resolve_locations(ep, preset)
+        R["loc_warnings"] = resolve_locations(ep, preset, compat.modern(R))
         R["rigs"] = {cid: rig.build(d) for cid, d in chars.items()}
         from . import cutplan
         cutplan.mark_reveals(R)     # B1 (craft_version 2, cut planner on): scrolls reveal whole written lines
@@ -110,7 +117,7 @@ def prepare(episode, root=ROOT, fps=None, resolution=None):
     return R
 
 
-def resolve_locations(ep, preset):
+def resolve_locations(ep, preset, modern=True):
     """G9 (format 2): every shot / phase / pane background is a legacy background or a YAML location; an unknown
     id is replaced by the preset's default location (else `plain`) and a pack prop held item by its `held_like`
     catalog item. -> warnings (telemetry header `locations.warnings`, direction check `locations`)."""
@@ -130,7 +137,8 @@ def resolve_locations(ep, preset):
     def fix_cast(where, cast):
         for e in cast or []:
             h = e.get("held") if isinstance(e, dict) else None
-            if isinstance(h, str) and h not in schema.HELD_ITEMS:
+            # engine_rev 1 (engine/compat.py): only the old held items are drawn (a held scroll was dropped then)
+            if isinstance(h, str) and h not in schema.HELD_ITEMS and (h not in schema.V2_HELD_ITEMS or not modern):
                 pd = locations.prop_def(h)
                 if pd is not None and pd.get("held_like") in schema.HELD_ITEMS:
                     e["held"] = pd["held_like"]
@@ -393,7 +401,7 @@ def build_audio(R, audio_dir, censor, tmp, levels=True):
     if R.get("v2"):                          # contact actions (engine/contact.py): tap, pats, plop, creak
         from . import contact
         for i, s in enumerate(shots):
-            for at, _name, rec, g in contact.sfx_events(s, durs[i], preset):
+            for at, _name, rec, g in contact.sfx_events(s, durs[i], preset, fps):
                 mix.put(audio.synth(rec, R["bases"]), starts[i] + at, g)
 
     def muted(t):
@@ -451,6 +459,8 @@ def draw_full_frame(surf, R, si, t, d, m, frame_no, tel=None):
 
 
 def _draw_full_frame(surf, R, si, t, d, m, frame_no, tel=None):
+    from . import compat
+    compat.use(R)                       # the rig / item drawing follows this reel's engine revision
     c = cairo.Context(surf)
     k = surf.get_width() / W
     if k != 1.0:
@@ -458,11 +468,14 @@ def _draw_full_frame(surf, R, si, t, d, m, frame_no, tel=None):
     if tel is not None:
         tel["_scale"], tel["_size"] = k, (surf.get_width(), surf.get_height())
     shot = R["shots"][si]
-    view = shots_mod.draw_shot(c, R, si, t, d, m, tel)
     ts, ds = t, d
     if shot.get("_seg"):          # B1 cut planner (craft_version 2): a piece runs on its original shot's clock
         from . import cutplan
         ts, ds = cutplan.scene_time(shot, t, d)
+    if R.get("v2"):
+        from . import screens
+        screens.frame(R, si, ts, ds)        # Stage 0d: phone / TV / photo screens read this frame's (shot) clock and cast
+    view = shots_mod.draw_shot(c, R, si, t, d, m, tel)
     if R.get("v2"):
         from . import framing
         framing.post_frame(surf, R, si, ts, ds)      # S5: keystone of low/high-angle shots

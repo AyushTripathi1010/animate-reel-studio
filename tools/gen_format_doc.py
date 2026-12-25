@@ -11,6 +11,7 @@ Generated blocks (between `<!-- NAME:BEGIN ... -->` and `<!-- NAME:END -->`):
     SCHEMA    every key the engine reads, set by set
     OPTIONS   every allowed value (format 1 and format 2)
     SHOTLIST  the example episode as shot-list text (skill §14)
+    CLIPS     the action clips (engine/library/clips: one-person moves and loops, two-person verbs)
     EXAMPLE   the complete example episode (samples/v2_college_comedy.yaml)
 """
 import sys
@@ -24,6 +25,10 @@ import yaml  # noqa: E402
 from engine import (camera, contact, direction_check, framing, fx, inserts, physics, presets, rig,  # noqa: E402
                     schema, shotlist, sound)
 from engine import locations as locations_mod  # noqa: E402
+from engine import items as items_mod  # noqa: E402
+from engine import screens as screens_mod  # noqa: E402
+from engine import clips as clips_mod  # noqa: E402
+from engine import marks as marks_mod  # noqa: E402
 
 DOC = ROOT / "EPISODE_FORMAT.md"
 EXAMPLE = ROOT / "samples" / "v2_college_comedy.yaml"
@@ -71,7 +76,8 @@ def v2_options():
         ("Moods (`cast[].mood`, format 2; `grin`, `shock`, `thinking`, `shy` are aliases)",
          list(rig.EXPR) + list(rig.MOOD_ALIAS)),
         ("Gestures (`cast[].gesture`, format 2)", list(rig.GESTURES)),
-        ("Two-hand gestures (they hide a `held` item)", sorted(contact.TWO_HANDED)),
+        ("Two-hand gestures (no `held` item is drawn while they play; `texting` and `hold` show one item)",
+         list(rig.HIDE_HELD)),
         ("Shot sizes (`size:`, format 2)", framing.SIZES),
         ("Camera angles (`angle:`, format 2)", framing.ANGLES),
         ("Focus parts (`focus: {who, part}`)", framing.PARTS),
@@ -82,8 +88,34 @@ def v2_options():
         ("Locations (`location:` / `background:`, format 2; locations/<id>.yaml)",
          list(locations_mod.list_locations(ROOT))),
         ("Key light (`light:`)", list(locations_mod.LIGHT_DIRS)),
-        ("Held items (`cast[].held`; `scroll` takes a mapping {item: scroll, text: ...})",
-         list(contact.ITEM_NAMES) + list(schema.V2_HELD_ITEMS)),
+        ("Held items (`cast[].held`: a name, `{right: <item>, left: <item>}` for one item per hand, or "
+         "`{item, hand}`; `scroll` takes a mapping {item: scroll, text: ...}; items carried in both hands: "
+         + ", ".join(items_mod.two_hand_ids()) + ")",
+         list(dict.fromkeys(list(contact.ITEM_NAMES) + list(schema.V2_HELD_ITEMS)))),
+        ("Worn items (`cast[].wear`, format 2: a list of names or {item, <param>: value}; `watch` takes "
+         "`hand: right`)", [f"{i} ({items_mod.get(i)['attach']})" for i in items_mod.worn_ids()]),
+        ("Item states (`state:` in a held / wear / place mapping, `held: {item: book, state: open}`; the first "
+         "one is the look in a hand when none is given)",
+         [f"{i}: {' | '.join(items_mod.get(i)['states'])}" for i in items_mod.ids() if items_mod.get(i)["states"]]),
+        ("Items carried at the side (`carry: side`: held with no gesture or with `hold` / `texting`, the arm "
+         "hangs down; a state under `lift:` is held at the chest beside the head instead)",
+         [i + (f" (lift: {', '.join(items_mod.get(i)['lift'])})" if items_mod.get(i).get("lift") else "")
+          for i in items_mod.ids() if items_mod.carry_side(i)]),
+        ("Items raised to hit (`strike: true`: `gesture: fist` raises it in its own hand beside the head)",
+         [i for i in items_mod.ids() if items_mod.strikes(i)]),
+        ("Surfaces per location (`props: [{name, surface: <name>}]`; a piece name, or its kind)",
+         [f"{lid}: {', '.join(n for n, _k, _x in locations_mod.surfaces_of(locations_mod.get(lid)))}"
+          for lid in locations_mod.list_locations(ROOT)
+          if locations_mod.get(lid) and locations_mod.surfaces_of(locations_mod.get(lid))]),
+        ("Placed items (`props: [{name, surface: <piece name>, at: -1..1}]`, `{name, x, y, scale}`, shot "
+         "`bg: {place: [...]}`, location `place:` or the `item` piece; any registry item)", list(items_mod.ids())),
+        ("Screens (`pov: {mask: phone, screen: {screen: <id>, ...}}`, `held: {item: phone, screen: ...}`, "
+         "`bg: {tv: ...}`, `bg: {photo: [ids]}`; params, * = required)",
+         [f"{r['id']} ({', '.join(k + ('*' if 'required' in v else '') for k, v in r['params'].items())})"
+          for r in screens_mod.catalog_rows()]),
+        ("Face marks (`cast[].marks`, format 2: any mark on any mood, `none` / `-<mark>` turn the mood's own off, "
+         "`{mark, start, end}` for a time window; aliases such as aansu, dizzy, neend are read as the nearest mark)",
+         [f"{m} ({marks_mod.SUMMARY[m]})" for m in marks_mod.MARKS]),
         ("Scroll keys (`cast[].scroll`: an open scroll in both hands; text: a line, a list or "
          "{hindi: [...], english: [...]})", sorted(schema.SCROLL_KEYS)),
         ("Body poses (`cast[].pose`, format 2)", list(schema.CAST_POSES)),
@@ -267,9 +299,21 @@ def example_block():
     return "```yaml\n" + text + "\n```"
 
 
+def clips_block():
+    rows = clips_mod.catalog()
+    kind_txt = {"move": "one-off", "gesture": "played gesture", "loop": "loop", "verb": "two-person"}
+    out = ["| clip | kind | what it shows | item / roles | aliases |", "|---|---|---|---|---|"]
+    for r in sorted(rows, key=lambda r_: (["move", "gesture", "loop", "verb"].index(r_["kind"]), r_["id"])):
+        extra = " > ".join(r["roles"]) if r.get("roles") else (r.get("item") or "")
+        t = f"{r['dur']:g} s" if "dur" in r else f"cycle {r['cycle']:g} s"
+        out.append(f"| `{r['id']}` | {kind_txt[r['kind']]} ({t}) | {r['summary']} | {extra} | "
+                   f"{', '.join(r.get('aliases') or [])} |")
+    return "\n".join(out)
+
+
 BLOCKS = (("RULES", rules_block), ("SAFEBOX", safebox_block), ("CHECKLIST", checklist_block),
           ("SCHEMA", schema_block), ("OPTIONS", options_block), ("SHOTLIST", shotlist_block),
-          ("EXAMPLE", example_block))
+          ("EXAMPLE", example_block), ("CLIPS", clips_block))
 
 
 def render(doc):

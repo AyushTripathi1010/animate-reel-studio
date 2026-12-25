@@ -13,6 +13,7 @@ import cairo
 
 from . import W, H
 from . import fx as fx_mod, physics as phys_mod, inserts as ins_mod
+from . import items as items_mod
 
 PROBE_KEY = "_extras_probe"
 
@@ -67,7 +68,22 @@ def anchors(cast, dyn):
         hc = a["rig"]["head"]
         if M is not None:
             hc = dinv.transform_point(*M.transform_point(*hc))
-        out[st["who"]] = {"face": face, "head": (float(hc[0]), float(hc[1])), "body": tb(a["body"]), "hands": [tb(h) for h in a["hands"]],
+        cheeks = []
+        if st["C"].get("kind", "human") == "human":
+            # Stage 0c: the two cheek points (engine/clips.py anchor `cheek`, the point a slap's hand lands on)
+            try:
+                from . import clips as clips_mod
+                _, J = stage2.posed(st)
+                x0, g0 = st["root"]
+                for sg_ in (1, -1):
+                    p_ = clips_mod.anchor(st["C"], J, "cheek", "R", sg_)
+                    p_ = (x0 + p_[0] * st["k"], g0 + p_[1] * st["k"])
+                    if M is not None:
+                        p_ = dinv.transform_point(*M.transform_point(*p_))
+                    cheeks.append((float(p_[0]), float(p_[1])))
+            except Exception:  # noqa: BLE001 - an anchor never breaks a frame
+                cheeks = []
+        out[st["who"]] = {"face": face, "cheeks": cheeks, "head": (float(hc[0]), float(hc[1])), "body": tb(a["body"]), "hands": [tb(h) for h in a["hands"]],
                           "feet": [tb(f) for f in a["feet"]], "held": [(n, tb(b)) for n, b in a["held"]],
                           "scale": max(.45, min(2.6, (face[3] - face[1]) / 110.0)), "k": st["k"],
                           "hand_r": st["C"].get("hand_r", 8.0)}
@@ -78,8 +94,15 @@ def _centre(b):
     return ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
 
 
-def anchor_point(A, part, hand=None):
-    """Rest-frame point + box of a character part."""
+def anchor_point(A, part, hand=None, toward_x=None):
+    """Rest-frame point + box of a character part. cheek: the cheek nearer toward_x (a slap's partner; default the
+    one on the screen-right side), the face centre on a figure without cheeks."""
+    if part == "cheek":
+        cs = A.get("cheeks") or []
+        if not cs:
+            return _centre(A["face"]), A["face"]
+        p = min(cs, key=lambda q: abs(q[0] - toward_x)) if toward_x is not None else max(cs, key=lambda q: q[0])
+        return p, A["face"]
     if part == "head":
         f = A["face"]
         return ((f[0] + f[2]) / 2, f[1] - (f[3] - f[1]) * .12), f
@@ -175,11 +198,13 @@ def physics_bake(R, si, d):
         if A is None:
             continue
         item = b.get("item", "box")
-        held = [hb for n, hb in A["held"] if n == item] or [hb for _, hb in A["held"]]
-        if held and hand is None:
+        rid = items_mod.resolve(str(item))[0]
+        held = [hb for n, hb in A["held"] if n == item or (rid and n == rid)] or [hb for _, hb in A["held"]]
+        side = phys_mod.hand_side(hand)
+        if held and side is None:
             pt = _centre(held[0])
         else:
-            pt, _ = anchor_point(A, "hand", hand if isinstance(hand, int) else 0)
+            pt, _ = anchor_point(A, "hand", 1 if side == "L" else 0)
         # the body keeps the character's on-screen hand size: hand radius (rig units) * k * the matrix scale
         spawns[j] = {"pt": pt, "r": _hand_px(inf, who, A)}
     bk = phys_mod.bake(dict(spec, _heads=heads, _r=r_def), d, fps, floor, spawns)
@@ -285,7 +310,13 @@ def scene_layers(R, si, t, d, base, dyn, cast, tel=None):
             if a is None:
                 continue          # the character is not on screen on this frame
             part = p.get("part") or DEFAULT_PART.get(p["id"], "face")
-            pt, box = anchor_point(a, part, p.get("hand"))
+            hand = p.get("hand")
+            if part == "hand" and hand is None and A.get(p.get("_toward")) is not None and len(a["hands"]) > 1:
+                # a two-person clip's fx on a hand: the hand held out towards the partner (a ruler on the palm)
+                ox_ = _centre(A[p["_toward"]]["body"])[0]
+                hand = min(range(len(a["hands"])), key=lambda k_: abs(_centre(a["hands"][k_])[0] - ox_))
+            tx_ = _centre(A[p["_toward"]]["body"])[0] if A.get(p.get("_toward")) is not None else None
+            pt, box = anchor_point(a, part, hand, tx_)
             anc = {"pt": pt, "box": box, "scale": a["scale"]}
         sp = fx_mod.space_of(p)
 

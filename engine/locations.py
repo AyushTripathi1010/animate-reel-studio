@@ -227,6 +227,7 @@ def parse(raw, lid, path=None):
         loc["layers"][ln] = L
     if "bg" not in loc["layers"]:
         warn.append("no bg layer: the fallback is drawn")
+    loc["place"] = place_list(raw.get("place"), warn, "place")
     # life actors
     for j, lf in enumerate(raw.get("life") or []):
         if isinstance(lf, str):
@@ -553,6 +554,30 @@ def set_pieces(name, params=None, d=1.0):
     return out
 
 
+def picture_pieces(name, bgp=None):
+    """Stage 0d: pieces showing a picture this shot asks for (`bg: {tv: ...}`: the screen of each tv it applies to;
+    `bg: {photo: ...}`: each photo frame it fills) -> [{id, kind, box}] (wall-layer design units at shift 0: the
+    picture's own area). The camera pans the set so each is in the frame and clear of the cast
+    (engine/framing.frame_pictures)."""
+    loc = get(name)
+    p = bgp if isinstance(bgp, dict) else {}
+    if loc is None or (p.get("tv") is None and p.get("photo") is None):
+        return []
+    hide = set(p.get("hide") or [])
+    out = []
+    for pc in (loc["layers"].get("bg") or {}).get("pieces", []):
+        if pc["piece"] not in ("tv", "frame") or pc.get("name") in hide or pc.get("base") in hide:
+            continue
+        if not screen_override(pc, p):
+            continue
+        x0, y0, x1, y1 = P.piece_box(pc)
+        if pc["piece"] == "tv":                # the screen inside the bezel (pieces._tv), not the stand
+            th = y1 - y0 - 10
+            x0, y0, x1, y1 = x0 + 12, y0 + 12, x1 - 12, y0 + th - 22
+        out.append({"id": pc.get("name") or pc["piece"], "kind": pc["piece"], "box": (x0, y0, x1, y1)})
+    return out
+
+
 def set_lines(name):
     """Strong full-width horizontal lines of the set (engine/framing.clear_lines): cornice under a ceiling, a dado
     line, the skirting."""
@@ -633,7 +658,173 @@ def _bands(loc):
     return top, bot
 
 
+PLACE_KEYS = {"item", "surface", "on", True, "at", "dx", "dy", "x", "y", "scale", "flip"}
+
+
+def place_list(v, warn=None, where="place"):
+    """`place:` (a location's, or a shot's `bg: {place: [...]}`) -> [{item, on, at, dx, dy, x, y, scale, flip,
+    params}]: registry items (engine/library/items) set on a named surface piece (`surface: table`, `at`: -1..1
+    along its top; `on:` is read the same here) or on the floor (x, y). Unknown items are read by nearest match or
+    dropped with a warning."""
+    from . import items as items_mod
+    out = []
+    warn = warn if warn is not None else []
+    for j, r in enumerate(v if isinstance(v, list) else ([] if v is None else [v])):
+        if isinstance(r, str):
+            r = {"item": r}
+        if not isinstance(r, dict) or not r.get("item"):
+            warn.append(f"{where} #{j + 1}: needs an item")
+            continue
+        iid, how = items_mod.resolve(r["item"])
+        if iid is None:
+            warn.append(f"{where} #{j + 1}: unknown item '{r['item']}' (dropped)")
+            continue
+        if how == "nearest":
+            warn.append(f"{where} #{j + 1}: item '{r['item']}' read as '{iid}'")
+        sf = r.get("surface") or r.get("on") or r.get(True)      # YAML 1.1 reads a bare `on:` key as True
+        out.append({"item": iid, "on": str(sf) if sf else None, "at": _num(r.get("at"), 0.0, -1, 1),
+                    "dx": _num(r.get("dx"), 0.0, -400, 400), "dy": _num(r.get("dy"), 0.0, -400, 400),
+                    "x": _num(r.get("x"), 360.0, -2000, 3000), "y": r.get("y"), "scale": _num(r.get("scale"), 1.0, .2, 6),
+                    "flip": bool(r.get("flip")),
+                    "params": items_mod.fix_state(iid, {k: x for k, x in r.items() if k not in PLACE_KEYS})})
+        sp = items_mod.state_problem(iid, r)
+        if sp:
+            warn.append(f"{where} #{j + 1}: {sp}")
+    return out
+
+
+SURFACE_KINDS = ("counter", "desk", "table", "stall", "bench", "shelf")   # pieces an item can stand on
+STAND_IN = ("counter", "desk", "table", "stall")   # a missing one of these is replaced by another (this order)
+FRAME_X = (0.0, 720.0)        # the design frame's width: a surface piece outside it is seen only when the camera pans
+
+
+def _surface_pieces(loc):
+    return [pc for ln in LAYERS for pc in ((loc.get("layers") or {}).get(ln) or {}).get("pieces", [])]
+
+
+def surface_piece(loc, on):
+    """The ONE piece an item `on:` / `surface:` stands on in this location -> (piece, how) or (None, None).
+    how: "name" (a piece name, or a repeat's base name: its copy nearest the frame centre), "piece" (a piece kind:
+    on the frame first, the acting plane (mg) before the back and the foreground, then nearest the centre), "stand-in" (the location has no such surface: the nearest
+    other surface kind, SURFACE_KINDS order). A name and a kind never both match (`desk` in the office is the
+    piece named desk, not also the row of far desks)."""
+    if not loc or not on:
+        return None, None
+    on = str(on)
+    pcs = _surface_pieces(loc)
+    off = lambda pc: not (FRAME_X[0] <= pc["x"] <= FRAME_X[1])  # noqa: E731
+    rank = lambda pc: {"mg": 0, "bg": 1}.get(pc["layer"], 2)  # noqa: E731 - the acting plane first, fg last
+    centre = lambda pc: (off(pc), rank(pc), abs(pc["x"] - 360.0), pc["idx"])  # noqa: E731
+    named = [pc for pc in pcs if pc.get("name") == on] or [pc for pc in pcs if pc.get("base") == on]
+    if named:
+        return min(named, key=centre), "name"
+    kind = canon(on)
+    same = [pc for pc in pcs if pc["piece"] == kind]
+    if same:
+        return min(same, key=centre), "piece"
+    if kind in STAND_IN:
+        alt = [pc for pc in pcs if pc["piece"] in STAND_IN]
+        if alt:
+            return min(alt, key=lambda pc: (off(pc), rank(pc), STAND_IN.index(pc["piece"]),
+                                            abs(pc["x"] - 360.0), pc["idx"])), "stand-in"
+    return None, None
+
+
+def surfaces_of(loc):
+    """Names an item can be set on in this location: [(name or kind, piece kind, x)] (catalog, warnings)."""
+    out = []
+    for pc in _surface_pieces(loc):
+        if pc["piece"] in SURFACE_KINDS:
+            nm = pc.get("base") or pc.get("name") or pc["piece"]
+            if nm not in [o[0] for o in out]:
+                out.append((nm, pc["piece"], pc["x"]))
+    return out
+
+
+def surface_problem(loc_id, on, item=None):
+    """A sentence when `surface: <on>` will not show the item as written in this location, else "". The item is
+    still drawn on a stand-in surface (a counter's stand-in is a desk or a stall) when the location has one."""
+    loc = get(loc_id) if loc_id else None
+    if loc is None or not on:
+        return ""
+    pc, how = surface_piece(loc, on)
+    what = f"'{item}' " if item else ""
+    have = ", ".join(f"{n} ({k})" if n != k else n for n, k, _x in surfaces_of(loc)) or "none"
+    if pc is None:
+        return (f"location '{loc_id}' has no surface '{on}': the item {what}is not drawn (surfaces here: {have}; "
+                f"or give x, y to stand it on the floor)")
+    nm = pc.get("base") or pc.get("name") or pc["piece"]
+    if how == "stand-in":
+        return (f"location '{loc_id}' has no '{on}': the item {what}is set on the {nm} ({pc['piece']}) instead"
+                + ("" if FRAME_X[0] <= pc["x"] <= FRAME_X[1] else ", off the frame (seen only when the camera pans)"))
+    if not (FRAME_X[0] <= pc["x"] <= FRAME_X[1]):
+        return (f"the {nm} in '{loc_id}' stands off the frame (x {pc['x']:.0f}; the frame is 0-720): the item {what}"
+                f"shows only when the camera pans there (surfaces here: {have})")
+    return ""
+
+
+def placed_items(name, bgp=None):
+    """The items a shot sets in this location (`bg: {place: [...]}`, and `props: [{name: <item>, surface: <piece>}]`,
+    which engine/items.resolve_episode moves there) -> [{id, on (the surface piece's name, None on the floor),
+    box (wall-layer design units at shift 0, as draw_set draws it), k (the share of the shot's `shift` the item
+    moves with: its piece's parallax)}]. Items the location itself places are its dressing, not listed. An item
+    whose surface is missing or hidden by the shot is not drawn and not listed (engine/schema warns). The camera
+    keeps the listed items in the picture (engine/framing.frame_placed); telemetry reports them (objs kind
+    'placed')."""
+    from . import items as items_mod
+    loc = get(name)
+    p = bgp if isinstance(bgp, dict) else {}
+    if loc is None or not p.get("place"):
+        return []
+    hide = set(p.get("hide") or [])
+    out = []
+    for r in place_list(p.get("place")):
+        if r["on"] is not None:
+            pc, _how = surface_piece(loc, r["on"])
+            if pc is None or pc.get("name") in hide or pc.get("base") in hide or pc["piece"] in hide:
+                continue
+            x, y = pc["x"] + r["at"] * pc["w"] / 2 + r["dx"], P.surface_y(pc) + r["dy"]
+            k = _piece_dx(dict(pc, name=None), None, 1.0)
+            on = pc.get("base") or pc.get("name") or pc["piece"]
+        else:
+            x = r["x"] + r["dx"]
+            y = (_num(r["y"], loc["stand"], -2000, 3000) if r["y"] is not None else loc["stand"]) + r["dy"]
+            k, on = .6, None
+        b = items_mod.placed_box(r["item"], x, y, r["scale"], r["params"], r["flip"])
+        if b is not None:
+            out.append({"id": r["item"], "on": on, "box": b, "k": k})
+    return out
+
+
+def _placed_on(c, pc, q, places, K):
+    """Items placed on this surface piece, drawn in its own transform (parallax and camera cheats included)."""
+    from . import items as items_mod
+    for r in places:
+        if r["on"] is None or r.get("_idx") != pc.get("idx"):
+            continue
+        x = q["x"] + r["at"] * q["w"] / 2 + r["dx"]
+        y = P.surface_y(q) + r["dy"]
+        items_mod.draw_placed(c, r["item"], x, y, r["scale"], K.lw, r["params"], K.t, K.pal, r["flip"])
+
+
 def _draw_pieces(c, loc, pieces, K, pal, bgp, img_present):
+    places = (loc.get("place") or []) + (place_list((bgp or {}).get("place")) if (bgp or {}).get("place") else [])
+    # each item on ONE surface piece (surface_piece: a name, a kind, or a stand-in kind), never on every match
+    places = [dict(r, _idx=(surface_piece(loc, r["on"])[0] or {}).get("idx")) if r["on"] is not None else r
+              for r in places]
+    _draw_pieces_(c, loc, pieces, K, pal, bgp, img_present, places)
+    if K.layer == "mg" and places:
+        from . import items as items_mod
+        for r in places:
+            if r["on"] is None:
+                y = _num(r["y"], loc["stand"], -2000, 3000) if r["y"] is not None else loc["stand"]
+                c.save(); c.translate(float(K.shift) * .6, 0)
+                items_mod.draw_placed(c, r["item"], r["x"] + r["dx"], y + r["dy"], r["scale"], K.lw, r["params"],
+                                      K.t, K.pal, r["flip"])
+                c.restore()
+
+
+def _draw_pieces_(c, loc, pieces, K, pal, bgp, img_present, places=()):
     hide = set((bgp or {}).get("hide") or [])
     texts = (bgp or {}).get("text") if isinstance((bgp or {}).get("text"), dict) else {}
     top, bot = _bands(loc)
@@ -648,6 +839,10 @@ def _draw_pieces(c, loc, pieces, K, pal, bgp, img_present):
             ov = {"text": tx}
         if pc["piece"] == "board" and pc.get("name") == "board" and isinstance((bgp or {}).get("board"), list):
             ov = {"text": " | ".join(str(x) for x in bgp["board"])}
+        if pc["piece"] in ("frame", "tv") and bgp:
+            sv = screen_override(pc, bgp)        # Stage 0d: bg photo: [ids] / tv: {screen: ...} for this shot
+            if sv:
+                ov = dict(ov or {}, **sv)
         q = _resolve(pc, pal, ov)
         if q["full"]:
             y0, y1 = q["y"] - q["h"], q["y"]
@@ -659,7 +854,41 @@ def _draw_pieces(c, loc, pieces, K, pal, bgp, img_present):
         c.save()
         c.translate(_piece_dx(pc, offs, shift), 0)
         P.draw(c, q, K)
+        if places:
+            _placed_on(c, pc, q, places, K)
         c.restore()
+
+
+def screen_override(pc, bgp):
+    """A shot's `bg: {photo: ...}` / `bg: {tv: ...}` for one frame / tv piece -> param overrides or None.
+    photo: [ids] | id (every photo frame) | {of: [ids], mood} | {<piece name>: [ids] | {of, mood}};
+    tv: <screen spec> (every tv) | {<piece name>: <screen spec>}."""
+    nm = pc.get("name") or pc.get("base")
+    if pc["piece"] == "frame":
+        v = bgp.get("photo")
+        if v is None or (pc["prm"].get("kind") or "photo") != "photo":
+            return None
+        if isinstance(v, dict) and "of" not in v:
+            v = v.get(nm) if nm in v else v.get(pc.get("base"))
+            if v is None:
+                return None
+        if isinstance(v, dict):
+            out = {"photo": v.get("of")}
+            if v.get("mood"):
+                out["mood"] = str(v["mood"])
+            return out
+        return {"photo": v}
+    v = bgp.get("tv")
+    if v is None:
+        return None
+    from . import screens
+    if isinstance(v, dict) and screens.spec_id(v) is None:
+        v = v.get(nm) if nm in v else v.get(pc.get("base"))
+        if v is None:
+            return None
+    if isinstance(v, list) or (isinstance(v, str) and screens.resolve_id(v)[1] not in ("exact", "alias")):
+        v = {"screen": "portrait", "of": v if isinstance(v, list) else [v]}     # tv: [ids] / tv: <cast id>
+    return {"screen": v, "on": True}
 
 
 def _skipped(pc, bgp, offs, hide, img_present):

@@ -249,6 +249,12 @@ async def draft_save(did: str, req: SaveSound):
 
 
 # ------------------------------------------------------------------ one sound
+@router.get("/api/sounds/trash")
+def sound_trash():
+    """Deleted sounds that can be restored for 30 days (Sounds > Deleted sounds in the UI)."""
+    return {"trash": sounds.trash(), "days": config.SOUND_TRASH_DAYS}
+
+
 @router.get("/api/sounds/{sid}")
 def sound_get(sid: str):
     return sounds.with_usage(sounds.get_entry(sid))
@@ -321,6 +327,13 @@ def episode_sfx_delete(ep: str, shot_id: str, i: int, expect_sound: str | None =
                        expect_name: str | None = None, expect_file: str | None = None):
     _render_busy(ep)
     return sounds.remove_sfx(ep, shot_id, i, {"sound": expect_sound, "name": expect_name, "file": expect_file})
+
+
+@router.post("/api/episodes/{ep}/sounds/{sid}/remove")
+def episode_drop_missing_sound(ep: str, sid: str):
+    """Remove a deleted sound from every shot of a reel (the reel cannot be opened while it names it)."""
+    _render_busy(ep)
+    return sounds.drop_missing_sound(ep, sid)
 
 
 @router.get("/api/episodes/{ep}/cues")

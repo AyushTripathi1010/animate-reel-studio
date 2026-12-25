@@ -1,0 +1,14 @@
+id: chew
+kind: loop
+summary: chewing with the mouth opening and closing, the head bobbing a little (loops until its end)
+aliases: [chewing, chabana, munch]
+tags: [eat-drink]
+cycle: 0.5
+body:
+  - {u: 0.25, bob: 1.5}
+  - {u: 0.75, bob: 0.0}
+face:
+  - {from: 0.0, to: 0.45, mouth: small}
+  - {from: 0.45, to: 1.0, mouth: closed}
+sound:
+  - {u: 0.5, name: clip-munch, synth: {type: hit, dur: 0.07, decay: 22, vol: 0.14, smooth: 9, seed: 7}}
