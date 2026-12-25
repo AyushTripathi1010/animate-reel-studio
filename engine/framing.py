@@ -136,6 +136,7 @@ KEY_GESTURES = ("point-up", "abhaya", "explain")   # G15: teaching gestures whos
 BAND_MARGIN = .005                # the solver aims this far inside a size band (shares of H / W)
 CLOSE_HELD_BAND = .008           # engine_rev 2: a close-up's held-item pull-back stops this far inside the band
 CLOSE_HELD_PAD = .03             # a close-up keeps a held item this share of the face width inside the safe box
+MEDIUM_HELD_PAD = .03            # engine_rev 2: ... and a medium (its pull-back for a held item)
 SET_PULL = .9                     # Stage 0c: a set's edge pulls a medium / two-shot / close-up back at most this share
 HELD_PULL = .88                   # G14: a wide / full pulls back at most to this share to keep held objects safe
 ACTION_LEAN_U = (.3, .4, .5)      # sit / stand: where in the action the head dips lowest (extra framing samples)
@@ -1197,6 +1198,11 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
                     # them lower still). Without the held object, the old floor holds
                     held_knee = (f["head"][0], f["knee"], f["lam"], held_floor)
                     held_floor = (face_band("medium", f["C"])[0] + BAND_MARGIN) * vh / max(1.0, box_h(f["face"]))
+                    # ... aimed MEDIUM_HELD_PAD of the face width inside (the sampled poses miss a little of a mood
+                    # change's sway: a pair of dumbbells at the chest sat 2 px under the safe box's edge)
+                    pd_ = MEDIUM_HELD_PAD * box_w(f["face"])
+                    held_boxes = [((hb[0] - pd_, hb[1] - pd_, hb[2] + pd_, hb[3] + pd_), lm_)
+                                  for hb, lm_ in held_boxes]
             if sz == "medium" and (f["gesture_hands"] or f.get("arm_boxes")):
                 # a medium keeps a gesture's hands inside the frame (not the safe box: body language, not key
                 # action) when that fits without leaving the size band: pull back down to MEDIUM_HANDS_FACE at
@@ -1324,6 +1330,7 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
     frame_v = (vx, vy, vx + vw, vy + vh - 1.0)
     use_soft = [bool(soft_boxes)]
     use_held = [bool(held_boxes) and held_floor is not None]
+    held_best = [False]     # engine_rev 2 medium: the held item does not fit; it is placed as far in as it can go
 
     def focus_shift(cam, ranges=False):
         """-> (dx, dy) that brings every subject box into the allowed region (the safe box through the whole
@@ -1343,7 +1350,7 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
                 return None
             lo_x, hi_x = max(lo_x, allowed[0] - sb_[0]), min(hi_x, allowed[2] - sb_[2])
             lo_y, hi_y = max(lo_y, allowed[1] - sb_[1]), min(hi_y, allowed[3] - sb_[3])
-        if use_held[0] and held_knee is not None:
+        if (use_held[0] or held_best[0]) and held_knee is not None:
             # the knees stay MEDIUM_KNEE_HELD of the frame height under its bottom edge wherever the shift puts them
             ky = then(cam.layer(held_knee[2]), rolled).transform_point(held_knee[0], held_knee[1])[1]
             lo_y = max(lo_y, vy + vh * (1 + MEDIUM_KNEE_HELD) - ky)
@@ -1353,6 +1360,19 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
             return lo_x, hi_x, lo_y, hi_y
         dx = 0.0 if lo_x <= 0 <= hi_x else (lo_x if lo_x > 0 else hi_x)
         dy = 0.0 if lo_y <= 0 <= hi_y else (lo_y if lo_y > 0 else hi_y)
+        if held_best[0]:
+            # the held item as far into the safe box as the faces and the knees let it go (no jump to the faces'
+            # own placement: a shot a little longer or shorter framed its item 40 px further out)
+            need = 0.0
+            for b, lm in held_boxes:
+                allowed = move_region(S, cam.Q, zr, pdx, pdy)
+                sb_ = box_through(then(cam.layer(lm), rolled), b)
+                if sb_[3] > allowed[3]:
+                    need = min(need, allowed[3] - sb_[3])
+                elif sb_[1] < allowed[1]:
+                    need = max(need, allowed[1] - sb_[1])
+            if need:
+                dy = min(max(need, lo_y), hi_y)
         return dx, dy
     offx, ty = 0.0, target[1]
     modern_ = compat.modern(R)                  # Stage 0 rules (engine/compat.py): older reels keep the old solve
@@ -1363,6 +1383,9 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
         cam = make(Mag, offx, ty)
         fs_ = focus_shift(cam)
         if fs_ is None:
+            if held_best[0]:
+                held_best[0] = False            # (no shift keeps the faces and the knees: as before)
+                continue
             if use_soft[0]:
                 if Mag * .97 >= soft_floor:
                     Mag *= .97                  # pull back (inside the band) until the gesture's hands fit
@@ -1384,6 +1407,7 @@ def _solve(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask=None, owner=No
                 use_held[0] = False             # it does not fit: the faces' safety decides alone
                 if held_knee is not None:
                     Mag = max(Mag, held_knee[3])    # (the knees under the frame, by the medium's own floor)
+                    held_best[0] = True         # ... and the item as far in as they allow
                 continue
             Mag *= .96
             continue

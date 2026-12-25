@@ -202,3 +202,122 @@ def test_draw_fitted_fills_the_cell_for_worn_items_too():
         span = max(ys[-1] - ys[0], xs[-1] - xs[0])
         assert 100 <= span <= 190, (i, span)              # most of the cell (.8 by its ink), never outside
         assert xs[0] >= 5 and ys[0] >= 5 and xs[-1] <= 195 and ys[-1] <= 195, i
+
+
+# ------------------------------------------------------------------ props gate 10: fit or warn, exactly
+def _ep(shots, chars):
+    return {"format": 2, "engine_rev": 2, "id": "fit10", "title": "t", "genre": "comedy", "language": "hinglish",
+            "characters": chars, "shots": shots}
+
+
+def _fails(ep, tmp_path):
+    p = tmp_path / "fit10.yaml"
+    p.write_text(yaml.safe_dump(ep, sort_keys=False))
+    rep = dc.check(str(p))
+    by = {c["id"]: c for c in rep["checks"]}
+    return {i["shot"] for i in by["key_action_safe"].get("items") or []}, by
+
+
+def test_size_fit_warnings_are_exactly_the_safe_box_failures(tmp_path):
+    """The warning comes from framing the shot the way the render does (schema._held_probe): a warned shot fails
+    the direction check's key_action_safe, an unwarned one passes (one item per hand, a two-hand item, a realistic
+    figure's close-up at a low angle, a kid's medium)."""
+    shots = [
+        _shot("01_arjun", "arjun", "medium", [{"who": "arjun", "held": {"right": "dumbbell", "left": "dumbbell"},
+                                                "wear": ["earphones"]}]),
+        _shot("02_sir", "sir", "medium", [{"who": "sir", "mood": "angry", "held": "laptop"}], location="office"),
+        _shot("03_principal", "principal", "close-up", [{"who": "principal", "mood": "angry", "held": "phone"}],
+              angle="low", location="classroom"),
+        _shot("04_principal", "principal", "close-up", [{"who": "principal", "held": "mic", "gesture": "hold"}]),
+        _shot("05_chintu", "chintu", "medium", [{"who": "chintu", "held": "report-card"}]),
+        _shot("06_arjun", "arjun", "medium", [{"who": "arjun", "held": "cricket-bat"}]),
+        _shot("07_pappu", "pappu", "close-up", [{"who": "pappu", "held": "broom"}]),
+        _shot("08_sir", "sir", "medium", [{"who": "sir", "held": {"right": "cup", "left": "phone"}}]),
+    ]
+    ep = _ep(shots, ["arjun", "sir", "principal", "chintu", "pappu"])
+    e, w = schema.check_episode(ep, ROOT)
+    assert not e
+    warned = {s["id"] for s in shots if any(f"({s['id']})" in x and "use `size:" in x for x in w)}
+    failed, by = _fails(ep, tmp_path)
+    assert warned == failed, (warned, failed, w)
+    assert {"01_arjun", "02_sir", "03_principal", "04_principal", "05_chintu", "08_sir"}.isdisjoint(failed), failed
+    assert by["contact"]["status"] == "pass", by["contact"].get("items")
+
+
+def test_one_item_per_hand_in_a_medium_is_carried_at_the_chest():
+    C = rig.build(load_character("arjun"))
+    pose, J, a = _held(C, None, gesture=None, held={"R": "dumbbell", "L": "dumbbell"}, carry_up=True)
+    pose0, J0, _a0 = _held(C, None, gesture=None, held={"R": "dumbbell", "L": "dumbbell"})
+    for s_ in "RL":
+        assert J["hand"][s_][1] < J0["hand"][s_][1] - C["torso"] * .3, s_     # up from the hips
+        assert J["hand"][s_][1] < J["C"][1] + C["torso"] * .45
+    assert set(pose["held"]) == {"R", "L"}
+
+
+def test_close_up_of_one_item_per_hand_shows_the_near_one_and_says_so():
+    C = rig.build(load_character("sir"))
+    pose, J, a = _held(C, None, gesture=None, held={"R": "cup", "L": "phone"}, tight=True)
+    assert len(pose["held"]) == 1 and pose.get("shown") and pose.get("pair_dropped")
+    ep = _ep([_shot("01_sir", "sir", "close-up", [{"who": "sir", "held": {"right": "cup", "left": "phone"}}])],
+             ["sir"])
+    w = schema.check_episode(ep, ROOT)[1]
+    assert any("is not drawn" in x and "use `size: medium` to show both" in x for x in w), w
+
+
+def test_two_hand_items_come_up_in_a_medium_under_the_lip():
+    for cid in ("sir", "principal", "mummy"):
+        C = rig.build(load_character(cid))
+        for it in ("laptop", "tray"):
+            pose, J, a = _held(C, it, gesture="hold", carry_up=True)
+            pose0, J0, _ = _held(C, it, gesture="hold")
+            g, g0 = pose["two_hand"]["grips"], pose0["two_hand"]["grips"]
+            assert sum(p[1] for p in g.values()) <= sum(p[1] for p in g0.values()) + 1e-6, (cid, it)
+            (_n, hb), = a["held"]
+            assert hb[1] >= rig._hold_up_lim(C, J, pose) - C["torso"] * .05, (cid, it)     # never over the mouth
+            for s_ in "RL":
+                assert J["elbow"][s_][1] > J["hand"][s_][1], (cid, it, s_)               # the elbows down
+
+
+def test_close_up_raise_on_a_wide_head_is_warned():
+    def warns(who):
+        ep = _ep([_shot(f"01_{who}", who, "close-up", [{"who": who, "held": "slipper", "gesture": "fist"}])], [who])
+        return [x for x in schema.check_episode(ep, ROOT)[1] if "to show the raise" in x]
+    assert warns("pappu") and warns("chintu") and warns("principal")
+    assert not warns("dadi") and not warns("bunty") and not warns("mummy")
+
+
+def test_the_probe_leaves_the_render_context_as_it_was(tmp_path):
+    from engine import locations
+    before = dict(locations._CTX)
+    rev = compat._CUR[0]
+    ep = _ep([_shot("01_sir", "sir", "medium", [{"who": "sir", "held": "laptop"}], location="office")], ["sir"])
+    ep["_dir"] = str(tmp_path)
+    schema.check_episode(ep, ROOT)
+    assert dict(locations._CTX) == before and compat._CUR[0] == rev
+    assert schema.load_episode  # (load_episode / validate_episode skip the probe: a render never runs it)
+
+
+def test_catalog_sheet_shows_debris_and_worn_items(tmp_path):
+    sys.path.insert(0, str(ROOT / "tools"))
+    import item_sheet
+    s = cairo.ImageSurface(cairo.FORMAT_ARGB32, 240, 240)
+    c = cairo.Context(s)
+    assert item_sheet._draw_bodies(c, "debris", (10, 10, 230, 230))
+    s.flush()
+    a = np.ndarray((240, 240, 4), np.uint8, s.get_data())[..., 3] > 0
+    assert a.sum() > 2000
+    assert item_sheet._shown_on_picture("backpack", None) and not item_sheet._shown_on_picture("phone", None)
+
+
+def test_pack_import_warns_a_close_up_pair_not_a_medium_one(real_root):
+    from test_pack_v3 import mini
+    from app.api import pack_v3
+    reel = ("locations: [home]\nlines:\n"
+            "  - {speaker: sir, text: \"Chai aur phone!\", emotion: happy, size: close-up,"
+            " held: {right: cup, left: phone}}\n"
+            "  - {speaker: arjun, text: \"Gym time!\", emotion: happy, size: medium,"
+            " held: {right: dumbel, left: dumbel}}\n")
+    rep = pack_v3.submit_text(mini(reel))
+    s12 = [i["msg"] for i in rep["items"] if i["code"] == "S12"]
+    assert any("01_sir" in m and "show both" in m for m in s12), rep["items"]
+    assert not any("02_arjun" in m for m in s12), s12          # the pair is carried at the chest: it fits

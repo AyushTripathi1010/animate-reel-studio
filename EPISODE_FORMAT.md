@@ -300,11 +300,24 @@ nearest item (`jhaadu` -> `broom`, `specs` -> `glasses`; the check names what it
   pulls back for it inside its band, the knees kept under the frame where the camera puts them (a kid's big head
   over short legs may then lift its face to the top of the safe box); a close-up pulls back no further than its
   band's lower edge on every frame (a mood change moves the head). Where a body has no room for an item (a kid's
-  medium and a newspaper, a tray at the belly, a broom; a close-up of a ruler hanging under the chin) the episode
-  check and the pack importer (S12) say so and name the size that shows it: "use `size: medium`" or "use `size:
-  full` or `size: wide`". A newspaper (`two_hand: {read: true}`) is held up to read: its top under the lower lip,
-  the fists at the page's side edges, the elbows down. `gesture: fist` with a strike item in a close-up raises it
-  off the side of the head and over the ear where the close-up has room (at the ear otherwise).
+  medium and a broom, a cricket bat; a close-up of a ruler hanging under the chin) the episode check and the pack
+  importer (S12) say so and name the size that shows it: "use `size: medium`" or "use `size: full` or `size:
+  wide`". The check frames those shots exactly as the render does (a dry run of each medium / close-up with a held
+  item, the direction check's own safe-box test), so it warns when, and only when, the item would leave the safe
+  box. In a medium a held item comes up for the frame: a tall single item (a report card, a paper) up to just
+  under the lower lip, a two-hand item (a tray, a laptop, a barbell) to the chest with the elbows down, and one
+  item per hand (`held: {right: dumbbell, left: dumbbell}`) is carried in both hands at the chest (no longer at
+  the hips, under the safe box). A close-up shows a held item beside the chin, the fist high enough for the safe
+  box at the band's lower edge on every body (the principal's long arms too); an item hanging under its grip (a
+  tiffin's tins, a kettle, a belan) is measured whole, so a close-up of it is warned (use a medium). When a medium
+  still cannot fit an item, the item is framed as far into the safe box as the face and the knees allow (not
+  dropped back to the face's own placement). A close-up of one item per hand shows the near hand's item beside the chin; the
+  other hand is under the frame and its item is not drawn (the check says so: use `size: medium` to show both). A
+  newspaper (`two_hand: {read: true}`) is held up to read: its top under the lower lip, the fists at the page's
+  side edges, the elbows down. `gesture: fist` with a strike item in a close-up raises it off the side of the head
+  and over the ear where the close-up has room; a wide head fills a close-up's safe width (pappu, chintu, sir,
+  riya, principal with a chappal), so there it is held up at the ear, over the side of the head, and the check
+  says "use `size: medium` to show the raise".
 - **Long things hang from the hand** (ruler, belan, lathi, frying pan, spatula, a closed umbrella, a kettle): held at
   one end, they hang below the grip, so at the chest they never cross the face. Items listed under "Items carried
   at the side" (`suitcase`, `umbrella`) keep the arm down with no gesture and with `hold`, `hold-up` or `texting`

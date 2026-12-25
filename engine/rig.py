@@ -1002,6 +1002,8 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
         _state_grip(C, pose, hands, held2, item, item_params)
         if gesture == "hold-up" and _compat.modern():        # engine_rev 1: the item where it was held
             _hold_up_cap(C, J0, pose, hands, held2, item, item_params)
+        elif gesture == "hold" and carry_up and _compat.modern():
+            _hold_lift(C, J0, pose, hands, held2, item, item_params)
     pose["bend"] = _bend_sides(C, J0, pose, gesture, side)
     if gm and gm[1] > 1e-6 and gm[0] != gesture:
         # the played gesture's arms keep that gesture's elbow sides all through the blend (no flip half-way)
@@ -1013,6 +1015,9 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
         _raise_strike(C, J0, pose, hands, kinds, item, gt, tight)
     if tight and gesture in ("hold", "hold-up") and C["kind"] == "human" and reach is None and not ext_grip:
         _hold_show(C, J0, pose, hands, kinds, held2, gt, item)
+    if (tight or carry_up) and held and not item and C["kind"] == "human" and reach is None and not ext_grip \
+            and _compat.modern():
+        held = _pair_carry(C, J0, pose, hands, kinds, held, tight, gt, item_params)
     if gesture in PHONE_SLOT and C["kind"] == "human":
         for s_, v in list((pose.get("held") or {}).items()):
             if s_ in hands and _items.carry_side(v):
@@ -1039,10 +1044,18 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
             k_ = max(0.0, lift_)
             ty_ = gy0 + (rack_ - gy0) * min(1.0, k_) + (over_ - rack_) * max(0.0, k_ - 1.0)
             dy_ = dy_ * max(0.0, 1.0 - k_) + (ty_ - gy0)
+        carried_ = False                     # engine_rev 2: lifted to a medium's carry (_carry_lift)
         if not lift_ and _compat.modern():
             rl_ = _read_lift(C, J0, pose, item, _items.two_hand_geom(C, J0, item))
             if rl_:
                 dy_ += rl_                   # a newspaper read at reading height (its top under the lower lip)
+            elif carry_up and C["kind"] == "human":
+                # engine_rev 2, a medium: the grips no lower than a single item's carry (FREE_CARRY_UP under the
+                # chest point): a tray, a laptop or a bat carried at the belly was under the safe box
+                # ... and never over the mouth: its top no higher than a page read in both hands (_read_lift)
+                cl_ = _carry_lift(C, J0, pose, item)
+                dy_ += cl_
+                carried_ = cl_ < -1e-6
         g2 = _items.two_hand_geom(C, dict(J0, C=(J0["C"][0], J0["C"][1] + dy_)) if dy_ else J0, item)
         pose["two_hand"] = {"item": item, "origin": g2["origin"], "angle": g2["angle"], "dir": g2["dir"],
                             "r": g2["r"], "grips": g2["grips"]}
@@ -1054,7 +1067,7 @@ def _make_pose(C, f=0.0, ht=None, mood="idle", gesture=None, side="right", t=0.0
         read_ = bool(not lift_ and _compat.modern() and C["kind"] == "human" and
                      ((_items.get(item) or {}).get("two_hand") or {}).get("read"))
         for s_, p_ in g2["grips"].items():
-            if (lift_ or gw_ < 1.0 or read_) and s_ not in hto:
+            if (lift_ or gw_ < 1.0 or read_ or carried_) and s_ not in hto:
                 # a lifted bar: the elbows stay under the bar, front rack (never crossed in front of the chest); an
                 # item a clip hands over: the hands reach it from their own places by the clip's weight
                 h0 = hands[s_] if gw_ >= 1.0 else rest_hand(C, J0, s_, gt)    # (a held item's own gesture aside)
@@ -1277,6 +1290,21 @@ def raise_fits(C, item):
     return bool(make_pose(C, item=item, gesture=STRIKE_GESTURE, tight=True).get("raise_fit", True))
 
 
+def raise_clear(C, item):
+    """engine_rev 2: True: a close-up has room for this body to raise this strike item off the side of its head
+    (raised to hit). False: a wide head fills the close-up's safe width, so the item is held up at the ear, over
+    the side of the head (engine/schema.py warns: a medium shows the raise)."""
+    if C.get("kind") != "human" or not _items.strikes(item):
+        return True
+    prev = _compat._CUR[0]
+    _compat._CUR[0] = _compat.CURRENT
+    try:
+        p = make_pose(C, item=item, gesture=STRIKE_GESTURE, tight=True)
+    finally:
+        _compat._CUR[0] = prev
+    return bool(p.get("raise_clear", True))
+
+
 def raised_box(item, h, r, rz, tight=False, lean=None):
     """The box of an item raised to hit (draw_held: turned about the fist h, leaning out by RAISE_LEAN, or by
     lean: a close-up's fitted lean, pose["raised_lean"])."""
@@ -1308,7 +1336,9 @@ def shown_box(item, h, r, params=None):
     bx = _items.box_of(item, params) or (-1.0, -1.0, 1.0, 1.0)
     b = (h[0] + (off[0] + bx[0]) * r, h[1] + (off[1] + bx[1]) * r, h[0] + (off[0] + bx[2]) * r,
          h[1] + (off[1] + bx[3]) * r)
-    if b[1] < h[1] - r:
+    if b[1] < h[1] - r and (not _compat.modern() or h[1] - b[1] >= b[3] - h[1]):
+        # (engine_rev 2: only an item standing above the fist; one hanging under it, a tiffin's tins under its
+        # grip, keeps its whole box: the box sat on the lid and the grip, the tins out of it)
         b = (b[0], b[1], b[2], min(b[3], h[1] + .5 * r))
     return b
 
@@ -1389,6 +1419,26 @@ def _read_lift(C, J, pose, item, g2):
     return _hold_up_lim(C, J, pose) + C["torso"] * CARRY_BOB[0] - top
 
 
+def _carry_lift(C, J, pose, item):
+    """engine_rev 2, a medium: a two-hand item carried in front (a tray, a laptop, a bat) comes up until its grips
+    are no lower than a single item's medium carry (FREE_CARRY_UP torso lengths under the chest point), its top
+    never over the chin / lower lip (_hold_up_lim, as a page read in both hands). -> the lift (y, <= 0)."""
+    if C.get("kind") != "human" or J.get("head") is None:
+        return 0.0
+    e = _items.get(item) or {}
+    g2 = _items.two_hand_geom(C, J, item)
+    gy = sum(q_[1] for q_ in g2["grips"].values()) / max(1, len(g2["grips"]))
+    want = J["C"][1] + C["torso"] * FREE_CARRY_UP - gy
+    if want >= 0:
+        return 0.0
+    bx = e.get("box") or (-2.0, -2.0, 2.0, 2.0)
+    ca, sa = math.cos(g2["angle"]), math.sin(g2["angle"])
+    r = g2["r"]
+    top = min(g2["origin"][1] + (x * g2["dir"] * sa + y * ca) * r for x in (bx[0], bx[2]) for y in (bx[1], bx[3]))
+    room = _hold_up_lim(C, J, pose) + C["torso"] * CARRY_BOB[0] + C["head_ry"] * CARRY_CHIN - top
+    return min(0.0, max(want, room))
+
+
 def _hold_up_cap(C, J, pose, hands, held2, item, item_params):
     """A realistic figure's medium "hold-up" (the item at the upper chest): its big hand and item (an open book)
     covered the chin, the neck and the shoulders. The item's top stays HOLD_UP_CHIN head ry under the chin and
@@ -1410,6 +1460,29 @@ def _hold_up_cap(C, J, pose, hands, held2, item, item_params):
     low = J["C"][1] + C["torso"] * HOLD_UP_LOW - hands[nk][1]
     d = min(lim - top, low)
     if d > 0:
+        for s_ in ("R", "L"):
+            if s_ in hands and (s_ == nk or held2.get(s_) is None):
+                hands[s_] = (hands[s_][0], hands[s_][1] + d)
+
+
+def _hold_lift(C, J, pose, hands, held2, item, item_params):
+    """engine_rev 2, a medium's plain "hold" of a tall item (a report card, a paper, a tiffin: not raised to the
+    upper chest, hold_up_ok): it comes up until its top is under the lower lip / chin (_hold_up_lim), at most to
+    the "hold-up" grip height, so a short body's item (a kid's big head over short legs) is not cut by the frame
+    bottom. Both hands move together (the supporting one too)."""
+    nk = next((s_ for s_, v in held2.items() if v == "phone"), None)
+    it = ((pose.get("held") or {}).get(nk) or item) if nk else None
+    if not isinstance(it, str) or J.get("head") is None or C.get("kind") != "human":
+        return
+    prm = (item_params or {}).get(it)
+    off = _items.hold_of(it, prm)
+    bx = _items.box_of(it, prm)
+    if off is None or bx is None:
+        return
+    r = C["hand_r"]
+    top = hands[nk][1] + (off[1] + bx[1]) * r
+    d = max(_hold_up_lim(C, J, pose) - top, J["C"][1] + C["torso"] * HOLD_UP - hands[nk][1])
+    if d < 0:
         for s_ in ("R", "L"):
             if s_ in hands and (s_ == nk or held2.get(s_) is None):
                 hands[s_] = (hands[s_][0], hands[s_][1] + d)
@@ -1464,6 +1537,18 @@ def _hold_show(C, J, pose, hands, kinds, held2, t, item=None):
         pose["elbow_at"] = dict(pose.get("elbow_at") or {}, **{nk: el})
         _fold_arm(C, J, pose, nk, hand, ns * C["upper"] * HOLD_SHOW_R[2])
     else:
+        if _compat.modern():
+            # engine_rev 2: the fist's key-action bottom (KEY_DOWN) at most HOLD_SHOW_FIT face heights under the
+            # face top: a close-up at its band's lower edge keeps it in the safe box (a long-armed body's fist at its
+            # low shoulder was under it, whatever it held). The forearm comes up with the hand
+            fh = ry * (2.0 + C["hair_top"])
+            lo = head[1] - ry * (1.0 + C["hair_top"]) + fh * HOLD_SHOW_FIT - KEY_DOWN * C["hand_r"]
+            if hand[1] > lo:
+                el = (el[0], el[1] - (hand[1] - lo))
+                hand = (hand[0], lo)
+                du = math.hypot(el[0] - sh[0], el[1] - sh[1])
+                if du < C["upper"]:      # the upper arm comes forward (drawn foreshortened, as _fold_arm)
+                    pose["arm_fs_u"] = dict(pose.get("arm_fs_u") or {}, **{nk: max(.3, du / C["upper"])})
         pose["elbow_at"] = dict(pose.get("elbow_at") or {}, **{nk: el})
     hands[nk] = hand
     pose["shown"] = [nk]
@@ -1471,6 +1556,41 @@ def _hold_show(C, J, pose, hands, kinds, held2, t, item=None):
     fk = "L" if nk == "R" else "R"
     hands[fk] = rest_hand(C, J, fk, t)
     kinds[fk] = "relax"
+
+
+def _pair_carry(C, J, pose, hands, kinds, held, tight, t, item_params=None):
+    """engine_rev 2, one item per hand (cast `held: {right: .., left: ..}`) at the hands' rest (no gesture moves
+    them): a medium (`carry_up`) carries each item at the chest, the elbows bent, as it carries a single item in a
+    free hand (FREE_CARRY_UP: hanging at the hips both were under the safe box); a close-up (`tight`) shows the
+    near hand's item beside the chin (_hold_show, as a single held item) and the other hand, under the frame,
+    lets its item go (not drawn; engine/schema.py warns: a medium shows both). An item carried at the side (a
+    suitcase, an open umbrella) keeps its own carry. -> the hand mapping still held."""
+    ip = item_params or {}
+    ph = pose.get("held") or {}
+    low = J["C"][1] + C["torso"] * FREE_CARRY[1]
+    sides = [s_ for s_, v in held.items() if s_ in ("R", "L") and isinstance(v, str) and v and ph.get(s_) == v
+             and not _items.carry_side(v) and not _items.lifted(v, ip.get(v)) and not _items.is_two_hand(v)
+             and hands[s_][1] >= low - 1e-6]
+    if not sides:
+        return held
+    if tight:
+        nk = min(sides, key=lambda s_: J["depth"][s_])
+        _hold_show(C, J, pose, hands, kinds, {nk: "phone"}, t, held[nk])
+        fk = "L" if nk == "R" else "R"
+        if fk in sides:
+            held = {k: v for k, v in held.items() if k != fk}
+            pose["held"] = {k: v for k, v in ph.items() if k != fk}
+            pose["pair_dropped"] = [fk]
+        return held
+    ch_ = J["C"]
+    for s_ in sides:
+        h0 = hands[s_]
+        hands[s_] = (h0[0] + (ch_[0] - h0[0]) * FREE_CARRY[0], ch_[1] + C["torso"] * FREE_CARRY_UP)
+        kinds[s_] = "grip"
+        pose["elbow_down"] = sorted(set(pose.get("elbow_down") or ()) | {s_})
+        if J["depth"][s_] > .15:
+            pose["front_carry"] = sorted(set(pose.get("front_carry") or ()) | {s_})
+    return held
 
 
 def _raise_strike(C, J, pose, hands, kinds, item, t, tight=False):
@@ -1565,6 +1685,8 @@ def _raise_strike(C, J, pose, hands, kinds, item, t, tight=False):
                         break
                 if fit_:
                     break
+        if len(tries) > 1:
+            pose["raise_clear"] = bool(fit_ and ti_ == 0)    # raised off the side of the head (raise_clear)
         hands[fk] = (hand[0], hand[1] - 3 * abs(math.sin(t * 8)))
         pose["raised_tight"] = True
         pose["raised_lean"] = lean
@@ -1727,6 +1849,8 @@ FREE_CARRY_UP = .3            # the same in a medium shot (engine/stage2.py carr
 HOLD_SHOW = (.12, .38, 1.45, (.9, 1.15))  # a close-up's held item: the elbow out from the shoulder (upper-arm
                               # lengths), the forearm's fold in from upright (radians); a hand more than this far under
                               # the head's centre (head ry; a realistic figure) goes to the jaw instead (head rx, ry)
+HOLD_SHOW_FIT = 1.27          # engine_rev 2: ... the fist's key bottom at most this many face heights under the face
+#                               top (the safe box is 1.31 face heights at the close-up band's lower edge)
 HOLD_SHOW_R = (.62, .45, .12) # ... a realistic figure's: the item's inner edge this many head rx out from the head's
                               # centre (past the mouth corner), its top this many head ry under it (the mouth); the
                               # elbow out from the shoulder (upper-arm lengths; _fold_arm)
@@ -1751,6 +1875,8 @@ LIFT_HAND = (.14, .3, 1.2)     # a lifted side carry (items `lift:`, the open um
                               # and down from it (arm lengths): at the chest, the elbow bent; and at least this
                               # many head half-widths (+ .7 hand radius) out from the head's centre
 HOLD_UP_CHIN = .15            # a realistic figure's "hold-up" item's top at least this many head ry under the chin
+CARRY_CHIN = .2               # engine_rev 2: a medium's lifted two-hand carry stops this many head ry lower still (a
+#                               laptop's lid at a low angle touched the chin)
 CARRY_BOB = (.035, 1.6)       # a two-hand item's carry bob: torso lengths, period (s; the gesture clock)
 MOUTH_LIP = .12               # the lower lip this many head ry under the mouth centre (rig_record, contact_gate)
 HOLD_UP_MOUTH = .22           # a cartoon body's "hold-up" item's top at least this many head ry under its mouth centre

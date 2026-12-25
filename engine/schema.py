@@ -164,7 +164,7 @@ def load_episode(path, root=ROOT):
     if not isinstance(data, dict):
         raise EpisodeError([f"{path.name}: the file must contain a mapping (id, title, shots ...)"])
     data["_dir"] = str(path.parent.resolve())
-    errors, warnings = check_episode(data, root)
+    errors, warnings = check_episode(data, root, probe=False)
     if errors:
         raise EpisodeError(errors)
     out = normalize_episode(data, root)
@@ -491,10 +491,15 @@ def _raise_fit_warns(e, cw, data, root, warns):
         C = rig.build(chars_mod.load_character(e["who"], root, search=_char_search(data)))
     except Exception:
         return
+    from . import compat
     for it in its:
         if not rig.raise_fits(C, it):
             warns.append(f"{cw}: a close-up has no room for the raised '{it}' beside {e['who']}'s face (the frame "
                          f"cuts it): use `size: medium` for this shot")
+        elif compat.rev(data) >= 2 and not rig.raise_clear(C, it):
+            warns.append(f"{cw}: a close-up has no room to raise the '{it}' clear of {e['who']}'s head (a wide head "
+                         f"fills the frame's safe width): it is held up at the ear, over the side of the head; use "
+                         f"`size: medium` to show the raise")
 
 
 def _floor_item_warns(e, cw, size, warns):
@@ -523,17 +528,55 @@ def _floor_item_warns(e, cw, size, warns):
                          f"`size: full` or `size: wide` for this shot")
 
 
+def _pair_close_warns(e, cw, data, root, warns):
+    """Format 2 (engine_rev 2), a close-up of one item per hand (`held: {right: .., left: ..}`) at rest: the near
+    hand shows its item beside the chin and the other hand, under the frame, lets its item go (rig._pair_carry).
+    Say which item is not drawn (rig.make_pose decides, the same rules the render draws by)."""
+    from . import rig, compat
+    if e.get("who") in (data.get("character_defs") or {}):
+        return
+    sides = items_mod.held_sides(e.get("held")) or {}
+    res = {k: items_mod.resolve_use(v, items_mod.held_all())[0] for k, v in sides.items()}
+    res = {k: v for k, v in res.items() if v}
+    if len(res) < 2:
+        return
+    mood = e.get("mood", "idle")
+    if isinstance(mood, list):
+        mood = next((k.get("mood") for k in mood if isinstance(k, dict) and k.get("mood")), "idle")
+    g = e.get("gesture")
+    prm = items_mod.held_params(e.get("held"))
+    ip = {}
+    for n, p_ in prm.items():
+        it = items_mod.resolve_use(n, items_mod.held_all())[0]
+        if it and p_:
+            ip[it] = items_mod.fix_state(it, p_)
+    prev = compat._CUR[0]
+    compat._CUR[0] = compat.CURRENT
+    try:
+        C = rig.build(chars_mod.load_character(e["who"], root, search=_char_search(data)))
+        pose = rig.make_pose(C, mood=mood if isinstance(mood, str) else "idle",
+                             gesture=g if isinstance(g, str) else None, held=res, tight=True,
+                             item_params=ip or None)
+    except Exception:          # a check must never break loading
+        return
+    finally:
+        compat._CUR[0] = prev
+    for fk in pose.get("pair_dropped") or ():
+        if fk in res:
+            hand = "right" if fk == "R" else "left"
+            warns.append(f"{cw}: a close-up shows one held item, beside the chin: the {res[fk]} in the {hand} hand "
+                         f"is not drawn (that hand is under the frame); use `size: medium` to show both")
+
+
 def _size_fit_warns(e, cw, data, root, size, warns):
-    """Format 2 (engine_rev 2), a medium or a close-up: a held item with no room beside / under this character's
-    face inside the safe box (framing.medium_held_fits / closeup_held_fits: a kid's big head over short legs and a
-    newspaper, a tray carried at the belly, a broom; a close-up of a ruler hanging from the fist): the frame cuts
-    it. The warning names the closest size that shows it."""
+    """The analytic fallback of _held_fit_warns (when its dry run cannot run): a single held item with no room
+    beside / under this character's face inside the safe box (framing.medium_held_fits / closeup_held_fits)."""
     from . import rig, framing
     if e.get("who") in (data.get("character_defs") or {}) or e.get("gesture") not in (None, "none", "hold"):
         return
     h = e.get("held")
     if items_mod.held_sides(h) is not None:
-        return                                  # one item per hand: the rig carries them its own way
+        return
     names = [h] if isinstance(h, str) and h else ([h.get("item") or h.get("id")] if isinstance(h, dict) else [])
     prm = items_mod.held_params(h)
     its = []
@@ -550,12 +593,111 @@ def _size_fit_warns(e, cw, data, root, size, warns):
         return
     for it, p_ in its:
         if size == "medium" and not framing.medium_held_fits(C, it, p_):
-            warns.append(f"{cw}: a `size: medium` of {e['who']} has no room for the {it} under the face inside "
-                         f"the safe box (the frame bottom cuts it): use `size: full` or `size: wide` for this shot")
+            warns.append(_fit_msg(cw, e["who"], it, "medium", "`size: full` or `size: wide`"))
         elif size == "close-up" and not framing.closeup_held_fits(C, it, p_):
             alt = "`size: medium`" if framing.medium_held_fits(C, it, p_) else "`size: full` or `size: wide`"
-            warns.append(f"{cw}: a `size: close-up` of {e['who']} has no room for the {it} beside the face inside "
-                         f"the safe box (the frame cuts it): use {alt} for this shot")
+            warns.append(_fit_msg(cw, e["who"], it, "close-up", alt))
+
+
+def _fit_msg(cw, who, it, size, alt):
+    if size == "medium":
+        return (f"{cw}: a `size: medium` of {who} has no room for the {it} under the face inside the safe box (the "
+                f"frame bottom cuts it): use {alt} for this shot")
+    return (f"{cw}: a `size: close-up` of {who} has no room for the {it} beside the face inside the safe box (the "
+            f"frame cuts it): use {alt} for this shot")
+
+
+_PROBE = {"depth": 0, "cache": {}}
+_FRAME_WARN = re.compile(r"frame (cuts|ends)|under the safe box|clear of .* head")
+PROBE_CACHE_MAX = 64
+
+
+def _held_probe(data, root, idx, size=None):
+    """A dry run (engine/direction_check.dry_telemetry: the scene code, no pixels) of these shots alone, each as
+    written (or at `size`) -> {shot index: {(holder, item)}}: the held objects whose key action leaves the safe box
+    on more than the direction check allows (check_key_action_safe, the same test). Cached by the shots."""
+    from . import direction_check as dc
+    # the whole episode is prepared (a shot is framed after its neighbours: a cut between two close-ups of one
+    # person, the transitions' timing), only these shots' frames are run
+    shots = copy.deepcopy(data["shots"])
+    if size:
+        for i in idx:
+            shots[i]["size"] = size
+    sub = {k: copy.deepcopy(v) for k, v in data.items() if k != "shots" and not str(k).startswith("_")}
+    if data.get("_dir"):
+        sub["_dir"] = data["_dir"]
+    sub["shots"] = shots
+    sub["_probe"] = sorted(idx)
+    key = json.dumps(sub, sort_keys=True, default=str) + "|" + str(root)
+    hit = _PROBE["cache"].get(key)
+    if hit is not None:
+        return hit
+    from . import compat, locations
+    saved = (dict(locations._CTX), compat._CUR[0])       # a check leaves the process's render context as it was
+    _PROBE["depth"] += 1
+    try:
+        tel = dc.dry_telemetry({k: v for k, v in sub.items() if k != "_probe"}, root, only=set(idx))
+    finally:
+        _PROBE["depth"] -= 1
+        locations._CTX.clear()
+        locations._CTX.update(saved[0])
+        compat._CUR[0] = saved[1]
+    try:
+        preset = presets_mod.load_preset(sub.get("genre", "comedy"), root)
+    except Exception:
+        preset = {}
+    rep = dc.check_key_action_safe(tel, dc.direction_settings(preset))
+    pos = {shots[i]["id"]: i for i in idx}
+    out = {}
+    for it in rep.get("items") or []:
+        who, _, name = str(it.get("what", "")).partition(":")
+        if who != "insert" and it.get("shot") in pos:
+            out.setdefault(pos[it["shot"]], set()).add((who, name))
+    if len(_PROBE["cache"]) >= PROBE_CACHE_MAX:
+        _PROBE["cache"].pop(next(iter(_PROBE["cache"])))
+    _PROBE["cache"][key] = out
+    return out
+
+
+def _held_fit_warns(data, root, warns):
+    """Format 2 (engine_rev 2): a medium or a close-up whose held item the frame cuts (its key action outside the
+    safe box: a kid's big head over a tall item, a laptop carried at the belly, a ruler hanging from a close-up's
+    fist). The shots are framed in a dry run exactly as the render frames them (_held_probe), so the warning comes
+    when, and only when, the direction check's key_action_safe would fail on a held object. It names the closest
+    size that shows the item (a close-up is tried as a medium). A floor / hanging item and a raised strike item
+    have their own warnings (_floor_item_warns, _raise_fit_warns)."""
+    if _PROBE["depth"]:
+        return
+    raw = data.get("shots") or []
+    idx = [i for i, s in enumerate(raw) if isinstance(s, dict) and s.get("size") in ("medium", "close-up")
+           and isinstance(s.get("cast"), list)
+           and any(isinstance(e, dict) and e.get("held") for e in s["cast"])]
+    if not idx:
+        return
+    try:
+        bad = _held_probe(data, root, idx)
+        cu = [i for i in bad if raw[i].get("size") == "close-up"]
+        med = _held_probe(data, root, cu, "medium") if cu else {}
+    except Exception:          # the analytic fallback (a check must never break loading)
+        for i in idx:
+            s = raw[i]
+            for e in s["cast"]:
+                if isinstance(e, dict) and e.get("held") and e.get("who") and e.get("gesture") != "fist":
+                    _size_fit_warns(e, f"shot {i + 1} ({s.get('id')}), cast '{e['who']}'", data, root,
+                                    s["size"], warns)
+        return
+    for i in sorted(bad):
+        s = raw[i]
+        for who, it in sorted(bad[i]):
+            cw = f"shot {i + 1} ({s.get('id')}), cast '{who}'"
+            if any(w.startswith(cw) and re.search(rf"\b{re.escape(it)}\b", w) and _FRAME_WARN.search(w)
+                   for w in warns):
+                continue                        # (said already: a floor / hanging item, a raised strike item)
+            if s["size"] == "medium":
+                warns.append(_fit_msg(cw, who, it, "medium", "`size: full` or `size: wide`"))
+            else:
+                alt = "`size: full` or `size: wide`" if (who, it) in med.get(i, ()) else "`size: medium`"
+                warns.append(_fit_msg(cw, who, it, "close-up", alt))
 
 def _check_held_screen(cw, item, spec, data, errs, warns, size):
     """Stage 0d: `held: {item: phone, screen: {...}}` (engine/screens.py)."""
@@ -719,10 +861,10 @@ def _check_cast(where, cast, data, root, errs, warns, char_ok, size=None):
                 _raise_fit_warns(e, cw, data, root, warns)
             if size and size not in items_mod.FLOOR_SIZES:
                 _floor_item_warns(e, cw, size, warns)
-            if size in ("medium", "close-up") and e.get("held") and e.get("gesture") != "fist":
+            if size == "close-up" and items_mod.held_sides(e.get("held")) is not None:
                 from . import compat
                 if compat.rev(data) >= 2:       # (engine_rev 1 reels keep the old framing)
-                    _size_fit_warns(e, cw, data, root, size, warns)
+                    _pair_close_warns(e, cw, data, root, warns)
         if "wear" in e:
             if not _is_v2(data):
                 errs.append(f"{cw}: 'wear' needs format 2")
@@ -1002,8 +1144,12 @@ def _check_props(where, plist, errs, warns, key="props", v2=False, loc=None):
                 errs.append(f"{where}: {key[:-1]} '{n}': bad time for '{k}': {p[k]!r}")
 
 
-def check_episode(data, root=ROOT):
-    """-> (errors, warnings). Errors name the shot index/id and field."""
+def check_episode(data, root=ROOT, probe=True):
+    """-> (errors, warnings). Errors name the shot index/id and field.
+
+    probe: format 2 (engine_rev 2), the held-item fit warnings (_held_fit_warns: the medium and close-up shots
+    with a held item are framed in a dry run, as the direction check frames them). Loading an episode to render it
+    (load_episode, validate_episode) skips it."""
     errs, warns = [], []
     if not isinstance(data, dict):
         return ["episode must be a mapping"], []
@@ -1241,6 +1387,8 @@ def check_episode(data, root=ROOT):
                 warns.extend(inf["warn"])
         except Exception:       # pragma: no cover - a check must never break loading
             pass
+    if probe and not errs and _is_v2(data) and compat.rev(data) >= 2:
+        _held_fit_warns(data, root, warns)
     return errs, warns
 
 
@@ -1403,7 +1551,7 @@ def _check_sfx_sound(where, x, root, errs, warns):
 
 def validate_episode(data, root=None):
     """Human-readable errors ([] if OK). Warnings (unknown keys etc.) are available via check_episode."""
-    return check_episode(data, root or ROOT)[0]
+    return check_episode(data, root or ROOT, probe=False)[0]
 
 
 def episode_warnings(data, root=None):

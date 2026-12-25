@@ -94,9 +94,10 @@ def direction_settings(preset):
 
 
 # ------------------------------------------------------------------ telemetry without rendering
-def dry_telemetry(episode, root=ROOT, durs=None, fps=None, resolution=None):
+def dry_telemetry(episode, root=ROOT, durs=None, fps=None, resolution=None, only=None):
     """Telemetry from the scene code without drawing pixels. durs: shot lengths (s); default = preview lengths
-    (dialogue length estimate), as used for previews before any audio exists."""
+    (dialogue length estimate), as used for previews before any audio exists. only: shot indexes to run (the
+    others are framed as part of the episode but their frames are skipped; frame numbers stay the episode's)."""
     from . import render, shots as shots_mod
     R = render.prepare(episode, root, fps, resolution)
     spec = R["out"]
@@ -107,6 +108,9 @@ def dry_telemetry(episode, root=ROOT, durs=None, fps=None, resolution=None):
     surf = cairo.ImageSurface(cairo.FORMAT_A8, 1, 1)
     n = 0
     for i, d in enumerate(durs):
+        if only is not None and i not in only:
+            n += int(round(d * spec.fps))
+            continue
         for f in range(int(round(d * spec.fps))):
             t = f / spec.fps
             c = cairo.Context(surf)

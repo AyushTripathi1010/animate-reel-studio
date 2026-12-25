@@ -1030,7 +1030,7 @@ def _pose_kw(st):
         kw["item_params"] = st["item_params"]
     if st.get("tight") and st["C"]["kind"] == "human" and (item or st.get("held_sides")):
         kw["tight"] = True
-    if st.get("hold_up") and item and st["C"]["kind"] == "human":
+    if st.get("hold_up") and (item or st.get("held_sides")) and st["C"]["kind"] == "human":
         kw["carry_up"] = True                # G14 medium: an item in the free hand is carried at the chest  # per-use held item state / colours (`held: {item: book, state: open}`)
     if st.get("ext_grip"):
         kw["ext_grip"] = st["ext_grip"]
