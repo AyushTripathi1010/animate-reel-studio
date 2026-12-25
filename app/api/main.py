@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from . import cast, config, director, packs, pipeline, records, reels, runtime, setup_status, store, tasks, vc_engines
-from . import checklist, pack_apply, pack_v3, sounds, sounds_api, voicefx
+from . import checklist, library_api, pack_apply, pack_v3, sounds, sounds_api, voicefx
 from . import engine_bridge as eng
 from .pack_parse import is_v3_zip
 from .config import settings
@@ -59,6 +59,7 @@ app = FastAPI(title="Reel Studio API", version="1.1", lifespan=lifespan)
 
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 app.include_router(sounds_api.router)
+app.include_router(library_api.router)
 
 
 def _host_name(host: str) -> str:

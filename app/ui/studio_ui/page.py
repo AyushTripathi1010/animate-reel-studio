@@ -1,6 +1,6 @@
 """The single Studio page.
 
-Top bar: brand + the three libraries (Characters, Voices, Sounds), always in the same place.
+Top bar: brand + the four libraries (Characters, Voices, Sounds, Props & screens), always in the same place.
 Reel bar: which reel is open + New reel. Then the reel's title, Autopilot, the 7-step progress bar, the
 "Next" strip and the step cards joined by arrows (docs/UI_GUIDE.md)."""
 from __future__ import annotations
@@ -109,11 +109,13 @@ LIBRARIES = [  # key, label, icon, help, dialog
      "uses it", "voices_library"),
     ("rs_sounds", "Sounds", ":material/library_music:", "My sounds: upload, record and add sounds to any reel",
      "sounds"),
+    ("rs_props", "Props & screens", ":material/category:", "Everything the video can draw: things, phone screens "
+     "and actions, with the name to use and Add to shot", "library"),
 ]
 
 
 def top_bar(ep: str | None):
-    """Brand on the left, the three libraries on the right: the same place on every screen."""
+    """Brand on the left, the four libraries on the right: the same place on every screen."""
     with st.container(key="rs_top", horizontal=True, vertical_alignment="center", gap="small"):
         st.html('<div class="rs-brand"><span class="rs-logo">&#9654;</span>Reel Studio</div>')
         st.space("stretch")

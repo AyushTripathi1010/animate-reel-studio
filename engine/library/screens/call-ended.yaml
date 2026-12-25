@@ -32,3 +32,5 @@ draw:
   - {glyph: handset-down, at: [180, 470], size: 42, color: ffffff, hosts: held}
 sound:
   - {tag: call-end}
+# the values the Studio's Props & screens library draws this screen with (engine/library_view.py)
+example: {caller: mummy}

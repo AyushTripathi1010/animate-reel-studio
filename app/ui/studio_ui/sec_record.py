@@ -215,17 +215,18 @@ def render(P: dict, ep, state: str, nxt, prev):
             st.button("Previous line", key="rec_back", type="tertiary", shortcut="Left", help="Left arrow key",
                       on_click=_step, args=(ep, ids, cur, -1), disabled=ids.index(cur) == 0)
             with st.container(horizontal=True, width="content", gap="small"):
-                with st.popover("Upload a take", icon=":material/upload:", type="tertiary",
-                                help="Recorded on your phone? Upload the file for this line, or a .zip with a file "
-                                     "for every line"):
+                # no hover tip: it would sit over the popover's last row (the first line inside says the same)
+                with st.popover("Upload a take", icon=":material/upload:", type="tertiary"):
                     names = flow.line_names(P)
-                    flow.muted(f"One audio file is saved as {names.get(cur, 'this line')}. A .zip fills every line "
-                               "its files are named after (list below).")
+                    flow.muted(f"Recorded on your phone? One audio file is saved as {names.get(cur, 'this line')}. "
+                               "A .zip fills every line its files are named after (list below).")
                     f = st.file_uploader("Take or zip", type=["wav", "m4a", "mp3", "webm", "ogg", "zip"],
                                          key=f"upl_{ep}_{cur}_{take_no}", label_visibility="collapsed")
-                    flow.muted("File names for a .zip (any audio type):")
+                    flow.muted("File names for a .zip (any audio type" + ("; scroll for the rest):" if len(ids) > 4
+                                                                         else "):"))
+                    # at most 4 rows tall (it scrolls): the popover's last row stays on a 1280 x 800 screen
                     st.code("\n".join(f"{lid}.m4a   ->  {names.get(lid, lid)}" for lid in ids[:60]),
-                            language=None, wrap_lines=True, height=150 if len(ids) > 5 else "content")
+                            language=None, wrap_lines=True, height=98 if len(ids) > 4 else "content")
                     if f is not None:
                         if f.name.lower().endswith(".zip"):
                             r = flow.act("POST", f"/api/episodes/{ep}/recordings-zip",

@@ -38,6 +38,12 @@ WARNING_TEXT = {
     "gain_capped": "Volume capped so the sound does not clip.",
     "video_audio": "Sound taken from a video file.",
 }
+INFO_CODES = ("steady", "video_audio")   # information, not a problem: the Studio shows them without a warning sign
+
+
+def info_messages(warnings) -> list[str]:
+    """The messages of `warnings` that only inform (a steady sound kept whole, sound taken from a video)."""
+    return [WARNING_TEXT[w] for w in warnings or [] if w in INFO_CODES]
 STOP_WORDS = {"the", "a", "an", "and", "of", "sound", "sfx", "effect", "fx", "audio", "final", "copy", "new",
               "recording", "voice", "memo", "img", "vid", "wa", "ptt", "mp3", "wav", "free", "hd", "hq"}
 CATEGORY_WORDS = [
@@ -311,6 +317,7 @@ def draft_view(m: dict) -> dict:
                                  "replace", "suggest", "content_sha", "edit", "sound")}
     out["warnings"] = list(m.get("warnings") or [])
     out["messages"] = [WARNING_TEXT.get(w, w) for w in out["warnings"]]
+    out["info"] = info_messages(out["warnings"])
     out["has_cleaned"] = (_draft_path(did) / "cleaned.wav").exists()
     out["audio"] = f"/api/sounds/drafts/{did}/audio?variant=source"
     out["peaks_url"] = f"/api/sounds/drafts/{did}/peaks"
@@ -505,7 +512,8 @@ def preview(did: str, category: str, edit: dict | None) -> dict:
     m["category"] = category
     _write_meta(did, m)
     return {"hash": h, "audio": f"/api/sounds/drafts/{did}/audio?variant=preview&h={h}", **rep,
-            "messages": [WARNING_TEXT.get(w, w) for w in rep.get("warnings") or []]}
+            "messages": [WARNING_TEXT.get(w, w) for w in rep.get("warnings") or []],
+            "info": info_messages(rep.get("warnings"))}
 
 
 def _edit_slice(a, c, e: dict):
@@ -737,7 +745,8 @@ def save(did: str, body: dict) -> dict:
     shutil.rmtree(d, ignore_errors=True)
     _usage_cache.clear()
     return {"sound": with_usage(S.get(sid, rt)), "warnings": rep.get("warnings") or [],
-            "messages": [WARNING_TEXT.get(w, w) for w in rep.get("warnings") or []]}
+            "messages": [WARNING_TEXT.get(w, w) for w in rep.get("warnings") or []],
+            "info": info_messages(rep.get("warnings"))}
 
 
 # ------------------------------------------------------------------ library

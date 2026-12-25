@@ -18,3 +18,5 @@ draw:
   - {list: param:calls, kind: calls, box: [0, 104, 360, 340]}
 sound:
   - {tag: ping, each: calls}
+# the values the Studio's Props & screens library draws this screen with (engine/library_view.py)
+example: {calls: [{from: mummy, count: 27}, {from: sir, count: 3}]}

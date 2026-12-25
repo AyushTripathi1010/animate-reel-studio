@@ -24,3 +24,5 @@ draw:
   - {list: param:notes, kind: notes, box: [0, 210, 360, 234]}
 sound:
   - {tag: ping, each: notes}
+# the values the Studio's Props & screens library draws this screen with (engine/library_view.py)
+example: {clock: "7:45", notes: [{title: mummy, text: "Ghar kab aa rahe ho?", app: chat}]}

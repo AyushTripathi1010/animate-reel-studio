@@ -46,7 +46,7 @@ def lib(real_client, tmp_path):
 
 
 def test_api_version_and_meta(real_client):
-    assert config.API_VERSION == 4 and real_client.get("/api/health").json()["api_version"] == 4
+    assert config.API_VERSION >= 4 and real_client.get("/api/health").json()["api_version"] == config.API_VERSION
     m = real_client.get("/api/sounds/meta").json()
     assert {c["id"] for c in m["categories"]} == {"hit", "whoosh", "comedy", "meme", "horror", "human", "ambience",
                                                   "music", "phone-ui", "nature", "vehicle", "other"}

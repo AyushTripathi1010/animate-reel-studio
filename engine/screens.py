@@ -38,7 +38,7 @@ CANVAS_W = 360.0
 HOSTS = ("pov", "held", "insert", "tv", "frame")
 PARAM_TYPES = ("text", "name", "portrait", "time", "color", "number", "list", "cast", "choice", "bool")
 KEYS = {"id", "aliases", "summary", "needs", "fallback", "sort", "hosts", "params", "draw", "states", "sound",
-        "background", "phone"}
+        "background", "phone", "example"}
 ELEMENTS = ("rect", "rrect", "circle", "line", "text", "glyph", "portrait", "list", "faces", "rings", "statusbar",
             "tick", "note")
 GLYPHS = ("handset", "handset-down", "missed", "mute", "speaker", "keypad", "video", "check", "cross", "lock",
@@ -89,6 +89,7 @@ def _check(raw, e, warns):
     e["sound"] = [x for x in (raw.get("sound") or []) if isinstance(x, dict) and x.get("tag")]
     e["background"] = str(raw.get("background") or "1c2340")
     e["phone"] = raw.get("phone", True) is not False
+    e["example"] = dict(raw["example"]) if isinstance(raw.get("example"), dict) else {}   # the library picture's values
     e["_catalog"] = ("hosts", "params_doc")
     e["params_doc"] = {k: (p["type"] + (" (required)" if p["required"] else "")) for k, p in prm.items()}
     return e

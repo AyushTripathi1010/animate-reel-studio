@@ -20,3 +20,5 @@ draw:
   - {note: true}
 sound:
   - {tag: ping, at: param:at}
+# the values the Studio's Props & screens library draws this screen with (engine/library_view.py)
+example: {title: sir, text: "Kal test hai. Sharp 9 baje.", app: chat}

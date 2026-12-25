@@ -11,3 +11,5 @@ params:
   bg: {type: color, default: d9cbb0}
 draw:
   - {faces: param:of, box: [0, 0, 360, H], mood: param:mood, bg: param:bg}
+# the values the Studio's Props & screens library draws this screen with (engine/library_view.py)
+example: {of: dadi}

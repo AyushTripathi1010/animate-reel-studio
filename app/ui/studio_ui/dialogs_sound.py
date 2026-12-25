@@ -545,8 +545,10 @@ def drafts_list(s: dict):
                    + (f'<div class="rs-warnl">&#9998;&nbsp;Unfinished edit of {flow.esc(name)} (already in My '
                       'sounds). Finishing saves over it; discarding keeps the saved sound as it is.</div>'
                       if edit_of else ""))
+            info = set(dv.get("info") or [])
             for msg in dv.get("messages") or []:
-                a.html(f'<div class="rs-warnl">&#9888;&nbsp;{flow.esc(msg)}</div>')
+                a.html(f'<div class="rs-infol"><span class="rs-i">i</span>{flow.esc(msg)}</div>' if msg in info
+                       else f'<div class="rs-warnl">&#9888;&nbsp;{flow.esc(msg)}</div>')
             with b:
                 st.audio(api.media_url(dv["audio"]))
             dup = dv.get("duplicate_of")
@@ -689,8 +691,7 @@ def edit_view(ep: str | None, s: dict):
     # editing a saved sound: its end None means the whole original (never the trim suggested for a new upload)
     e0 = float(edit0.get("end") if edit0.get("end") is not None else (dur if replace and edit0 else tr[1]))
     s0, e0 = max(0.0, min(s0, dur)), max(0.0, min(e0, dur))
-    for msg in dv.get("messages") or []:
-        flow.warn_line(msg)
+    flow.note_lines(dv.get("messages"), dv.get("info"))
     try:
         pk = api.cached(f"sounds:peaks:{did}", 300.0, lambda: api.get(f"{dv['peaks_url']}?bins=300") or {})
     except api.ApiDown:
@@ -755,8 +756,7 @@ def edit_view(ep: str | None, s: dict):
         st.audio(api.media_url(pv["audio"]))
         st.html(f'<div class="snd-sub">{fmt_dur(pv.get("duration"))} · peak {pv.get("peak_dbfs")} dBFS · loudness '
                 f'{pv.get("lufs_m_max")} LUFS</div>')
-        for msg in pv.get("messages") or []:
-            flow.warn_line(msg)
+        flow.note_lines(pv.get("messages"), pv.get("info"))
     try:
         all_tags = sorted(((api.cached("sounds:tags", 30.0, lambda: api.get("/api/sounds?limit=100&origin=own,"
                                                                             "free-library,copied") or {})

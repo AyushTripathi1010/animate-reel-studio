@@ -10,7 +10,7 @@ import re
 
 import streamlit as st
 
-from . import api, dialogs_cast, dialogs_pack, dialogs_sound, flow
+from . import api, dialogs_cast, dialogs_library, dialogs_pack, dialogs_sound, flow
 
 STYLES = ["normal", "whisper", "loud"]
 SILENT = "(silent)"  # speaker cell of a shot without a line
@@ -70,6 +70,8 @@ def show_pending(P: dict, ep: str | None):
         dialogs_pack.show(name, d, P, ep)
     elif name in dialogs_sound.DIALOGS:
         dialogs_sound.show(name, d, P, ep)
+    elif name in dialogs_library.DIALOGS:
+        dialogs_library.show(name, d, P, ep)
     elif name == "voice" and d.get("cid"):
         char = next((c for c in flow.sec(P, "cast").get("chars") or [] if c.get("id") == d["cid"]), {"id": d["cid"]})
         voice_dialog(d.get("ep"), d["cid"], char)

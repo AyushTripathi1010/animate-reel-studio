@@ -162,6 +162,9 @@ header[data-testid="stHeader"] [data-testid="stToolbar"],header[data-testid="stH
 .rs-err::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--rs-err);transform:translateY(-1px)}
 .rs-warnl{color:var(--rs-stale);font-weight:700;font-size:.92rem}
 .rs-okl{color:var(--rs-done);font-weight:700;font-size:.9rem}
+.rs-infol{color:var(--rs-muted);font-size:.9rem;display:flex;align-items:center;gap:.45rem}
+.rs-infol .rs-i{flex:none;width:1.05rem;height:1.05rem;border-radius:50%;border:1.5px solid var(--rs-muted);display:inline-flex;
+  align-items:center;justify-content:center;font:italic 700 .7rem/1 Georgia,serif}
 .rs-muted{color:var(--rs-muted);font-size:.86rem}
 .rs-label{color:var(--rs-muted);font-size:.74rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase}
 .rs-hint{color:#AEB5C4;font-size:.86rem;line-height:1.4;margin:-.1rem 0 .15rem;padding:.45rem .7rem;border-radius:10px;
@@ -368,3 +371,18 @@ div[data-testid="stSegmentedControl"] button{font-weight:600}
 /* Sounds > This reel: column names above each shot's sound rows (same widths as sfx_row's columns) */
 .snd-cols{display:grid;grid-template-columns:2.4fr 1fr 1.6fr 1.8fr 1.4fr;gap:1rem;font-size:.72rem;color:var(--rs-dim);
   text-transform:uppercase;letter-spacing:.05em;font-weight:700}
+
+/* Props & screens (dialogs_library.py): one card per thing, its picture drawn by the engine */
+.lib-pic{height:170px;border-radius:12px;overflow:hidden;background:var(--rs-bg);border:1px solid var(--rs-line);
+  display:flex;align-items:center;justify-content:center}
+.lib-pic img{height:100%;width:100%;object-fit:contain;display:block}
+.lib-pic.lib-small{height:72px;width:72px;flex:none}
+.lib-addhead{display:flex;align-items:center;gap:.8rem}
+.lib-addhead .lib-how{min-height:0}
+.lib-name{display:flex;align-items:center;gap:.4rem;flex-wrap:wrap;font-size:.95rem;line-height:1.3;margin-top:.15rem}
+.lib-how{color:var(--rs-muted);font-size:.8rem;line-height:1.35;min-height:2.2rem}
+.lib-use{font-size:.8rem;color:var(--rs-muted)}
+.lib-use code{font-size:.8rem;color:var(--rs-text);background:rgba(124,140,255,.12);padding:.05rem .35rem;border-radius:6px}
+.lib-strip img{width:100%;border-radius:8px;display:block}
+[class*="st-key-lib_card_"]{padding:.55rem!important}
+.st-key-lib_bar [data-testid="stTextInput"]{flex:1 1 auto;min-width:200px}

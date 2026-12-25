@@ -407,7 +407,8 @@ past it); the back view uses the front skeleton, so the character's right hand s
 ## Screens and portraits (format 2)
 
 A screen is a small scene drawn from data (`engine/library/screens/<id>.yaml`; the list and each screen's params
-are in Allowed values). The same screen works in four places:
+are in Allowed values; the Studio's **Props & screens** library shows each one drawn with its file's `example:`
+values, and every item and action clip too, with the exact name to write). The same screen works in four places:
 
 - **The phone the viewer reads (POV):** `size: pov, pov: {mask: phone, of: pappu, screen: {screen: incoming-call,
   caller: mummy, answer: "2.2s"}}`. A generic modern smartphone (thin even bezel, centred punch-hole camera, no home

@@ -24,3 +24,5 @@ draw:
 sound:
   - {tag: pay-ok, at: param:at, if: {status: ok}}
   - {tag: pay-fail, at: param:at, if: {status: fail}}
+# the values the Studio's Props & screens library draws this screen with (engine/library_view.py)
+example: {amount: 500, to: Chaiwala}

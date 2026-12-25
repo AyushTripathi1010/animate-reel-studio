@@ -46,7 +46,17 @@ def build():
          "| a phone screen | `pov: {mask: phone, screen: {screen: incoming-call, caller: Boss}}` | \"his phone rings: "
          "Boss calling\" |",
          "| a face mark | `marks: [tears, sweat]`, `marks: none` | \"angry but crying\", \"sweating\" |",
-         "| from behind | `back: true` | \"she stands with her back to him\" |", ""]
+         "| from behind | `back: true` | \"she stands with her back to him\" |", "",
+         "## In the Studio: Props & screens", "",
+         "The top bar's **Props & screens** shows this whole list as cards, each with a picture drawn by the video "
+         "engine (an action plays), one plain line on how to use it and the exact name to write. Search in plain "
+         "words (\"chai\", \"call\"; a typo finds the nearest name), narrow it with the chips (Hold, Wear, In the set, "
+         "Two people ...), and press **How to use** for the line to write and the words to ask an AI chat. In a reel "
+         "made from an AI pack, **Add to shot** puts the thing in one shot: who holds, wears or does it, which hand, "
+         "its look, what it stands on, when an action starts, and for a phone screen the phone in the hand or the "
+         "whole picture as the phone. (A blank reel made in the Studio uses the first layout, which has none of "
+         "these: use the names in a pack.) The pictures are cached in `.cache/library/` and drawn again by "
+         "themselves when an entry or the drawing code changes (engine/library_view.py).", ""]
 
     def item_rows(ids):
         out = ["| name | what it is | also called | states |", "|---|---|---|---|"]

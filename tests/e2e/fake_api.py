@@ -424,7 +424,7 @@ def make_app(fake: Fake) -> FastAPI:
 
     @app.get("/api/health")
     def health():
-        return {"ok": True, "api_version": fake.api_version if hasattr(fake, "api_version") else 4}
+        return {"ok": True, "api_version": fake.api_version if hasattr(fake, "api_version") else 5}
 
     @app.get("/api/setup/status")
     def setup_status():
@@ -723,6 +723,39 @@ def make_app(fake: Fake) -> FastAPI:
             {"id": "01_bunty", "n": 1, "speaker": "bunty", "dialogue": "Delete kar usko, abhi!", "sfx": [
                 {"i": 0, "kind": "name", "sound": None, "name": "boing", "file": None, "label": "Boing",
                  "at": 0.2, "gain_db": 0.0, "bake": "yes", "playable_url": None}]}]}
+
+    # Props & screens library: a few real cards (engine/library_view rows) and the reel's shots
+    @app.get("/api/library")
+    def library_list():
+        import sys as _sys
+        if str(ROOT) not in _sys.path:
+            _sys.path.insert(0, str(ROOT))
+        from engine import library_view
+        keep = {("item", "bottle"), ("item", "cap"), ("item", "matka"), ("screen", "incoming-call"),
+                ("clip", "drink"), ("clip", "slap")}
+        rows = [dict(r, v="fake") for r in library_view.entries() if (r["kind"], r["id"]) in keep]
+        return {"entries": rows, "warming": False, "count": len(rows)}
+
+    @app.get("/api/library/{kind}/{eid}/{what}")
+    def library_pic(kind: str, eid: str, what: str):
+        return Response(tiny_png(), media_type="image/png")
+
+    @app.get("/api/episodes/{ep}/library-shots")
+    def library_shots(ep: str):
+        if not getattr(fake, "library_v2", False):
+            return {"supported": False, "why": "This reel uses the first layout (a blank reel made here): things, "
+                    "screens and actions go into reels made from an AI pack. Use the name on the card in your pack.",
+                    "shots": []}
+        return {"supported": True, "why": "", "shots": [
+            {"id": "01_bunty", "n": 1, "speaker": "bunty", "speaker_name": "Bunty",
+             "dialogue": "Delete kar usko, abhi!", "cast": [{"id": "bunty", "name": "Bunty"},
+                                                         {"id": "pappu", "name": "Pappu"}],
+             "location": "office", "surfaces": ["desk"]}]}
+
+    @app.post("/api/episodes/{ep}/shots/{shot_id}/library")
+    def library_add(ep: str, shot_id: str, body: dict = Body(...)):
+        fake.library_adds = getattr(fake, "library_adds", []) + [(shot_id, body)]
+        return {"shot": shot_id, "n": 1, "done": "Bunty holds the bottle", "warnings": []}
 
     @app.get("/api/episodes/{ep}/publish")
     def get_publish(ep: str):

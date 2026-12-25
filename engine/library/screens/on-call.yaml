@@ -41,3 +41,5 @@ draw:
   - {portrait: param:photo, name: param:caller, circle: [180, 280, 58], mood: param:mood, ring: ffffff, hosts: held}
   - {circle: [180, 520, 46], fill: e8483a, press: param:end, hosts: held}
   - {glyph: handset-down, at: [180, 520], size: 42, color: ffffff, hosts: held}
+# the values the Studio's Props & screens library draws this screen with (engine/library_view.py)
+example: {caller: dadi}

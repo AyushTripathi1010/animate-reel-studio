@@ -290,6 +290,18 @@ def warn_line(msg: str):
     st.html(f'<div class="rs-warnl">&#9888;&nbsp;{esc(msg)}</div>')
 
 
+def info_line(msg: str):
+    """Information, not a problem (a steady sound kept whole): calm colour, an (i), never the warning sign."""
+    st.html(f'<div class="rs-infol"><span class="rs-i">i</span>{esc(msg)}</div>')
+
+
+def note_lines(messages, info=()):
+    """Each message as a warning line, except the ones in `info` (shown as information)."""
+    info = set(info or ())
+    for m in messages or []:
+        (info_line if m in info else warn_line)(m)
+
+
 def same_title_note(title: str, rows: list[dict] | None = None) -> str | None:
     """'You already have a reel called "Uno Night": this one shows as "Uno Night (2)" in the reel list ...' when
     another reel has this title (case and spaces ignored), else None. rows: GET /api/episodes (fetched if None)."""

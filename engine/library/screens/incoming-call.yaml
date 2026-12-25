@@ -42,3 +42,5 @@ draw:
 sound:
   - {tag: ringtone, loop: true, if: {ring: [tone, both]}}
   - {tag: vibrate, loop: true, if: {ring: [vibrate, both]}}
+# the values the Studio's Props & screens library draws this screen with (engine/library_view.py)
+example: {caller: mummy}

@@ -28,3 +28,5 @@ draw:
   - {glyph: mic, at: [322, 483], size: 24, color: ffffff}
 sound:
   - {tag: msg, each: messages}
+# the values the Studio's Props & screens library draws this screen with (engine/library_view.py)
+example: {with: riya, messages: [{from: them, text: "Kal ka plan pakka?"}, {from: me, text: "Haan, 5 baje"}, {from: them, text: "Late mat hona!"}]}

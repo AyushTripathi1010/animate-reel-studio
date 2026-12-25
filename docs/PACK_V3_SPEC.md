@@ -1914,7 +1914,9 @@ near typo as soon as it is in the registry (`put-on-hedphones` -> `put-on-headph
 One registry, `engine/library/screens/<id>.yaml`, holds every screen (`incoming-call`, `on-call`, `call-ended`,
 `missed-calls`, `notification`, `lock-screen`, `chat`, `payment-done`, `portrait`); `tools/export_catalog.py` lists
 it in `catalog.json` `engine.screens` (ids, params, aliases, where each goes, the contacts form, the automatic phone
-sounds) and in CATALOG.md. A reel writes them the engine's way (EPISODE_FORMAT.md, Screens and portraits):
+sounds) and in CATALOG.md. A screen file may also carry `example:` (the values the Studio's Props & screens library
+draws its picture with, e.g. `{caller: mummy}`; the importer and the catalog do not read it). A reel writes them the
+engine's way (EPISODE_FORMAT.md, Screens and portraits):
 
 | Field | Accepted | Importer |
 |---|---|---|
