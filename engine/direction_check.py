@@ -20,7 +20,7 @@ import cairo
 import numpy as np
 
 from . import ROOT, W, H
-from . import output as output_mod, telemetry as tel_mod, metrics, framing, presets as presets_mod
+from . import output as output_mod, telemetry as tel_mod, metrics, framing, presets as presets_mod, loop_end
 
 DEFAULT_DIRECTION = {
     "punch_share": 0.30,            # §5: punch-ins on at most this share of shots
@@ -1527,11 +1527,13 @@ def check_punchline(tel, ep, ds, video=None):
                            f"reaction {it['reaction'] or 'none'}" for it in items), [it for it in items if not it["ok"]])
 
 
-def check_ending(tel, ep, ds, video=None):
+def check_ending(tel, ep, ds, video=None, preset=None):
     """§13 / §17: the reel ends on its peak (the last shot, or the last two when the last is the reaction, carries a
     climax / cliffhanger / punchline / scare / gag / fact / turn beat, or the episode marks `cliffhanger:`), stops
     within 1 s after the last event (voice end, sound onset), part 2+ opens with a recap of at most 2 s, and a
-    `loop: true` ending matches the first frame (SSIM >= 0.6)."""
+    looping ending matches the first frame (SSIM >= 0.6). S7: the loop is `loop: true` / `loop: sentence`, or with
+    craft_version 2 the preset's loop default (engine/loop_end.py); `loop: sentence` also needs the last line to
+    run on into the first (`loop_join`)."""
     title = "Ending on the peak, stops within 1 s, recap for part 2+, loop (skill §13)"
     n = len(tel["shots"])
     if not n:
@@ -1574,17 +1576,37 @@ def check_ending(tel, ep, ds, video=None):
         bits.append(f"part {part}: recap {'ok' if recap else 'missing (first shot beat: recap, <= 2 s)'}")
         if not recap and st == "pass":
             st = "warn"
-    loop = None
-    if ep.get("loop") is True:
+    loop, join = None, None
+    lmode = loop_end.mode(ep, preset)
+    if lmode == "sentence":
+        join = loop_end.sentence_join(ep)
+        bits.append("sentence loop: " + ("the last line runs into line 1" if join["ok"] else join["why"]))
+        if not join["ok"]:
+            st = "fail"
+    setup = tel.get("loop") if isinstance(tel.get("loop"), dict) else None
+    if lmode and setup:
+        if setup.get("why"):
+            bits.append(f"loop set-up: {setup['why']}")
+        elif setup.get("changed") or setup.get("camera"):
+            bits.append("loop set-up: the last shot took shot 1's " +
+                        ", ".join(setup.get("changed", []) + (["camera"] if setup.get("camera") else [])))
+        if setup.get("note"):
+            bits.append(f"loop: {setup['note']}")
+    if lmode:
         if video:
             fr = list(metrics.iter_video_gray(video, size=(270, 480)))
             loop = round(float(metrics.ssim(fr[0].astype(np.float32), fr[-1].astype(np.float32))), 3) if fr else None
             bits.append(f"loop SSIM {loop}")
             if loop is None or loop < float(ds["loop_ssim"]):
                 st = "fail"
+                if setup is not None:      # S7: the engine matched the set-up; the rest is the script's
+                    bits.append("the last frame still differs from frame 1: end on shot 1's character, pose and "
+                                "framing, or set loop: false")
         else:
             bits.append("loop: not checked (no video)")
-    return _item("ending", title, st, {"peak": peak, "tail_s": round(tail, 2), "recap": recap, "loop_ssim": loop},
+    return _item("ending", title, st, {"peak": peak, "tail_s": round(tail, 2), "recap": recap, "loop_ssim": loop,
+                                       **({"loop": lmode} if lmode else {}),
+                                       **({"loop_join": join["ok"]} if join is not None else {})},
                  "; ".join(bits))
 
 
@@ -1992,7 +2014,7 @@ def check(episode, video=None, telemetry=None, root=ROOT, audio_dir=None):
         check_frame1_subject(tel, ds),
         check_still_windows(video, tel["fps"], ds),
         check_punchline(tel, ep, ds, video),
-        check_ending(tel, ep, ds, video),
+        check_ending(tel, ep, ds, video, preset),
         check_rhythm(tel, ep, ds, preset, video, episode, root),
         check_key_action_safe(tel, ds),
         check_insert_faces(tel, ds),

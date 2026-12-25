@@ -1012,9 +1012,11 @@ def _solve_one(R, shot, view, d, vp, bgname, bgp, cast_rest, sp, mask, owner, wi
             detail_box = _shift_box(dd, shift_w)
     vx, vy, vw, vh = vp
     S = _safe_region(vp, mask)
-    if isinstance(shot.get("insert"), dict) and vw >= W - .5 and vh >= H - .5:
+    # S7 (craft loop): a loop's last shot keeps the room shot 1's card took, so it frames like frame 1
+    ins = shot.get("insert") if isinstance(shot.get("insert"), dict) else shot.get("_loop_room")
+    if isinstance(ins, dict) and vw >= W - .5 and vh >= H - .5:
         from . import inserts           # G12: faces and key action stay clear of the data insert's card
-        S = inserts.free_region(S, shot["insert"])
+        S = inserts.free_region(S, ins)
     asked = camera.with_craft(_move_spec(shot), sp.get("_craft"))      # S3 (craft_version 2 only)
     move = _scaled_move(asked, reach)
     zr, pdx, pdy = _move_reach(move)

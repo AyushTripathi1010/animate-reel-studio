@@ -97,6 +97,8 @@ def prepare(episode, root=ROOT, fps=None, resolution=None):
         R["v2"] = True
         from . import scroll as scroll_mod
         scroll_mod.resolve_episode(ep)      # G15: scroll text for the episode language
+        from . import loop_end
+        R["loop"] = loop_end.apply(ep, preset)  # S7 (craft_version 2): a loop's last shot takes shot 1's set-up
         R["loc_warnings"] = resolve_locations(ep, preset)
         R["rigs"] = {cid: rig.build(d) for cid, d in chars.items()}
         from . import eyeline

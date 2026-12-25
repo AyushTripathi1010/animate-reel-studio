@@ -15,6 +15,10 @@
   and end with the eyes 30-40 % from the top (a tight shot is framed a little wider so the face stays in the safe
   box), and no two shots in a row get the same kind of move by default (a second push becomes a gentle pull-out; a
   camera your pack writes is kept as written).
+- Loop endings: `ending: loop` (the last shot returns to shot 1's set-up: size, angle, colour, and a camera that ends
+  on shot 1's opening framing) and `ending: sentence-loop` (the same, and the last line must run on into the first:
+  no full stop at its end) are read again. Comedy, facts and kids reels loop by default unless they are a cliffhanger
+  or end on black.
 
 ## v3.1 (2026-12-15, after two field tests; the pack format is unchanged)
 - Curly quotes (“ ” ‘ ’) that a chat or word processor put where YAML quotes belong are repaired before reading, also

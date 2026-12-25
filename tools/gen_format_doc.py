@@ -222,7 +222,8 @@ def rules_block():
         f"(true peak <= {D['true_peak']:g} dBTP).",
         f"11. **Ending:** end on the peak (`cliffhanger`, `climax`, `punchline`, ...), then stop within "
         f"{D['end_tail_s']:g} s of the last voice or sound. Part 2+ opens with a recap of at most {D['recap_max_s']:g}"
-        f" s (`beat: recap`). A `loop: true` ending must match frame 1 (SSIM >= {D['loop_ssim']:g}).",
+        f" s (`beat: recap`). A looping ending (`loop: true` or `sentence`) must match frame 1 (SSIM >= "
+        f"{D['loop_ssim']:g}); a sentence loop's last line also runs on into line 1.",
         f"12. **Text:** captions are off by default (`captions: false`); any text on screen (a caption, an insert "
         f"card, a `pow` word) is at least {D['text_min_px']:g} px at 1080x1920 and inside the safe box.",
         "13. **Genre:** tone, swearing, colours, music, sfx and genre numbers come from the genre preset; never "

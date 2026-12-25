@@ -764,8 +764,13 @@ def check_episode(data, root=ROOT):
     lang = data.get("language", "hinglish")
     if lang not in LANGUAGES:
         errs.append(f"episode: unknown language {_allowed(lang, LANGUAGES)}")
-    if "loop" in data and not isinstance(data["loop"], bool):
-        warns.append("episode: loop must be true or false (ignored)")
+    if "loop" in data and not isinstance(data["loop"], bool) and data["loop"] != "sentence":
+        warns.append("episode: loop must be true, false or sentence (ignored)")
+    elif data.get("loop") in (True, "sentence"):
+        # S7: a loop ends on frame 1's picture; an ending on black never matches it
+        end = data.get("end")
+        if end == "fade-black" or (isinstance(end, dict) and end.get("type") == "fade-black"):
+            warns.append("episode: loop with end: fade-black cannot match frame 1 (drop one of them)")
     _check_craft(data, preset, genre, errs, warns)
     if "captions" in data and not isinstance(data["captions"], bool):
         errs.append("episode: captions must be true or false")

@@ -17,6 +17,10 @@ TWO_PERSON = {"two-shot", "ots"}
 CYCLE = ["medium", "close-up", "two-shot", "wide"]
 REACT_GENRES_END = {"comedy", "drama", "kids", "romance"}
 FADE_GENRES = {"horror", "drama", "motivational"}
+# reel `ending:` values; S7: `loop` / `sentence-loop` write the episode's `loop: true` / `loop: sentence` (without one,
+# a craft_version 2 reel takes its genre's loop default unless it is a cliffhanger)
+ENDINGS = ("resolve", "cliffhanger", "loop", "sentence-loop")
+ENDING_LOOP = {"loop": True, "sentence-loop": "sentence"}
 POS_FRONT = ["left", "center", "right"]
 POS_BACK = ["back-left", "back", "back-right"]
 POSE_FALLBACK = {
@@ -831,9 +835,10 @@ def norm_reel(raw: dict, key: str, src: str, ctx: Ctx, man: dict, taken: dict, i
     captions = as_bool(raw["captions"]) if "captions" in raw else (man.get("captions") or False)
     logline = as_text(raw.get("logline") or raw.get("description"), ctx, where, 300, "logline")
     hook = as_text(raw.get("hook"), ctx, where, 200, "hook")
-    ending = str(raw.get("ending") or "resolve").strip().lower()
-    if ending not in ("resolve", "cliffhanger"):
-        ctx.add("W", "S04", f"ending '{raw.get('ending')}' is not resolve or cliffhanger (resolve used)", where)
+    ending = str(raw.get("ending") or "resolve").strip().lower().replace("_", "-")
+    if ending not in ENDINGS:
+        ctx.add("W", "S04", f"ending '{raw.get('ending')}' is not {', '.join(ENDINGS[:-1])} or {ENDINGS[-1]} "
+                            "(resolve used)", where)
         ending = "resolve"
     direction = raw.get("direction") if isinstance(raw.get("direction"), str) else (
         raw.get("notes") if isinstance(raw.get("notes"), str) else None)
@@ -1809,6 +1814,8 @@ def finish(plan: ReelPlan, protos: list, ctx: Ctx, rc: dict, man: dict, **kw):
             ep["description"] = kw["logline"]
         if kw["ending"] == "cliffhanger":
             ep["cliffhanger"] = True
+        elif kw["ending"] in ENDING_LOOP:
+            ep["loop"] = ENDING_LOOP[kw["ending"]]     # S7: a visual loop, or a sentence loop (engine/loop_end.py)
         if kw["music"] is not None:
             ep["music"] = kw["music"]
         chars = []

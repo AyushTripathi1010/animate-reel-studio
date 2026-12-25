@@ -91,7 +91,7 @@ image slots), `pack_images.py` + `pack_image_worker.py` (images), `tools/export_
 | O3 | `PASTE_SHORT.md` (<= 30 KB) for chats with a small paste limit: the prompt core plus a one-line-per-field catalog. |
 | O4 | AIs never draw characters. Image protocol: `IMAGE <location>/<layer>: <prompt>` lines after the pack; one image per message on "next image". |
 | O5 | `music:` is `preset` (default) \| `none` \| `{instrument, volume}`. |
-| O6 | `ending: loop` is dropped (`resolve` \| `cliffhanger`); `ambience` is one of the catalog list (planned G11). |
+| O6 | `ending:` is `resolve` \| `cliffhanger` \| `loop` \| `sentence-loop` (IMPROVEMENTS S7 brought `loop` back as an engine feature, engine/loop_end.py); `ambience` is one of the catalog list (planned G11). |
 | O7 | Colour resolution: palette role -> catalog colour name -> hex -> default. |
 | O8 | Upgrades are offered automatically: the Reel card shows "Upgrades ready" when the engine can draw a recorded upgrade (feature present and the trial episode adds no error or warning); one click applies all ready ones. `slow-push` maps to `slow-zoom`. |
 | O9 | An unknown speaker id becomes an auto guest (W `R01g`): a new character with the default look and role Guest. |
@@ -362,7 +362,7 @@ Unknown top-level keys → W `S03` (ignored). A pack produces at most 24 reels a
 | `locations` | list[id] | no | locations used in lines/shots | catalog or pack location ids; first = default location | check + default |
 | `logline` | str | no | — | ≤ 300 | episode `description` |
 | `hook` | str | no | — | ≤ 200 | prepended to the direction notes as `Hook: ...` |
-| `ending` | str | no | `resolve` | `resolve`, `cliffhanger`, `loop` | `cliffhanger: true` for cliffhanger |
+| `ending` | str | no | `resolve` | `resolve`, `cliffhanger`, `loop`, `sentence-loop` | `cliffhanger: true` for cliffhanger; `loop: true` for loop; `loop: sentence` for sentence-loop (the last line runs on into the first); resolve writes nothing (a craft_version 2 reel then takes its genre's loop default) |
 | `next` | str | no | next part's key | a reel key of this pack | episode `next` = that reel's episode id |
 | `direction` | str | no | — | markdown ≤ 32 KB, no NUL, no code fences | `episodes/<ep>.direction.md` (reel notes, highest precedence) |
 | `music` | str/map | no | `preset` | `preset`, `none`, `{instrument, notes, step, volume}` (catalog `music.instruments`), or `music/<file>` (zip only) | episode `music` (`none` → `false`, `preset` → key omitted) |

@@ -36,7 +36,7 @@ Rules of the video-direction skill, with the numbers the direction checker (`eng
 8. **Contact:** hands and objects touch exactly (`action:` verbs, `held:`); feet stay on the floor.
 9. **Acting:** every mood change is acted (anticipate, act, overshoot, settle); emotion shows without dialogue; listeners react with the mouth closed; nobody is ever frozen.
 10. **Sound:** the voice is loudest (others at least 6 LU under it), ambience per location, a sound for every visible action, silence before the biggest moment (`sound: {climax: true}`), master at -14 LUFS (true peak <= -1.5 dBTP).
-11. **Ending:** end on the peak (`cliffhanger`, `climax`, `punchline`, ...), then stop within 1 s of the last voice or sound. Part 2+ opens with a recap of at most 2 s (`beat: recap`). A `loop: true` ending must match frame 1 (SSIM >= 0.6).
+11. **Ending:** end on the peak (`cliffhanger`, `climax`, `punchline`, ...), then stop within 1 s of the last voice or sound. Part 2+ opens with a recap of at most 2 s (`beat: recap`). A looping ending (`loop: true` or `sentence`) must match frame 1 (SSIM >= 0.6); a sentence loop's last line also runs on into line 1.
 12. **Text:** captions are off by default (`captions: false`); any text on screen (a caption, an insert card, a `pow` word) is at least 56 px at 1080x1920 and inside the safe box.
 13. **Genre:** tone, swearing, colours, music, sfx and genre numbers come from the genre preset; never assume comedy. Original characters, music and art only; recorded sounds only from My sounds (copied ones become cues, never part of the video).
 <!-- RULES:END -->
@@ -152,7 +152,7 @@ Only these folders and file types are used. Paths inside the YAML are **relative
 | `sound` | no | format 2: sound settings for the whole episode (see Sound, format 2): `{snap: [cuts, sfx], climax: 09_bunty, duck_db: 10, ambience: true, events: true, stems: true}` |
 | `cliffhanger` | no | text: the open question the reel ends on (also counts as an ending on the peak for the checklist) |
 | `next` | no | id of the next part |
-| `loop` | no | format 2: `true` = the last frame leads into the first (checked: SSIM of the two frames) |
+| `loop` | no | format 2: `true` = the last frame leads into the first (checked: SSIM of the two frames); `sentence` = the same, and the last line runs on into the first ("...aur isliye" -> line 1: checked, it must not end on `.` `!` `?` or a danda); `false` = no loop. Absent: no loop, or with `craft_version: 2` the genre's `loop` default (see Craft loop) |
 | `background_people` | no | format 2: extras in the location for the whole episode (`{kind: students, count: 4}`; kinds `generic`, `office`, `students`, `commuters`, `devotees`) |
 | `description`, `notes`, `tags`, `publish` | no | free text and the publish kit (caption, hashtags); not drawn |
 | `created`, `updated` | no | written by the Studio |
@@ -167,7 +167,7 @@ the genre preset (`presets/<genre>.yaml`), so a new genre is one YAML file and a
 | `rhythm: {avg_shot, max_shot, max_gap, tail}` | shot length target and cap, longest silence between two lines, longest time after the last line or hit (`pacing.tail` stays the per-shot hold) |
 | `hook: {max_len, min_mood, camera, text_style}` | shot 1: length cap, face mood (`any`, `non-neutral`, `strong`, `reverent`: a deity or revered character may open calm, serene or blessing, never shocked; anyone else needs a non-neutral face), camera move, default hook-card style (`none`, `pov`, `question`, `stat`, `warning`) |
 | `edit_budget: {zoom_punch_per_s, freeze_max, meme_sfx}` | meme edits allowed: zoom punches per second, freeze frames per reel, meme sound effects per reel (`null` = no cap, `0` = none) |
-| `loop` | `true` / `false`: the episode's `loop` default when the episode has none |
+| `loop` | `true` / `false`: the episode's `loop` default when the episode has none (not for a cliffhanger or an `end: fade-black` episode; see Craft loop) |
 | `captions.mode` | `line` (one caption per line) or `words` (1-3 word groups; drawn as `line` until the words track is built) |
 | `craft: {overshoot, squash, on_twos, drift_px}` | overshoot and squash fractions, body on twos, idle camera drift in pixels (1080 wide) |
 
@@ -213,6 +213,21 @@ the centre was aimed). No two shots in a row get the same kind of move by defaul
 horror's `slow-zoom`) repeats the previous shot's kind is a gentle `pull-out` (amount 0.06) instead (a repeated shake
 becomes a `punch-in`, any other repeat `static`), and the reel-pack auto-shotter applies the same rule to its own
 camera choices. A camera you (or the pack) write is never changed, nor its amount or timing.
+
+**Craft loop (`loop`; engine/loop_end.py).** With `craft_version: 2` an episode without `loop:` takes its genre's
+`loop` (on for comedy, facts and kids), except a cliffhanger (`cliffhanger:` or a last shot with `beat: cliffhanger`)
+and an episode with `end: fade-black`: an explicit ending wins. With a loop on (the default or `loop: true` /
+`sentence`), a format-2 craft episode's last shot reuses shot 1's set-up when both are in the same location: shot 1's
+size (and type), angle and location state (`bg`), its colour (`grade`, `light`, `rim` and colour effects such as
+`tint`; sound effects stay), the room shot 1's data card (`insert:`) takes (the card is not drawn again, so the same
+figure lands where frame 1 shows it), and it ends on shot 1's opening framing: a last-shot push, punch-in or pan becomes a
+`pull-out` (by shot 1's push amount when shot 1 pushes in, else its own, else 0.06), and when shot 1 opens zoomed
+in (`pull-out`, `snap-zoom-out`) the last shot pushes in by that amount. The cast, lines and actions are never
+changed, and a last shot in another place keeps its own place (the direction report says why it was not matched,
+and names the characters when the last shot shows someone other than shot 1).
+Split, POV, OTS and insert-size shots and shots with `phases` are left as written. The change is made on the
+render's copy; the file keeps what you wrote, and `loop: false` turns it off. Write the last line about the
+character shot 1 shows for the best match (the `ending` check measures frame 1 against the last frame).
 
 ## Shot fields
 
