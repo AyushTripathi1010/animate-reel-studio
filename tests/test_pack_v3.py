@@ -600,3 +600,49 @@ def test_api_import_pack_forwards_v3_zip_and_kit_files(real_client, tmp_path):
     assert k.status_code == 200 and "REELPACK BEGIN v3" in k.json()["text"]
     assert c.get("/api/pack-kit/nope").status_code == 404
     assert c.get("/api/health").json()["api_version"] >= 3
+
+
+# ------------------------------------------------------------------ physics (things that fly, fall and bounce)
+def _phys_shot(phys: str, cast: str = "[{who: bunty}, {who: pappu}]") -> str:
+    return ("shots:\n  - {id: 01_a, speaker: bunty, dialogue: \"Arre bhai yeh dekh zara jaldi.\", location: office, "
+            f"cast: {cast}, physics: {phys}}}\n")
+
+
+def test_physics_block_is_kept_and_read_the_engine_way(real_root):
+    rep = pack_v3.submit_text(mini(_phys_shot(
+        "{heads: [pappu], bodies: [{item: ball, x: 200, y: 300, v: [500, -600], at: 0.4s}, "
+        "{item: brik, from: bunty, release: true}, {item: debris, count: 6, speed: 300, x: 360, y: 200}]}")))
+    assert rep["status"] == "ok", rep["items"]
+    ph = list(episodes(rep).values())[0]["shots"][0]["physics"]
+    assert ph["heads"] == ["pappu"]
+    assert ph["bodies"][0] == {"item": "ball", "x": 200, "y": 300, "v": [500, -600], "at": "0.4s"}
+    assert ph["bodies"][1] == {"item": "brick", "from": "bunty", "release": True}
+    assert ph["bodies"][2]["item"] == "debris" and ph["bodies"][2]["count"] == 6
+    fixes = [i for i in rep["items"] if i["code"] == "R03" and i["level"] == "F"]
+    assert any("'brik' -> 'brick'" in i["msg"] for i in fixes)
+    assert not any("physics" in i["msg"] and "not used" in i["msg"] for i in rep["items"])
+
+
+@pytest.mark.parametrize("phys,want", [
+    ("{bodies: [{item: spaceship}]}", "not in the catalog"),
+    ("{bodies: [{item: ball, from: riya}]}", "not in the shot's cast"),
+    ("{bodies: [{item: ball, v: fast}]}", "v must be"),
+    ("{bodies: [{item: ball, wobble: 3}]}", "not used"),
+    ("{bodies: [{item: ball, release: true}]}", "release needs from"),
+    ("{gravity: lots, bodies: [ball]}", "gravity must be a number"),
+    ("{bodies: []}", "without a body"),
+])
+def test_physics_bad_values_are_dropped_with_a_reason(real_root, phys, want):
+    rep = pack_v3.submit_text(mini(_phys_shot(phys)))
+    assert rep["status"] == "ok", rep["items"]
+    assert any(want in i["msg"] for i in rep["items"] if i["level"] == "W"), (want, rep["items"])
+
+
+def test_physics_on_a_line_in_lines_mode(real_root):
+    reel = ("lines:\n  - {speaker: mummy, text: \"Ruk ja tu, abhi batati hoon!\", with: [pappu], "
+            "physics: {bodies: [{item: slipper, x: 120, y: 500, v: [700, -500]}]}}\n"
+            "  - {speaker: pappu, text: \"Mummy galti ho gayi maaf karo!\", emotion: scared}\n")
+    rep = pack_v3.submit_text(mini(reel))
+    assert rep["status"] == "ok", rep["items"]
+    shots = list(episodes(rep).values())[0]["shots"]
+    assert [s["physics"]["bodies"][0]["item"] for s in shots if s.get("physics")] == ["slipper"]

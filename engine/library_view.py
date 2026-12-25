@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import re
 import threading
 from pathlib import Path
 
@@ -82,9 +83,13 @@ def _item_row(e):
         adds = "props"
     else:
         grp = "thrown"
-        how = "It flies, falls or lies on the floor (a physics block)."
-        write = f"physics: {{bodies: [{{item: {i}}}]}}"
-        say = f"{w.capitalize()} flies across the room"
+        how = ("It flies, falls and bounces: a physics body of the shot, starting at x, y (or from: someone's hand)"
+               " with a speed v.")
+        write = f"physics: {{bodies: [{{item: {i}, x: 200, y: 300, v: [500, -600]}}]}}"
+        # the summary's own words when it names one thing ("a stick of chalk"), else the name (debris)
+        head = re.split(r"[(;,]", str(e.get("summary") or ""))[0].strip()
+        say = (head[:1].upper() + head[1:] if head.lower().startswith(("a ", "an ")) else w.capitalize()) \
+            + " flies across the room"
         adds = None
     if e["holdable"] and i in items.placed_ids() and e["family"] == "placed":
         how += " It can also stand in the set."
@@ -107,7 +112,8 @@ def _screen_row(e):
     if req:
         how += " Needs: " + ", ".join(req) + "."
     say = {"incoming-call": "His phone rings: Mummy calling", "chat": "Riya's chat on his phone",
-           "missed-calls": "27 missed calls from Mummy"}.get(i, f"His phone shows {_an(_words(i))} {_words(i)} screen")
+           "missed-calls": "27 missed calls from Mummy"}.get(
+        i, f"His phone shows the {_words(i)}" + ("" if _words(i).endswith("screen") else " screen"))
     return {"kind": "screen", "id": i, "group": "screen", "group_label": GROUPS["screen"], "summary": e["summary"],
             "aliases": list(e.get("aliases") or []), "states": [], "how": how, "write": write, "say": say,
             "adds": "screen" if ("held" in hosts or "pov" in hosts) else None, "status": e.get("status", "ready"),
@@ -122,7 +128,7 @@ def _clip_row(r):
     if k == "verb":
         how = "Two people: the first one does it to the second; both stay in the picture."
         write = f"action: [{{clip: {i}, who: [mummy, pappu]}}]"
-        say = f"Mummy: {w} on Pappu"
+        say = f"Mummy gives Pappu {_an(w)} {w}"
         adds = "action"
     elif k == "loop":
         how = "One person does it over and over (as long as you ask)."

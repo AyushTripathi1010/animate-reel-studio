@@ -53,8 +53,11 @@ def build():
          "words (\"chai\", \"call\"; a typo finds the nearest name), narrow it with the chips (Hold, Wear, In the set, "
          "Two people ...), and press **How to use** for the line to write and the words to ask an AI chat. In a reel "
          "made from an AI pack, **Add to shot** puts the thing in one shot: who holds, wears or does it, which hand, "
-         "its look, what it stands on, when an action starts, and for a phone screen the phone in the hand or the "
-         "whole picture as the phone. (A blank reel made in the Studio uses the first layout, which has none of "
+         "its look, what it stands on (only the tables, desks and counters of that shot's place are offered, and "
+         "the Studio refuses any other), when an action starts, and for a phone screen the phone in the hand or "
+         "the whole picture as the phone. Only that shot is written again: the rest of the reel's file, its "
+         "comments included, stays as it was. A thing that is thrown is not added here: its card gives the "
+         "physics line to write. (A blank reel made in the Studio uses the first layout, which has none of "
          "these: use the names in a pack.) The pictures are cached in `.cache/library/` and drawn again by "
          "themselves when an entry or the drawing code changes (engine/library_view.py).", ""]
 
@@ -77,7 +80,10 @@ def build():
         L.append(f"| `{i}` | {e['attach']} | {_cell(e['summary'])} | {_cell(_aka(e['aliases']))} |")
     L += ["", "## Placed and thrown items", "",
           "Placed: `props: [{name, surface: <table, desk, counter...>}]` or `{name, x, y}`; any item in the hand can "
-          "also be placed. Thrown: a physics block, or the `throw-chappal` clip.", ""]
+          "also be placed. Thrown: a physics body of the shot, the same in a script and an AI pack: "
+          "`physics: {bodies: [{item: ball, x: 200, y: 300, v: [500, -600]}]}` (it starts at x, y in design px, or "
+          "`from: <who>` = that person's hand, with the speed `v` in px per second; `count` makes a burst of "
+          "pieces), or the `throw-chappal` clip.", ""]
     L += item_rows([i for i in items.ids() if not ent[i]["holdable"] and ent[i]["family"] in ("placed", "thrown")])
     rows = clips.catalog()
     for title, kinds, how in (("One-person actions", ("move", "gesture"), "cast `do: [<name>]`, played once"),

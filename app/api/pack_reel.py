@@ -1357,6 +1357,178 @@ def norm_beep(v):
     return [str(w if not isinstance(w, dict) else w.get("word", "")) for w in as_list(v) if str(w).strip()]
 
 
+PHYS_NUM = ("x", "y", "spin", "angle", "size", "scale", "mass", "bounce", "friction", "count", "speed", "spread")
+
+
+def _num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def norm_physics(ph, ctx: Ctx, where: str, shot: dict):
+    """A shot's `physics:` block (engine format 2, EPISODE_FORMAT.md "Inserts, physics and FX"): things that fly,
+    fall and bounce. Data only: every key is checked against the engine's own key sets (engine/physics.PHYS_KEYS,
+    BODY_KEYS), a body's item is read the way the engine reads it (engine/physics.body_item: id, alias, then the
+    nearest physics item: `bal` -> `ball`, F R03), `from` / `heads` are characters of the shot's cast. Unknown keys
+    -> W S03, an unknown item or a bad value -> W R03, dropped. -> the block, or None (nothing left)."""
+    phys = V._engine("physics")
+    items_mod = V._engine("items")
+    pw = f"{where} > physics"
+    if isinstance(ph, list):                              # a bare list of bodies
+        ph = {"bodies": ph}
+    if not isinstance(ph, dict):
+        ctx.add("W", "R03", "physics must be a mapping {bodies: [{item, x, y | from, v, at}]} (dropped)", pw)
+        return None
+    pkeys = set(phys.PHYS_KEYS) if phys is not None else {"bodies", "floor", "walls", "gravity", "surfaces", "seed",
+                                                           "substeps", "sound", "heads"}
+    bkeys = set(phys.BODY_KEYS) if phys is not None else {"id", "item", "at", "x", "y", "from", "hand", "v", "spin",
+                                                           "release", "count", "speed", "layer", "sound"}
+    pool = list(getattr(phys, "ITEMS", []) or [])
+    cast_ids = [c.get("who") for c in shot.get("cast") or [] if isinstance(c, dict) and c.get("who")]
+
+    def who_of(v, wh, key):
+        r = resolve_char(v, ctx, wh, None)
+        if not isinstance(r, str):
+            ctx.add("W", "R03", f"physics {key} '{v}' is not a character (dropped)", wh)
+            return None
+        if cast_ids and r not in cast_ids:
+            ctx.add("W", "R03", f"physics {key} '{r}' is not in the shot's cast (dropped)", wh)
+            return None
+        return r
+
+    out = {}
+    for k, v in ph.items():
+        if k == "bodies":
+            continue
+        if k not in pkeys:
+            ctx.add("W", "S03", f"physics key '{k}' is not used (dropped)", pw)
+        elif k in ("gravity", "substeps", "seed"):
+            if _num(v):
+                out[k] = v
+            else:
+                ctx.add("W", "R03", f"physics {k} must be a number (dropped)", pw)
+        elif k == "floor":
+            if v == "ground" or _num(v):
+                out[k] = v
+            else:
+                ctx.add("W", "R03", "physics floor must be a y in design px (0-1280) or 'ground' (dropped)", pw)
+        elif k == "surfaces":
+            sf = [s for s in as_list(v) if isinstance(s, list) and len(s) == 4 and all(_num(q) for q in s)]
+            if len(sf) != len(as_list(v)):
+                ctx.add("W", "R03", "physics surfaces are [x0, y0, x1, y1] in design px (the others dropped)", pw)
+            if sf:
+                out[k] = sf
+        elif k == "heads":
+            hd = [r for r in (who_of(x, pw, "heads") for x in as_list(v)) if r]
+            if hd:
+                out[k] = hd
+        elif k in ("walls", "sound"):
+            out[k] = as_bool(v)
+    bodies = []
+    for j, b in enumerate(as_list(ph.get("bodies"))):
+        bw = f"{pw} > body {j + 1}"
+        if isinstance(b, str):
+            b = {"item": b}
+        if not isinstance(b, dict):
+            ctx.add("W", "R03", "a physics body is a mapping {item, x, y | from, v, at} (dropped)", bw)
+            continue
+        name = str(b.get("item") or "box").strip()
+        iid, how = (items_mod.resolve(name, pool) if items_mod is not None and pool else (name, "exact"))
+        if iid is None:
+            ctx.add("W", "R03", f"physics item '{name}' is not in the catalog (dropped; physics items: "
+                                f"{', '.join(pool)})", bw, frm=name)
+            continue
+        if how not in ("exact", None) and iid != name:
+            ctx.add("F", "R03", f"physics item '{name}' -> '{iid}'", bw, frm=name, to=iid)
+        q = {"item": iid}
+        for k, v in b.items():
+            if k == "item" or str(k).startswith("_"):
+                continue
+            if k not in bkeys:
+                ctx.add("W", "S03", f"physics body key '{k}' is not used (dropped)", bw)
+            elif k in PHYS_NUM:
+                if _num(v):
+                    q[k] = v
+                else:
+                    ctx.add("W", "R03", f"physics body {k} must be a number (dropped)", bw)
+            elif k == "v":
+                if isinstance(v, list) and len(v) == 2 and all(_num(x) for x in v):
+                    q[k] = v
+                else:
+                    ctx.add("W", "R03", "physics body v must be [vx, vy] in design px per second (dropped)", bw)
+            elif k == "at":
+                t = time_spec(v, ctx, bw, "at")
+                if t is not None:
+                    q[k] = t
+            elif k == "from":
+                who = who_of(v.get("who") if isinstance(v, dict) else v, bw, "from")
+                if who:
+                    q[k] = dict(v, who=who) if isinstance(v, dict) else who
+            elif k in ("release", "sound"):
+                q[k] = as_bool(v)
+            elif k == "hand":
+                if str(v).strip().lower() in ("right", "left", "r", "l", "0", "1"):
+                    q[k] = str(v).strip().lower()
+                else:
+                    ctx.add("W", "R03", f"physics body hand '{v}' is not right or left (dropped)", bw)
+            elif k == "layer":
+                if v in ("front", "back"):
+                    q[k] = v
+                else:
+                    ctx.add("W", "R03", f"physics body layer '{v}' is not front or back (dropped)", bw)
+            elif isinstance(v, (str, int, float)) and not isinstance(v, bool):     # id, color
+                q[k] = str(v)[:40] if isinstance(v, str) else v
+        if q.get("release") and not q.get("from"):
+            ctx.add("W", "R03", "physics body release needs from: <character> (release dropped)", bw)
+            q.pop("release")
+        bodies.append(q)
+    if not bodies:
+        ctx.add("W", "R03", "physics without a body it can draw (dropped)", pw)
+        return None
+    out["bodies"] = bodies
+    if phys is not None:                    # the engine's own check: what it would refuse is not written
+        errs, warns = [], []
+        try:
+            phys.check(pw, out, True, errs, warns, tuple(cast_ids))
+        except Exception:  # noqa: BLE001 - the render's own check still runs
+            errs = []
+        if errs:
+            for e in errs:
+                ctx.add("W", "R03", f"{e} (physics dropped)", pw)
+            return None
+    return out
+
+
+def physics_in_cast(ph: dict, cast_ids: list, ctx: Ctx, where: str, say: bool):
+    """The physics block with only the characters of the shot's final cast in `from` / `heads` (the engine refuses
+    a body thrown by someone who is not in the shot): the others W R03, dropped. -> the block or None."""
+    if not cast_ids:
+        return ph
+    pw = f"{where} > physics"
+    out = dict(ph)
+    if out.get("heads"):
+        hd = [w for w in out["heads"] if w in cast_ids]
+        for w in out["heads"]:
+            if w not in cast_ids and say:
+                ctx.add("W", "R03", f"physics heads '{w}' is not in the shot's cast (dropped)", pw)
+        out["heads"] = hd
+        if not hd:
+            out.pop("heads")
+    bodies = []
+    for j, b in enumerate(out.get("bodies") or []):
+        fr = b.get("from")
+        who = fr.get("who") if isinstance(fr, dict) else fr
+        if who and who not in cast_ids:
+            if say:
+                ctx.add("W", "R03", f"physics from '{who}' is not in the shot's cast (body dropped)",
+                        f"{pw} > body {j + 1}")
+            continue
+        bodies.append(b)
+    if not bodies:
+        return None
+    out["bodies"] = bodies
+    return out
+
+
 def norm_props(v, ctx: Ctx, where: str, shot: dict, ups: list):
     voc = ctx.voc
     out = []
@@ -1852,6 +2024,10 @@ def apply_common(p: dict, s: dict, ctx: Ctx, sw: str, rc: dict, first: bool):
                             "until then", sw)
     if s.get("props") is not None:
         p["props"] = norm_props(s["props"], ctx, sw, p, shot_ups)
+    if s.get("physics") is not None:
+        phx = norm_physics(s["physics"], ctx, sw, p)
+        if phx:
+            p["physics"] = phx
     if s.get("effects") is not None:
         eff = []
         for e in as_list(s["effects"]):
@@ -1937,7 +2113,7 @@ def apply_common(p: dict, s: dict, ctx: Ctx, sw: str, rc: dict, first: bool):
             ctx.add("I", "R05", "react (group reaction) arrives with engine stage G7: dropped until then", sw)
     known = LINE_KEYS | {"cast", "dialogue", "type", "lead_in", "tail", "captions", "music", "over", "pov", "split",
                          "phases", "pass", "light", "rim", "zoom_punch", "cross", "notes", "react", "emotion", "mood",
-                         "speaker", "photo", "tv"}
+                         "speaker", "photo", "tv", "physics"}
     for k in s:
         if k not in known and not str(k).startswith("_"):
             ctx.add("W", "S03", f"key '{k}' is not used (dropped)", sw)
@@ -2412,9 +2588,16 @@ def finish(plan: ReelPlan, protos: list, ctx: Ctx, rc: dict, man: dict, **kw):
                                     "used": u["used"], "shot": sid,
                                     "ops": [{"path": ["shots", k, "action", ai], "set": u["set"],
                                              "unset": u["unset"]}]})
+            if p.get("physics"):
+                ids_ = [c.get("who") for c in p.get("cast") or [] if isinstance(c, dict) and c.get("who")]
+                ph = physics_in_cast(p["physics"], ids_ or ([spk] if spk else []), ctx, sw, lang == languages[0])
+                if ph:
+                    p["physics"] = ph
+                else:
+                    p.pop("physics")
             for kk in ("direction", "style", "size", "angle", "camera", "transition", "min_seconds", "lead_in", "tail",
                        "sfx", "captions", "music", "props", "effects", "focus", "over", "action", "pov", "split",
-                       "phases", "pass", "light", "rim", "zoom_punch", "cross", "notes", "react"):
+                       "phases", "pass", "light", "rim", "zoom_punch", "cross", "notes", "react", "physics"):
                 if kk in p and p[kk] not in (None, [], ""):
                     out[kk] = p[kk]
             if isinstance(p.get("bg"), dict) and p["bg"]:

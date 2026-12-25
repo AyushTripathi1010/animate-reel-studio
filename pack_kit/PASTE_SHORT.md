@@ -130,6 +130,11 @@ publish:
   tapri. A missing counter / desk / table / stall is replaced by another one there; a location with none (home,
   street) draws nothing, so use `{name: mic-stand, x: 600, y: 1000}` on the floor instead. Write `surface:`,
   never `on:`.
+- **Things that fly, fall and bounce:** `physics: {bodies: [{item: ball, x: 200, y: 300, v: [500, -600]}]}` on the
+  line or shot (catalog physics items: `ball`, `brick`, `box`, `chalk`, `debris`, `slipper`, `book` ...). A body
+  starts at `x, y` (frame 720 x 1280) or `from: <who>` (that person's hand; `release: true` lets go of what they
+  hold), flies with `v: [vx, vy]` px a second, at `at: "0.4s"`; `count: 6` makes a burst of `debris`;
+  `heads: [pappu]` lets it bounce off a head. `from` and `heads` must be in that shot.
 - **Length:** speech runs about 2.6 words a second and every line adds about half a second. For `target_seconds: T`
   write about 2 x T words of dialogue in total (20 s: about 40 words; 30 s: about 60 words, 8-12 lines). The Studio
   warns when its estimate is more than 25 % off the target.

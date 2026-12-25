@@ -118,6 +118,11 @@ def _surfaces(loc_id) -> list[str]:
         return []
 
 
+def _loc_of(s: dict, raw: dict):
+    """The place of a (normalised) shot: its location, else its background, else the reel's."""
+    return s.get("location") or s.get("background") or raw.get("location")
+
+
 def is_v2(raw: dict) -> bool:
     try:
         return int(raw.get("format") or 1) >= 2
@@ -137,7 +142,7 @@ def library_shots(ep: str):
     rows = []
     for n, s in enumerate(norm):
         cast = [w for w in (_who(c) for c in s.get("cast") or []) if w]
-        loc = s.get("location") or s.get("background") or raw.get("location")
+        loc = _loc_of(s, raw)
         rows.append({"id": s.get("id"), "n": n + 1, "speaker": s.get("speaker"),
                      "speaker_name": _name(s["speaker"]) if s.get("speaker") else None, "dialogue": _dialogue(s),
                      "cast": [{"id": c, "name": _name(c)} for c in dict.fromkeys(cast)],
@@ -243,8 +248,8 @@ def _screen_faces(raw: dict, spec) -> None:
         raw["characters"] = chars
 
 
-def apply_add(raw: dict, idx: int, req: dict) -> str:
-    """Write one library thing into raw['shots'][idx] -> a sentence saying what was done."""
+def apply_add(raw: dict, idx: int, req: dict, loc=None) -> str:
+    """Write one library thing into raw['shots'][idx] (loc: the shot's place) -> a sentence saying what was done."""
     lv = _lv()
     kind, iid = req.get("kind"), str(req.get("id") or "")
     row = lv.entry(kind, iid) if ID_RE.match(iid) else None
@@ -281,6 +286,10 @@ def apply_add(raw: dict, idx: int, req: dict) -> str:
         surf = str(req.get("surface") or "").strip()
         if not surf:
             _err("Pick what it stands on")
+        have = _surfaces(loc) if isinstance(loc, str) else []
+        if surf not in have:         # the renderer draws an item only on a piece of the shot's own place
+            _err(f"This shot's place ({loc or 'none'}) has no {surf} to stand it on"
+                 + (f": pick {', '.join(have)}" if have else ": it has nothing to stand things on"))
         props = shot.get("props") if isinstance(shot.get("props"), list) else []
         val = {"name": iid, "surface": surf}
         if state:
@@ -314,7 +323,8 @@ def apply_add(raw: dict, idx: int, req: dict) -> str:
             val["at"] = at
         act.append(val)
         shot["action"] = act
-        return f"{_name(who)}: {iid.replace('-', ' ')} on {_name(partner)}"
+        w = iid.replace('-', ' ')
+        return f"{_name(who)} gives {_name(partner)} {'an' if w[:1] in 'aeiou' else 'a'} {w}"
     # a screen
     spec = {"screen": iid}
     ex = row.get("example") or {}
@@ -359,6 +369,7 @@ def add_to_shot(ep: str, shot_id: str, req: dict) -> dict:
     p = store.episode_file(ep)
     if not p:
         raise store.NotFound(f"Episode '{ep}' not found")
+    text = p.read_text(encoding="utf-8")
     raw = store.read_raw_file(p)
     if not is_v2(raw):
         _err(OLD_LAYOUT, 409)
@@ -370,12 +381,12 @@ def add_to_shot(ep: str, shot_id: str, req: dict) -> dict:
         _err(f"Shot '{shot_id}' not found in {ep}", 404)
     before = set(store.validate(raw, allow_empty=True))
     new = copy.deepcopy(raw)
-    did = apply_add(new, idx, req)
+    did = apply_add(new, idx, req, _loc_of(norm[idx], raw))
     added = [e for e in store.validate(new, allow_empty=True) if e not in before]
     if added:
         raise HTTPException(422, {"message": "The reel would not draw with this: " + str(added[0]),
                                   "errors": [str(x) for x in added[:8]]})
-    warnings = store.save_episode(new, ep)
+    warnings = store.save_episode_edit(p, text, raw, new, ep)      # only the changed shot is rewritten
     director.kick(ep)
     return {"shot": shot_id, "n": idx + 1, "done": did, "warnings": warnings}
 

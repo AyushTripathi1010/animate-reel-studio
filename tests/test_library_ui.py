@@ -172,14 +172,82 @@ def test_add_refuses_with_a_reason(lib, body, code):
     assert (lib.root / "episodes" / "lib_ep.yaml").read_text() == before     # nothing written
 
 
-def test_add_that_breaks_validation_is_refused(lib):
+@pytest.mark.parametrize("surface", ["no-such-piece", "kitchen_counter"])
+def test_a_surface_not_in_the_shots_place_is_refused(lib, surface):
+    """The renderer draws a placed item only on a piece of the shot's own location: anything else would be saved
+    and then draw nothing."""
     before = (lib.root / "episodes" / "lib_ep.yaml").read_text()
-    r = _add(lib, kind="item", id="matka", surface="no-such-piece")
-    if r.status_code == 200:          # the engine only warns for a missing surface: it is saved with that warning
-        assert r.json()["warnings"] is not None
-    else:
-        assert r.status_code == 422
-        assert (lib.root / "episodes" / "lib_ep.yaml").read_text() == before
+    r = _add(lib, kind="item", id="matka", surface=surface)
+    assert r.status_code == 400, r.text
+    assert surface in r.json()["detail"] and "desk" in r.json()["detail"]      # it says what this place has
+    assert (lib.root / "episodes" / "lib_ep.yaml").read_text() == before
+
+
+def test_add_keeps_the_files_comments_and_other_shots(lib):
+    p = lib.root / "episodes" / "lib_ep.yaml"
+    head = "# Library test reel\n# written by hand: keep these lines\n"
+    body = ("format: 2\nid: lib_ep\ntitle: Library test\ngenre: comedy\nlanguage: hinglish\n"
+            "characters: [bunty, pappu]   # the two boys\nshots:\n"
+            "  # the hook\n"
+            "  - {id: 01_bunty, speaker: bunty, dialogue: Arre yaar, location: office, size: wide,\n"
+            "     cast: [{who: bunty}, {who: pappu}]}\n"
+            "  # the reply\n"
+            "  - id: 02_pappu\n    speaker: pappu\n    dialogue: Kya hua?   # short\n    location: office\n"
+            "    cast:\n      - who: pappu\n")
+    p.write_text(head + body)
+    assert _add(lib, kind="item", id="cup", who="bunty", hand="right").status_code == 200
+    r = _add(lib, shot="02_pappu", kind="screen", id="incoming-call", who="pappu", where="hand",
+             fields={"caller": "mummy"})
+    assert r.status_code == 200, r.text
+    t = p.read_text()
+    for keep in ("# Library test reel", "# written by hand", "# the two boys", "# the hook", "# the reply"):
+        assert keep in t, (keep, t)
+    d = yaml.safe_load(t)
+    assert d["shots"][0]["cast"][0]["held"] == {"right": "cup"}
+    assert d["shots"][1]["cast"][0]["held"]["screen"]["screen"] == "incoming-call"
+    assert d["characters"] == ["bunty", "pappu", "mummy"]
+    assert t.index("- {id: 01_bunty") < t.index("# the reply")          # the first shot stays one flow line
+
+
+def test_card_lines_read_as_plain_english():
+    from engine import library_view as lv
+    by = {(r["kind"], r["id"]): r for r in lv.entries()}
+    assert by[("screen", "lock-screen")]["say"] == "His phone shows the lock screen"
+    assert by[("screen", "on-call")]["say"] == "His phone shows the on call screen"
+    assert by[("clip", "slap")]["say"] == "Mummy gives Pappu a slap"
+    assert by[("clip", "handshake")]["say"] == "Mummy gives Pappu a handshake"
+    assert by[("item", "ball")]["write"].startswith("physics: {bodies: [{item: ball,")
+    for r in lv.entries():
+        assert "screen screen" not in r["say"] and " on Pappu" not in r["say"], r
+
+
+def test_every_card_line_goes_through_the_pack_importer(real_root):
+    """The exact line a card shows, written in a one-shot AI pack, arrives in the episode (and a one-letter typo of
+    the name is read back to it): nothing on a card is a line the importer throws away."""
+    import json
+    from app.api import pack_v3
+    from engine import library_view as lv
+
+    def pack(line, at_cast):
+        shot = ("shots:\n  - {id: 01_bunty, speaker: bunty, dialogue: \"Arre bhai yeh dekh zara jaldi.\", "
+                "location: office, cast: [{who: bunty" + (", " + line if at_cast else "") + "}, {who: pappu}]"
+                + ("" if at_cast else ", " + line) + "}\n")
+        return ("%% REELPACK BEGIN v3 %%\n%% FILE: pack.yaml %%\nreelpack: 3\npack_id: mini_pack\ntitle: \"Mini\"\n"
+                "genre: comedy\nlanguage: hinglish\nreels: [main]\n%% FILE: reels/main.yaml %%\nkey: main\n" + shot
+                + "\n%% REELPACK END %%\n")
+
+    bad = []
+    for e in lv.entries():
+        w = e["write"].replace("[mummy, pappu]", "[bunty, pappu]")
+        at_cast = e["kind"] == "screen" or w.split(":")[0] in ("held", "wear", "do")
+        typo = e["id"][:-2] + e["id"][-1] if len(e["id"]) > 4 else e["id"] + "x"
+        for name in (e["id"], typo):
+            rep = pack_v3.submit_text(pack(w.replace(e["id"], name), at_cast))
+            eps = json.dumps([ep for r in pack_v3.plan_of(rep["pending_id"])[0].reels for ep in r.episodes.values()])
+            lost = [i["msg"] for i in rep["items"] if i["level"] == "E" or "dropped" in i["msg"]]
+            if rep["status"] != "ok" or f'"{e["id"]}"' not in eps or lost:
+                bad.append((e["kind"], e["id"], name, rep["status"], lost[:2]))
+    assert not bad, bad
 
 
 def test_steady_sound_is_information_not_a_warning():
@@ -225,3 +293,30 @@ def test_library_search_finds_a_typo():
     assert {r["id"] for r in hit} >= {"cup", "tray", "kettle"}
     hit, near = dl.search(rows, "botle")
     assert not hit and near[0] == "bottle"
+
+
+def test_patch_keeps_text_and_falls_back_safely():
+    import copy as _copy
+    from app.api import store
+    src = (Path(__file__).resolve().parent.parent / "samples" / "v2" / "comedy_test_scene.yaml").read_text()
+    old = yaml.safe_load(src)
+    new = _copy.deepcopy(old)
+    new["id"] = "my_copy"                                   # the copy's file name is its id
+    new["shots"][1].setdefault("props", []).append({"name": "matka", "surface": "desk"})
+    out = store.patch_yaml_text(src, old, new)
+    assert out is not None and yaml.safe_load(out) == new
+    head = [ln for ln in src.splitlines() if ln.startswith("#")]
+    assert len(head) >= 7 and all(ln in out for ln in head)
+    def shot_texts(t):
+        root = yaml.compose(t)
+        seq = next(v for k, v in root.value if k.value == "shots")
+        return [t[n.start_mark.index:store._leaf_end(n)] for n in seq.value]
+    a, b = shot_texts(src), shot_texts(out)
+    assert [x for j, x in enumerate(a) if j != 1] == [x for j, x in enumerate(b) if j != 1]   # only shot 2 changed
+    assert b[1] == a[1] + "\n    props:\n    - name: matka\n      surface: desk", b[1]   # its lines kept, props added
+    assert out[:out.index("shots:")] == src[:src.index("shots:")].replace(f"id: {old['id']}", "id: my_copy")
+    # what cannot be patched in place is None (the caller writes the whole file)
+    more = store.patch_yaml_text(src, old, dict(new, extra_key=1))          # a key added at the end
+    assert more is not None and yaml.safe_load(more)["extra_key"] == 1 and more.startswith(head[0])
+    assert store.patch_yaml_text(src, old, {k: v for k, v in new.items() if k != "title"}) is None   # removed
+    assert store.patch_yaml_text("a: [1\n", {"a": 1}, {"a": 2}) is None
