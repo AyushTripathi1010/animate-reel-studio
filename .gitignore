@@ -19,10 +19,32 @@ state/
 videos/
 jobs/
 data/
-# secrets
+# secrets (never commit real values; .env.example is the template)
 .env
+.env.*
+!.env.example
 *.env
+!/.env.example
 secrets*
+*.secret
+*.secrets
+credentials*
+*credentials*
+*.pem
+*.key
+*.p12
+*.pfx
+service-account*.json
+gcp-*.json
+aws-*.json
+.aws/
+.gcloud/
+.hf_token
+.huggingface/token
+.netrc
+id_rsa*
+id_ed25519*
+*.crt
 # misc
 __pycache__/
 *.pyc
