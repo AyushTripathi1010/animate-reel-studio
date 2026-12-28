@@ -67,20 +67,11 @@ again if you unlock a voice it depends on. A failed line is not retried until yo
 | 6 | **Video** | **Beep out words**, **Download video (MP4)** (uncensored and beeped versions), **Cue sheet** for copied sounds, **Check again** (quality checklist); **Options**: make by itself, **Make video again** | the video is made and kept up to date |
 | 7 | **Post** | edit caption and hashtags (saved by themselves), **Copy caption + hashtags**, **Reset caption** (asks first) | |
 
-![Record](docs/screenshots/studio_record.png)
-![Clean and voice running](docs/screenshots/studio_waiting.png)
-![Video](docs/screenshots/studio_video.png)
-![Post](docs/screenshots/studio_done.png)
-
 Everything is checked by content, not file dates: change a take, a line's text or style, a voice, the clean
 settings or the engine, and only the affected lines are cleaned / converted again and the card says
 `Redo 1 changed line` or `Update video (2 lines changed)`.
 
-![A changed line](docs/screenshots/studio_stale.png)
-
-The page also works on a phone-sized window:
-
-![Phone](docs/screenshots/studio_mobile_done.png)
+The page also works on a phone-sized window.
 
 ### Clean step
 
