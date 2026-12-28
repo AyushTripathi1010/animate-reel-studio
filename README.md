@@ -47,7 +47,7 @@ always says what comes next (`Next: Record line 3 of 11`, `Working: Clean & voic
 a card with a one-line hint; exactly one card is marked **Your turn**, and the page scrolls to it. Finished cards
 fold into one row with an **Open** button. Where everything is: [`docs/UI_GUIDE.md`](docs/UI_GUIDE.md).
 
-![Voices](docs/screenshots/studio_voices.png)
+
 
 **Autopilot** (top right) runs the machine steps by itself: a take is cleaned a second after you record it,
 converting starts 15 s after your last take (at once when every line is recorded, or when you press
