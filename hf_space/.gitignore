@@ -1,0 +1,12 @@
+# Assets are copied in by sync_assets.sh and should NOT be tracked in the
+# GitHub repo — the real sources live one level up. They ARE tracked in the
+# Hugging Face Space repo (see DEPLOY.md).
+assets/
+
+# Streamlit
+.streamlit/secrets.toml
+
+# Local caches
+__pycache__/
+*.pyc
+.DS_Store
